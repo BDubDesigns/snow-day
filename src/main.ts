@@ -60,14 +60,14 @@ function start(): void {
   const tier = data.look.tiers[coarse ? 'phone' : 'pc'];
   const saved = settings(data.controls.sensitivity.start, coarse);
 
-  const { sensitivity, muted, full } = saved;
-  const notes = new Playtest(data, { sensitivity, muted, full, phone: coarse });
-  playtest = notes;
-
   const state: GameState = newGame(data, 'snow-day');
   const view = new GameView(canvas, data, state, tier);
   const sound = new Sound();
   sound.muted = saved.muted;
+
+  const { sensitivity, muted, full } = saved;
+  const notes = new Playtest(data, { sensitivity, muted, full, phone: coarse });
+  playtest = notes;
 
   // The yard waits while a menu is up, or a phone is upright.
   let menu = false;

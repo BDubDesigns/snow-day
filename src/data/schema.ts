@@ -221,6 +221,19 @@ export const timingSchema = z.object({
   tickS: positive,
 });
 
+/** The playtest log, kept on the player's device (src/view/playtest.ts). */
+export const logsSchema = z.object({
+  /** The device's database for it, and how many lines it keeps (the oldest go first). */
+  dbName: z.string().min(1),
+  keepEvents: count,
+  /** A saved log is called `<filePrefix>-<time>.json.txt`. */
+  filePrefix: z.string().min(1),
+  /** How often a job says how far along it is (s of work). */
+  progressS: positive,
+  /** Frame rates (qc-kit's RecorderRules): a line at most every sampleS, skipping gaps over pauseMs. */
+  frames: z.object({ sampleS: positive, minS: positive, slowMs: positive, pauseMs: positive }),
+});
+
 const tier = z.object({
   maxPixelRatio: z.number().min(1).max(4),
   shadowPx: count,
@@ -308,19 +321,6 @@ export const controlsSchema = z.object({
   sensitivity: z.object({ min: positive, max: positive, start: positive }),
 });
 
-/** The playtest log, kept on the player's device (src/view/playtest.ts). */
-export const logsSchema = z.object({
-  /** The device's database for it, and how many lines it keeps (the oldest go first). */
-  dbName: z.string().min(1),
-  keepEvents: count,
-  /** A saved log is called `<filePrefix>-<time>.json.txt`. */
-  filePrefix: z.string().min(1),
-  /** How often a job says how far along it is (s of work). */
-  progressS: positive,
-  /** Frame rates (qc-kit's RecorderRules): a line at most every sampleS, skipping gaps over pauseMs. */
-  frames: z.object({ sampleS: positive, minS: positive, slowMs: positive, pauseMs: positive }),
-});
-
 export const gameDataShape = z.object({
   snow: snowSchema,
   yard: yardSchema,
@@ -330,9 +330,9 @@ export const gameDataShape = z.object({
   snowman: snowmanSchema,
   jobs: z.tuple([jobSchema]).rest(jobSchema),
   timing: timingSchema,
+  logs: logsSchema,
   look: lookSchema,
   controls: controlsSchema,
-  logs: logsSchema,
 });
 
 /** The data as written in src/data (before validation). */
