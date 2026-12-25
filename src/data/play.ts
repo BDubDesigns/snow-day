@@ -111,6 +111,8 @@ export const tools = {
   leastStroke: 0.4,
   entryM: 0.55,
   spill: 0.04,
+  bunchM: 0.13,
+  bunchKg: 24,
   followUp: 0.3,
   followDown: 0.7,
   toss: {

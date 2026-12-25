@@ -328,6 +328,31 @@ export class SnowField {
     return moved * this.cell * this.cell;
   }
 
+  /** Heaps snow (m³) up just in front of a blade, all along it, up to `lean` ahead of the edge. */
+  bunch(
+    at: { x: number; z: number },
+    yaw: number,
+    w: number,
+    volume: number,
+    lean: number,
+    next: () => number,
+  ): void {
+    const sin = Math.sin(yaw);
+    const cos = Math.cos(yaw);
+    const n = Math.max(1, Math.round((w * 1.5) / this.cell));
+    const each = volume / (this.cell * this.cell) / n;
+    for (let i = 0; i < n; i++) {
+      // Thickest in the middle, since the ends spill first.
+      const side = (((i + next()) / n - 0.5) * 0.7 + (next() - 0.5) * 0.2) * w;
+      const ahead = this.cell * 0.8 + lean * next();
+      const x = at.x + cos * side + sin * ahead;
+      const z = at.z + sin * side - cos * ahead;
+      // Pressed together, it stands steeper than snow that was thrown there.
+      this.#drop(x, z, each, this.#snow.churn.byAdd * 0.4);
+    }
+    this.#touch(this.#patch(at.x, at.z, w / 2 + lean + this.cell * 3), true);
+  }
+
   /** Lays a square's worth of loose snow (m) down between the squares nearest a spot. */
   #drop(x: number, z: number, depth: number, churn: number): void {
     const fi = Math.min(this.cols - 1.001, Math.max(0, x / this.cell + (this.cols - 1) / 2));

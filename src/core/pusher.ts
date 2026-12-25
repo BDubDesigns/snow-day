@@ -63,7 +63,7 @@ function plough(state: GameState, data: GameData, reach: number, low: number): v
           tool.bladeW,
           push.thickM + aside,
           push.leanM,
-          push.rollM,
+          push.rollM * snow.storm.dig.roll,
           push.wall,
           () => state.rng.next(),
         )

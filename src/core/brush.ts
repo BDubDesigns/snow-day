@@ -166,7 +166,8 @@ export function sweep(state: GameState, data: GameData, dt: number): boolean {
     w.face = goal.face;
     if (gap > 0.35) w.hopS = Math.max(w.hopS, b.hopS);
   }
-  const heavy = Math.min(1, w.push / b.heavyM3);
+  const weight = state.snow.storm.kgPerM3 / 130;
+  const heavy = Math.min(1, (w.push * weight) / b.heavyM3);
   const most = b.moveMps * (1 - 0.62 * heavy) * dt;
   const go = Math.min(gap * (1 - Math.exp(-b.followPerS * dt)), most);
   const k = gap > 1e-5 ? go / gap : 0;

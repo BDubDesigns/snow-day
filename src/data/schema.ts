@@ -187,6 +187,9 @@ export const toolsSchema = z.object({
   /** The share of the snow that rolls off the sides instead of riding the blade. */
   spill: share,
   /** How quickly the blade's level follows the ground, up and down (rise over run). */
+  /** How far ahead of a shovel the snow it bunches up lies (m), and the pile that all but stops one (kg). */
+  bunchM: positive,
+  bunchKg: positive,
   followUp: positive,
   followDown: positive,
   /** Tossing a load: it lands where you aim, up to reachM away. Nearer than gentleM it's tipped out. */
@@ -453,6 +456,18 @@ export const stormSchema = z.object({
     lift: positive,
     liftS: positive,
     spill: z.number().min(0),
+    /** The share of what a shovel cuts that gets shoved along in front instead of riding up onto it. */
+    bunch: share,
+    /** How much a pile being pushed sheds round the ends of the blade, as a multiple. */
+    roll: z.number().min(0),
+  }),
+  /** Under the brush, as multiples of the car snow's own `slab` numbers. */
+  slab: z.object({
+    rises: positive,
+    reachM: positive,
+    frays: z.number().min(0),
+    crumbles: z.number().min(0),
+    chunkM3: positive,
   }),
   /** Thrown, as multiples. `lost` is the share that blows away as powder and never
    *  lands, and `lumps` how knobbly a pile it makes. */

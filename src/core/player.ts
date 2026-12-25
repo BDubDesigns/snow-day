@@ -380,8 +380,13 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
     x: p.x + Math.sin(p.yaw) * reach,
     z: p.z - Math.cos(p.yaw) * reach,
   });
-  const goal = (at: { x: number; z: number }): number =>
-    Math.max(0, snow.heightAt(at.x, at.z) - blade.biteM);
+  // Snow bunched up in front of it doesn't lift the blade: it goes by the ground past that.
+  const goal = (at: { x: number; z: number }): number => {
+    const past = { x: at.x + Math.sin(p.yaw) * 0.3, z: at.z - Math.cos(p.yaw) * 0.3 };
+    const h = snow.heightAt(at.x, at.z);
+    const on = p.shovel && act.done ? Math.min(h, snow.heightAt(past.x, past.z)) : h;
+    return Math.max(0, on - blade.biteM);
+  };
   if (act.s < blade.plungeS) {
     const at = spot(s.reach);
     p.digAt = { ...at, y: snow.heightAt(at.x, at.z) };
@@ -414,7 +419,13 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
   const whole = Math.abs(blade.strokeM);
   // The arms get going, then slow as the load builds. Past their reach, walking carries the blade on.
   const ease = Math.min(1, 0.35 + (act.s - blade.plungeS) * 7);
-  const ds = Math.min(whole - s.arm, blade.pushMps * ease * (1 - dig.fullSlow * full) * dt);
+  // The pile riding in front of it gets heavier to shove as it grows.
+  const kg = p.shovel
+    ? snow.volumeAhead(p.digAt, p.yaw, blade.bladeW, tl.bunchM * 2) * snow.storm.kgPerM3
+    : 0;
+  const drag = Math.min(0.75, (kg / tl.bunchKg) ** 1.5);
+  const pace = blade.pushMps * ease * (1 - dig.fullSlow * full) * (1 - drag);
+  const ds = Math.min(whole - s.arm, pace * dt);
   s.arm += ds;
   s.reach += ds * way;
   const fit = fitBlade(state, data, spot(s.reach), p.yaw);
@@ -444,6 +455,12 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
   if (cut > 1e-7) {
     p.load += cut * (1 - spill);
     s.spill += cut * spill;
+    // Some of it rides ahead instead, and less as the blade fills, so the last of it goes on top.
+    if (p.shovel && !thin) {
+      const back = cut * dig.bunch * (1 - full * full);
+      p.load -= back;
+      snow.bunch(p.digAt, p.yaw, blade.bladeW, back, tl.bunchM, () => state.rng.next());
+    }
     state.events.push({ type: 'cut', ...p.digAt, volume: cut, full, tool, bare: y < 0.01 });
   } else if (moved > 0.002) state.events.push({ type: 'scrape', ...p.digAt, tool });
   // Swinging the view round slowly steers the blade. Looking up or away means: enough, lift it.
@@ -466,6 +483,18 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
     s.spill = 0;
   }
   if (!done) return;
+  // Lifting, the blade scoops up what it can of the pile in front of it.
+  if (p.shovel && some && !wall) {
+    const on = snow.shave(
+      p.digAt,
+      spot(s.reach + tl.bunchM),
+      p.yaw,
+      blade.bladeW,
+      p.digAt.y,
+      blade.liftM3 - p.load,
+    );
+    p.load += on;
+  }
   // A scrape off bare ground isn't a load. The last crumbs scatter, so there's no chasing them.
   if (!some) {
     p.load = 0;

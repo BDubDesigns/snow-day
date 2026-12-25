@@ -40,6 +40,18 @@ const THIN = 0.03;
 /** How long a crumb too small to break off hangs on before it falls anyway (ticks). */
 const HANGS = 20;
 
+function slabOf(data: GameData, { slab }: Storm): GameData['car']['snow']['slab'] {
+  const usual = data.car.snow.slab;
+  return {
+    rises: usual.rises * slab.rises,
+    reachM: usual.reachM * slab.reachM,
+    climbs: usual.climbs,
+    frays: usual.frays * slab.frays,
+    crumbles: Math.min(1, usual.crumbles * slab.crumbles),
+    chunkM3: usual.chunkM3 * slab.chunkM3,
+  };
+}
+
 /** The same number between 0 and 1 for the same input, for things that only need to look uneven. */
 const hash = (n: number): number => {
   const v = Math.sin(n * 12.9898) * 43758.5453;
@@ -76,6 +88,8 @@ export class CarSnow {
   readonly caps = [true, true];
   readonly #data: GameData;
   #storm: Storm;
+  /** How this storm's snow packs, slides and breaks off. */
+  #slab: GameData['car']['snow']['slab'];
   readonly #falling = new Map<number, Shed & { need: number; at: number }>();
   #clock = 0;
   /** Snow under the brush this tick, by how far across the bristles it is. */
@@ -90,6 +104,7 @@ export class CarSnow {
 
   constructor(data: GameData, storm = stormOf(data), shape = new CarShape(data)) {
     this.#storm = storm;
+    this.#slab = slabOf(data, storm);
     this.#data = data;
     this.shape = shape;
     this.cell = data.car.snow.cellM;
@@ -171,6 +186,7 @@ export class CarSnow {
   /** Lays the night's snow on it, over whatever was there. */
   fall(storm = this.#storm): void {
     this.#storm = storm;
+    this.#slab = slabOf(this.#data, storm);
     const { varyM, lipM, mostM } = this.#data.car.snow;
     // As much more or less as the ground got, up to where it would slide off by itself.
     const usual = this.#data.snow.depthM;
@@ -330,7 +346,7 @@ export class CarSnow {
       old.at = this.#clock;
     } else {
       // No two lumps the same size.
-      const need = this.#data.car.snow.slab.chunkM3 * (0.5 + 1.2 * hash(key + this.#clock));
+      const need = this.#slab.chunkM3 * (0.5 + 1.2 * hash(key + this.#clock));
       const inX = clamp(x, -shape.halfW + 0.05, shape.halfW - 0.05);
       const inZ = clamp(z, -shape.halfD + 0.05, shape.halfD - 0.05);
       this.#falling.set(key, {
@@ -376,7 +392,7 @@ export class CarSnow {
     const ux = dx / len;
     const uz = dz / len;
     const { cell, cols, rows } = this;
-    const { slab } = this.#data.car.snow;
+    const slab = this.#slab;
     const reach = Math.hypot(w, thick + len) / 2 + cell;
     const mx = (from.x + to.x) / 2;
     const mz = (from.z + to.z) / 2;
@@ -447,7 +463,7 @@ export class CarSnow {
     squeezed = false,
   ): void {
     const { cell, cols, rows, amount, base, holds } = this;
-    const { slab } = this.#data.car.snow;
+    const slab = this.#slab;
     let carry = depth;
     let left = reach;
     let first = -1;
