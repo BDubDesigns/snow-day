@@ -5,6 +5,7 @@ import { car } from './car';
 import { houses } from './houses';
 import { ice } from './ice';
 import { jobs } from './jobs';
+import { logs } from './logs';
 import { controls, look } from './look';
 import { player, snowman, throwing, timing, tools } from './play';
 import type { GameData, GameDataInput } from './schema';
@@ -31,6 +32,7 @@ export const rawGameData: GameDataInput = {
   timing,
   look,
   controls,
+  logs,
 };
 
 /** The validated game data. Throws a GameDataError if anything in src/data is wrong. */

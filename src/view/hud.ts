@@ -78,6 +78,10 @@ export interface MenuHooks {
   /** They want full screen, or they've had enough of it. */
   full: (v: boolean) => void;
   install: () => void;
+  /** Saves the playtest log to a file, and says how it went. */
+  saveLog: () => Promise<string>;
+  /** Sends it to the game's own site, and says how that went. */
+  sendLog: () => Promise<string>;
   /** They'd rather carry on without the controller that dropped out. */
   goOn: () => void;
 }
@@ -188,7 +192,15 @@ export class Hud {
           <div class="acts"><button class="testing">Controller test</button><button class="install" hidden>Install</button></div>
           <div class="acts"><button class="fresh">New storm</button><button class="back">Back to the yard</button></div>
         </div>
-        <div class="guide"></div>
+        <div>
+          <div class="guide"></div>
+          <div class="guide log">
+            <h3>Playtest log</h3>
+            <p>Times, scoops, frame rate and what kind of device this is. It stays here unless you send or save it. Sent logs are deleted after ${data.logs.upload.keepDays} days.</p>
+            <div class="acts"><button class="send-log">Send it</button><button class="save-log">Save to a file</button></div>
+            <p class="log-said" role="status"></p>
+          </div>
+        </div>
       </section>
       <section class="menu storms" hidden aria-label="Pick your storm"></section>
       <section class="menu test" hidden aria-label="Controller test">
@@ -248,6 +260,7 @@ export class Hud {
       this.#el.test.hidden = this.#el.lost.hidden = this.#el.storms.hidden = true;
       this.#test?.close();
       this.#pick(null);
+      get('.log-said').textContent = '';
       hooks.opened(on);
     };
     this.#open = open;
@@ -341,6 +354,22 @@ export class Hud {
       save();
     });
     get('.install').addEventListener('click', hooks.install);
+    const said = get('.log-said');
+    const send = get('.send-log') as HTMLButtonElement;
+    get('.save-log').addEventListener('click', () => {
+      void hooks.saveLog().then((how) => {
+        said.textContent = how;
+      });
+    });
+    send.addEventListener('click', () => {
+      send.disabled = true;
+      said.textContent = 'Sending\u2026';
+      void hooks.sendLog().then((how) => {
+        send.disabled = false;
+        said.textContent = how;
+        said.scrollIntoView({ block: 'nearest' });
+      });
+    });
   }
 
   /** Shows only what this device can do: go full screen, and be installed (and how). */

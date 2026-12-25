@@ -1,0 +1,98 @@
+import { MemorySink } from '@qcfailed/kit/logs';
+import { describe, expect, it } from 'vitest';
+import { restart } from '../src/core/state';
+import { PlayLog, type Scene } from '../src/view/playLog';
+import { data, Script } from './play';
+import { clearWalk } from './walker';
+
+const DT = 1 / 60;
+const touch: Scene = { using: 'touch', screen: 'yard' };
+
+/** A script whose play is logged a tick at a time, as the page does it a frame at a time. */
+class Logged extends Script {
+  readonly lines: { type: string; data: Record<string, unknown> }[] = [];
+  scene = touch;
+  readonly #play = new PlayLog(
+    {
+      log: (type, line = {}) => {
+        this.lines.push({ type, data: { ...line } });
+      },
+    },
+    data,
+  );
+
+  override run(seconds: number, change = {}): this {
+    super.run(0, change);
+    for (let i = 0; i < Math.round(seconds / DT); i++) {
+      super.run(DT);
+      this.#play.frame(this.state, this.state.events.splice(0), this.scene, DT);
+    }
+    return this;
+  }
+
+  of(type: string): Record<string, unknown>[] {
+    return this.lines.filter((l) => l.type === type).map((l) => l.data);
+  }
+}
+
+describe('the playtest log', () => {
+  it('follows a whole walk: every scoop, how it went over time, and the finish', () => {
+    const s = new Logged();
+    const { scoops, seconds } = clearWalk(s, { turnS: 0.35, thinkS: 0.15 });
+    expect(s.of('job.start')).toEqual([{ name: data.jobs[0].name, using: 'touch' }]);
+
+    const [end, ...more] = s.of('job.cleared');
+    expect(more).toEqual([]);
+    expect(end?.['percent']).toBeGreaterThanOrEqual(data.jobs[0].doneShare * 100);
+    expect(end?.['workedS']).toBeCloseTo(seconds, 0);
+    // The walk can finish with the blade still down, and that last load comes up after.
+    const before = s.lines.slice(
+      0,
+      s.lines.findIndex((l) => l.type === 'job.cleared'),
+    );
+    expect(end?.['scoops']).toBe(before.filter((l) => l.type === 'snow.scoop').length);
+    expect(end?.['throws']).toBe(before.filter((l) => l.type === 'snow.throw').length);
+    expect(end?.['scoops']).toBeGreaterThan(scoops * 0.8);
+
+    const along = s.of('job.progress').map((l) => Number(l['percent']));
+    expect(along.length).toBe(Math.floor(seconds / data.logs.progressS));
+    expect(along.at(-1)).toBeGreaterThan(along[0] ?? 100);
+  });
+
+  it('says when they pick up something else, or a menu comes up, and only then', () => {
+    const s = new Logged();
+    s.run(0.5);
+    s.scene = { using: 'pad', brand: 'nintendo', screen: 'yard' };
+    s.run(0.5);
+    s.scene = { ...s.scene, screen: 'menu' };
+    s.run(0.5);
+    expect(s.of('controls.using')).toEqual([
+      { using: 'touch' },
+      { using: 'pad', brand: 'nintendo' },
+    ]);
+    expect(s.of('screen.show')).toEqual([{ screen: 'yard' }, { screen: 'menu' }]);
+  });
+
+  it('says how far a job got when they start over, and counts the next one from nothing', () => {
+    const s = new Logged();
+    const scoop = (): Logged => s.run(1.5, { main: true, pitch: -0.86 }).run(1, { main: false });
+    scoop();
+    scoop();
+    restart(s.state, data, 'again');
+    s.run(DT);
+    expect(s.of('job.left')).toMatchObject([{ scoops: 2, throws: 2 }]);
+    scoop();
+    restart(s.state, data, 'again');
+    s.run(DT);
+    expect(s.of('job.left')[1]).toMatchObject({ scoops: 1, throws: 1 });
+  });
+
+  it('holds only plain values, so every line survives being kept and saved', async () => {
+    const s = new Logged();
+    s.run(1.5, { main: true, pitch: -0.86 }).run(1, { main: false });
+    const sink = new MemorySink();
+    for (const [seq, l] of s.lines.entries()) await sink.append({ seq, t: 0, session: 'x', ...l });
+    const kept = await sink.readAll();
+    expect(JSON.parse(JSON.stringify(kept))).toEqual(kept);
+  });
+});
