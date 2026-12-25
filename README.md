@@ -19,12 +19,12 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   `src/view/snowRing.js`, kept whole so a new version can replace it
 - `public/icon.svg` is the icon. `tools/icon.mjs` draws the PNG sizes from it
 - `tests/` Vitest rules tests. `tests/walker.ts` clears the walk like a person would, for timing it
+- `e2e/` Playwright tests on a phone-sized screen: the yard loads, and the big button scoops and throws
 - `tools/shots/` draws the game with no browser (needs the `gl` package, not installed by default)
 
 Everything you see and hear is made in code, except the shape of the hands (see `CREDITS.md`).
 
-Not in yet: qc-kit's logger, Send logs and the grown-ups' menu (they need the `/api/logs` function),
-Playwright tests and CI.
+Not in yet: qc-kit's logger, Send logs and the grown-ups' menu (they need the `/api/logs` function).
 
 ## Build and deploy
 
@@ -32,6 +32,8 @@ A static Vite and TypeScript site, deployed on Cloudflare Pages. `npm ci`, then:
 
 - **Build:** `npm run build`, which outputs to `dist`. The page there works from any folder
 - **Check first:** `npm run format:check && npm run lint && npm run typecheck && npm test`
+- **Checked again by GitHub:** `.github/workflows/ci.yml` runs all of that, the build and the browser
+  tests on every pull request and on `main`. It's free, and separate from Cloudflare's builds
 - **Production:** every push to `main` deploys to the live site
 - **Previews:** every push to another branch gets its own preview link
-- **Save builds:** a commit that only touches docs starts with `[CF-Pages-Skip]`
+- **Save builds:** a commit that players won't see (docs, tests, CI) starts with `[CF-Pages-Skip]`

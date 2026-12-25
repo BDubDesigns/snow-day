@@ -160,10 +160,10 @@ that formats the staged files with lint-staged, and `.vscode/settings.json` turn
 save, so an editor never reformats a file while an agent is editing it. Never skip the hook with
 `--no-verify`; if it fails, fix the cause. CI's `format:check` is the backstop.
 
-CI runs all of these on every pull request and on main. The e2e tests run in software-rendered 3D
-on CI (no GPU), one browser per machine, split across machines by measured time with qc-kit's
-`e2e-shards`, on as many machines as the tests need (it plans the count from their times: about 4
-minutes each, at most 8; `ci.yml`). Require `e2e-passed`, never the `e2e (N)` jobs. Locally, e2e
+CI runs all of these on every pull request and on main (`ci.yml`). The e2e tests run in
+software-rendered 3D there (no GPU), on one machine while there are only a few. Its check is already
+named `e2e-passed`, so branch protection won't change when they outgrow it (about 5 minutes): then
+split them across machines with qc-kit's `e2e-shards`, as game-starter's `ci.yml` does. Locally, e2e
 draws 3D on the GPU (`playwright.config.ts`; `PW_SOFTWARE=1` turns it off), about 5× faster. Every
 test must pass both ways, so write them for both:
 
