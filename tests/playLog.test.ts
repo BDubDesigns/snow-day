@@ -39,7 +39,9 @@ describe('the playtest log', () => {
   it('follows a whole walk: every scoop, how it went over time, and the finish', () => {
     const s = new Logged();
     const { scoops, seconds } = clearWalk(s, { turnS: 0.35, thinkS: 0.15 });
-    expect(s.of('job.start')).toEqual([{ name: data.jobs[0].name, using: 'touch' }]);
+    expect(s.of('job.start')).toEqual([
+      { name: data.jobs[0].name, storm: 'fresh', icy: false, using: 'touch' },
+    ]);
 
     const [end, ...more] = s.of('job.cleared');
     expect(more).toEqual([]);
@@ -57,6 +59,22 @@ describe('the playtest log', () => {
     const along = s.of('job.progress').map((l) => Number(l['percent']));
     expect(along.length).toBe(Math.floor(seconds / data.logs.progressS));
     expect(along.at(-1)).toBeGreaterThan(along[0] ?? 100);
+  });
+
+  it('says which storm and house, and follows the car being brushed off', () => {
+    const s = new Logged();
+    s.scene = { ...touch, house: 'steps' };
+    s.tap('toolBack');
+    expect(s.of('tool.switch')).toEqual([{ to: 'brush' }]);
+    const { shape } = s.state.car;
+    s.put(shape.x - shape.halfW - 0.5, shape.z, Math.PI / 2, 0.1);
+    s.run(0.3, { main: true });
+    for (let i = 0; i < 24; i++) s.run(0.5, { pitch: i % 2 ? 0.1 : -0.7 });
+    expect(s.of('car.start')).toEqual([{ storm: 'fresh', icy: false, house: 'steps' }]);
+    const [first, ...more] = s.of('car.progress');
+    expect(more).toEqual([]);
+    expect(first?.['percent']).toBeGreaterThan(0);
+    expect(first?.['fellLitres']).toBeGreaterThan(0);
   });
 
   it('says when they pick up something else, or a menu comes up, and only then', () => {

@@ -12,6 +12,8 @@ export interface Scene {
   brand?: string;
   /** The yard, a menu, or a phone being held upright. */
   screen: string;
+  /** Which house they're at. */
+  house?: string;
 }
 
 const tenth = (n: number): number => Math.round(n * 10) / 10;
@@ -30,6 +32,9 @@ export class PlayLog {
   #started = false;
   #nextS = 0;
   #count = { scoops: 0, throws: 0, snowballs: 0 };
+  /** Brushing the car: how long, and how much has fallen off it since the last line. */
+  #brush = { s: 0, nextS: Infinity, shedM3: 0 };
+  #sprinkledS = 0;
   /** Seconds spent on this job with each way to play, menus left out. */
   #with: Partial<Record<DeviceKind, number>> = {};
 
@@ -45,9 +50,14 @@ export class PlayLog {
     if (job !== this.#job) this.#begin(job);
     if (job.started && !this.#started) {
       this.#started = true;
-      this.#log.log('job.start', { name: jobData(state, this.#data).name, using: scene.using });
+      this.#log.log('job.start', {
+        name: jobData(state, this.#data).name,
+        ...this.#morning(state, scene),
+        using: scene.using,
+      });
     }
     for (const e of events) this.#react(e);
+    this.#brushing(state, scene, dt);
     if (!job.started) return;
     if (events.some((e) => e.type === 'cleared')) this.#log.log('job.cleared', this.#sums(job));
     if (job.done) return;
@@ -56,6 +66,30 @@ export class PlayLog {
       this.#log.log('job.progress', this.#sums(job));
       this.#nextS += this.#data.logs.progressS;
     }
+  }
+
+  /** What fell, and where they are. */
+  #morning(state: GameState, { house }: Scene): Record<string, unknown> {
+    const { storm, icy } = state.snow;
+    return { storm: storm.id, icy, ...(house !== undefined && { house }) };
+  }
+
+  /** How the car's coming along, every so often while they brush. */
+  #brushing(state: GameState, scene: Scene, dt: number): void {
+    const { act } = state.player;
+    const b = this.#brush;
+    if (act.kind === 'sweep') {
+      if (b.s === 0) this.#log.log('car.start', this.#morning(state, scene));
+      b.s += dt;
+    }
+    if (b.s <= b.nextS || b.s === 0) return;
+    b.nextS += this.#data.logs.progressS;
+    this.#log.log('car.progress', {
+      percent: percent(state.carShare),
+      brushS: tenth(b.s),
+      fellLitres: litres(b.shedM3),
+    });
+    b.shedM3 = 0;
   }
 
   #look(scene: Scene): void {
@@ -77,6 +111,8 @@ export class PlayLog {
     this.#nextS = this.#data.logs.progressS;
     this.#count = { scoops: 0, throws: 0, snowballs: 0 };
     this.#with = {};
+    this.#brush = { s: 0, nextS: this.#data.logs.progressS, shedM3: 0 };
+    this.#sprinkledS = 0;
   }
 
   #sums(job: Job): Record<string, unknown> {
@@ -111,6 +147,39 @@ export class PlayLog {
       case 'grab':
       case 'putDown':
         log.log(`tool.${e.type}`, { tool: e.shovel });
+        break;
+      case 'tool':
+        log.log('tool.switch', { to: e.to });
+        break;
+      case 'shoved':
+        log.log('snow.push', { litres: litres(e.volume) });
+        break;
+      case 'chop':
+        log.log('ice.chop', { steel: e.steel, litres: litres(e.volume) });
+        break;
+      case 'salt':
+        // It comes every tick, so one line for each second of shaking.
+        this.#sprinkledS += this.#data.timing.tickS;
+        if (this.#sprinkledS < 1) break;
+        this.#sprinkledS = 0;
+        log.log('ice.salt', { onIce: percent(e.share) });
+        break;
+      case 'iceSeen':
+      case 'slushy':
+      case 'iceGone':
+        log.log(`ice.${e.type === 'iceSeen' ? 'seen' : e.type === 'slushy' ? 'slush' : 'gone'}`);
+        break;
+      case 'shed':
+        this.#brush.shedM3 += e.volume;
+        break;
+      case 'carClear':
+        log.log('car.cleared', { brushS: tenth(this.#brush.s) });
+        break;
+      case 'bump':
+        log.log('tool.bump');
+        break;
+      case 'stuck':
+        log.log('cant.push');
         break;
       case 'noSnow':
       case 'tired':

@@ -9,6 +9,10 @@ export async function openYard(page: Page): Promise<void> {
   });
   await page.goto('/');
   await expect(page.locator('body')).toHaveAttribute('data-view', 'ready');
+  // It asks what fell overnight first. The first card is ordinary fresh snow.
+  const storms = page.getByRole('region', { name: 'Pick your storm' });
+  await storms.locator('.card').first().tap();
+  await expect(storms).toBeHidden();
 }
 
 /** A thumb on the big button: holds it until the shovel is up with snow on it, then lets go. */

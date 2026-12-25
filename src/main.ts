@@ -1,4 +1,4 @@
-import { atHouse } from './core/house';
+import { atHouse, houseOf } from './core/house';
 import { newGame, restart, type GameState } from './core/state';
 import { SnowField } from './core/snowField';
 import { step } from './core/step';
@@ -193,6 +193,7 @@ function start(): void {
         using: controls.using,
         ...(controls.using === 'pad' && { brand: controls.pad.brand }),
         screen: menu ? 'menu' : screen.upright ? 'upright' : 'yard',
+        house: houseOf(data, saved.house).id,
       },
       controls.paused ? 0 : dt,
       { ms: dt * 1000, pixelRatio: view.pixelRatio },
