@@ -15,7 +15,7 @@ export default defineConfig({
   ...(process.env.CI && { workers: 1 }),
   // CI draws the yard in software, a few frames a second, and a slow frame plays at most
   // timing.maxStepS of game time. So a one-second scoop can take many real seconds.
-  timeout: 120_000,
+  timeout: 180_000,
   expect: { timeout: 45_000 },
   reporter: process.env.CI ? [['github'], ['list'], ['html', { open: 'never' }]] : [['list']],
   use: {

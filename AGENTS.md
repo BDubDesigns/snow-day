@@ -123,16 +123,15 @@ The owner often starts and steers work from a phone, away from the laptop the ag
   cube's mesh is built from the data's `size`), never the other way round.
 - **Deterministic.** Randomness goes through the seeded RNG (`src/core/rng.ts`) so rounds replay.
   Frame steps are clamped (`timing.maxStepS`) so a hitch can't jump the game.
-- **Log everything useful**, so tuning comes from playtest data, not guesses. The logger, Send logs
-  and the frame-rate recorder are already in (qc-kit's `logs`, `perf`, `debug-menu`; `main.ts`,
-  `src/data/logs.ts`, `functions/api/logs.ts`): log each action started and finished, rewards,
-  saves, failures and where, as `logger.log('area.what', { …plain values })`, never `console.*`.
-  Never log photos, typed text or more about the player than the game's data holds. The grown-ups'
-  menu opens on the corner pattern in `logs.gesture` (no button: it stays on a child's link) and
-  shows a code to quote; read the log with `npx qc-read-log <code>`. Before the first Send works,
-  bind a KV namespace as `LOGS` on the Pages project (preview and production; the owner or lead
-  does it). Tests mock `**/api/logs` with `page.route`, so they never upload. The recipe is qc-kit's
-  AGENTS.md, "Adding logs to a game".
+- **Log everything useful**, so tuning comes from playtest data, not guesses. The logger
+  and the frame-rate recorder are in (qc-kit's `logs` and `perf`). `src/view/playLog.ts` listens to
+  the events the rules already send and writes the lines, so logging something new is one more case
+  there; `src/view/playtest.ts` keeps them on the device. Log plain values as `area.what`, never with
+  `console.*`, and never typed text or anything outside the game. Settings, **Save the log to a
+  file** is how a log leaves a phone. Send logs isn't in: it needs a KV namespace bound as `LOGS` on
+  the Pages project (preview and production), which only the owner can make. Then add
+  `functions/api/logs.ts` and a Send button (qc-kit's AGENTS.md, "Adding logs to a game"), and mock
+  `**/api/logs` in tests so they never upload.
 - **Cheap phones count.** Every 3D screen must run on a budget phone (Galaxy A15 class): cap the
   pixel ratio, and when the game grows a graphics tier, tiers change only what's drawn, never the
   rules, so a round plays the same on every phone.
@@ -226,7 +225,6 @@ src/
   core/       rules and game state, seeded RNG; no rendering
   view/       three.js: draws the state
   main.ts     loads the data, runs the frame loop
-functions/    Cloudflare Pages Functions (api/logs.ts takes the playtest logs)
 tests/        Vitest unit tests      e2e/   Playwright tests
 tools/        asset build scripts, one folder per area (add when needed)
 ```

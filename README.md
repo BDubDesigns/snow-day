@@ -19,12 +19,20 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   `src/view/snowRing.js`, kept whole so a new version can replace it
 - `public/icon.svg` is the icon. `tools/icon.mjs` draws the PNG sizes from it
 - `tests/` Vitest rules tests. `tests/walker.ts` clears the walk like a person would, for timing it
-- `e2e/` Playwright tests on a phone-sized screen: the yard loads, and the big button scoops and throws
 - `tools/shots/` draws the game with no browser (needs the `gl` package, not installed by default)
+- `e2e/` Playwright tests on a phone-sized screen: the yard loads, and the big button scoops and throws,
+  and Settings saves the playtest log
 
 Everything you see and hear is made in code, except the shape of the hands (see `CREDITS.md`).
 
-Not in yet: qc-kit's logger, Send logs and the grown-ups' menu (they need the `/api/logs` function).
+## Playtest log
+
+The game keeps a log on the player's own device: which controls, each scoop and throw, how far along
+the walk is every 10 seconds, how long it took, and the frame rate. It never leaves by itself.
+Settings, **Save the log to a file** shares or downloads it. `src/view/playLog.ts` writes the lines,
+and `src/data/logs.ts` has its numbers.
+
+Not in yet: qc-kit's Send logs, which needs a Cloudflare storage setting and the `/api/logs` function.
 
 ## Build and deploy
 
