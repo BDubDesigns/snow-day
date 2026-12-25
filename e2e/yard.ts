@@ -7,10 +7,6 @@ export async function openYard(page: Page): Promise<void> {
     if (!localStorage.getItem('snow-day-settings'))
       localStorage.setItem('snow-day-settings', JSON.stringify({ full: false }));
   });
-  // Google's font server having a bad minute shouldn't fail a test.
-  await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) =>
-    route.fulfill({ contentType: 'text/css', body: '' }),
-  );
   await page.goto('/');
   await expect(page.locator('body')).toHaveAttribute('data-view', 'ready');
 }

@@ -6,11 +6,14 @@ import { ACTIONS } from './view/input/padLayout';
 import { GameView } from './view/gameView';
 import { Hud, type Saved } from './view/hud';
 import { Install, keepOffline } from './view/install';
+import { Playtest } from './view/playtest';
 import { Sound } from './view/sound';
 import { WideScreen } from './view/wideScreen';
 
 // From the very start, since the browser may only offer once.
 const install = new Install();
+
+let playtest: Playtest | undefined;
 
 const element = (id: string): HTMLElement => {
   const el = document.getElementById(id);
@@ -57,6 +60,10 @@ function start(): void {
   const tier = data.look.tiers[coarse ? 'phone' : 'pc'];
   const saved = settings(data.controls.sensitivity.start, coarse);
 
+  const { sensitivity, muted, full } = saved;
+  const notes = new Playtest(data, { sensitivity, muted, full, phone: coarse });
+  playtest = notes;
+
   const state: GameState = newGame(data, 'snow-day');
   const view = new GameView(canvas, data, state, tier);
   const sound = new Sound();
@@ -84,6 +91,7 @@ function start(): void {
     },
     opened: (open) => {
       menu = open;
+      if (open) notes.ready();
       wait();
       if (open && document.pointerLockElement) document.exitPointerLock();
     },
@@ -93,6 +101,7 @@ function start(): void {
     install: () => {
       void install.ask();
     },
+    saveLog: () => notes.save(),
     goOn: () => {
       controls.using = coarse ? 'touch' : 'keys';
     },
@@ -146,6 +155,17 @@ function start(): void {
     sound.react(events, dt);
     hud.react(events);
     hud.update(state, controls.using, controls.kept, input, controls.paused ? 0 : dt);
+    notes.frame(
+      state,
+      events,
+      {
+        using: controls.using,
+        ...(controls.using === 'pad' && { brand: controls.pad.brand }),
+        screen: menu ? 'menu' : screen.upright ? 'upright' : 'yard',
+      },
+      controls.paused ? 0 : dt,
+      { ms: dt * 1000, pixelRatio: view.pixelRatio },
+    );
 
     rate.frames++;
     rate.s += dt;
@@ -167,6 +187,7 @@ function start(): void {
 }
 
 function fail(error: unknown): void {
+  playtest?.log('app.startFailed', { error: String(error) });
   element('wait').textContent =
     `The yard didn't load: ${error instanceof Error ? error.message : String(error)}`;
 }

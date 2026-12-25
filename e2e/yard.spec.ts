@@ -6,7 +6,9 @@ test('the yard loads, and holding the big button scoops snow that letting go thr
 }) => {
   const errors: string[] = [];
   page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text());
+    // Google's font server having a bad minute isn't the game's fault, and it plays without.
+    if (message.type() === 'error' && !message.location().url.includes('fonts.g'))
+      errors.push(message.text());
   });
   page.on('pageerror', (error) => errors.push(error.message));
 

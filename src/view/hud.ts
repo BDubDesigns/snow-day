@@ -50,6 +50,8 @@ const KEY_NAMES: Record<Exclude<PadAction, 'menu'>, string> = {
   swap: 'Q',
 };
 
+const SAVE_LOG = 'Save the log to a file';
+
 /** The key that waves a hint away. */
 const HIDE_KEY = 'X';
 
@@ -62,6 +64,8 @@ export interface MenuHooks {
   /** They want full screen, or they've had enough of it. */
   full: (v: boolean) => void;
   install: () => void;
+  /** Saves the playtest log to a file, and says how it went. */
+  saveLog: () => Promise<string>;
   /** They'd rather carry on without the controller that dropped out. */
   goOn: () => void;
 }
@@ -159,7 +163,14 @@ export class Hud {
           <div class="acts"><button class="testing">Controller test</button><button class="install" hidden>Install</button></div>
           <div class="acts"><button class="fresh">Fresh snow</button><button class="back">Back to the yard</button></div>
         </div>
-        <div class="guide"></div>
+        <div>
+          <div class="guide"></div>
+          <div class="guide log">
+            <h3>Playtest log</h3>
+            <p>Times, scoops and frame rate. It stays on this device unless you save it.</p>
+            <div class="acts"><button class="save-log">${SAVE_LOG}</button></div>
+          </div>
+        </div>
       </section>
       <section class="menu test" hidden aria-label="Controller test">
         <h2>Controller test</h2>
@@ -216,6 +227,7 @@ export class Hud {
       this.#el.test.hidden = this.#el.lost.hidden = true;
       this.#test?.close();
       this.#pick(null);
+      get('.save-log').textContent = SAVE_LOG;
       hooks.opened(on);
     };
     this.#open = open;
@@ -285,6 +297,11 @@ export class Hud {
       save();
     });
     get('.install').addEventListener('click', hooks.install);
+    get('.save-log').addEventListener('click', () => {
+      void hooks.saveLog().then((said) => {
+        get('.save-log').textContent = said;
+      });
+    });
   }
 
   /** Shows only what this device can do: go full screen, and be installed (and how). */
