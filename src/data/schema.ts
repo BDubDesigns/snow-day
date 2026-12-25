@@ -264,6 +264,7 @@ export const carSchema = z.object({
   /** How close a body gets to it, and how far a blade's edge slips in under it. */
   standoffM: positive,
   tuckM: z.number().min(0),
+  under: z.object({ driftM: z.number().min(0), blownM: positive }),
   snow: z.object({
     cellM: positive,
     depthM: positive,

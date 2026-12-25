@@ -221,6 +221,42 @@ describe('brushing the car off', () => {
   }, 30000);
 });
 
+describe('the ground under the car', () => {
+  const underneath = (s: Script, inM: number): number[] => {
+    const { snow, car } = s.state;
+    const out: number[] = [];
+    for (let k = 0; k < snow.amount.length; k++) {
+      const x = snow.xOf(k % snow.cols) - car.shape.x;
+      const z = snow.zOf(Math.floor(k / snow.cols)) - car.shape.z;
+      if (car.shape.outside(x, z) < -inM) out.push(snow.amount[k] as number);
+    }
+    return out;
+  };
+
+  it('is bare, since it was parked there while it snowed, with snow lying up to its edges', () => {
+    const s = new Script();
+    const { snow, car } = s.state;
+    const inside = underneath(s, 0.27);
+    expect(inside.length).toBeGreaterThan(1000);
+    expect(Math.max(...inside)).toBe(0);
+    const beside = snow.heightAt(car.shape.x - car.shape.halfW - 0.05, car.shape.z);
+    expect(beside).toBeGreaterThan(0.1);
+    // Low enough to see in under the sills.
+    expect(beside).toBeLessThan(car.shape.data.clearM);
+  });
+
+  it('lets a pile beside it slump in a little way, and none of it vanishes', () => {
+    const s = new Script();
+    const { snow, car } = s.state;
+    const sum = (): number => underneath(s, 0.02).reduce((a, b) => a + b, 0);
+    const [was, all] = [sum(), snow.total()];
+    snow.add(car.shape.x - car.shape.halfW - 0.1, car.shape.z, 0.12, 0.03);
+    s.run(3);
+    expect(sum()).toBeGreaterThan(was);
+    expect(snow.total()).toBeCloseTo(all + 0.03, 3);
+  });
+});
+
 describe('shoveling by the car', () => {
   it('the blade stops against the tire, once with a knock, and never goes into the car', () => {
     const s = new Script();

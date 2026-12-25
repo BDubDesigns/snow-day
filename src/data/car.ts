@@ -50,6 +50,8 @@ export const car = {
   // How near a body gets, and how far a shovel's edge tucks under the sills.
   standoffM: 0.42,
   tuckM: 0.06,
+  // Snow heaped a little against the sides, and how far in under it any blew.
+  under: { driftM: 0.03, blownM: 0.15 },
   snow: {
     cellM: 0.04,
     depthM: 0.15,

@@ -90,6 +90,7 @@ export class SnowField {
     } = yard.boxes;
     const solids = [house, porch, garage];
     const car = new CarShape(this.#data);
+    const { under } = this.#data.car;
     const walls = [...solids, fenceWest, fenceEast, fenceSouthWest, fenceSouth, fenceSouthEast];
     const inside = (p: { x: number; z: number; w: number; d: number }, x: number, z: number) =>
       smooth((p.w / 2 - Math.abs(x - p.x)) / 0.5) * smooth((p.d / 2 - Math.abs(z - p.z)) / 0.5);
@@ -105,16 +106,19 @@ export class SnowField {
         }
         let depth = fallenDepth(this.#data, bumps, x, z);
         const byCar = car.outside(x - car.x, z - car.z);
-        let near = Math.abs(byCar);
+        let near = Infinity;
         for (const wall of walls) near = Math.min(near, distToBox(wall, x, z));
         depth += snow.drift.extraM * Math.exp(-near / snow.drift.reachM) * 0.8;
+        depth += under.driftM * Math.exp(-Math.max(0, byCar) / snow.drift.reachM);
         depth -= yard.driveway.lessM * inside(yard.driveway, x, z);
         const bank = inside(yard.plowBank, x, z);
         depth += yard.plowBank.extraM * bank * (0.85 + 0.3 * bumps.at(x * 1.9, z * 1.9));
-        // It blows in a little way under the car, then there's bare ground, and the tyres.
+        // The car was here before the snow, so the ground under it is bare but for what blew in at the
+        // edges, further in some places than others.
         if (byCar < 0) {
           this.roofed[k] = 1;
-          depth *= smooth(1 + byCar / 0.34) * 0.8;
+          const inM = under.blownM * (1 + 0.6 * bumps.at(x * 2.7, z * 2.7));
+          depth *= smooth(1 + byCar / inM);
           if (car.under(x - car.x, z - car.z) < 0.02) this.solid[k] = 1;
         }
         this.amount[k] = this.solid[k] ? 0 : Math.max(0, depth);

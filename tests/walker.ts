@@ -177,9 +177,9 @@ export function brushCar(s: Script, maxS = 400): { seconds: number; share: numbe
           for (let j = -2; j <= 2; j++) if (left(x + i * 0.08, z + j * 0.08)) n++;
         const far =
           Math.abs(z + shape.z - p.z) + (Math.sign(x) === Math.sign(p.x - shape.x) ? 0 : 5);
-        // Not the same patch twice running, as nobody would.
-        const again = state.elapsedS - (tried.get(`${x.toFixed(1)},${z.toFixed(1)}`) ?? -99) < 12;
-        const score = again ? 0 : n / (1.5 + far);
+        // A patch that won't come clean from here gets left for the other side.
+        const tries = tried.get(`${Math.sign(p.x - shape.x)},${x.toFixed(1)},${z.toFixed(1)}`) ?? 0;
+        const score = n / (1.5 + far) / 4 ** tries;
         if (score > best.score) best = { x, z, score };
       }
     }
@@ -192,7 +192,8 @@ export function brushCar(s: Script, maxS = 400): { seconds: number; share: numbe
     }
     goTo(side * (shape.halfW + gap), best.z);
     // Aims at it, and pulls it toward them.
-    tried.set(`${best.x.toFixed(1)},${best.z.toFixed(1)}`, state.elapsedS);
+    const patch = `${side},${best.x.toFixed(1)},${best.z.toFixed(1)}`;
+    tried.set(patch, (tried.get(patch) ?? 0) + 1);
     if (best.z > shape.cabin.from && best.z < shape.cabin.to) {
       pull(-side * (Math.PI / 2), 0.22, -0.75, 1.4);
       continue;
