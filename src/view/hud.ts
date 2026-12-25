@@ -50,8 +50,6 @@ const KEY_NAMES: Record<Exclude<PadAction, 'menu'>, string> = {
   swap: 'Q',
 };
 
-const SAVE_LOG = 'Save the log to a file';
-
 /** The key that waves a hint away. */
 const HIDE_KEY = 'X';
 
@@ -66,6 +64,8 @@ export interface MenuHooks {
   install: () => void;
   /** Saves the playtest log to a file, and says how it went. */
   saveLog: () => Promise<string>;
+  /** Sends it to the game's own site, and says how that went. */
+  sendLog: () => Promise<string>;
   /** They'd rather carry on without the controller that dropped out. */
   goOn: () => void;
 }
@@ -167,8 +167,9 @@ export class Hud {
           <div class="guide"></div>
           <div class="guide log">
             <h3>Playtest log</h3>
-            <p>Times, scoops and frame rate. It stays on this device unless you save it.</p>
-            <div class="acts"><button class="save-log">${SAVE_LOG}</button></div>
+            <p>Times, scoops, frame rate and what kind of device this is. It stays here unless you send or save it. Sent logs are deleted after ${data.logs.upload.keepDays} days.</p>
+            <div class="acts"><button class="send-log">Send it</button><button class="save-log">Save to a file</button></div>
+            <p class="log-said" role="status"></p>
           </div>
         </div>
       </section>
@@ -227,7 +228,7 @@ export class Hud {
       this.#el.test.hidden = this.#el.lost.hidden = true;
       this.#test?.close();
       this.#pick(null);
-      get('.save-log').textContent = SAVE_LOG;
+      get('.log-said').textContent = '';
       hooks.opened(on);
     };
     this.#open = open;
@@ -297,9 +298,20 @@ export class Hud {
       save();
     });
     get('.install').addEventListener('click', hooks.install);
+    const said = get('.log-said');
+    const send = get('.send-log') as HTMLButtonElement;
     get('.save-log').addEventListener('click', () => {
-      void hooks.saveLog().then((said) => {
-        get('.save-log').textContent = said;
+      void hooks.saveLog().then((how) => {
+        said.textContent = how;
+      });
+    });
+    send.addEventListener('click', () => {
+      send.disabled = true;
+      said.textContent = 'Sending\u2026';
+      void hooks.sendLog().then((how) => {
+        send.disabled = false;
+        said.textContent = how;
+        said.scrollIntoView({ block: 'nearest' });
       });
     });
   }

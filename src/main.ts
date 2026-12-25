@@ -102,6 +102,7 @@ function start(): void {
       void install.ask();
     },
     saveLog: () => notes.save(),
+    sendLog: () => notes.send(),
     goOn: () => {
       controls.using = coarse ? 'touch' : 'keys';
     },

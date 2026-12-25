@@ -230,6 +230,15 @@ export const logsSchema = z.object({
   filePrefix: z.string().min(1),
   /** How often a job says how far along it is (s of work). */
   progressS: positive,
+  /** Sending one: qc-kit's UploadRules, then how many the site takes a day and how close together. */
+  upload: z.object({
+    maxBytes: count,
+    keepDays: count,
+    codeLength: z.number().int().min(4),
+    branchChars: count,
+    perDay: count.max(1000),
+    waitS: count,
+  }),
   /** Frame rates (qc-kit's RecorderRules): a line at most every sampleS, skipping gaps over pauseMs. */
   frames: z.object({ sampleS: positive, minS: positive, slowMs: positive, pauseMs: positive }),
 });

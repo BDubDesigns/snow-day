@@ -28,11 +28,22 @@ Everything you see and hear is made in code, except the shape of the hands (see 
 ## Playtest log
 
 The game keeps a log on the player's own device: which controls, each scoop and throw, how far along
-the walk is every 10 seconds, how long it took, and the frame rate. It never leaves by itself.
-Settings, **Save the log to a file** shares or downloads it. `src/view/playLog.ts` writes the lines,
-and `src/data/logs.ts` has its numbers.
+the walk is every 10 seconds, how long it took, the frame rate, and the browser and screen size. It
+never leaves by itself. `src/view/playLog.ts` writes the lines, and `src/data/logs.ts` has its numbers.
 
-Not in yet: qc-kit's Send logs, which needs a Cloudflare storage setting and the `/api/logs` function.
+Settings has two buttons for it:
+
+- **Send it** posts the log to this site's `/api/logs` and shows a four-letter code to quote. The
+  newest 512 KB goes, about ten walks. It's kept in Cloudflare KV for 30 days, then deleted. The site
+  takes 20 a day, and one every 15 seconds from the same address
+- **Save to a file** shares or downloads it
+
+The site can't read a log back. With a Cloudflare token that has **Workers KV Storage: Read**, kept in
+the environment and never in this repo:
+
+```bash
+CLOUDFLARE_API_TOKEN=… CLOUDFLARE_ACCOUNT_ID=… LOGS_NAMESPACE_ID=… npx qc-read-log K7QX
+```
 
 ## Build and deploy
 
