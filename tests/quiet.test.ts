@@ -1,0 +1,139 @@
+import { describe, expect, it } from 'vitest';
+import type { GameEvent } from '../src/core/events';
+import { HINTS, Hints, KEPT, type Label, Labels, type Learned, RingTimer } from '../src/view/quiet';
+import { data } from './play';
+
+const t = data.look.screen;
+const DT = 1 / 60;
+const lift: GameEvent = { type: 'lift', volume: 0.02, tool: 'red' };
+const toss: GameEvent = { type: 'toss', volume: 0.02, gentle: 0 };
+const land: GameEvent = { type: 'land', volume: 0.02, x: 0, y: 0, z: 0 };
+const say = (id: string) => HINTS.find((h) => h.id === id)?.say;
+
+describe('the progress ring', () => {
+  /** Runs a while, and says whether it was up at the end. */
+  const wait = (
+    r: RingTimer,
+    s: number,
+    share: number,
+    done = false,
+    finishing = false,
+  ): boolean => {
+    let up = false;
+    for (let i = 0; i < s / DT; i++) up = r.update(share, done, finishing, DT);
+    return up;
+  };
+
+  it('shows while the walk is getting clearer, then goes', () => {
+    const r = new RingTimer(t);
+    expect(wait(r, 5, 0)).toBe(false);
+    expect(wait(r, 0.1, 0.05)).toBe(true);
+    expect(wait(r, t.ringS + 0.5, 0.05)).toBe(false);
+    // Snow thrown back on the walk is worth seeing too.
+    expect(wait(r, 0.1, 0.03)).toBe(true);
+  });
+
+  it('stays for the last stretch and the finish card, then goes', () => {
+    const r = new RingTimer(t);
+    expect(wait(r, 60, 0.91)).toBe(true);
+    expect(wait(r, 60, 1, true, true)).toBe(true);
+    expect(wait(r, t.ringS + 0.5, 1, true)).toBe(false);
+  });
+});
+
+describe('hints', () => {
+  const start = (seen: string[] = []) => {
+    let saves = 0;
+    const hints = new Hints(t, seen, () => saves++);
+    const wait = (s: number, awake = true, kept = false) => {
+      let last = null as ReturnType<Hints['update']>;
+      for (let i = 0; i < s / DT; i++) last = hints.update(kept, awake, DT);
+      return last;
+    };
+    return { hints, seen, wait, saves: () => saves };
+  };
+
+  it('waits for the player to be there, then leaves by itself and never comes back', () => {
+    const { hints, seen, wait, saves } = start();
+    expect(wait(60, false)).toBe(say('fill'));
+    expect(wait(t.hintS - 0.5)).toBe(say('fill'));
+    expect(wait(1)).toBeNull();
+    expect(seen).toEqual(['fill']);
+    expect(saves()).toBe(1);
+    hints.react(land);
+    expect(wait(0.1)).toBe(say('stakes'));
+    expect(start(seen).wait(1)).toBeNull();
+  });
+
+  it('leaves when they do it, or wave it away', () => {
+    const { hints, wait } = start();
+    wait(0.5);
+    hints.react(lift);
+    expect(wait(0.1)).toBe(say('throw'));
+    hints.dismiss();
+    expect(wait(0.1)).toBeNull();
+    hints.react(lift);
+    expect(wait(0.1)).toBeNull();
+  });
+
+  it('skips what they already know', () => {
+    const { hints, wait } = start();
+    wait(0.5);
+    hints.react(lift);
+    hints.react(toss);
+    expect(wait(0.1)).toBeNull();
+  });
+
+  it('says what to do about a kept load every time, and that can be waved away too', () => {
+    const { hints, wait } = start(HINTS.map((h) => h.id));
+    expect(wait(0.1, true, true)).toBe(KEPT);
+    hints.dismiss();
+    expect(wait(1, true, true)).toBeNull();
+    wait(0.1);
+    expect(wait(0.1, true, true)).toBe(KEPT);
+    expect(wait(t.hintS + 1, true, true)).toBeNull();
+  });
+});
+
+describe('button labels', () => {
+  const shovel: Label = { press: 'ZR', does: 'Shovel' };
+  const letGo: Label = { press: 'ZR', does: 'Let go' };
+  const press = (l: Labels, label: Label, times: number): void => {
+    for (let i = 0; i < times; i++) {
+      l.update([label], [true], DT);
+      l.update([label], [false], DT);
+    }
+  };
+
+  it('go once used a few times, and a new job for the button shows again', () => {
+    const learned: Learned = {};
+    const labels = new Labels(t, learned, () => undefined);
+    press(labels, shovel, t.labelUses - 1);
+    expect(labels.known(shovel)).toBe(false);
+    press(labels, shovel, 1);
+    expect(labels.known(shovel)).toBe(true);
+    expect(labels.known(letGo)).toBe(false);
+    expect(labels.known({ press: 'R', does: 'Shovel' })).toBe(false);
+    // And they stay learned on the next visit.
+    expect(new Labels(t, learned, () => undefined).known(shovel)).toBe(true);
+  });
+
+  it('count one long hold once, and letting go when that is the job', () => {
+    const labels = new Labels(t, {}, () => undefined);
+    for (let i = 0; i < 60; i++) labels.update([shovel], [true], DT);
+    for (let i = 0; i < t.labelUses - 1; i++) press(labels, shovel, 1);
+    expect(labels.known(shovel)).toBe(false);
+    for (let i = 0; i < t.labelUses; i++) {
+      labels.update([letGo], [true], DT);
+      labels.update([letGo], [false], DT);
+    }
+    expect(labels.known(letGo)).toBe(true);
+  });
+
+  it("don't sit there forever for a button nobody presses", () => {
+    const labels = new Labels(t, {}, () => undefined);
+    const down: Label = { press: 'Y', does: 'Put shovel down' };
+    for (let i = 0; i < (t.labelS + 1) / DT; i++) labels.update([null, null, down], [], DT);
+    expect(labels.known(down)).toBe(true);
+  });
+});

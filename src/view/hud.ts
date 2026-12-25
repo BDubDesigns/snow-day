@@ -1,13 +1,15 @@
 import { buttonsFor, type ButtonIcon } from '../core/buttons';
 import type { GameEvent } from '../core/events';
 import { powerLeft } from '../core/player';
-import type { GameState } from '../core/state';
+import type { GameState, Input } from '../core/state';
 import type { GameData } from '../data';
 import type { ControlParts } from './controls';
 import type { DeviceKind } from './input/moves';
 import type { Nav, Pad, PadChanges } from './input/pad';
-import { buttonName, type PadAction, yesButton } from './input/padLayout';
+import { ACTIONS, buttonName, noButton, type PadAction, yesButton } from './input/padLayout';
 import { PadTest } from './padTest';
+import { type Hint, HINTS, Hints, type Label, type Learned, Labels, RingTimer } from './quiet';
+import { Ring } from './ring';
 
 const line = (d: string): string =>
   `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -38,34 +40,8 @@ const GEAR = line(
   '<path d="M9 15h16M35 15h4M9 33h4M23 33h16"/><circle cx="30" cy="15" r="4.5"/><circle cx="18" cy="33" r="4.5"/>',
 );
 
-/** One thing to try next, shown until they've done it. `{main}` is what shovels on what they're using. */
-interface Hint {
-  say: string | Record<DeviceKind, string>;
-  done: (e: GameEvent) => boolean;
-}
-
 /** The finish card tucks itself away after this long, or as soon as they dig again (s). */
 const FINISH_S = 14;
-
-const HINTS: Hint[] = [
-  { say: 'Hold {main} to push in and fill up', done: (e) => e.type === 'lift' },
-  {
-    say: {
-      touch: 'Keep holding, slide to look at the lawn, and let go to throw',
-      keys: 'Keep holding, look at the lawn, and let go to throw',
-      pad: 'Keep holding, look at the lawn with the right stick, and let go to throw',
-    },
-    done: (e) => e.type === 'land',
-  },
-  {
-    say: 'Clear between the orange stakes, down to the concrete',
-    done: (e) => e.type === 'progress',
-  },
-  {
-    say: 'Walk forward while you hold, to scrape a long strip',
-    done: (e) => e.type === 'progress',
-  },
-];
 
 const KEY_NAMES: Record<Exclude<PadAction, 'menu'>, string> = {
   shovel: 'the left button',
@@ -73,6 +49,9 @@ const KEY_NAMES: Record<Exclude<PadAction, 'menu'>, string> = {
   grab: 'E',
   swap: 'Q',
 };
+
+/** The key that waves a hint away. */
+const HIDE_KEY = 'X';
 
 export interface MenuHooks {
   sensitivity: (v: number) => void;
@@ -95,6 +74,9 @@ export interface Saved {
   full: boolean;
   /** What they've changed on each controller. */
   pads: PadChanges;
+  /** Hints they've had, and button labels they know by now. */
+  hints: string[];
+  labels: Learned;
 }
 
 /** Everything drawn over the picture: buttons, the aim dot, hints and the small menu. */
@@ -104,8 +86,6 @@ export class Hud {
   readonly #root: HTMLElement;
   readonly #el: Record<
     | 'hint'
-    | 'job'
-    | 'share'
     | 'finish'
     | 'toast'
     | 'aim'
@@ -115,18 +95,26 @@ export class Hud {
     | 'pips'
     | 'sourceName'
     | 'tips'
+    | 'guide'
     | 'test'
     | 'lost',
     HTMLElement
   >;
-  #hint = 0;
+  readonly #ring = new Ring();
+  readonly #ringTimer: RingTimer;
+  readonly #hints: Hints;
+  readonly #labels: Labels;
+  /** They've touched something, so a hint's clock can run. */
+  #awake = false;
+  #yaw: number | null = null;
   #toastS = 0;
   /** Counts down to the finish card (s). 0 means none is due. */
   #finishIn = 0;
-  #percent = -1;
   /** How long the finish card has been up (s). */
   #openS = 0;
   #shown = '';
+  /** What each button does right now, in the order shovel, second, grab, swap. */
+  #now: (Label | null)[] = [];
   #using: DeviceKind | null = null;
   #pad: Pad | null = null;
   #test: PadTest | null = null;
@@ -144,10 +132,7 @@ export class Hud {
     root.innerHTML = `
       <div class="aim"><i></i></div>
       <p class="toast" role="status"></p>
-      <div class="top">
-        <div class="job"><span class="where"></span><span class="bar"><i></i></span><b></b></div>
-        <p class="hint" role="status"></p>
-      </div>
+      <p class="hint" role="status"><span></span><small>Hide<kbd></kbd></small></p>
       <section class="finish" hidden aria-live="polite">
         <h2></h2>
         <p></p>
@@ -163,17 +148,18 @@ export class Hud {
       <button class="round second"></button>
       <button class="round main"></button>
       <ul class="tips"></ul>
-      <section class="menu" hidden aria-label="Settings">
-        <h2>Settings</h2>
-        <label>Look speed<input type="range" id="speed" min="${min}" max="${max}" step="0.05" value="${saved.sensitivity}" /></label>
-        <label class="row"><input type="checkbox" id="sound" ${saved.muted ? '' : 'checked'} /> Sound</label>
-        <label class="row"><input type="checkbox" id="rate" ${saved.fps ? 'checked' : ''} /> Show frame rate</label>
-        <label class="row full-row"><input type="checkbox" id="full" ${saved.full ? 'checked' : ''} /> Full screen</label>
-        <p class="how"></p>
-        <p class="how share" hidden>To install it, tap your browser's Share button, then Add to Home Screen.</p>
-        <div class="acts" hidden><button class="install">Install on this device</button></div>
-        <div class="acts"><button class="testing">Controller test</button></div>
-        <div class="acts"><button class="fresh">Fresh snow</button><button class="back">Back to the yard</button></div>
+      <section class="menu settings" hidden aria-label="Settings">
+        <div class="set">
+          <h2>Settings</h2>
+          <label>Look speed<input type="range" id="speed" min="${min}" max="${max}" step="0.05" value="${saved.sensitivity}" /></label>
+          <label class="row"><input type="checkbox" id="sound" ${saved.muted ? '' : 'checked'} /> Sound</label>
+          <label class="row full-row"><input type="checkbox" id="full" ${saved.full ? 'checked' : ''} /> Full screen</label>
+          <label class="row"><input type="checkbox" id="rate" ${saved.fps ? 'checked' : ''} /> Show frame rate</label>
+          <p class="share" hidden>To install it, tap your browser's Share button, then Add to Home Screen.</p>
+          <div class="acts"><button class="testing">Controller test</button><button class="install" hidden>Install</button></div>
+          <div class="acts"><button class="fresh">Fresh snow</button><button class="back">Back to the yard</button></div>
+        </div>
+        <div class="guide"></div>
       </section>
       <section class="menu test" hidden aria-label="Controller test">
         <h2>Controller test</h2>
@@ -201,8 +187,6 @@ export class Hud {
     };
     this.#el = {
       hint: get('.hint'),
-      job: get('.job'),
-      share: get('.job b'),
       finish: get('.finish'),
       toast: get('.toast'),
       aim: get('.aim'),
@@ -212,6 +196,7 @@ export class Hud {
       pips: get('.pips'),
       sourceName: get('.source .name'),
       tips: get('.tips'),
+      guide: get('.guide'),
       test: get('.test'),
       lost: get('.lost'),
     };
@@ -252,7 +237,16 @@ export class Hud {
     get('.back').addEventListener('click', () => {
       open(false);
     });
-    get('.job .where').textContent = data.jobs[0].name;
+    // First, so a menu covers it.
+    root.prepend(this.#ring.el);
+    const { screen } = data.look;
+    this.#ringTimer = new RingTimer(screen);
+    this.#hints = new Hints(screen, saved.hints, save);
+    this.#labels = new Labels(screen, saved.labels, save);
+    get('.hint').addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.#hints.dismiss();
+    });
     const fresh = (): void => {
       if (this.#panel()) open(false);
       this.closeFinish();
@@ -265,7 +259,9 @@ export class Hud {
       this.closeFinish();
     });
     window.addEventListener('keydown', (e) => {
-      if (e.code === 'KeyR' && !e.repeat && !e.ctrlKey && !e.metaKey) fresh();
+      if (e.repeat || e.ctrlKey || e.metaKey) return;
+      if (e.code === 'KeyR') fresh();
+      if (e.code === `Key${HIDE_KEY}` && !this.#panel()) this.#hints.dismiss();
     });
     get('#speed').addEventListener('input', (e) => {
       const v = Number((e.target as HTMLInputElement).value);
@@ -296,7 +292,7 @@ export class Hud {
     const { menu } = this.#el;
     (menu.querySelector('.full-row') as HTMLElement).hidden = !canFill;
     (menu.querySelector('.share') as HTMLElement).hidden = install !== 'share';
-    (menu.querySelector('.install')?.parentElement as HTMLElement).hidden = install !== 'ask';
+    (menu.querySelector('.install') as HTMLElement).hidden = install !== 'ask';
   }
 
   /** The controller, once the controls exist, for its button names and the test. */
@@ -332,6 +328,7 @@ export class Hud {
       if (!panel) {
         if (step === 'menu') this.#open(true);
         else if (step === 'yes' && !this.#el.finish.hidden) this.#fresh();
+        else if (step === 'no' && this.#hideWith()) this.#hints.dismiss();
         continue;
       }
       if (panel === this.#el.lost) return;
@@ -366,20 +363,80 @@ export class Hud {
     return KEY_NAMES[action];
   }
 
+  /** What waves a hint away on whatever they're using. Nothing, if they've given that button a job. */
+  #hideWith(): string {
+    if (this.#using !== 'pad' || !this.#pad) return this.#using === 'keys' ? HIDE_KEY : '\u00d7';
+    const button = noButton(this.#pad.brand);
+    const busy = Object.values(this.#pad.binds()).some((b) => b.includes(button));
+    return busy ? '' : buttonName(this.#pad.brand, button);
+  }
+
+  /** A hint, in the words for whatever they're using. */
+  #words(say: Hint['say']): string {
+    const text = typeof say === 'string' ? say : say[this.#using ?? 'touch'];
+    return text.replace('{main}', this.#using === 'touch' ? 'Shovel' : this.#name('shovel'));
+  }
+
+  /** Everything a button does, for the list in Settings. */
+  #guide(): [string, string][] {
+    const hide: [string, string] = ['Hide a hint', this.#hideWith()];
+    if (this.#using === 'pad' && this.#pad) {
+      const { brand } = this.#pad;
+      const binds = this.#pad.binds();
+      return [
+        ['Walk', 'Left stick'],
+        ['Run', 'Left stick, all the way'],
+        ['Look', 'Right stick'],
+        ...ACTIONS.map(({ id, name }): [string, string] => {
+          const keys = binds[id].map((b) => buttonName(brand, b)).join(' or ') || 'None';
+          return [name, id === 'shovel' ? `Hold ${keys}` : keys];
+        }),
+        hide,
+      ];
+    }
+    if (this.#using === 'keys')
+      return [
+        ['Walk', 'W A S D'],
+        ['Run', 'Shift'],
+        ['Look', 'Mouse'],
+        ['Shovel', 'Hold the left button'],
+        ['Put down or pick up', 'E'],
+        ['Scoop snow by hand', 'F'],
+        ['Swap snow', 'Q'],
+        ['Fresh snow', 'R'],
+        ['Free the mouse', 'Esc'],
+        hide,
+      ];
+    return [
+      ['Walk', 'Left thumb, anywhere'],
+      ['Run', 'Push it all the way'],
+      ['Look', 'Right thumb'],
+      ['Shovel', 'Hold the big button'],
+      ['Scoop snow by hand', 'Small button, no shovel'],
+      ['Hide a hint', 'Tap it'],
+    ];
+  }
+
   /** Everything that names a button, brought up to date when they pick up something else. */
   #relabel(): void {
-    const { finish, menu } = this.#el;
+    const { finish, guide } = this.#el;
     const pad = this.#using === 'pad' && this.#pad;
     (finish.querySelector('.again-key') as HTMLElement).textContent = pad
       ? `Press ${buttonName(pad.brand, yesButton(pad.brand))} for fresh snow`
       : this.#using === 'keys'
         ? 'Or press R for fresh snow'
         : '';
-    (menu.querySelector('.how') as HTMLElement).textContent = pad
-      ? `Left stick walks, and all the way over runs. Right stick looks. Hold ${this.#name('shovel')} to fill the shovel, and let go to throw. ${this.#name('grab')} puts the shovel down.`
-      : this.#using === 'keys'
-        ? 'Move WASD, run Shift, look with the mouse. Hold the left button to fill the shovel, and let go to throw. R lays fresh snow. E puts the shovel down, and then the left button makes snowballs.'
-        : 'Your left thumb walks from wherever you put it down. Your right thumb looks. A game controller works here too: pair it, then press any button on it.';
+    const rows = this.#guide()
+      .filter(([, press]) => press)
+      .map(([does, press]) => `<li><span>${does}</span><b>${press}</b></li>`);
+    const hints = HINTS.map((h) => `<li>${this.#words(h.say)}</li>`);
+    const more =
+      this.#using === 'touch'
+        ? '<li>A game controller works too: pair it, then press any button on it</li>'
+        : '';
+    guide.innerHTML = `<h3>Buttons</h3><ul class="presses">${rows.join('')}</ul><h3>Hints</h3><ul>${hints.join('')}${more}</ul>`;
+    // Without a button for it, a controller would have no way into Settings.
+    this.#root.classList.toggle('no-menu', !!pad && pad.binds().menu.length === 0);
   }
 
   frameRate(fps: number, ratio: number): void {
@@ -388,17 +445,10 @@ export class Hud {
 
   react(events: readonly GameEvent[]): void {
     for (const e of events) {
-      const hint = HINTS[this.#hint];
-      if (hint?.done(e)) this.#hint++;
-      else {
-        // Someone who skips ahead has no need of the earlier hints.
-        const later = HINTS.findIndex((h, i) => i > this.#hint && h.done(e));
-        if (later > 0) this.#hint = later + 1;
-      }
+      this.#hints.react(e);
       if (e.type === 'progress' && Math.abs(e.share - 0.5) < 0.1) this.#toast('Halfway there!');
       if (e.type === 'lift') this.closeFinish();
       if (e.type === 'cleared') {
-        this.#hint = HINTS.length;
         this.#finishIn = this.#data.jobs[0].sweepS;
       }
       if (e.type === 'headOff') this.#toast('Knocked his block off!');
@@ -441,7 +491,8 @@ export class Hud {
     this.#toastS = 1.5;
   }
 
-  update(state: GameState, using: DeviceKind, kept: boolean, dt: number): void {
+  /** `dt` is 0 while the yard waits, so nothing leaves the screen behind a menu. */
+  update(state: GameState, using: DeviceKind, kept: boolean, input: Input, dt: number): void {
     const p = state.player;
     const { main, second, grab, source } = this.parts;
     const b = buttonsFor(state, this.#data);
@@ -457,7 +508,7 @@ export class Hud {
       using === 'touch'
         ? ''
         : (['shovel', 'second', 'grab', 'swap'] as const).map((a) => this.#name(a));
-    const key = JSON.stringify([b, p.pocket, p.shovel, using, names]);
+    const key = JSON.stringify([b, p.pocket, p.shovel, using, names, this.#pad?.binds()]);
     if (key !== this.#shown) {
       this.#shown = key;
       const face = (el: HTMLElement, f: { icon: ButtonIcon; label: string } | null): void => {
@@ -475,28 +526,43 @@ export class Hud {
         pip.classList.toggle('full', i < p.pocket);
       });
       document.body.dataset['main'] = b.main.label;
-      const tips: [string, string][] = [];
-      if (names) {
-        tips.push([names[0] === KEY_NAMES.shovel ? 'Left button' : (names[0] ?? ''), b.main.label]);
-        if (b.second) tips.push([names[1] ?? '', b.second.label]);
-        if (b.grab) tips.push([names[2] ?? '', b.grab]);
-        if (b.source)
-          tips.push([
-            names[3] ?? '',
-            b.source === 'carried' ? `Snow from pockets (${p.pocket})` : 'Snow from near me',
-          ]);
-      }
+      const press = names || ['Big', 'Small', 'Pill', 'Snow'];
+      const label = (i: number, does: string | undefined): Label | null =>
+        does ? { press: press[i] ?? '', does } : null;
+      this.#now = [
+        label(0, b.main.label),
+        label(1, b.second?.label),
+        label(2, b.grab ?? undefined),
+        label(
+          3,
+          b.source
+            ? b.source === 'carried'
+              ? 'Snow from pockets'
+              : 'Snow from near me'
+            : undefined,
+        ),
+      ];
       this.#el.tips.replaceChildren(
-        ...tips.map(([press, does]) => {
+        ...this.#now.map((l) => {
           const li = document.createElement('li');
-          const cap = document.createElement('kbd');
-          cap.textContent = press;
-          li.append(does, cap);
+          if (!l) li.hidden = true;
+          else {
+            const cap = document.createElement('kbd');
+            cap.textContent = l.press === KEY_NAMES.shovel ? 'Left button' : l.press;
+            li.append(l.does === 'Snow from pockets' ? `${l.does} (${p.pocket})` : l.does, cap);
+          }
           return li;
         }),
       );
       this.#relabel();
     }
+    this.#labels.update(this.#now, [input.main, input.second, input.grab, input.swap], dt);
+    this.#now.forEach((l, i) => {
+      // Standing by a shovel is news every time.
+      const known = !!l && !l.does.startsWith('Grab') && this.#labels.known(l);
+      this.#el.tips.children[i]?.classList.toggle('known', known);
+      [main, second, grab][i]?.classList.toggle('known', known);
+    });
     const tool = p.shovel ? this.#data.tools.shovels[p.shovel] : this.#data.tools.hands;
     const winding = p.act.kind === 'wind';
     const fill = winding ? p.power : p.act.kind === 'dig' ? p.load / tool.liftM3 : 0;
@@ -513,29 +579,30 @@ export class Hud {
 
     // Once the wind has been through, a stray flake in a corner shouldn't hold it at 99.
     const { share, done } = state.job;
-    const percent = done && share > 0.98 ? 100 : Math.floor(share * 100 + 1e-6);
-    if (percent !== this.#percent) {
-      this.#percent = percent;
-      this.#el.share.textContent = `${percent}%`;
-      this.#el.job.style.setProperty('--fill', state.job.share.toFixed(3));
-      this.#el.job.classList.toggle('done', state.job.done);
-    }
+    this.#ring.set(done && share > 0.98 ? 1 : share);
+    const finishing = this.#finishIn > 0 || !this.#el.finish.hidden;
+    this.#ring.el.classList.toggle('on', this.#ringTimer.update(share, done, finishing, dt));
     if (this.#finishIn > 0) {
       this.#finishIn -= dt;
       if (this.#finishIn <= 0) this.#finish(state);
     } else if (!this.#el.finish.hidden && (this.#openS += dt) > FINISH_S) this.closeFinish();
 
-    const hint = HINTS[this.#hint];
-    const say =
-      kept && p.load > 0
-        ? 'Still holding your snow. Press {main} again, then let go to throw'
-        : hint
-          ? typeof hint.say === 'string'
-            ? hint.say
-            : hint.say[using]
-          : '';
-    const text = say.replace('{main}', using === 'touch' ? 'Shovel' : this.#name('shovel'));
-    if (this.#el.hint.textContent !== text) this.#el.hint.textContent = text;
+    if (this.#yaw === null) this.#yaw = input.yaw;
+    this.#awake ||= input.main || input.second || input.yaw !== this.#yaw;
+    this.#awake ||= input.moveX !== 0 || input.moveZ !== 0;
+    // The finish card has the floor while it's up.
+    const say = this.#hints.update(kept && p.load > 0, this.#awake, finishing ? 0 : dt);
+    this.#el.hint.classList.toggle('on', say !== null && !finishing);
+    if (say !== null) {
+      // The words stay put while it fades, so they're only changed for the next one.
+      const [text, hide] = this.#el.hint.children as unknown as [HTMLElement, HTMLElement];
+      const words = this.#words(say);
+      if (text.textContent !== words) text.textContent = words;
+      const press = this.#hideWith();
+      const cap = hide.querySelector('kbd') as HTMLElement;
+      if (cap.textContent !== press) cap.textContent = press;
+      hide.hidden = !press;
+    }
     if (this.#toastS > 0) {
       this.#toastS -= dt;
       if (this.#toastS <= 0) this.#el.toast.classList.remove('on');

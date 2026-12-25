@@ -1,0 +1,191 @@
+import type { GameEvent } from '../core/events';
+import type { GameData } from '../data';
+import type { DeviceKind } from './input/moves';
+
+/**
+ * When each thing written over the yard shows, and when it gets out of the way. No drawing in here:
+ * the HUD asks, and draws what it's told.
+ */
+type Timing = GameData['look']['screen'];
+
+/** Shows progress while the job's share is moving, and for the last stretch. */
+export class RingTimer {
+  readonly #t: Timing;
+  /** The share it last showed itself for. */
+  #at = 0;
+  #left = 0;
+
+  constructor(t: Timing) {
+    this.#t = t;
+  }
+
+  /** Whether it should be up. `finishing`: the job's done and its card hasn't gone yet. */
+  update(share: number, done: boolean, finishing: boolean, dt: number): boolean {
+    this.#left -= dt;
+    if (Math.abs(share - this.#at) >= this.#t.ringMove) {
+      this.#at = share;
+      this.#left = this.#t.ringS;
+    }
+    return this.#left > 0 || finishing || (!done && share >= this.#t.ringStaysAt);
+  }
+}
+
+export interface Hint {
+  id: string;
+  /** `{main}` is what shovels on whatever they're using. */
+  say: string | Record<DeviceKind, string>;
+  /** What brings it up, and what shows they've got it. The first is up from the start. */
+  when: ((e: GameEvent) => boolean) | null;
+  done: (e: GameEvent) => boolean;
+}
+
+export const HINTS: readonly Hint[] = [
+  {
+    id: 'fill',
+    say: 'Hold {main} to push in and fill up',
+    when: null,
+    done: (e) => e.type === 'lift',
+  },
+  {
+    id: 'throw',
+    say: {
+      touch: 'Keep holding, slide to aim, let go to throw',
+      keys: 'Keep holding, aim at the lawn, let go to throw',
+      pad: 'Keep holding, aim at the lawn, let go to throw',
+    },
+    when: (e) => e.type === 'lift',
+    done: (e) => e.type === 'toss',
+  },
+  {
+    id: 'stakes',
+    say: 'Clear between the orange stakes, down to the concrete',
+    when: (e) => e.type === 'land',
+    done: (e) => e.type === 'progress',
+  },
+  {
+    id: 'strip',
+    say: 'Walk while you hold, to scrape a long strip',
+    when: (e) => e.type === 'progress',
+    done: () => false,
+  },
+];
+
+/** Said again whenever it applies, since it's about right now. */
+export const KEPT = 'Press {main} again, then let go to throw';
+
+/** Hands out one hint at a time. Each shows once, ever, and leaves when it's done, dismissed or old. */
+export class Hints {
+  readonly #t: Timing;
+  /** The ones they've had, by id. Kept between visits. */
+  readonly #seen: string[];
+  readonly #save: () => void;
+  #due: Hint[];
+  #up: Hint | null = null;
+  #upS = 0;
+  /** The shovel is only up because the button was let go for them. */
+  #kept = false;
+  #keptS = 0;
+
+  constructor(t: Timing, seen: string[], save: () => void) {
+    this.#t = t;
+    this.#seen = seen;
+    this.#save = save;
+    this.#due = HINTS.filter((h) => !h.when && !seen.includes(h.id));
+  }
+
+  react(e: GameEvent): void {
+    for (const h of HINTS) {
+      // Someone who does it unasked has no need of the hint.
+      if (h.done(e)) this.#had(h);
+      else if (
+        h.when?.(e) &&
+        !this.#seen.includes(h.id) &&
+        this.#up !== h &&
+        !this.#due.includes(h)
+      )
+        this.#due.push(h);
+    }
+  }
+
+  /** What to say right now, if anything. `awake`: they've touched something, so the clock can run. */
+  update(kept: boolean, awake: boolean, dt: number): Hint['say'] | null {
+    if (kept !== this.#kept) this.#keptS = 0;
+    this.#kept = kept;
+    if (kept && this.#keptS < this.#t.hintS) {
+      this.#keptS += dt;
+      return KEPT;
+    }
+    if (!this.#up) {
+      this.#up = this.#due.shift() ?? null;
+      this.#upS = 0;
+    }
+    if (this.#up && awake && (this.#upS += dt) > this.#t.hintS) this.#had(this.#up);
+    return this.#up?.say ?? null;
+  }
+
+  dismiss(): void {
+    if (this.#kept && this.#keptS < this.#t.hintS) this.#keptS = Infinity;
+    else if (this.#up) this.#had(this.#up);
+  }
+
+  #had(h: Hint): void {
+    if (this.#up === h) this.#up = null;
+    this.#due = this.#due.filter((d) => d !== h);
+    if (this.#seen.includes(h.id)) return;
+    this.#seen.push(h.id);
+    this.#save();
+  }
+}
+
+/** One button and what it does at the moment. */
+export interface Label {
+  /** What's printed on it: a key, a controller's button, or nothing on glass. */
+  press: string;
+  does: string;
+}
+
+/** How often each label has been used, and how long it's been up (s), by button and job together. */
+export type Learned = Record<string, { uses: number; s: number }>;
+
+/**
+ * Knows which button labels they still need. A label goes once it's been used a few times, or been up
+ * a good while. A button that does something new has a new label, so that one shows.
+ */
+export class Labels {
+  readonly #t: Timing;
+  readonly #learned: Learned;
+  readonly #save: () => void;
+  #held = new Set<number>();
+
+  constructor(t: Timing, learned: Learned, save: () => void) {
+    this.#t = t;
+    this.#learned = learned;
+    this.#save = save;
+  }
+
+  #of(l: Label): { uses: number; s: number } {
+    return (this.#learned[`${l.press}:${l.does}`] ??= { uses: 0, s: 0 });
+  }
+
+  known(l: Label): boolean {
+    const { uses, s } = this.#of(l);
+    return uses >= this.#t.labelUses || s >= this.#t.labelS;
+  }
+
+  /** Counts this frame's presses and time. `down` says which of `labels` are held, in the same order. */
+  update(labels: readonly (Label | null)[], down: readonly boolean[], dt: number): void {
+    labels.forEach((l, i) => {
+      const was = this.#held.has(i);
+      const is = down[i] === true;
+      if (is) this.#held.add(i);
+      else this.#held.delete(i);
+      if (!l) return;
+      const mine = this.#of(l);
+      const before = this.known(l);
+      mine.s += dt;
+      // "Let go" is used by letting go.
+      if (l.does === 'Let go' ? was && !is : is && !was) mine.uses++;
+      if (!before && this.known(l)) this.#save();
+    });
+  }
+}

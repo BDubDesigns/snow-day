@@ -33,6 +33,9 @@ export const look = {
   },
   slowFps: 42,
   minPixelRatio: 0.9,
+  // What's written over the yard, and how soon it gets out of the way. The ring shows while they're
+  // clearing and for ringS after, and from ringStaysAt it stays up to help find the last scraps.
+  screen: { ringS: 3, ringMove: 0.002, ringStaysAt: 0.9, hintS: 6, labelUses: 3, labelS: 25 },
 } satisfies GameDataInput['look'];
 
 export const controls = {

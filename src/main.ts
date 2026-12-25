@@ -19,13 +19,25 @@ const element = (id: string): HTMLElement => {
 };
 
 function settings(start: number, coarse: boolean): Saved {
-  const saved: Saved = { sensitivity: start, muted: false, fps: false, full: coarse, pads: {} };
+  const saved: Saved = {
+    sensitivity: start,
+    muted: false,
+    fps: false,
+    full: coarse,
+    pads: {},
+    hints: [],
+    labels: {},
+  };
   try {
     const old = JSON.parse(localStorage.getItem('snow-day-settings') ?? '{}') as Partial<Saved>;
     if (typeof old.sensitivity === 'number') saved.sensitivity = old.sensitivity;
     saved.muted = old.muted === true;
     saved.fps = old.fps === true;
     if (typeof old.full === 'boolean') saved.full = old.full;
+    if (Array.isArray(old.hints)) saved.hints = old.hints.filter((h) => typeof h === 'string');
+    for (const [id, l] of Object.entries(old.labels ?? {}))
+      if (typeof l.uses === 'number' && typeof l.s === 'number')
+        saved.labels[id] = { uses: l.uses, s: l.s };
     for (const [id, binds] of Object.entries(old.pads ?? {}))
       if (ACTIONS.every((a) => binds[a.id]?.every((b) => Number.isInteger(b))))
         saved.pads[id] = binds;
@@ -133,7 +145,7 @@ function start(): void {
     view.render(state, Math.min(dt, data.timing.maxStepS));
     sound.react(events, dt);
     hud.react(events);
-    hud.update(state, controls.using, controls.kept, dt);
+    hud.update(state, controls.using, controls.kept, input, controls.paused ? 0 : dt);
 
     rate.frames++;
     rate.s += dt;

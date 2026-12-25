@@ -256,6 +256,17 @@ export const lookSchema = z.object({
   /** Below this frame rate the picture gets a little softer, down to minPixelRatio. */
   slowFps: positive,
   minPixelRatio: positive,
+  screen: z.object({
+    /** The progress ring: how long it lingers (s), the least change that counts, and when it stays. */
+    ringS: positive,
+    ringMove: share,
+    ringStaysAt: share,
+    /** How long a hint stays up (s). */
+    hintS: positive,
+    /** A button's label goes once it's been used this often, or has been up this long (s). */
+    labelUses: z.number().int().min(1),
+    labelS: positive,
+  }),
 });
 
 export const controlsSchema = z.object({

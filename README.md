@@ -14,6 +14,9 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   it (iPhones), it asks them to
 - `src/view/install.ts`, `public/manifest.webmanifest` and `public/sw.js` make it installable, and let
   an installed copy open with no signal. The newest build always wins when there is one
+- `src/view/quiet.ts` when hints, button labels and the progress ring show, and when they get out of
+  the way. The ring itself is drawn by
+  `src/view/snowRing.js`, kept whole so a new version can replace it
 - `public/icon.svg` is the icon. `tools/icon.mjs` draws the PNG sizes from it
 - `tests/` Vitest rules tests. `tests/walker.ts` clears the walk like a person would, for timing it
 - `tools/shots/` draws the game with no browser (needs the `gl` package, not installed by default)

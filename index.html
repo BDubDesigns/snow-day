@@ -170,6 +170,12 @@
         width: 44%;
         min-width: 26px;
       }
+      .grab.known {
+        opacity: 0.6;
+      }
+      .round.known span {
+        display: none;
+      }
       .round span {
         font-weight: 600;
         line-height: 1;
@@ -272,8 +278,19 @@
       }
       /* With a mouse or a controller in use, the buttons make way for a list of what to press. */
       #hud:not(.touch) :is(.main, .second, .grab, .source, .stick),
-      .touch .tips {
+      .touch .tips,
+      .pad:not(.no-menu) .gear {
         display: none;
+      }
+      /* Words over the yard are plain white lettering, straight on the picture. */
+      .tips,
+      .hint,
+      .fps {
+        color: #fff;
+        font-weight: 600;
+        text-shadow:
+          0 1px 2px rgb(23 51 92 / 80%),
+          0 0 8px rgb(23 51 92 / 65%);
       }
       .tips {
         position: absolute;
@@ -282,29 +299,88 @@
         margin: 0;
         padding: 0;
         list-style: none;
-        color: #fff;
         font-size: 15px;
-        font-weight: 600;
         text-align: right;
         white-space: nowrap;
-        text-shadow: 0 1px 4px rgb(23 51 92 / 95%);
       }
       .tips li {
-        margin-top: 9px;
+        height: 34px;
+        line-height: 34px;
+        transition:
+          opacity 0.6s,
+          height 0.4s 0.5s;
+      }
+      .tips .known {
+        height: 0;
+        opacity: 0;
       }
       kbd {
         display: inline-block;
         box-sizing: border-box;
-        min-width: 34px;
+        min-width: 26px;
         margin-left: 9px;
-        padding: 3px 9px;
-        border-radius: 9px;
-        background: rgb(243 248 255 / 90%);
-        color: var(--ink);
+        padding: 0 7px;
+        border: 1.5px solid #fff;
+        border-radius: 8px;
         font: inherit;
+        line-height: 21px;
         text-align: center;
-        text-shadow: none;
-        box-shadow: 0 2px 0 rgb(23 51 92 / 35%);
+        box-shadow:
+          0 0 6px rgb(23 51 92 / 45%),
+          inset 0 0 6px rgb(23 51 92 / 45%);
+      }
+      .hint {
+        position: absolute;
+        left: max(18px, env(safe-area-inset-left));
+        bottom: max(16px, env(safe-area-inset-bottom));
+        margin: 0;
+        font-size: 15px;
+        line-height: 34px;
+        white-space: nowrap;
+        opacity: 0;
+        transition: opacity 0.5s;
+      }
+      .hint.on {
+        opacity: 1;
+      }
+      /* On glass it sits clear of the walking thumb, and a tap sends it away. */
+      .touch .hint {
+        bottom: calc(var(--low) + 138px);
+      }
+      .touch .hint.on {
+        pointer-events: auto;
+      }
+      /* Set apart from the words, or its key reads as the one the hint is about. */
+      .hint small {
+        margin-left: 22px;
+        font-size: 12px;
+        opacity: 0.85;
+      }
+      .hint kbd {
+        min-width: 19px;
+        margin-left: 6px;
+        padding: 0 5px;
+        border-width: 1px;
+        border-radius: 6px;
+        line-height: 16px;
+      }
+      .touch .hint kbd {
+        margin-left: 4px;
+        padding: 0;
+        border: 0;
+        box-shadow: none;
+        font-size: 16px;
+      }
+      .ring {
+        position: absolute;
+        top: max(18px, env(safe-area-inset-top));
+        right: var(--gap);
+        line-height: 0;
+        opacity: 0;
+        transition: opacity 0.6s;
+      }
+      .ring.on {
+        opacity: 1;
       }
       .aim {
         position: absolute;
@@ -337,53 +413,6 @@
       .aim.full::before {
         background: #ffb743;
       }
-      .top {
-        position: absolute;
-        top: max(12px, env(safe-area-inset-top));
-        left: calc(var(--left) + 70px);
-        right: calc(var(--right) + 70px);
-        display: grid;
-        justify-items: center;
-        gap: 8px;
-      }
-      .job {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        height: 40px;
-        padding: 0 16px;
-        border-radius: 20px;
-        background: rgb(243 248 255 / 86%);
-        box-shadow: 0 3px 12px rgb(23 51 92 / 22%);
-        white-space: nowrap;
-      }
-      .job b {
-        min-width: 2.6em;
-        text-align: right;
-        font-weight: 600;
-        font-size: 18px;
-        font-variant-numeric: tabular-nums;
-      }
-      .job .bar {
-        width: clamp(48px, 16vw, 150px);
-        height: 9px;
-        border-radius: 5px;
-        background: rgb(23 51 92 / 18%);
-        overflow: hidden;
-      }
-      .job .bar i {
-        display: block;
-        height: 100%;
-        border-radius: 5px;
-        background: var(--red);
-        transform-origin: left;
-        transform: scaleX(var(--fill, 0));
-        transition: transform 0.25s;
-      }
-      .job.done .bar i {
-        background: #2f9e62;
-      }
-      .hint,
       .toast {
         margin: 0;
         text-align: center;
@@ -393,17 +422,6 @@
         position: absolute;
         left: 50%;
         transform: translateX(-50%);
-      }
-      .hint {
-        max-width: 440px;
-        padding: 9px 18px;
-        border-radius: 22px;
-        background: rgb(23 51 92 / 78%);
-        color: #fff;
-        font-size: 16px;
-      }
-      .hint:empty {
-        display: none;
       }
       .toast {
         top: 27%;
@@ -498,12 +516,10 @@
       }
       .fps {
         position: absolute;
-        right: calc(var(--right) + 14px);
-        top: 20px;
+        left: calc(var(--left) + 72px);
+        top: 24px;
         font-size: 14px;
         font-variant-numeric: tabular-nums;
-        color: #fff;
-        text-shadow: 0 1px 3px rgb(23 51 92 / 90%);
       }
       .finish {
         position: absolute;
@@ -574,7 +590,6 @@
         height: 22px;
         margin: 0;
       }
-      .how,
       .again-key,
       .raw {
         margin: 6px 0;
@@ -589,6 +604,45 @@
       }
       .menu p {
         margin: 6px 0;
+      }
+      .settings {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+        gap: 14px 30px;
+        width: min(740px, calc(100% - 32px));
+      }
+      @media (max-width: 620px) {
+        .settings {
+          display: block;
+        }
+      }
+      .guide {
+        font-size: 14px;
+      }
+      .guide h3 {
+        margin: 6px 0 4px;
+        font-size: 15px;
+        font-weight: 600;
+      }
+      .guide h3:not(:first-child) {
+        margin-top: 12px;
+      }
+      .guide ul {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .guide li {
+        padding: 1.5px 0;
+      }
+      .presses li {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .presses b {
+        font-weight: 600;
+        text-align: right;
       }
       .test {
         width: min(460px, calc(100% - 32px));
