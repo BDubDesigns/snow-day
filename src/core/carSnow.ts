@@ -27,6 +27,24 @@ const J0 = 56;
 /** The lowest height a square on a side covers (m). */
 const LOW = 0.16;
 
+/** Squares either side of the middle that a brush can cover. */
+const LANES = 8;
+
+/** Packed snow can stand this much higher than the square beside it (m). */
+const STANDS = 0.07;
+
+/** Even where next to none fell, a push leaves this much (m). */
+const THIN = 0.03;
+
+/** How long a crumb too small to break off hangs on before it falls anyway (ticks). */
+const HANGS = 20;
+
+/** The same number between 0 and 1 for the same input, for things that only need to look uneven. */
+const hash = (n: number): number => {
+  const v = Math.sin(n * 12.9898) * 43758.5453;
+  return v - Math.floor(v);
+};
+
 /**
  * The snow on the parked car. On top it has real depth: a brush pushes it along, it piles up, slumps,
  * and goes over the edge. Everywhere, a little also clings, and takes a stroke or two to come away.
@@ -56,7 +74,12 @@ export class CarSnow {
   /** The little caps on the mirrors: left, then right. */
   readonly caps = [true, true];
   readonly #data: GameData;
-  readonly #falling = new Map<number, Shed>();
+  readonly #falling = new Map<number, Shed & { need: number; at: number }>();
+  #clock = 0;
+  /** Snow under the brush this tick, by how far across the bristles it is. */
+  readonly #lanes = new Float32Array(2 * LANES + 1);
+  /** How thick it lay when it fell (m). */
+  readonly #fell: Float32Array;
   /** The patch that may still be moving: columns from, to, then rows. Empty when it's all at rest. */
   #moving = [1e9, -1, 1e9, -1] as [number, number, number, number];
   /** It's as good as clear, and the last scraps are sliding off by themselves. */
@@ -71,6 +94,7 @@ export class CarSnow {
     this.amount = new Float32Array(n);
     this.loose = new Float32Array(n);
     this.base = new Float32Array(n);
+    this.#fell = new Float32Array(n);
     this.holds = new Uint8Array(n);
     this.#glass = new Uint8Array(n);
     this.cling = new Float32Array(this.wide * this.tall);
@@ -204,6 +228,7 @@ export class CarSnow {
         }
       }
     }
+    this.#fell.set(this.amount);
     this.cling.fill(0);
     for (let j = 0; j < rows; j++)
       for (let i = 0; i < cols; i++)
@@ -290,20 +315,33 @@ export class CarSnow {
     const out = offRoof ? { x: Math.sign(x) || 1, z: 0 } : shape.away(x, z);
     const key = Math.round(x / 0.14) * 1000 + Math.round(z / 0.14);
     const old = this.#falling.get(key);
-    if (old) old.volume += volume;
-    else {
+    if (old) {
+      old.volume += volume;
+      old.at = this.#clock;
+    } else {
+      // No two lumps the same size.
+      const need = this.#data.car.snow.slab.chunkM3 * (0.5 + 1.2 * hash(key + this.#clock));
       const inX = clamp(x, -shape.halfW + 0.05, shape.halfW - 0.05);
       const inZ = clamp(z, -shape.halfD + 0.05, shape.halfD - 0.05);
-      this.#falling.set(key, { x, z, y: shape.top(inX, inZ), nx: out.x, nz: out.z, volume });
+      this.#falling.set(key, {
+        x,
+        z,
+        y: shape.top(inX, inZ),
+        nx: out.x,
+        nz: out.z,
+        volume,
+        need,
+        at: this.#clock,
+      });
     }
   }
 
-  /** Lumps ready to fall. Whatever's gathered goes once `all` is asked for, however little. */
-  takeShed(all: boolean): Shed[] {
-    const { clumpM3 } = this.#data.car.snow;
+  /** Lumps ready to fall: big enough to break off, or left hanging a moment. Call once a tick. */
+  takeShed(): Shed[] {
     const out: Shed[] = [];
+    this.#clock++;
     for (const [key, s] of this.#falling) {
-      if (s.volume < clumpM3 && !all) continue;
+      if (s.volume < s.need && this.#clock - s.at < HANGS) continue;
       this.#falling.delete(key);
       if (s.volume > 1e-6) out.push(s);
     }
@@ -312,7 +350,7 @@ export class CarSnow {
 
   /**
    * One short stretch of a stroke over the top: bristles `w` wide and `thick` deep, moving from one
-   * spot to the next. What was there rides along in front. Returns how much snow that is (m³).
+   * spot to the next. The snow there pushes on the snow ahead of it. Returns how much there was (m³).
    */
   sweep(
     from: { x: number; z: number },
@@ -328,7 +366,7 @@ export class CarSnow {
     const ux = dx / len;
     const uz = dz / len;
     const { cell, cols, rows } = this;
-    const { squash } = this.#data.car.snow;
+    const { slab } = this.#data.car.snow;
     const reach = Math.hypot(w, thick + len) / 2 + cell;
     const mx = (from.x + to.x) / 2;
     const mz = (from.z + to.z) / 2;
@@ -355,20 +393,103 @@ export class CarSnow {
         const lying = this.amount[k] as number;
         if (lying <= 0) continue;
         this.amount[k] = 0;
-        // Broken up, fluffy snow takes less room than it did lying there.
-        const fresh = 1 - (this.loose[k] as number);
-        const take = lying * (1 - (1 - squash) * fresh);
         this.loose[k] = 1;
         this.#stir(i, j);
-        moved += take;
-        const go = front - ahead + 0.02 + 0.12 * Math.abs(jitter());
-        const drift = side * 0.1 + jitter() * 0.045;
-        this.#drop(this.xOf(i) + ux * go - uz * drift, this.zOf(j) + uz * go + ux * drift, take);
+        moved += lying;
+        // Everything in line with the same bristles pushes as one.
+        const row = clamp(Math.round(side / cell) + LANES, 0, 2 * LANES);
+        this.#lanes[row] = (this.#lanes[row] as number) + lying;
       }
+    }
+    for (let row = 0; row <= 2 * LANES; row++) {
+      const depth = this.#lanes[row] as number;
+      if (depth <= 0) continue;
+      this.#lanes[row] = 0;
+      const side = (row - LANES) * cell;
+      const x = mx + ux * front - uz * side;
+      const z = mz + uz * front + ux * side;
+      this.#push(x, z, ux, uz, depth, (side * 2) / w, slab.reachM, jitter);
     }
     this.changed.cling = true;
     if (moved > 0) this.changed.top = true;
     return moved * cell * cell;
+  }
+
+  #height(k: number): number {
+    return (this.amount[k] ?? 0) + (this.base[k] ?? 0);
+  }
+
+  /**
+   * Pushes snow into the lane ahead. What's there packs until it's `rises` times as thick as it fell,
+   * and once it's packed all the way to an edge it slides as one: what goes in here comes off over
+   * there. A push that runs out first squeezes out to the sides, and only then heaps up. `lean` is how
+   * far across the bristles it came from (-1 to 1), and `reach` how far it can carry (m).
+   */
+  #push(
+    x: number,
+    z: number,
+    ux: number,
+    uz: number,
+    depth: number,
+    lean: number,
+    reach: number,
+    jitter: () => number,
+    squeezed = false,
+  ): void {
+    const { cell, cols, rows, amount, base, holds } = this;
+    const { slab } = this.#data.car.snow;
+    let carry = depth;
+    let left = reach;
+    let first = -1;
+    let under = 0;
+    for (let n = 0; carry > 1e-6 && left > 0; n++) {
+      const on = (n + 0.5) * cell;
+      const off = ((lean + jitter()) * slab.frays * on + jitter() * cell) / 2;
+      const px = x + ux * on - uz * off;
+      const pz = z + uz * on + ux * off;
+      const i = Math.round(px / cell) + I0;
+      const j = Math.round(pz / cell) + J0;
+      const k = j * cols + i;
+      if (i < 0 || j < 0 || i >= cols || j >= rows || !holds[k]) {
+        this.shedAt(px, pz, carry * cell * cell);
+        return;
+      }
+      const here = base[k] as number;
+      if (first < 0) {
+        first = k;
+        under = here;
+      }
+      const thick = Math.max(THIN, this.#fell[k] as number) * slab.rises;
+      const room = thick * (1 + 0.08 * jitter()) - (amount[k] as number);
+      if (room > 0) {
+        const put = Math.min(carry, room);
+        amount[k] = (amount[k] as number) + put;
+        carry -= put;
+        this.loose[k] = Math.max(this.loose[k] as number, slab.crumbles);
+        const c = j * this.wide + i;
+        this.cling[c] = Math.max(this.cling[c] as number, 0.22);
+        // Packed snow stands by itself. Only a wall of it needs watching, in case it slumps.
+        const top = here + amount[k] - STANDS;
+        if (
+          top > this.#height(k - 1) ||
+          top > this.#height(k + 1) ||
+          top > this.#height(k - cols) ||
+          top > this.#height(k + cols)
+        )
+          this.#stir(i, j);
+      }
+      // Uphill costs more. Downhill it slides by itself.
+      left -= Math.max(0, cell + slab.climbs * (here - under));
+      under = here;
+    }
+    if (carry <= 0) return;
+    if (!squeezed && first >= 0) {
+      const s = lean >= 0 ? 0.85 : -0.85;
+      this.#push(x, z, ux * 0.5 - uz * s, uz * 0.5 + ux * s, carry, 0, reach * 0.7, jitter, true);
+      return;
+    }
+    for (const n of [-1, 0, 1])
+      this.#drop(x + (ux - uz * n) * cell, z + (uz + ux * n) * cell, carry / 3);
   }
 
   /** Puts a square's worth of loose snow down at a spot, or over the edge if that's where it is. */

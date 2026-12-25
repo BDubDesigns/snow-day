@@ -58,7 +58,6 @@ export const car = {
     varyM: 0.02,
     lipM: 0.17,
     slopeLoose: 0.62,
-    squash: 0.6,
     slopeGlass: 0.42,
     shedM: 0.035,
     clearM: 0.012,
@@ -66,7 +65,20 @@ export const car = {
     doneShare: 0.95,
     everyTicks: 6,
     settle: { passes: 5, share: 0.24, minM: 0.0008 },
-    clumpM3: 0.003,
+    // How it takes a push from the brush. It packs until it's `rises` times as thick as it fell, then
+    // slides as one: the more it packs, the longer before the far edge goes. `reachM` is how far a push
+    // carries before the slab gives and heaps up (how well it holds together), and `climbs` how much of
+    // that each metre uphill costs. `frays` is how ragged the lane's sides are, `glass` how much thinner
+    // it packs on glass, `crumbles` how loose packing leaves it (0 to 1), and `chunkM3` how big a piece
+    // hangs over an edge before it breaks off.
+    slab: {
+      rises: 1.15,
+      reachM: 1.1,
+      climbs: 4,
+      frays: 0.16,
+      crumbles: 0.3,
+      chunkM3: 0.003,
+    },
     mirrorM3: 0.0016,
   },
 } satisfies GameDataInput['car'];

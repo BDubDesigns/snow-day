@@ -257,7 +257,7 @@ export function stepCar(state: GameState, data: GameData): void {
   if (state.carDone && car.finishing) car.finish();
   const { everyTicks, doneShare } = data.car.snow;
   const { gravity } = data.throwing;
-  for (const s of car.takeShed(state.ticks % 24 === 0)) {
+  for (const s of car.takeShed()) {
     // It leaves with just enough push to clear the doors and land beside them.
     const clear = shape.halfW + 0.1 + state.rng.range(0, 0.13);
     const drop = Math.max(0.12, s.y - 0.55);
@@ -267,7 +267,7 @@ export function stepCar(state: GameState, data: GameData): void {
       ? clear - Math.abs(s.x)
       : Math.max(0.1, 0.12 + state.rng.range(0, 0.12) - shape.outside(s.x, s.z));
     const v = Math.max(0.35, need / t);
-    const r = clamp(Math.cbrt(s.volume) * 0.36, 0.022, 0.075);
+    const r = clamp(Math.cbrt(s.volume) * 0.42, 0.022, 0.11);
     spawnBody(
       state,
       'clump',

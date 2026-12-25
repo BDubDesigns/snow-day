@@ -189,8 +189,6 @@ describe('brushing the car off', () => {
     const { car, snow } = s.state;
     const beside = (): number =>
       snow.heightAt(car.shape.x - car.shape.halfW - 0.2, car.shape.z - 0.4);
-    // Broken up, it settles lower than it lay, so it's counted once it's all loose.
-    car.loose.fill(1);
     const [all, was] = [allSnow(s), beside()];
     for (let i = 0; i < 4; i++) {
       s.run(0.05, { main: false });
@@ -200,6 +198,62 @@ describe('brushing the car off', () => {
     expect(s.saw('shed')).toBeGreaterThan(5);
     expect(beside()).toBeGreaterThan(was + 0.03);
     expect(Math.abs(allSnow(s) - all)).toBeLessThan(0.004);
+  });
+
+  /** Pushes the brush straight across, and says how far along the first snow went over the far edge. */
+  const stroke = (from: [number, number], to: [number, number]) => {
+    const { state } = new Script();
+    const { car } = state;
+    const long = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    const n = Math.round(long * 60);
+    let last = { x: from[0], z: from[1] };
+    let first = Infinity;
+    let over = 0;
+    let heap = 0;
+    const all = car.total();
+    for (let i = 1; i <= n; i++) {
+      const t = i / n;
+      const at = { x: from[0] + (to[0] - from[0]) * t, z: from[1] + (to[1] - from[1]) * t };
+      car.sweep(last, at, data.tools.brush.headW, data.tools.brush.headM, () =>
+        state.rng.range(-1, 1),
+      );
+      last = at;
+      car.settle();
+      for (const s of car.takeShed()) {
+        over += s.volume;
+        const ahead = ((s.x - at.x) * (to[0] - from[0]) + (s.z - at.z) * (to[1] - from[1])) / long;
+        if (ahead > 0.2) first = Math.min(first, t);
+      }
+      heap = Math.max(heap, ...car.amount);
+    }
+    return { first, over, heap, kept: car.total() + over - all, share: car.share() };
+  };
+
+  it.each([
+    ['across the roof', [-0.56, -0.3], [0.56, -0.3]],
+    ['back across the roof', [0.56, -0.3], [-0.56, -0.3]],
+    ['across the hood', [-0.8, 1.5], [0.8, 1.5]],
+    ['down the hood', [0.3, 0.95], [0.3, 2.1]],
+    ['across the trunk', [-0.8, -1.8], [0.8, -1.8]],
+    ['across the windshield', [-0.6, 0.6], [0.6, 0.6]],
+  ] as [string, [number, number], [number, number]][])(
+    'pushed %s, snow falls off the far side long before the brush gets there',
+    (_, from, to) => {
+      const { first, over, heap, kept, share } = stroke(from, to);
+      expect(first).toBeGreaterThan(0.1);
+      expect(first).toBeLessThan(0.5);
+      expect(over).toBeGreaterThan(0.02);
+      // It slides rather than stacking up, and one stroke clears one lane.
+      expect(heap).toBeLessThan(data.car.snow.depthM * 1.8);
+      expect(share).toBeLessThan(0.3);
+      expect(Math.abs(kept)).toBeLessThan(1e-3);
+    },
+  );
+
+  it('a short dab only packs what is ahead of it', () => {
+    const { first, over } = stroke([-0.4, -0.3], [-0.28, -0.3]);
+    expect(first).toBe(Infinity);
+    expect(over).toBeLessThan(0.002);
   });
 
   it('does nothing away from the car but say so, once a press', () => {

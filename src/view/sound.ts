@@ -192,8 +192,20 @@ export class Sound {
           break;
         }
         case 'shed':
-          if (e.volume > 0.0012)
-            this.#puff(520, 0.6, Math.min(0.13, 0.03 + e.volume * 12), 0.02, 0.12, 0.28, 220);
+          // It lets go with a soft crack, and thumps down a moment later. Big chunks thump lower.
+          if (e.volume > 0.0012) {
+            const big = Math.min(1, e.volume / 0.008);
+            this.#puff(1500 - 500 * big, 1.2, 0.03 + 0.05 * big, 0.004, 0.06, 0, 700);
+            this.#puff(
+              520 - 200 * big,
+              0.6,
+              0.05 + 0.17 * big,
+              0.012,
+              0.12 + 0.08 * big,
+              0.36,
+              170,
+            );
+          }
           break;
         case 'bump':
           // A plastic blade against rubber or a bumper: a dull knock.

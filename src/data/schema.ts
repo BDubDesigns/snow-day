@@ -274,8 +274,6 @@ export const carSchema = z.object({
     /** The steepest slope loose snow holds, on paint and on glass. */
     slopeLoose: positive,
     slopeGlass: positive,
-    /** How much of its height snow keeps once a brush has broken it up. */
-    squash: share,
     /** Loose snow deeper than this at an edge falls off. */
     shedM: positive,
     /** A spot is clear with less snow than this, and with less than this much still clinging. */
@@ -285,8 +283,15 @@ export const carSchema = z.object({
     /** How often it's measured (ticks). */
     everyTicks: count,
     settle: z.object({ passes: count, share: z.number().positive().max(0.25), minM: positive }),
-    /** Snow comes off the edge in lumps of about this much. */
-    clumpM3: positive,
+    /** How it packs, slides and breaks when it's brushed. car.ts says what each one does. */
+    slab: z.object({
+      rises: z.number().min(1),
+      reachM: positive,
+      climbs: z.number().min(0),
+      frays: share,
+      crumbles: share,
+      chunkM3: positive,
+    }),
     /** The little cap on each mirror. */
     mirrorM3: positive,
   }),
