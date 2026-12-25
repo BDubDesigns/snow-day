@@ -99,3 +99,108 @@ export function clearWalk(s: Script, pace: Pace, maxS = 900): { scoops: number; 
   }
   return { scoops, seconds: job.workedS };
 }
+
+/**
+ * Brushes off the whole car the way a person would: round it from spot to spot, roof first at each,
+ * drawing the snow toward them. Returns how long it took.
+ */
+export function brushCar(s: Script, maxS = 400): { seconds: number; share: number } {
+  const { state } = s;
+  const { shape } = state.car;
+  const p = state.player;
+  const from = state.elapsedS;
+  const gap = data.car.standoffM + 0.03;
+  const spent = (): number => state.elapsedS - from;
+  const goTo = (x: number, z: number): void => {
+    for (let i = 0; i < 600; i++) {
+      const dx = x + shape.x - p.x;
+      const dz = z + shape.z - p.z;
+      const far = Math.hypot(dx, dz);
+      if (far < 0.06) break;
+      const { yaw } = s.input;
+      const push = Math.min(1, far * 3);
+      s.run(1 / 60, {
+        moveX: ((dx * Math.cos(yaw) + dz * Math.sin(yaw)) / far) * push,
+        moveZ: ((dx * Math.sin(yaw) - dz * Math.cos(yaw)) / far) * push,
+      });
+    }
+    s.run(1 / 60, { moveX: 0, moveZ: 0 });
+  };
+  /** Sweeps the view from one tilt to another, a little to each side as it goes. */
+  const pull = (yaw: number, top: number, low: number, seconds: number): void => {
+    const n = Math.round(seconds * 60);
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      s.run(1 / 60, { yaw, pitch: top + (low - top) * t, main: true });
+    }
+  };
+  // Along each side first, roof and glass in one pull. Then whatever's left, wherever they see some.
+  for (const [side, yaw] of [
+    [-1, Math.PI / 2],
+    [1, -Math.PI / 2],
+  ] as const) {
+    const x = side * (shape.halfW + gap);
+    for (let i = 0; i <= 15; i++) {
+      const z = side * (-1.9 + (3.8 * i) / 15);
+      s.run(1 / 60, { main: false });
+      goTo(x, z);
+      const cabin = z > -1.4 && z < 0.9;
+      pull(yaw + (i % 2 ? 0.1 : -0.1), cabin ? 0.22 : -0.2, cabin ? -0.75 : -1.0, 1.4);
+    }
+    if (side > 0) break;
+    s.run(1 / 60, { main: false });
+    for (const [cx, cz] of [
+      [-1, 1],
+      [1, 1],
+    ] as const)
+      goTo(cx * (shape.halfW + gap + 0.2), cz * (shape.halfD + gap + 0.2));
+  }
+  const { car } = state;
+  const { clearM, clearFilm, doneShare } = data.car.snow;
+  const left = (x: number, z: number): boolean => {
+    const i = Math.round(x / car.cell) + (car.cols - 1) / 2;
+    const j = Math.round(z / car.cell) + (car.rows - 1) / 2;
+    const k = j * car.cols + i;
+    if (!car.holds[k]) return false;
+    return (
+      (car.amount[k] as number) >= clearM || (car.cling[j * car.wide + i] as number) >= clearFilm
+    );
+  };
+  const tried = new Map<string, number>();
+  while (state.carShare < doneShare && spent() < maxS) {
+    // The worst patch within reach of where they stand, or anywhere if there's none.
+    let best = { x: 0, z: 0, score: 0 };
+    for (let z = -2; z <= 2; z += 0.16) {
+      for (let x = -0.76; x <= 0.77; x += 0.16) {
+        let n = 0;
+        for (let i = -2; i <= 2; i++)
+          for (let j = -2; j <= 2; j++) if (left(x + i * 0.08, z + j * 0.08)) n++;
+        const far =
+          Math.abs(z + shape.z - p.z) + (Math.sign(x) === Math.sign(p.x - shape.x) ? 0 : 5);
+        // Not the same patch twice running, as nobody would.
+        const again = state.elapsedS - (tried.get(`${x.toFixed(1)},${z.toFixed(1)}`) ?? -99) < 12;
+        const score = again ? 0 : n / (1.5 + far);
+        if (score > best.score) best = { x, z, score };
+      }
+    }
+    if (!best.score) break;
+    const side = Math.sign(best.x) || 1;
+    s.run(1 / 60, { main: false });
+    if (side !== Math.sign(p.x - shape.x)) {
+      goTo(-side * (shape.halfW + gap + 0.2), shape.halfD + gap + 0.2);
+      goTo(side * (shape.halfW + gap + 0.2), shape.halfD + gap + 0.2);
+    }
+    goTo(side * (shape.halfW + gap), best.z);
+    // Aims at it, and pulls it toward them.
+    tried.set(`${best.x.toFixed(1)},${best.z.toFixed(1)}`, state.elapsedS);
+    if (best.z > shape.cabin.from && best.z < shape.cabin.to) {
+      pull(-side * (Math.PI / 2), 0.22, -0.75, 1.4);
+      continue;
+    }
+    const aim = (x: number): number =>
+      Math.atan2(shape.top(x, best.z) - p.y - data.player.eyeM, Math.abs(x + shape.x - p.x));
+    pull(-side * (Math.PI / 2), aim(best.x - side * 0.15), aim(side * 0.8) - 0.25, 1.1);
+  }
+  s.run(1 / 60, { main: false });
+  return { seconds: spent(), share: state.carShare };
+}

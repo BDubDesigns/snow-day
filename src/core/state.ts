@@ -1,4 +1,5 @@
 import type { GameData, ShovelId } from '../data';
+import { CarSnow, type Face } from './carSnow';
 import type { GameEvent } from './events';
 import { newJob, type Job } from './job';
 import { Rng } from './rng';
@@ -19,8 +20,10 @@ export interface Input {
   second: boolean;
   /** Pick up or put down a shovel. */
   grab: boolean;
-  /** Swap between snow near you and the snowballs you carry. */
+  /** Swap between snow near you and the snowballs you carry, or with a tool in hand, change tools. */
   swap: boolean;
+  /** Change tools, whatever's in hand. */
+  tool: boolean;
 }
 
 export const IDLE: Input = {
@@ -33,10 +36,11 @@ export const IDLE: Input = {
   second: false,
   grab: false,
   swap: false,
+  tool: false,
 };
 
 export type ActKind =
-  'none' | 'dig' | 'lift' | 'toss' | 'gather' | 'draw' | 'wind' | 'throw' | 'pack';
+  'none' | 'dig' | 'lift' | 'toss' | 'gather' | 'draw' | 'wind' | 'throw' | 'pack' | 'sweep';
 
 export interface Player {
   x: number;
@@ -55,6 +59,9 @@ export interface Player {
   restS: number;
   /** The shovel in hand, or null for bare hands. */
   shovel: ShovelId | null;
+  /** The snow brush is out. The shovel they carry meanwhile, if they do. */
+  brush: boolean;
+  stowed: ShovelId | null;
   /** Snow on the shovel or in the arms (m³). */
   load: number;
   /** A snowball in the hand, ready to throw. */
@@ -79,6 +86,30 @@ export interface Player {
     yaw: number;
     pitch: number;
     restS: number;
+    /** It has run into the car. */
+    bumped: boolean;
+  };
+  /**
+   * The brush on the car: `x, y, z` is where the arm has got to, `at` the head with its scrubbing added,
+   * and the rest which way the skin faces there and which way the head is going. `push` is the snow
+   * riding in front of it (m³), and `hopS` how long until it touches down.
+   */
+  sweep: {
+    on: boolean;
+    face: Face;
+    x: number;
+    y: number;
+    z: number;
+    nx: number;
+    ny: number;
+    nz: number;
+    at: { x: number; y: number; z: number };
+    go: { x: number; y: number; z: number };
+    speed: number;
+    scrub: number;
+    scrubbing: number;
+    push: number;
+    hopS: number;
   };
   /** Where a toss is going: settled the moment it starts. `gentle` is 1 for tipping it out close by. */
   tossTo: { x: number; y: number; z: number; gentle: number };
@@ -87,6 +118,7 @@ export interface Player {
   secondSpent: boolean;
   grabSpent: boolean;
   swapSpent: boolean;
+  toolSpent: boolean;
 }
 
 export interface ShovelItem {
@@ -127,6 +159,13 @@ export interface GameState {
   spareS: number;
   rng: Rng;
   snow: SnowField;
+  /** The snow on the parked car. */
+  car: CarSnow;
+  /** How much of the car is clear (0 to 1), and whether that's been called out. */
+  carShare: number;
+  carDone: boolean;
+  /** They're standing close enough to work on it. */
+  byCar: boolean;
   player: Player;
   shovels: ShovelItem[];
   bodies: Body[];
@@ -143,6 +182,7 @@ export function newGame(
   data: GameData,
   seed: number | string,
   snow = new SnowField(data),
+  car = new CarSnow(data, snow.storm),
 ): GameState {
   const { spawn, shovelSpots } = data.yard;
   const yaw = (spawn.yawDeg * Math.PI) / 180;
@@ -153,6 +193,10 @@ export function newGame(
     spareS: 0,
     rng: new Rng(seed),
     snow,
+    car,
+    carShare: 0,
+    carDone: false,
+    byCar: false,
     player: {
       x: spawn.x,
       z: spawn.z,
@@ -167,6 +211,8 @@ export function newGame(
       stamina: 1,
       restS: 0,
       shovel: data.jobs[0].shovel,
+      brush: false,
+      stowed: null,
       load: 0,
       ball: false,
       pocket: 0,
@@ -174,12 +220,30 @@ export function newGame(
       act: { kind: 'none', s: 0, done: false },
       power: 0,
       digAt: { x: spawn.x, y: 0, z: spawn.z },
-      scoop: { reach: 1, arm: 0, pushed: 0, spill: 0, yaw, pitch, restS: 0 },
+      scoop: { reach: 1, arm: 0, pushed: 0, spill: 0, yaw, pitch, restS: 0, bumped: false },
+      sweep: {
+        on: false,
+        face: 'top',
+        x: 0,
+        y: 0,
+        z: 0,
+        nx: 0,
+        ny: 1,
+        nz: 0,
+        at: { x: 0, y: 0, z: 0 },
+        go: { x: 1, y: 0, z: 0 },
+        speed: 0,
+        scrub: 0,
+        scrubbing: 0,
+        push: 0,
+        hopS: 0,
+      },
       tossTo: { x: spawn.x, y: 0, z: spawn.z, gentle: 0 },
       mainSpent: false,
       secondSpent: false,
       grabSpent: false,
       swapSpent: false,
+      toolSpent: false,
     },
     shovels: [
       { id: data.jobs[0].shovel, x: spawn.x, z: spawn.z, y: 0, yaw, held: true },
@@ -209,5 +273,6 @@ export function restart(
   storm = state.snow.storm,
 ): void {
   state.snow.fall(storm);
-  Object.assign(state, newGame(data, seed, state.snow));
+  state.car.fall(storm);
+  Object.assign(state, newGame(data, seed, state.snow, state.car));
 }

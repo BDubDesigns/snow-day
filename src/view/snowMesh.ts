@@ -5,7 +5,7 @@ import type { GameData, Look } from '../data';
 
 type Uniforms = Record<string, THREE.IUniform>;
 
-const SPARKLE = /* glsl */ `
+export const SPARKLE = /* glsl */ `
 float hash13(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 /** Tiny crystals: each square of a fine grid is a mirror facing its own way, and a few catch the sun. */
 float sparkle(vec3 at, vec3 view, float away) {
@@ -75,6 +75,7 @@ function snowMaterial(uniforms: Uniforms, yard: boolean): THREE.MeshLambertMater
         uniform float uSparkle;
         uniform vec4 uSpot;
         uniform float uSpotOn;
+        uniform vec4 uCarAt;
         ${yard ? 'uniform sampler2D uField; uniform vec2 uTexel; uniform float uCell; uniform vec2 uHalf;' : ''}
         ${SPARKLE}`,
       )
@@ -138,7 +139,11 @@ function snowMaterial(uniforms: Uniforms, yard: boolean): THREE.MeshLambertMater
       )
       .replace(
         '#include <aomap_fragment>',
-        `vec3 lit = reflectedLight.directDiffuse / max(diffuseColor.rgb, vec3(.05));
+        `// Less sky gets in under the car and close beside it.
+        vec2 byCar = abs(vAt.xz - uCarAt.xy) - uCarAt.zw;
+        float beside = length(max(byCar, 0.)) + min(max(byCar.x, byCar.y), 0.);
+        reflectedLight.indirectDiffuse *= mix(.32, 1., smoothstep(-.3, .3, beside));
+        vec3 lit = reflectedLight.directDiffuse / max(diffuseColor.rgb, vec3(.05));
         float sunlit = clamp(dot(lit, vec3(.333)) * .5, 0., 1.);
         float glint = sparkle(vAt, normalize(uEye - vAt), away) * (1. - bare) * (1. - smoothstep(10., 26., away));
         totalEmissiveRadiance += vec3(1., .96, .88) * glint * uSparkle * sunlit * mix(1., .5, loose);
@@ -177,6 +182,7 @@ export class SnowMesh {
     const c = (hex: number): THREE.IUniform => ({ value: new THREE.Color(hex) });
     const { look } = data;
     const { driveway, path } = data.yard;
+    const { car } = data.yard.boxes;
     this.#uniforms = {
       uField: { value: this.#tex },
       uTexel: { value: new THREE.Vector2(1 / cols, 1 / rows) },
@@ -187,6 +193,7 @@ export class SnowMesh {
         value: new THREE.Vector4(driveway.x, driveway.z, driveway.w / 2, driveway.d / 2),
       },
       uPathAt: { value: new THREE.Vector4(path.x, path.z, path.w / 2, path.d / 2) },
+      uCarAt: { value: new THREE.Vector4(car.x, car.z, car.w / 2, car.d / 2) },
       uNoise: { value: noise },
       uSun: { value: new THREE.Vector3(look.sun.x, look.sun.y, look.sun.z).normalize() },
       uEye: { value: new THREE.Vector3() },

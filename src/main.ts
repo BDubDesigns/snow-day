@@ -43,7 +43,7 @@ function settings(start: number, coarse: boolean): Saved {
       if (typeof l.uses === 'number' && typeof l.s === 'number')
         saved.labels[id] = { uses: l.uses, s: l.s };
     for (const [id, binds] of Object.entries(old.pads ?? {}))
-      if (ACTIONS.every((a) => binds[a.id]?.every((b) => Number.isInteger(b))))
+      if (ACTIONS.every((a) => (binds[a.id] ?? []).every((b) => Number.isInteger(b))))
         saved.pads[id] = binds;
   } catch {
     // No storage here, or it's garbled. The defaults will do.

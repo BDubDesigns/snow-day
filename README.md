@@ -6,19 +6,21 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 - `src/data/` every number: snow, yard plan, tools, throws, snowman, look, controls
 - `src/core/` the rules, with no drawing code: the snow grid, digging, sliding, throwing, hits. They
   run in fixed ticks from one `Input` per tick, so a bot or a server could drive them later
+- `src/core/carShape.ts` the parked car as one shape, which both the drawing and the bumping use.
+  `carSnow.ts` is the snow on it, and `brush.ts` what the snow brush does to that
 - `src/view/` three.js: draws the state, plus touch, mouse and keyboard, buttons and sound
 - `src/data/jobs.ts` the jobs (one so far) and `src/core/job.ts` how one is measured and finished
 - `src/view/input/` one file per way to play: touch, mouse and keyboard, game controller. Each turns
   into the same `Moves`, `src/view/controls.ts` adds them up, and the rules never know which it was
+- `src/view/car/` the car, its glass and its snow. `src/view/held.ts` keeps whatever's in hand out of it
 - `src/view/wideScreen.ts` a tap goes full screen and turns the phone wide. Where the page can't turn
   it (iPhones), it asks them to
 - `src/view/install.ts`, `public/manifest.webmanifest` and `public/sw.js` make it installable, and let
   an installed copy open with no signal. The newest build always wins when there is one
 - `src/view/quiet.ts` when hints, button labels and the progress ring show, and when they get out of
-  the way. The ring itself is drawn by
-  `src/view/snowRing.js`, kept whole so a new version can replace it
+  the way. The ring itself is drawn by `src/view/snowRing.js`, kept whole so a new version can replace it
 - `public/icon.svg` is the icon. `tools/icon.mjs` draws the PNG sizes from it
-- `tests/` Vitest rules tests. `tests/walker.ts` clears the walk like a person would, for timing it
+- `tests/` Vitest rules tests. `tests/walker.ts` clears the walk and the car like a person would, to time it
 - `tools/shots/` draws the game with no browser (needs the `gl` package, not installed by default)
 
 Everything you see and hear is made in code, except the shape of the hands (see `CREDITS.md`).

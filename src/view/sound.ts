@@ -8,6 +8,9 @@ export class Sound {
   #noise: AudioBuffer | null = null;
   #dig: { gain: GainNode; band: BiquadFilterNode } | null = null;
   #digFor = 0;
+  #brush: { gain: GainNode; band: BiquadFilterNode } | null = null;
+  /** How loud the bristles are, and how long until they go quiet (s). */
+  #sweeping = { loud: 0, s: 0 };
   muted = false;
   /** How the snow under foot sounds: dry powder hisses, wet snow slaps. */
   snow: Storm['sound'] = { pitch: 1, loud: 1, thud: 0 };
@@ -32,6 +35,7 @@ export class Sound {
       this.#noise = buf;
       this.#wind(ctx, out, buf);
       this.#dig = this.#scrunch(ctx, out, buf);
+      this.#brush = this.#scrunch(ctx, out, buf);
     } catch {
       // No sound on this device. The game plays on without it.
       this.#ctx = null;
@@ -169,6 +173,7 @@ export class Sound {
     const ctx = this.#ctx;
     if (!ctx) return;
     this.#digFor -= dt;
+    this.#sweeping.s -= dt;
     for (const e of events) {
       switch (e.type) {
         case 'step':
@@ -192,6 +197,41 @@ export class Sound {
         case 'scrape':
           this.#digFor = 0.05;
           this.#dig?.band.frequency.setTargetAtTime(4200, ctx.currentTime, 0.02);
+          break;
+        case 'sweep': {
+          // Snow muffles the bristles. On bare paint and glass they swish.
+          const snowy = Math.min(1, e.volume * 2500);
+          this.#sweeping = { loud: Math.min(1, e.speed / 1.6) * (0.16 + 0.1 * snowy), s: 0.07 };
+          this.#brush?.band.frequency.setTargetAtTime(
+            (e.face === 'top' ? 3300 : 4300) - 1900 * snowy + Math.min(900, e.speed * 420),
+            ctx.currentTime,
+            0.03,
+          );
+          break;
+        }
+        case 'shed':
+          if (e.volume > 0.0012)
+            this.#puff(520, 0.6, Math.min(0.13, 0.03 + e.volume * 12), 0.02, 0.12, 0.28, 220);
+          break;
+        case 'bump':
+          // A plastic blade against rubber or a bumper: a dull knock.
+          this.#tone(170, 95, 0.2, 0.09, 'triangle');
+          this.#puff(620, 1.4, 0.14, 0.003, 0.05);
+          break;
+        case 'tool':
+          this.#puff(e.to === 'brush' ? 1700 : 1000, 1, 0.14, 0.01, 0.09, 0, 700);
+          this.#tone(
+            e.to === 'brush' ? 420 : 300,
+            e.to === 'brush' ? 520 : 260,
+            0.05,
+            0.07,
+            'triangle',
+            0.05,
+          );
+          break;
+        case 'carClear':
+          for (const [i, f] of [494, 587, 784, 988].entries())
+            this.#tone(f, f * 1.005, 0.13, 0.42, 'triangle', 0.15 + i * 0.09);
           break;
         case 'progress':
           this.#tone(523, 784, 0.1, 0.22, 'triangle');
@@ -255,6 +295,7 @@ export class Sound {
             this.#tone(f, f * 1.01, 0.12, 0.24, 'triangle', i * 0.075);
           break;
         case 'noSnow':
+        case 'noCar':
         case 'pocketFull':
         case 'tired':
           this.#tone(260, 190, 0.09, 0.12, 'triangle');
@@ -269,5 +310,8 @@ export class Sound {
       ctx.currentTime,
       on ? 0.02 : 0.04,
     );
+    const { loud, s } = this.#sweeping;
+    const swish = s > 0 && !this.muted ? loud * (0.8 + Math.random() * 0.4) : 0;
+    this.#brush?.gain.gain.setTargetAtTime(swish, ctx.currentTime, swish > 0 ? 0.03 : 0.05);
   }
 }

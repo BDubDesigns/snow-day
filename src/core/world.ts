@@ -2,7 +2,7 @@ import type { GameData } from '../data';
 import type { Surface } from './events';
 import type { GameState } from './state';
 
-/** Solid boxes and what they're made of, from the yard's floor plan. */
+/** Solid boxes and what they're made of, from the yard's floor plan. The car has a shape of its own. */
 export function solidBoxes(
   data: GameData,
 ): { x: number; z: number; w: number; d: number; h: number; on: Surface }[] {
@@ -11,7 +11,6 @@ export function solidBoxes(
     { ...b.house, on: 'wall' },
     { ...b.porch, on: 'wood' },
     { ...b.garage, on: 'wall' },
-    { ...b.car, on: 'car' },
     { ...b.fenceWest, on: 'wood' },
     { ...b.fenceEast, on: 'wood' },
     { ...b.fenceSouthWest, on: 'wood' },
@@ -47,6 +46,16 @@ export function pushOut(
     } else {
       pz = b.z + Math.sign(dz || 1) * (b.d / 2 + r);
     }
+  }
+  // The car: a body keeps arm's length from it, and a thing just stays out of it.
+  const { shape } = state.car;
+  const gapM = r >= data.player.radiusM ? data.car.standoffM : r + 0.05;
+  for (let i = 0; i < 3; i++) {
+    const near = shape.outside(px - shape.x, pz - shape.z);
+    if (near >= gapM - 1e-4) break;
+    const out = shape.away(px - shape.x, pz - shape.z);
+    px += out.x * (gapM - near);
+    pz += out.z * (gapM - near);
   }
   const man = state.snowman;
   const rounds = [

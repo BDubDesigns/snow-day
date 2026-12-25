@@ -4,6 +4,7 @@ import type { GameEvent } from '../core/events';
 import type { GameState } from '../core/state';
 import { lookUnder } from '../core/storm';
 import type { GameData, ShovelId, Storm, Tier } from '../data';
+import { CarView } from './car/carView';
 import { asGear, gearMaterial, SNOW } from './gear/material';
 import { shovelGeometry } from './gear/shovel';
 import { Held } from './held';
@@ -40,6 +41,7 @@ export class GameView {
   readonly #scene = new THREE.Scene();
   readonly #camera = new THREE.PerspectiveCamera(70, 1, 0.05, 400);
   readonly #snow: SnowMesh;
+  readonly #car: CarView;
   readonly #snowman: SnowmanView;
   readonly #held: Held;
   readonly #particles = new Particles(520);
@@ -131,6 +133,8 @@ export class GameView {
     const cloth = gearMaterial(noise);
     cloth.defines = { GEAR_REST: '' };
     this.#gear = [gear, cloth];
+    this.#car = new CarView(state.car, data, r, noise, gear);
+    scene.add(this.#car.group);
     this.#snow = new SnowMesh(state.snow, data, noise, tier.snowStep);
     scene.add(this.#snow.group);
 
@@ -168,7 +172,7 @@ export class GameView {
       return m;
     };
     this.#balls = many(lump(1, 2, 0.07, 4), MAX_BALLS);
-    this.#clumps = many(lump(1, 2, 0.34, 6), MAX_CLUMPS);
+    this.#clumps = many(lump(1, 2, 0.46, 6), MAX_CLUMPS);
     this.#splats = many(lump(1, 2, 0.24, 8), MAX_SPLATS);
 
     this.#held = new Held(data, gear, cloth);
@@ -208,6 +212,7 @@ export class GameView {
     this.#env?.dispose();
     this.#env = taker.fromScene(around, 0, 0.1, 500);
     taker.dispose();
+    this.#car.setLook(look, inside);
     clear(inside);
     for (const m of this.#gear) m.envMap = this.#env.texture;
     this.#snow.setLook(look, storm.snow.depthM ?? this.#data.snow.depthM);
@@ -292,6 +297,45 @@ export class GameView {
             });
           break;
         }
+        case 'sweep': {
+          // Powder kicked up ahead of the bristles, and crumbs off whatever's riding there.
+          const much = Math.min(1, e.volume * 900);
+          if (Math.random() < 0.15 + much * 0.5) {
+            const go = 0.5 + Math.min(1.6, e.speed);
+            const dir = { x: e.dir.x * go, y: 0.55 + e.dir.y * go, z: e.dir.z * go };
+            const at = { x: e.x + e.dir.x * 0.06, y: e.y + 0.05, z: e.z + e.dir.z * 0.06 };
+            this.#puff({
+              at,
+              n: 1 + Math.round(much * 3),
+              dir,
+              spread: 0.45,
+              size: 0.02,
+              life: 0.45,
+            });
+            if (Math.random() < 0.3)
+              this.#puff({
+                at,
+                n: 1,
+                dir,
+                spread: 0.3,
+                size: 0.15,
+                life: 0.7,
+                mist: 1,
+                alpha: 0.16 + 0.2 * much,
+              });
+          }
+          break;
+        }
+        case 'shed':
+          this.#puff({
+            at: { x: e.x, y: e.y + 0.04, z: e.z },
+            n: 2 + Math.round(Math.min(4, e.volume * 1200)),
+            dir: { x: 0, y: 0.1, z: 0 },
+            spread: 0.35,
+            size: 0.022,
+            life: 0.7,
+          });
+          break;
         case 'step':
           this.#puff({
             at: e,
@@ -409,7 +453,8 @@ export class GameView {
             mist: 1,
             alpha: 0.5,
           });
-          if (e.on !== 'snow') this.#stick(e);
+          // On the car, it joins the snow you can brush off.
+          if (e.on !== 'snow' && e.on !== 'car') this.#stick(e);
           break;
         }
         case 'headOff':
@@ -495,6 +540,8 @@ export class GameView {
     if (this.#snow.update()) this.#shadowDue = true;
     if (this.#snowman.update(state, dt)) this.#shadowDue = true;
     if (this.#snow.setEye(cam.position)) this.#shadowDue = true;
+    this.#car.setEye(cam.position);
+    if (this.#car.update()) this.#shadowDue = true;
     const spot = workSpot(state, this.#data);
     this.#spotOn += ((spot ? 1 : 0) - this.#spotOn) * (1 - Math.exp(-14 * dt));
     this.#snow.setSpot(spot, this.#spotOn * (p.act.kind === 'dig' ? 0.35 : 0.8));
@@ -550,10 +597,12 @@ export class GameView {
       if (ball) this.#balls.setMatrixAt(balls++, m);
       else {
         // Loose snow breaks up as it flies: a big piece and some smaller ones drifting off it.
-        for (let i = 0; i < PIECES; i++) {
+        // A crumb is just a crumb.
+        const n = b.r < 0.034 ? 2 : PIECES;
+        for (let i = 0; i < n; i++) {
           const a = b.id * 2.4 + i * 1.9;
           const apart = b.r * (i === 0 ? 0 : 0.9 + b.ageS * 2.6);
-          const size = b.r * (i === 0 ? 0.85 : 0.3 + 0.32 * Math.abs(Math.sin(a * 3.7)));
+          const size = b.r * (i === 0 ? 0.85 : 0.22 + 0.45 * Math.sin(a * 3.7) ** 2);
           m.compose(
             new THREE.Vector3(
               b.x + Math.cos(a) * apart,
@@ -561,7 +610,7 @@ export class GameView {
               b.z + Math.sin(a) * apart,
             ),
             q.setFromEuler(e.set(spin + a, a, b.id)),
-            new THREE.Vector3(size, size * 0.72, size * 0.9),
+            new THREE.Vector3(size * 1.15, size * (0.4 + 0.3 * Math.sin(a) ** 2), size * 0.8),
           );
           this.#clumps.setMatrixAt(clumps++, m);
         }

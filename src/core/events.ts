@@ -1,3 +1,5 @@
+import type { Face } from './carSnow';
+
 // What just happened, for the view to show and sound out. The rules never wait on any of it.
 
 export type SnowmanPart = 'base' | 'middle' | 'head' | 'hat';
@@ -40,6 +42,16 @@ export type GameEvent =
   | ({ type: 'snowmanHit'; part: SnowmanPart; power: number; hard: boolean; dist: number } & At)
   | ({ type: 'headOff' | 'crumble' } & At)
   | { type: 'rebuilt' }
+  /** They changed what's in hand. */
+  | { type: 'tool'; to: 'shovel' | 'brush' | 'hands' }
+  | { type: 'noCar' }
+  | ({ type: 'sweep'; volume: number; speed: number; face: Face; dir: At } & At)
+  /** Snow went over the car's edge. The car's all clear. A blade knocked into it. */
+  | ({ type: 'shed'; volume: number } & At)
+  | { type: 'carClear' }
+  | ({ type: 'bump' } & At)
+  /** They've walked up to the car. */
+  | { type: 'byCar' }
   /** The job's share crossed another quarter, it's done, or the wind is taking the last scraps. */
   | { type: 'progress'; share: number }
   | { type: 'cleared'; seconds: number }

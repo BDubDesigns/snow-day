@@ -1,0 +1,249 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { buttonsFor } from '../src/core/buttons';
+import { Rng } from '../src/core/rng';
+import { REACH_M } from '../src/view/gear/arm';
+import { Held } from '../src/view/held';
+import { data, Script } from './play';
+import { brushCar } from './walker';
+
+/** Everything they're holding that would show if it went into the paint. */
+const solidParts = (held: Held): THREE.Mesh[] => {
+  const out: THREE.Mesh[] = [];
+  held.group.traverse((o) => {
+    if (o instanceof THREE.Mesh && !(o instanceof THREE.SkinnedMesh) && o.name && o.visible)
+      out.push(o as THREE.Mesh);
+  });
+  return out;
+};
+
+describe('what you hold stays out of the car', () => {
+  it.each(['shovel', 'brush', 'hands'] as const)(
+    'with the %s, from every side of it',
+    (tool) => {
+      const s = new Script('clip');
+      const { shape } = s.state.car;
+      if (tool === 'brush') s.tap('tool');
+      if (tool === 'hands') s.give(null);
+      const held = new Held(data, new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial());
+      const rng = new Rng(tool);
+      const v = new THREE.Vector3();
+      let worst = 0;
+      let where = '';
+      let checked = 0;
+      for (let spot = 0; spot < 26; spot++) {
+        const a = rng.range(0, Math.PI * 2);
+        s.put(shape.x + Math.sin(a) * 1.5, shape.z + Math.cos(a) * 2.8);
+        const yaw = Math.atan2(shape.x - s.state.player.x, s.state.player.z - shape.z);
+        for (let i = 0; i < 90; i++) {
+          if (i % 30 === 0)
+            s.input = {
+              ...s.input,
+              main: rng.next() < 0.6,
+              yaw: yaw + rng.range(-1.3, 1.3),
+              moveZ: rng.range(-0.3, 1),
+              moveX: rng.range(-1, 1),
+            };
+          s.run(1 / 60, { pitch: -0.5 + 0.7 * Math.sin((i + spot * 90) / 25) });
+          held.update(s.state, 1 / 60, false);
+          if (i % 3) continue;
+          held.group.updateMatrixWorld(true);
+          const { r, l } = held.poses;
+          if (tool === 'hands')
+            for (const hand of [r, l]) {
+              for (const along of [0, -0.09]) {
+                v.set(0, 0, along)
+                  .applyQuaternion(hand.q)
+                  .add(hand.p)
+                  .applyMatrix4(held.group.matrixWorld);
+                const at = [v.x - shape.x, v.y, v.z - shape.z] as const;
+                expect(shape.inside(...at, -0.03), `${s.state.player.act.kind} ${at.join()}`).toBe(
+                  false,
+                );
+              }
+            }
+          for (const m of solidParts(held)) {
+            const p = m.geometry.getAttribute('position');
+            for (let k = 0; k < p.count; k += 3) {
+              v.fromBufferAttribute(p, k).applyMatrix4(m.matrixWorld);
+              checked++;
+              const x = v.x - shape.x;
+              const z = v.z - shape.z;
+              if (!shape.inside(x, v.y, z, -0.01)) continue;
+              let deep = 0.01;
+              while (shape.inside(x, v.y, z, -deep) && deep < 0.3) deep += 0.005;
+              if (deep > worst) {
+                worst = deep;
+                where = `${m.name} ${s.state.player.act.kind} at ${x.toFixed(2)}, ${v.y.toFixed(2)}, ${z.toFixed(2)}`;
+              }
+            }
+          }
+        }
+      }
+      expect(checked).toBeGreaterThan(5000);
+      expect(worst, where).toBeLessThan(0.03);
+    },
+    20000,
+  );
+});
+
+/** All the snow there is: on the ground, on the car, and in the air between them. */
+const allSnow = (s: Script): number => {
+  const { snow, car, bodies } = s.state;
+  let sum = 0;
+  for (const h of snow.amount) sum += h;
+  const falling = bodies.reduce((v, b) => v + (b.kind === 'clump' ? b.volume : 0), 0);
+  return sum * snow.cell * snow.cell + car.total() + falling;
+};
+
+/** Beside the driver's side of the car with the brush out, `z` along it from the middle. */
+const brushOut = (z = 0): Script => {
+  const s = new Script();
+  const { shape } = s.state.car;
+  s.tap('tool').put(shape.x - shape.halfW - data.car.standoffM - 0.03, shape.z + z, Math.PI / 2);
+  return s;
+};
+
+describe('what you see while brushing', () => {
+  it('the brush never jumps, and the arms on it keep their length', () => {
+    const s = brushOut();
+    const held = new Held(data, new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial());
+    const last = held.brush.p.clone();
+    const play = s.run.bind(s);
+    let frames = 0;
+    s.run = (seconds, change) => {
+      play(seconds, change);
+      held.update(s.state, seconds, false);
+      const at = `${s.state.player.act.kind} on the ${s.state.player.sweep.face}`;
+      if (frames++ > 30) expect(held.brush.p.distanceTo(last), at).toBeLessThan(0.36);
+      last.copy(held.brush.p);
+      for (const { wrist, shoulder } of held.arms)
+        expect(wrist.distanceTo(shoulder) / REACH_M, at).toBeLessThan(1.15);
+      return s;
+    };
+    brushCar(s, 25);
+    expect(frames).toBeGreaterThan(1000);
+  }, 20000);
+});
+
+describe('changing tools', () => {
+  it('swaps the shovel for the brush and back, with either button, and the shovel is never lost', () => {
+    const s = new Script();
+    const mine = s.state.player.shovel;
+    s.tap('swap');
+    expect(s.state.player).toMatchObject({ brush: true, shovel: null, stowed: mine });
+    expect(buttonsFor(s.state, data)).toMatchObject({
+      main: { label: 'Brush' },
+      tool: { label: 'Shovel' },
+    });
+    s.tap('tool');
+    expect(s.state.player).toMatchObject({ brush: false, shovel: mine, stowed: null });
+    expect(buttonsFor(s.state, data).tool?.label).toBe('Brush');
+  });
+
+  it('holding the button down changes once, and a load goes back on the snow first', () => {
+    const s = new Script();
+    s.run(0.6, { main: true }).run(0.5, { tool: true });
+    expect(s.state.player.act.kind).not.toBe('sweep');
+    s.run(1, { main: false }).run(1, { tool: false });
+    const before = s.state.player.brush;
+    s.run(1, { tool: true });
+    expect(s.state.player.brush).toBe(!before);
+    expect(s.state.player.load).toBe(0);
+  });
+
+  it('picking up another shovel with the brush out leaves the first one there', () => {
+    const s = new Script();
+    const p = s.state.player;
+    const first = p.shovel;
+    s.state.shovels.push({ id: 'steel', x: p.x, z: p.z - 0.6, y: 0, yaw: 0, held: false });
+    s.tap('tool').tap('grab');
+    expect(p).toMatchObject({ brush: false, shovel: 'steel', stowed: null });
+    expect(s.state.shovels.find((x) => x.id === first)?.held).toBe(false);
+  });
+
+  it('with bare hands, the swap button still picks where snow comes from', () => {
+    const s = new Script();
+    s.give(null).tap('swap');
+    expect(s.state.player).toMatchObject({ brush: false, source: 'carried' });
+    s.tap('tool');
+    expect(s.state.player.brush).toBe(true);
+  });
+});
+
+describe('brushing the car off', () => {
+  it('clears the glass where they look, and nowhere else', () => {
+    const s = brushOut(-0.4);
+    const { car } = s.state;
+    const near = (z: number): number => car.clingAt('right', z, 1.08);
+    const [here, far] = [near(-0.5), near(0.4)];
+    s.face(car.shape.x - 0.7, 1.08, car.shape.z - 0.5).run(1.2, { main: true });
+    expect(here).toBeGreaterThan(0.4);
+    expect(near(-0.5)).toBeLessThan(0.08);
+    expect(near(0.4)).toBeCloseTo(far, 1);
+    expect(s.saw('sweep')).toBeGreaterThan(10);
+  });
+
+  it('snow off the roof lands beside the car, to be shoveled, and none of it vanishes', () => {
+    const s = brushOut(-0.4);
+    const { car, snow } = s.state;
+    const beside = (): number =>
+      snow.heightAt(car.shape.x - car.shape.halfW - 0.2, car.shape.z - 0.4);
+    // Broken up, it settles lower than it lay, so it's counted once it's all loose.
+    car.loose.fill(1);
+    const [all, was] = [allSnow(s), beside()];
+    for (let i = 0; i < 4; i++) {
+      s.run(0.05, { main: false });
+      for (let t = 0; t < 80; t++) s.run(1 / 60, { pitch: 0.2 - t * 0.012, main: true });
+    }
+    s.run(3, { main: false });
+    expect(s.saw('shed')).toBeGreaterThan(5);
+    expect(beside()).toBeGreaterThan(was + 0.03);
+    expect(Math.abs(allSnow(s) - all)).toBeLessThan(0.004);
+  });
+
+  it('does nothing away from the car but say so, once a press', () => {
+    const s = new Script();
+    s.tap('tool').run(1, { main: true });
+    expect(s.saw('noCar')).toBe(1);
+    expect(s.saw('sweep')).toBe(0);
+  });
+
+  it('a person can clear the lot, and then the last scraps slide off', () => {
+    const s = brushOut();
+    const { seconds, share } = brushCar(s);
+    expect(share, `after ${Math.round(seconds)} s`).toBeGreaterThanOrEqual(data.car.snow.doneShare);
+    s.run(4, { main: false });
+    expect(s.saw('carClear')).toBe(1);
+    expect(s.state.carShare).toBeGreaterThan(0.995);
+    expect(s.state.car.total()).toBeLessThan(0.001);
+    expect(s.state.job.share).toBe(0);
+  }, 30000);
+});
+
+describe('shoveling by the car', () => {
+  it('the blade stops against the tire, once with a knock, and never goes into the car', () => {
+    const s = new Script();
+    const { shape } = s.state.car;
+    const { bladeW } = data.tools.shovels.red;
+    let bumps = 0;
+    for (const z of [1.3, 0.2, -1.24, -1.9]) {
+      s.put(shape.x - shape.halfW - 1.1, shape.z + z, Math.PI / 2, -0.7);
+      const before = s.saw('bump');
+      for (let t = 0; t < 70; t++) {
+        s.run(1 / 60, { main: true, moveZ: 0.6 });
+        if (s.state.player.act.kind !== 'dig') continue;
+        const { x, z: at } = s.state.player.digAt;
+        for (const side of [-0.5, 0, 0.5])
+          expect(shape.outsideLow(x - shape.x, at + side * bladeW - shape.z)).toBeGreaterThan(
+            -0.01,
+          );
+      }
+      s.run(0.6, { main: false, moveZ: 0 });
+      const knocks = s.saw('bump') - before;
+      expect(knocks).toBeLessThanOrEqual(2);
+      bumps += knocks;
+    }
+    expect(bumps).toBeGreaterThan(1);
+  });
+});

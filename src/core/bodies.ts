@@ -55,6 +55,31 @@ function hitBox(
   return { nx: 0, ny: 0, nz: Math.sign(dz), on: b.on };
 }
 
+/** The car: on top (and on whatever snow is there), or against one of its sides. */
+function hitCar(state: GameState, p: Body): Hit | null {
+  const { car } = state;
+  const { shape } = car;
+  const x = p.x - shape.x;
+  const z = p.z - shape.z;
+  if (p.y > 1.8 || shape.outside(x, z) > p.r + shape.data.mirror.outM) return null;
+  const top = car.surface(x, z);
+  const over = top > 0 && p.y - p.r * 0.5 < top;
+  if (over && p.y > top - 0.09) return { nx: 0, ny: 1, nz: 0, on: 'car' };
+  if (!shape.inside(x, p.y, z, p.r * 0.6)) return null;
+  const { x: ox, z: oz } = shape.away(x, z);
+  return { nx: ox, ny: 0, nz: oz, on: 'car' };
+}
+
+/** Snow that hits the car stays there: in a heap on top, or stuck to a side. */
+function stickToCar(state: GameState, p: Body, hit: Hit): void {
+  const { car } = state;
+  const x = p.x - car.shape.x;
+  const z = p.z - car.shape.z;
+  if (hit.ny > 0.5) car.add(x, z, 0.09, p.volume);
+  else if (Math.abs(hit.nx) > Math.abs(hit.nz)) car.splat(x > 0 ? 'left' : 'right', z, p.y, 0.1);
+  else car.splat(z > 0 ? 'nose' : 'tail', x, p.y, 0.1);
+}
+
 function findHit(state: GameState, data: GameData, p: Body): Hit | null {
   if (p.kind === 'ball') {
     const man = state.snowman;
@@ -73,6 +98,8 @@ function findHit(state: GameState, data: GameData, p: Body): Hit | null {
     const hit = hitBox(b, p);
     if (hit) return hit;
   }
+  const car = hitCar(state, p);
+  if (car) return car;
   for (const c of data.yard.posts) {
     const dx = p.x - c.x;
     const dz = p.z - c.z;
@@ -221,11 +248,18 @@ function land(state: GameState, data: GameData, p: Body, hit: Hit): boolean {
       power: p.power,
       ...(part ? { part } : {}),
     });
+    if (on === 'car') stickToCar(state, p, hit);
     if (on === 'snowman' && part) hitSnowman(state, data, p, part);
     if (on === 'snow' || on === 'ground') state.snow.add(p.x, p.z, 0.09, p.volume);
     return true;
   }
   // A clump or a head: against a wall it slides down and lands at the foot of it.
+  if (on === 'car' && ny > 0.5) {
+    const { shape } = state.car;
+    state.car.add(p.x - shape.x, p.z - shape.z, 0.13, p.volume);
+    state.events.push({ type: 'land', ...at, volume: p.volume });
+    return true;
+  }
   const x = p.x + nx * 0.18;
   const z = p.z + nz * 0.18;
   const { spreadM } = data.tools.clump;

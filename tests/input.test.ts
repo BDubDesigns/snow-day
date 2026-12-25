@@ -6,6 +6,8 @@ import {
   brandOf,
   buttonName,
   buttonsOf,
+  DEFAULT_BINDS,
+  fillBinds,
   type RawPad,
   Stick,
 } from '../src/view/input/padLayout';
@@ -162,6 +164,25 @@ describe('a game controller', () => {
     c.press(AT.left, 0).frame();
     expect(c.press(AT.left).frame().main).toBe(true);
     expect(Object.keys(c.changes)).toHaveLength(1);
+  });
+
+  it('changes tools with left or right on the arrows, once a press', () => {
+    for (const button of [AT.dpadLeft, AT.dpadRight]) {
+      // The first press only wakes it.
+      const c = onPhone().press(AT.zr);
+      c.frame();
+      c.press(AT.zr, 0).press(button);
+      expect(c.frame().tool).toBe(true);
+      expect(c.frame().tool).toBe(false);
+    }
+  });
+
+  it('buttons changed before the brush existed still work, and nothing does two jobs', () => {
+    const old = { shovel: [AT.dpadLeft], second: [AT.zl], grab: [AT.left], swap: [AT.top] };
+    const binds = fillBinds({ ...old, menu: [AT.plus] });
+    expect(binds).toMatchObject(old);
+    expect(binds.tool).toEqual([AT.dpadRight]);
+    expect(fillBinds()).toEqual(DEFAULT_BINDS);
   });
 
   it('works menus: one step a push, then repeats, with yes and no where the maker puts them', () => {

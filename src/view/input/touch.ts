@@ -8,6 +8,7 @@ export interface ControlParts {
   second: HTMLElement;
   grab: HTMLElement;
   source: HTMLElement;
+  tool: HTMLElement;
   stick: HTMLElement;
   knob: HTMLElement;
 }
@@ -21,7 +22,7 @@ export class Touch implements Device {
   readonly #data: GameData;
   readonly #parts: ControlParts;
   readonly #held = { main: new Set<number>(), second: new Set<number>() };
-  readonly #tapped = { grab: false, swap: false };
+  readonly #tapped = { grab: false, swap: false, tool: false };
   readonly #turned = { x: 0, y: 0 };
   #stick: { id: number; x: number; y: number; dx: number; dy: number } | null = null;
   readonly #lookers = new Map<number, { x: number; y: number }>();
@@ -31,7 +32,7 @@ export class Touch implements Device {
   constructor(data: GameData, parts: ControlParts, paused: () => boolean, used: () => void) {
     this.#data = data;
     this.#parts = parts;
-    const { stage, main, second, grab, source } = parts;
+    const { stage, main, second, grab, source, tool } = parts;
     const button = (el: HTMLElement, which: 'main' | 'second'): void => {
       el.addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -59,6 +60,7 @@ export class Touch implements Device {
     for (const [el, which] of [
       [grab, 'grab'],
       [source, 'swap'],
+      [tool, 'tool'],
     ] as const) {
       el.addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -177,8 +179,8 @@ export class Touch implements Device {
       lookX += pastEdge(at.x, w, c.edge.px) * c.edge.radPerS * dt;
       lookY -= pastEdge(at.y, h, c.edge.px) * c.edge.radPerS * dt * 0.6;
     }
-    const { grab, swap } = this.#tapped;
-    this.#tapped.grab = this.#tapped.swap = false;
+    const { grab, swap, tool } = this.#tapped;
+    this.#tapped.grab = this.#tapped.swap = this.#tapped.tool = false;
     return {
       ...walk(this.#stick?.dx ?? 0, this.#stick?.dy ?? 0, c),
       lookX,
@@ -187,6 +189,7 @@ export class Touch implements Device {
       second: this.#held.second.size > 0,
       grab,
       swap,
+      tool,
     };
   }
 }

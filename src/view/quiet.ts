@@ -32,12 +32,14 @@ export class RingTimer {
 
 export interface Hint {
   id: string;
-  /** `{main}` is what shovels on whatever they're using. */
+  /** `{main}` is what shovels on whatever they're using, and `{tool}` what changes tools. */
   say: string | Record<DeviceKind, string>;
   /** What brings it up, and what shows they've got it. The first is up from the start. */
   when: ((e: GameEvent) => boolean) | null;
   done: (e: GameEvent) => boolean;
 }
+
+const BRUSH = 'Press {tool} for the snow brush';
 
 export const HINTS: readonly Hint[] = [
   {
@@ -66,6 +68,22 @@ export const HINTS: readonly Hint[] = [
     id: 'strip',
     say: 'Walk while you hold, to scrape a long strip',
     when: (e) => e.type === 'progress',
+    done: () => false,
+  },
+  {
+    id: 'brush',
+    say: { touch: 'Tap Brush to clean off the car', keys: BRUSH, pad: BRUSH },
+    when: (e) => e.type === 'byCar',
+    done: (e) => e.type === 'tool' && e.to === 'brush',
+  },
+  {
+    id: 'sweep',
+    say: {
+      touch: 'Hold Brush and slide to sweep the snow off',
+      keys: 'Hold {main} and look around to sweep',
+      pad: 'Hold {main} and look around to sweep',
+    },
+    when: (e) => e.type === 'tool' && e.to === 'brush',
     done: () => false,
   },
 ];
