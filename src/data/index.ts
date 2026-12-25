@@ -6,6 +6,7 @@ import { controls, look } from './look';
 import { player, snowman, throwing, timing, tools } from './play';
 import type { GameData, GameDataInput } from './schema';
 import { snow } from './snow';
+import { storms } from './storms';
 import { parseGameData } from './validate';
 import { yard } from './yard';
 
@@ -14,6 +15,7 @@ export { GameDataError, parseGameData } from './validate';
 
 export const rawGameData: GameDataInput = {
   snow,
+  storms,
   yard,
   player,
   tools,

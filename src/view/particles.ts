@@ -141,14 +141,19 @@ export function fallingSnow(count: number): THREE.Points {
   const m = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { uTime: { value: 0 }, uEye: { value: new THREE.Vector3() }, uScale: { value: 500 } },
-    vertexShader: `uniform float uTime; uniform vec3 uEye; uniform float uScale; varying float vA;
+    uniforms: {
+      uTime: { value: 0 },
+      uEye: { value: new THREE.Vector3() },
+      uScale: { value: 500 },
+      uSize: { value: 1 },
+    },
+    vertexShader: `uniform float uTime; uniform vec3 uEye; uniform float uScale; uniform float uSize; varying float vA;
       void main() { vec3 box = vec3(22., 13., 22.);
         vec3 drift = vec3(uTime * .35 + sin(uTime * .7 + position.y * 40.) * .35, -uTime * (.55 + position.x * .4), sin(uTime * .5 + position.x * 50.) * .4);
         vec3 p = mod(position * box + drift - uEye, box) - box * .5 + uEye;
         vec4 mv = viewMatrix * vec4(p, 1.); float d = -mv.z;
         vA = smoothstep(.3, 1.4, d) * smoothstep(11., 6., d);
-        gl_PointSize = clamp((.016 + position.z * .014) * uScale / max(d, .1), 1., 14.);
+        gl_PointSize = clamp((.016 + position.z * .014) * uSize * uScale / max(d, .1), 1., 14.);
         gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `varying float vA; void main() { vec2 q = gl_PointCoord * 2. - 1.; float d = dot(q, q);
       if (d > 1.) discard; gl_FragColor = vec4(vec3(1.), (1. - d) * vA * .9); }`,

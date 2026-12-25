@@ -1,4 +1,5 @@
 import type { GameEvent } from '../core/events';
+import type { Storm } from '../data';
 
 /** Every sound is made here from noise and a few tones, so there are no files to load. */
 export class Sound {
@@ -8,6 +9,8 @@ export class Sound {
   #dig: { gain: GainNode; band: BiquadFilterNode } | null = null;
   #digFor = 0;
   muted = false;
+  /** How the snow under foot sounds: dry powder hisses, wet snow slaps. */
+  snow: Storm['sound'] = { pitch: 1, loud: 1, thud: 0 };
 
   /** Phones keep sound off until a touch, so call this from one. */
   wake(): void {
@@ -133,19 +136,33 @@ export class Sound {
     o.stop(t + length + 0.02);
   }
 
+  /** A puff of whatever snow is on the ground today. */
+  #flump(
+    freq: number,
+    q: number,
+    vol: number,
+    attack: number,
+    decay: number,
+    slideTo = freq,
+  ): void {
+    const { pitch, loud } = this.snow;
+    this.#puff(freq * pitch, q, vol * loud, attack, decay / pitch ** 0.4, 0, slideTo * pitch);
+  }
+
   /** Snow under a boot is a run of tiny cracks, not one hiss. */
   #crunch(vol: number, low: number): void {
+    const { pitch, loud } = this.snow;
     for (let i = 0; i < 5; i++) {
       this.#puff(
-        low + Math.random() * 1300,
+        (low + Math.random() * 1300) * pitch,
         1.6,
-        vol * (0.5 + Math.random() * 0.6),
+        vol * loud * (0.5 + Math.random() * 0.6),
         0.004,
         0.03 + Math.random() * 0.03,
         i * 0.017 + Math.random() * 0.012,
       );
     }
-    this.#puff(170, 0.8, vol * 1.1, 0.008, 0.07);
+    this.#puff(170, 0.8, vol * 1.1 * loud, 0.008, 0.07);
   }
 
   react(events: readonly GameEvent[], dt: number): void {
@@ -165,8 +182,9 @@ export class Sound {
           this.#digFor = 0.07;
           this.#dig?.band.frequency.setTargetAtTime(
             // A blade on bare concrete rasps. In snow it hushes.
-            (e.bare ? 2900 : e.tool === 'steel' ? 1300 : e.tool === 'red' ? 1800 : 2300) +
-              e.full * 600,
+            ((e.bare ? 2900 : e.tool === 'steel' ? 1300 : e.tool === 'red' ? 1800 : 2300) +
+              e.full * 600) *
+              this.snow.pitch,
             ctx.currentTime,
             0.03,
           );
@@ -184,13 +202,14 @@ export class Sound {
             this.#tone(f, f * 1.005, 0.14, 0.5, 'triangle', 0.9 + i * 0.09);
           break;
         case 'lift':
-          this.#puff(900, 0.7, 0.14, 0.03, 0.12, 0, 1700);
+          this.#flump(900, 0.7, 0.14, 0.03, 0.12, 1700);
           break;
         case 'toss':
-          this.#puff(500, 0.8, 0.22, 0.05, 0.16, 0, 1500);
+          this.#flump(500, 0.8, 0.22, 0.05, 0.16, 1500);
           break;
         case 'land':
-          this.#puff(420, 0.6, 0.2 + Math.min(0.2, e.volume * 14), 0.006, 0.14, 0, 200);
+          this.#flump(420, 0.6, 0.2 + Math.min(0.2, e.volume * 14), 0.006, 0.14, 200);
+          if (this.snow.thud > 0) this.#tone(105, 46, 0.2 * this.snow.thud, 0.12);
           break;
         case 'gather':
           this.#crunch(0.16, 1700);
@@ -246,7 +265,7 @@ export class Sound {
     }
     const on = this.#digFor > 0 && !this.muted;
     this.#dig?.gain.gain.setTargetAtTime(
-      on ? 0.2 + Math.random() * 0.12 : 0,
+      on ? (0.2 + Math.random() * 0.12) * this.snow.loud : 0,
       ctx.currentTime,
       on ? 0.02 : 0.04,
     );

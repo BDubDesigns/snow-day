@@ -37,7 +37,11 @@ export class Bumps {
 }
 
 /** How deep the snow fell at a spot, before any wind or walls (m). */
-export function fallenDepth(data: GameData, bumps: Bumps, x: number, z: number): number {
-  const { depthM, varyM, varyPerM } = data.snow;
+export function fallenDepth(
+  { depthM, varyM, varyPerM }: Pick<GameData['snow'], 'depthM' | 'varyM' | 'varyPerM'>,
+  bumps: Bumps,
+  x: number,
+  z: number,
+): number {
   return depthM + varyM * bumps.rolling(x * varyPerM, z * varyPerM);
 }

@@ -4,12 +4,13 @@ import type { GameDataInput } from './schema';
 export const look = {
   // Where the sun is, seen from the yard: low in the south-west, a winter afternoon.
   sun: { x: -0.66, y: 0.44, z: 0.6, colour: 0xffdcae, strength: 4.9 },
-  sky: { top: 0x3f7fc8, middle: 0x9cc6ea, low: 0xf6dfc6, glow: 0xffe9c4 },
+  sky: { top: 0x3f7fc8, middle: 0x9cc6ea, low: 0xf6dfc6, glow: 0xffe9c4, clear: 1 },
   ambient: { sky: 0x86b2ee, ground: 0xb9c6dc, strength: 1.55 },
   fog: { colour: 0xcfdcea, nearM: 26, farM: 135 },
   exposure: 1.02,
   snow: { fresh: 0xf4f7ff, churned: 0xe3ebf8, deep: 0x7fa3dc, sparkle: 2.4 },
   ground: { grass: 0xa09a5c, grassDark: 0x6c7040, drive: 0x747882, path: 0xb4b1aa },
+  flakes: { share: 1, size: 1, fall: 1 },
   fov: { uprightDeg: 80, sidewaysDeg: 58, wideDeg: 66, acrossDeg: 104 },
   tiers: {
     phone: {

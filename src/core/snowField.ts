@@ -1,7 +1,8 @@
 import type { GameData } from '../data';
-import type { Box } from '../data/schema';
+import type { Box, Storm } from '../data/schema';
 import { Bumps, fallenDepth } from './ground';
 import { Rng } from './rng';
+import { snowUnder, stormOf } from './storm';
 
 /** A block of grid squares, inclusive: what has changed or may still slide. */
 export interface Patch {
@@ -48,15 +49,21 @@ export class SnowField {
   readonly churn: Float32Array;
   /** Squares under a building or the car: no snow goes in or out. */
   readonly solid: Uint8Array;
-  /** How well each square holds its slope, so piles come out craggy. */
+  /** How well each square holds its slope (-1 to 1), so piles come out craggy. */
   readonly #grip: Float32Array;
+  readonly #bumps: Bumps;
   readonly #data: GameData;
+  /** What fell last, and the snow's numbers under it. */
+  #storm: Storm;
+  #snow: GameData['snow'];
   #changed: Patch | null = null;
   #sliding: Patch | null = null;
 
-  constructor(data: GameData) {
+  constructor(data: GameData, storm = stormOf(data)) {
     const { cols, rows, cellM } = data.snow;
     this.#data = data;
+    this.#storm = storm;
+    this.#snow = snowUnder(data, storm);
     this.cols = cols;
     this.rows = rows;
     this.cell = cellM;
@@ -64,16 +71,24 @@ export class SnowField {
     this.pack = new Float32Array(cols * rows);
     this.churn = new Float32Array(cols * rows);
     this.solid = new Uint8Array(cols * rows);
+    this.#bumps = new Bumps(data.yard.seed);
     const rng = new Rng(data.yard.seed);
-    const crag = data.snow.slopeCrag;
-    this.#grip = Float32Array.from({ length: cols * rows }, () => 1 + rng.range(-crag, crag));
+    this.#grip = Float32Array.from({ length: cols * rows }, () => rng.range(-1, 1));
     this.fall();
   }
 
+  /** The storm this snow came from. */
+  get storm(): Storm {
+    return this.#storm;
+  }
+
   /** Lays down the morning's untouched snow, over whatever was there. */
-  fall(): void {
-    const { yard, snow } = this.#data;
-    const bumps = new Bumps(yard.seed);
+  fall(storm = this.#storm): void {
+    this.#storm = storm;
+    this.#snow = snowUnder(this.#data, storm);
+    const { yard } = this.#data;
+    const snow = this.#snow;
+    const bumps = this.#bumps;
     const {
       house,
       porch,
@@ -99,7 +114,7 @@ export class SnowField {
           this.solid[k] = 1;
           continue;
         }
-        let depth = fallenDepth(this.#data, bumps, x, z);
+        let depth = fallenDepth(snow, bumps, x, z);
         let near = Infinity;
         for (const wall of walls) near = Math.min(near, distToBox(wall, x, z));
         depth += snow.drift.extraM * Math.exp(-near / snow.drift.reachM) * 0.8;
@@ -131,7 +146,7 @@ export class SnowField {
 
   /** The snow's surface above the ground in one square, after packing (m). */
   surface(k: number): number {
-    return (this.amount[k] as number) * (1 - this.#data.snow.packSquash * (this.pack[k] as number));
+    return (this.amount[k] as number) * (1 - this.#snow.packSquash * (this.pack[k] as number));
   }
 
   /** The surface at any spot, smoothed between squares. `packed` asks how high it would hold you. */
@@ -143,7 +158,7 @@ export class SnowField {
     const u = fi - i;
     const v = fj - j;
     const k = j * this.cols + i;
-    const squash = 1 - this.#data.snow.packSquash;
+    const squash = 1 - this.#snow.packSquash;
     const h = (n: number): number =>
       packed ? (this.amount[n] as number) * squash : this.surface(n);
     return (
@@ -188,7 +203,7 @@ export class SnowField {
     const p = this.#patch(blade.x, blade.z, Math.hypot(blade.w, blade.l) / 2 + edge);
     const sin = Math.sin(blade.yaw);
     const cos = Math.cos(blade.yaw);
-    const squash = this.#data.snow.packSquash;
+    const squash = this.#snow.packSquash;
     const area = this.cell * this.cell;
     const take = (k: number, i: number, j: number): number => {
       if (this.solid[k]) return 0;
@@ -212,7 +227,7 @@ export class SnowField {
     want *= area;
     if (want <= 0) return 0;
     const share = Math.min(1, most / want);
-    const { byCut } = this.#data.snow.churn;
+    const { byCut } = this.#snow.churn;
     for (let j = p.j0; j <= p.j1; j++) {
       for (let i = p.i0; i <= p.i1; i++) {
         const k = j * this.cols + i;
@@ -280,7 +295,7 @@ export class SnowField {
     floor: number,
     most: number,
   ): number {
-    const { packSquash, churn } = this.#data.snow;
+    const { packSquash, churn } = this.#snow;
     const edge = this.#data.tools.edgeM;
     const sin = Math.sin(yaw);
     const cos = Math.cos(yaw);
@@ -322,19 +337,26 @@ export class SnowField {
     return want * share;
   }
 
-  /** Drops snow (m³) as a mound about `spread` wide. All of it lands somewhere that isn't solid. */
+  /**
+   * Drops snow (m³) as a mound about `spread` wide. All of it lands somewhere that isn't solid. Snow
+   * that sticks together lands in lumps, so the mound is knobbly.
+   */
   add(x: number, z: number, spread: number, volume: number): void {
+    const { lumps } = this.#storm.toss;
     const p = this.#patch(x, z, spread * 2);
     const weight = (i: number, j: number): number => {
       if (this.solid[j * this.cols + i]) return 0;
-      const d2 = (this.xOf(i) - x) ** 2 + (this.zOf(j) - z) ** 2;
-      return Math.exp(-d2 / (spread * spread));
+      const px = this.xOf(i);
+      const pz = this.zOf(j);
+      const d2 = (px - x) ** 2 + (pz - z) ** 2;
+      const lump = lumps > 0 ? Math.max(0, 1 + lumps * this.#bumps.at(px * 8.5, pz * 8.5)) : 1;
+      return Math.exp(-d2 / (spread * spread)) * lump;
     };
     let sum = 0;
     for (let j = p.j0; j <= p.j1; j++) for (let i = p.i0; i <= p.i1; i++) sum += weight(i, j);
     if (sum <= 1e-6) return;
     const each = volume / (this.cell * this.cell) / sum;
-    const { byAdd } = this.#data.snow.churn;
+    const { byAdd } = this.#snow.churn;
     for (let j = p.j0; j <= p.j1; j++) {
       for (let i = p.i0; i <= p.i1; i++) {
         const add = weight(i, j) * each;
@@ -370,7 +392,7 @@ export class SnowField {
   settle(): void {
     const area = this.#sliding;
     if (!area) return;
-    const { settle, slopeFresh, slopeLoose, packSquash } = this.#data.snow;
+    const { settle, slopeFresh, slopeLoose, slopeCrag, packSquash } = this.#snow;
     const next: { patch: Patch | null } = { patch: null };
     const grow: Patch = {
       i0: Math.max(0, area.i0 - 1),
@@ -385,7 +407,9 @@ export class SnowField {
       const low = diff > 0 ? n : k;
       const loose = this.churn[high] as number;
       const hold =
-        (slopeFresh + (slopeLoose * (this.#grip[high] as number) - slopeFresh) * loose) * this.cell;
+        (slopeFresh +
+          (slopeLoose * (1 + slopeCrag * (this.#grip[high] as number)) - slopeFresh) * loose) *
+        this.cell;
       const over = Math.abs(diff) - hold;
       if (over < settle.minM) return;
       const move = Math.min(

@@ -1,4 +1,4 @@
-import type { GameData } from '../data';
+import type { GameData, Tool } from '../data';
 import type { GameState } from './state';
 
 export interface Vec {
@@ -54,7 +54,10 @@ export function workSpot(state: GameState, data: GameData): (Vec & { r: number }
   if (p.act.kind === 'dig') return null;
   if (p.act.kind === 'toss') return { ...p.tossTo, r: t.clump.spreadM * 1.7 };
   if (p.load > 0) {
-    return { ...aimAtSnow(state, data, t.toss.minM, t.toss.reachM), r: t.clump.spreadM * 1.7 };
+    return {
+      ...aimAtSnow(state, data, t.toss.minM, tossReach(state, data)),
+      r: t.clump.spreadM * 1.7,
+    };
   }
   if (p.shovel) {
     return {
@@ -79,8 +82,21 @@ export function releasePoint(state: GameState, data: GameData): Vec {
   };
 }
 
-/** The tool doing the digging: the shovel in hand, or the hands themselves. */
-export function bladeOf(state: GameState, data: GameData): GameData['tools']['hands'] {
+/** The tool doing the digging, in this snow: the shovel in hand, or the hands themselves. */
+export function bladeOf(state: GameState, data: GameData): Tool {
   const { shovel } = state.player;
-  return shovel ? data.tools.shovels[shovel] : data.tools.hands;
+  const tool = shovel ? data.tools.shovels[shovel] : data.tools.hands;
+  const { dig } = state.snow.storm;
+  return {
+    ...tool,
+    biteM: tool.biteM * dig.bite,
+    pushMps: tool.pushMps * dig.push,
+    liftS: tool.liftS * dig.liftS,
+    liftM3: tool.liftM3 * dig.lift,
+  };
+}
+
+/** The farthest a load can be thrown, in this snow (m). */
+export function tossReach(state: GameState, data: GameData): number {
+  return data.tools.toss.reachM * state.snow.storm.toss.reach;
 }

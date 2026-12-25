@@ -229,7 +229,9 @@ function land(state: GameState, data: GameData, p: Body, hit: Hit): boolean {
   const x = p.x + nx * 0.18;
   const z = p.z + nz * 0.18;
   const { spreadM } = data.tools.clump;
-  state.snow.add(x, z, p.kind === 'head' ? 0.24 : spreadM, p.volume);
+  const { spread, lost } = state.snow.storm.toss;
+  if (p.kind === 'head') state.snow.add(x, z, 0.24, p.volume);
+  else state.snow.add(x, z, spreadM * spread, p.volume * (1 - lost));
   state.events.push({ type: 'land', ...at, volume: p.volume });
   return true;
 }

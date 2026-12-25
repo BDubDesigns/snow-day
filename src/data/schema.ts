@@ -235,12 +235,15 @@ const tier = z.object({
 
 export const lookSchema = z.object({
   sun: z.object({ x: z.number(), y: positive, z: z.number(), colour, strength: positive }),
-  sky: z.object({ top: colour, middle: colour, low: colour, glow: colour }),
+  /** `clear` is how much of the sun itself shows through (0 is solid cloud). */
+  sky: z.object({ top: colour, middle: colour, low: colour, glow: colour, clear: share }),
   ambient: z.object({ sky: colour, ground: colour, strength: positive }),
   fog: z.object({ colour, nearM: positive, farM: positive }),
   exposure: positive,
   snow: z.object({ fresh: colour, churned: colour, deep: colour, sparkle: z.number().min(0) }),
   ground: z.object({ grass: colour, grassDark: colour, drive: colour, path: colour }),
+  /** What's still coming down: the share of a tier's flakes, how big, and how fast. */
+  flakes: z.object({ share, size: positive, fall: positive }),
   /**
    * Up-and-down field of view: a phone upright, a phone on its side, and a PC. The side-to-side view
    * never passes `acrossDeg`.
@@ -308,8 +311,63 @@ export const controlsSchema = z.object({
   sensitivity: z.object({ min: positive, max: positive, start: positive }),
 });
 
+/** One night's snow, as what it changes. */
+export const stormSchema = z.object({
+  id: z.enum(['fresh', 'powder', 'deep', 'wet']),
+  name: z.string().min(1),
+  says: z.string().min(1),
+  /** What to call it in a sentence. */
+  snowName: z.string().min(1),
+  /** How heavy it is, for the pounds on the finish card (kg a cubic metre). */
+  kgPerM3: positive,
+  /** Laid over the snow's own numbers. */
+  snow: snowSchema
+    .omit({ cols: true, rows: true, cellM: true, settle: true, churn: true })
+    .partial(),
+  /** On a blade, as multiples: how fast it pushes, how deep it bites, the most it lifts, and how long
+   *  getting it up takes. `fullSlow` is the share of its speed a full blade loses. */
+  dig: z.object({
+    push: positive,
+    fullSlow: share,
+    bite: positive,
+    lift: positive,
+    liftS: positive,
+    spill: z.number().min(0),
+  }),
+  /** Thrown, as multiples. `lost` is the share that blows away as powder and never
+   *  lands, and `lumps` how knobbly a pile it makes. */
+  toss: z.object({
+    reach: positive,
+    flight: positive,
+    clump: positive,
+    scatter: positive,
+    spread: positive,
+    lost: share,
+    lumps: z.number().min(0),
+  }),
+  /** What flies off it, as multiples: hanging powder, falling crumbs, and the pieces of a thrown load. */
+  air: z.object({
+    mist: z.number().min(0),
+    crumbs: z.number().min(0),
+    crumbSize: positive,
+    pieces: positive,
+  }),
+  /** How it sounds: the pitch and loudness of every crunch, and how much a load thumps down. */
+  sound: z.object({ pitch: positive, loud: positive, thud: z.number().min(0) }),
+  /** Laid over the look. */
+  look: z.object({
+    sun: lookSchema.shape.sun.partial().optional(),
+    sky: lookSchema.shape.sky.optional(),
+    ambient: lookSchema.shape.ambient.optional(),
+    fog: lookSchema.shape.fog.optional(),
+    snow: lookSchema.shape.snow.optional(),
+    flakes: lookSchema.shape.flakes.optional(),
+  }),
+});
+
 export const gameDataShape = z.object({
   snow: snowSchema,
+  storms: z.tuple([stormSchema]).rest(stormSchema),
   yard: yardSchema,
   player: playerSchema,
   tools: toolsSchema,
@@ -327,5 +385,8 @@ export type GameDataInput = z.input<typeof gameDataShape>;
 export type GameData = z.output<typeof gameDataShape>;
 export type Box = z.output<typeof boxSchema>;
 export type Tool = z.output<typeof toolSchema>;
+export type Storm = z.output<typeof stormSchema>;
+export type StormId = Storm['id'];
+export type Look = z.output<typeof lookSchema>;
 export type ShovelId = keyof GameData['tools']['shovels'];
 export type Tier = z.output<typeof tier>;

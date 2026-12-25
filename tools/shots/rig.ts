@@ -2,7 +2,9 @@
 import { writeFileSync } from 'node:fs';
 import { createCanvas } from 'gl';
 import { IDLE, newGame, type GameState, type Input } from '../../src/core/state';
+import { SnowField } from '../../src/core/snowField';
 import { step } from '../../src/core/step';
+import { stormOf } from '../../src/core/storm';
 import { loadGameData } from '../../src/data';
 import { GameView } from '../../src/view/gameView';
 
@@ -16,12 +18,12 @@ export class Rig {
   readonly w: number;
   readonly h: number;
 
-  constructor(w: number, h: number, tier: 'phone' | 'pc' = 'phone') {
+  constructor(w: number, h: number, tier: 'phone' | 'pc' = 'phone', storm?: string) {
     this.w = w;
     this.h = h;
     const canvas = createCanvas(w, h) as unknown as HTMLCanvasElement;
     this.#gl = canvas.getContext('webgl2', { antialias: true }) as WebGL2RenderingContext;
-    this.state = newGame(data, 'shots');
+    this.state = newGame(data, 'shots', new SnowField(data, stormOf(data, storm)));
     this.view = new GameView(canvas, data, this.state, data.look.tiers[tier], this.#gl);
     this.view.resize(w, h, 1);
     this.input = { ...IDLE, yaw: this.state.player.yaw, pitch: this.state.player.pitch };

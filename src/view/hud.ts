@@ -1,8 +1,9 @@
+import { bladeOf } from '../core/aim';
 import { buttonsFor, type ButtonIcon } from '../core/buttons';
 import type { GameEvent } from '../core/events';
 import { powerLeft } from '../core/player';
 import type { GameState, Input } from '../core/state';
-import type { GameData } from '../data';
+import type { GameData, Storm, StormId } from '../data';
 import type { ControlParts } from './controls';
 import type { DeviceKind } from './input/moves';
 import type { Nav, Pad, PadChanges } from './input/pad';
@@ -10,6 +11,7 @@ import { ACTIONS, buttonName, noButton, type PadAction, yesButton } from './inpu
 import { PadTest } from './padTest';
 import { type Hint, HINTS, Hints, type Label, type Learned, Labels, RingTimer } from './quiet';
 import { Ring } from './ring';
+import { StormPicker } from './stormPicker';
 
 const line = (d: string): string =>
   `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -56,7 +58,8 @@ const HIDE_KEY = 'X';
 export interface MenuHooks {
   sensitivity: (v: number) => void;
   muted: (v: boolean) => void;
-  freshSnow: () => void;
+  /** They've picked what fell overnight: a whole fresh yard of it. */
+  freshSnow: (storm: StormId) => void;
   /** A panel opened or closed: the yard waits while one is up. */
   opened: (open: boolean) => void;
   /** They want full screen, or they've had enough of it. */
@@ -77,6 +80,8 @@ export interface Saved {
   /** Hints they've had, and button labels they know by now. */
   hints: string[];
   labels: Learned;
+  /** The last storm they picked. */
+  storm: string;
 }
 
 /** Everything drawn over the picture: buttons, the aim dot, hints and the small menu. */
@@ -97,9 +102,11 @@ export class Hud {
     | 'tips'
     | 'guide'
     | 'test'
-    | 'lost',
+    | 'lost'
+    | 'storms',
     HTMLElement
   >;
+  readonly #storms: StormPicker;
   readonly #ring = new Ring();
   readonly #ringTimer: RingTimer;
   readonly #hints: Hints;
@@ -136,7 +143,7 @@ export class Hud {
       <section class="finish" hidden aria-live="polite">
         <h2></h2>
         <p></p>
-        <div class="acts"><button class="on">Keep playing</button><button class="again">Fresh snow</button></div>
+        <div class="acts"><button class="on">Keep playing</button><button class="again">New storm</button></div>
         <p class="again-key"></p>
       </section>
       <div class="stick"><b></b></div>
@@ -157,10 +164,11 @@ export class Hud {
           <label class="row"><input type="checkbox" id="rate" ${saved.fps ? 'checked' : ''} /> Show frame rate</label>
           <p class="share" hidden>To install it, tap your browser's Share button, then Add to Home Screen.</p>
           <div class="acts"><button class="testing">Controller test</button><button class="install" hidden>Install</button></div>
-          <div class="acts"><button class="fresh">Fresh snow</button><button class="back">Back to the yard</button></div>
+          <div class="acts"><button class="fresh">New storm</button><button class="back">Back to the yard</button></div>
         </div>
         <div class="guide"></div>
       </section>
+      <section class="menu storms" hidden aria-label="Pick your storm"></section>
       <section class="menu test" hidden aria-label="Controller test">
         <h2>Controller test</h2>
         <div class="bench"></div>
@@ -199,6 +207,7 @@ export class Hud {
       guide: get('.guide'),
       test: get('.test'),
       lost: get('.lost'),
+      storms: get('.storms'),
     };
     this.#el.fps.hidden = !saved.fps;
     const save = (): void => {
@@ -213,7 +222,7 @@ export class Hud {
     this.#save = save;
     const open = (on: boolean): void => {
       this.#el.menu.hidden = !on;
-      this.#el.test.hidden = this.#el.lost.hidden = true;
+      this.#el.test.hidden = this.#el.lost.hidden = this.#el.storms.hidden = true;
       this.#test?.close();
       this.#pick(null);
       hooks.opened(on);
@@ -247,10 +256,19 @@ export class Hud {
       e.preventDefault();
       this.#hints.dismiss();
     });
-    const fresh = (): void => {
-      if (this.#panel()) open(false);
+    this.#storms = new StormPicker(this.#el.storms, data.storms, data.snow.depthM, (id) => {
+      saved.storm = id;
+      save();
+      open(false);
       this.closeFinish();
-      hooks.freshSnow();
+      hooks.freshSnow(id);
+    });
+    const fresh = (): void => {
+      open(false);
+      this.#el.storms.hidden = false;
+      hooks.opened(true);
+      // The one they had last is ready to go again.
+      this.#pick(this.#storms.ready(saved.storm));
     };
     this.#fresh = fresh;
     get('.fresh').addEventListener('click', fresh);
@@ -261,6 +279,13 @@ export class Hud {
     window.addEventListener('keydown', (e) => {
       if (e.repeat || e.ctrlKey || e.metaKey) return;
       if (e.code === 'KeyR') fresh();
+      if (this.#el.storms.hidden) return;
+      this.#storms.key(e);
+      // A keyboard moves along the cards the way a controller does.
+      const step = (
+        { ArrowLeft: 'left', ArrowRight: 'right', Enter: 'yes', Escape: 'no' } as const
+      )[e.code];
+      if (step) this.nav([step]);
       if (e.code === `Key${HIDE_KEY}` && !this.#panel()) this.#hints.dismiss();
     });
     get('#speed').addEventListener('input', (e) => {
@@ -302,8 +327,13 @@ export class Hud {
   }
 
   #panel(): HTMLElement | null {
-    const { menu, test, lost } = this.#el;
-    return [menu, test, lost].find((p) => !p.hidden) ?? null;
+    const { menu, test, lost, storms } = this.#el;
+    return [menu, test, lost, storms].find((p) => !p.hidden) ?? null;
+  }
+
+  /** Asks what fell overnight. */
+  askStorm(): void {
+    this.#fresh();
   }
 
   /** The controller they were playing with has gone. A menu that's already up says enough. */
@@ -403,7 +433,7 @@ export class Hud {
         ['Put down or pick up', 'E'],
         ['Scoop snow by hand', 'F'],
         ['Swap snow', 'Q'],
-        ['Fresh snow', 'R'],
+        ['New storm', 'R'],
         ['Free the mouse', 'Esc'],
         hide,
       ];
@@ -422,9 +452,9 @@ export class Hud {
     const { finish, guide } = this.#el;
     const pad = this.#using === 'pad' && this.#pad;
     (finish.querySelector('.again-key') as HTMLElement).textContent = pad
-      ? `Press ${buttonName(pad.brand, yesButton(pad.brand))} for fresh snow`
+      ? `Press ${buttonName(pad.brand, yesButton(pad.brand))} for a new storm`
       : this.#using === 'keys'
-        ? 'Or press R for fresh snow'
+        ? 'Or press R for a new storm'
         : '';
     const rows = this.#guide()
       .filter(([, press]) => press)
@@ -473,11 +503,11 @@ export class Hud {
     const box = this.#el.finish;
     const m = Math.floor(job.workedS / 60);
     const s = String(Math.floor(job.workedS % 60)).padStart(2, '0');
-    // Fresh snow weighs about 130 kg a cubic metre.
-    const pounds = Math.max(10, Math.round((job.liftedM3 * 130 * 2.2) / 10) * 10);
+    const storm: Storm = state.snow.storm;
+    const pounds = Math.max(10, Math.round((job.liftedM3 * storm.kgPerM3 * 2.2) / 10) * 10);
     (box.querySelector('h2') as HTMLElement).textContent = 'All clear!';
     (box.querySelector('p') as HTMLElement).textContent =
-      `${m}:${s}, and about ${pounds} pounds of snow`;
+      `${m}:${s}, and about ${pounds.toLocaleString('en-US')} pounds of ${storm.snowName}`;
     box.hidden = false;
     this.#openS = 0;
   }
@@ -563,7 +593,7 @@ export class Hud {
       this.#el.tips.children[i]?.classList.toggle('known', known);
       [main, second, grab][i]?.classList.toggle('known', known);
     });
-    const tool = p.shovel ? this.#data.tools.shovels[p.shovel] : this.#data.tools.hands;
+    const tool = bladeOf(state, this.#data);
     const winding = p.act.kind === 'wind';
     const fill = winding ? p.power : p.act.kind === 'dig' ? p.load / tool.liftM3 : 0;
     const digButton = p.act.kind === 'dig' && !p.shovel ? second : main;

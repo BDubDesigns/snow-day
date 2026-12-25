@@ -728,6 +728,57 @@
         font-weight: 600;
         text-align: right;
       }
+      /* What fell overnight: four cards in a row on a wide phone, two by two on a narrow one. */
+      .storms {
+        width: min(800px, calc(100% - 32px));
+        padding: 16px 18px 18px;
+        text-align: center;
+      }
+      /* Nothing peeks out from behind it. */
+      #hud:has(.storms:not([hidden]))
+        :is(.hint, .tips, .round, .grab, .source, .stick, .aim, .toast, .finish) {
+        visibility: hidden;
+      }
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 12px;
+      }
+      @media (max-width: 560px) {
+        .cards {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+      }
+      .card {
+        display: grid;
+        align-content: start;
+        justify-items: center;
+        padding: 6px 6px 11px;
+        border-radius: 18px;
+        background: #dbe7f7;
+        touch-action: pan-y;
+        transition: transform 0.12s cubic-bezier(0.3, 1.8, 0.5, 1);
+      }
+      .card:active {
+        transform: scale(0.96);
+      }
+      .card svg {
+        display: block;
+        width: 100%;
+        max-height: 34vh;
+        border-radius: 13px;
+      }
+      .card b {
+        margin-top: 8px;
+        font-size: 17px;
+        font-weight: 600;
+        line-height: 1.15;
+      }
+      .card small {
+        margin-top: 2px;
+        font-size: 13px;
+        line-height: 1.2;
+      }
       .test {
         width: min(460px, calc(100% - 32px));
       }

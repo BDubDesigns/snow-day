@@ -540,7 +540,7 @@ export function buildYard(data: GameData): YardModels {
     [24.5, -10.4, 0, { wall: 0xcbb68e, door: 0x37506e, roof: 0x4f4a48, seed: 'e', detail: false }],
   ];
   for (const [x, z, turn, how] of far) {
-    const y = fallenDepth(data, bumps, x, z) - 0.35;
+    const y = fallenDepth(data.snow, bumps, x, z) - 0.35;
     at(place(x, y, z, turn), (own) => {
       house(p, lit, { x, z, w: 11, d: 7, h: 5.2 }, how, own);
       own.push({ x: 0.5, y: 1.75, z: 3.8, colour: 0xffb765, size: 2.4 });

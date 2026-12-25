@@ -11,15 +11,14 @@ export const SNOW = 6;
 
 /**
  * The material for everything held close to the eye. World things can be simple; these fill a third
- * of the screen, so they get real roughness, reflections of the sky, and a fine surface each.
+ * of the screen, so they get real roughness, reflections of the sky (the view sets `envMap`), and a fine surface each.
  * `aGear` is (what it's made of, how much snow has stuck to it, soft shade).
  */
-export function gearMaterial(noise: THREE.Texture, env: THREE.Texture): THREE.MeshStandardMaterial {
+export function gearMaterial(noise: THREE.Texture): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.8,
     metalness: 0,
-    envMap: env,
     envMapIntensity: 0.55,
   });
   mat.onBeforeCompile = (shader) => {

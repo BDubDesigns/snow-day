@@ -201,8 +201,13 @@ export function newGame(
   };
 }
 
-/** Starts the yard over in place, so everything holding on to this state sees the fresh one. */
-export function restart(state: GameState, data: GameData, seed: number | string): void {
-  state.snow.fall();
+/** Starts the yard over in place, under the same storm or another, so everything holding on to this state sees the fresh one. */
+export function restart(
+  state: GameState,
+  data: GameData,
+  seed: number | string,
+  storm = state.snow.storm,
+): void {
+  state.snow.fall(storm);
   Object.assign(state, newGame(data, seed, state.snow));
 }

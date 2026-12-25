@@ -1,5 +1,5 @@
 import type { GameData } from '../data';
-import { aimAtSnow, bladeOf, eyeOf, lookDir, releasePoint } from './aim';
+import { aimAtSnow, bladeOf, eyeOf, lookDir, releasePoint, tossReach } from './aim';
 import { spawnBody } from './bodies';
 import type { ActKind, GameState, Input, Player } from './state';
 import { pushOut } from './world';
@@ -87,8 +87,8 @@ export function powerLeft(p: Player, data: GameData): number {
 /** Settles where a load is going, from where they look right now. */
 function aimToss(state: GameState, data: GameData): void {
   const p = state.player;
-  const { minM, reachM, gentleM } = data.tools.toss;
-  const at = aimAtSnow(state, data, minM, reachM);
+  const { minM, gentleM } = data.tools.toss;
+  const at = aimAtSnow(state, data, minM, tossReach(state, data));
   const far = Math.hypot(at.x - p.x, at.z - p.z);
   p.tossTo = {
     ...at,
@@ -105,7 +105,9 @@ function release(
 ): void {
   const p = state.player;
   const { toss, clump } = data.tools;
-  const n = clamp(Math.round(p.load / clump.m3Each), 1, clump.max);
+  const how = state.snow.storm.toss;
+  const { pieces } = state.snow.storm.air;
+  const n = clamp(Math.round(p.load / (clump.m3Each * how.clump)), 1, clump.max);
   const eye = eyeOf(state, data);
   const ahead = lookDir(p.yaw, 0);
   const right = lookDir(p.yaw + Math.PI / 2, 0);
@@ -121,16 +123,16 @@ function release(
       y: eye.y - drop + state.rng.range(-0.04, 0.08),
       z: p.z + ahead.z * out + right.z * side,
     };
-    const tx = to.x + right.x * side * 0.7 + state.rng.range(-1, 1) * clump.scatterM;
-    const tz = to.z + right.z * side * 0.7 + state.rng.range(-1, 1) * clump.scatterM;
+    const tx = to.x + right.x * side * 0.7 + state.rng.range(-1, 1) * clump.scatterM * how.scatter;
+    const tz = to.z + right.z * side * 0.7 + state.rng.range(-1, 1) * clump.scatterM * how.scatter;
     const far = Math.hypot(tx - from.x, tz - from.z);
-    const t = (toss.flightS + toss.flightPerM * far) * (1 - 0.25 * gentle) + i * 0.014;
+    const t = (toss.flightS + toss.flightPerM * far) * how.flight * (1 - 0.25 * gentle) + i * 0.014;
     spawnBody(
       state,
       'clump',
       from,
       { x: (tx - from.x) / t, y: (to.y - from.y) / t + (g * t) / 2, z: (tz - from.z) / t },
-      { r: 0.04 + 0.035 * state.rng.next(), volume: p.load / n },
+      { r: (0.04 + 0.035 * state.rng.next()) * pieces, volume: p.load / n },
     );
   }
   state.events.push({ type: 'toss', volume: p.load, gentle });
@@ -282,6 +284,7 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
   const { act, scoop: s } = p;
   const tl = data.tools;
   const { snow } = state;
+  const { dig } = snow.storm;
   const blade = bladeOf(state, data);
   const tool = p.shovel ?? 'hands';
   const spot = (reach: number): { x: number; z: number } => ({
@@ -322,7 +325,7 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
   const whole = Math.abs(blade.strokeM);
   // The arms get going, then slow as the load builds. Past their reach, walking carries the blade on.
   const ease = Math.min(1, 0.35 + (act.s - blade.plungeS) * 7);
-  const ds = Math.min(whole - s.arm, blade.pushMps * ease * (1 - 0.5 * full) * dt);
+  const ds = Math.min(whole - s.arm, blade.pushMps * ease * (1 - dig.fullSlow * full) * dt);
   s.arm += ds;
   s.reach += ds * way;
   const to = spot(s.reach);
@@ -334,7 +337,7 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
   const y = clamp(goal(ahead), p.digAt.y - tl.followDown * moved, p.digAt.y + tl.followUp * moved);
   const wall = snow.blocked(to.x, to.z);
   const thin = snow.heightAt(ahead.x, ahead.z) < 0.06;
-  const spill = thin ? 0 : tl.spill;
+  const spill = thin ? 0 : tl.spill * dig.spill;
   let cut = 0;
   if (!wall) {
     p.digAt = { ...to, y };

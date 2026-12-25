@@ -27,6 +27,15 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
   if (data.snow.slopeLoose >= data.snow.slopeFresh) {
     issue(['snow', 'slopeLoose'], 'Dug snow must slide more easily than fresh snow');
   }
+  data.storms.forEach((storm, i) => {
+    const { slopeLoose = data.snow.slopeLoose, slopeFresh = data.snow.slopeFresh } = storm.snow;
+    if (slopeLoose >= slopeFresh) {
+      issue(['storms', i, 'snow'], 'Dug snow must slide more easily than fresh snow');
+    }
+    if (data.storms.findIndex((s) => s.id === storm.id) !== i) {
+      issue(['storms', i, 'id'], 'Two storms share this id');
+    }
+  });
   // A blade narrower than two grid squares can miss every one of them.
   for (const [name, tool] of Object.entries({ hands: data.tools.hands, ...data.tools.shovels })) {
     if (Math.min(tool.bladeW, tool.bladeL) < data.snow.cellM * 2) {

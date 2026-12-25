@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Bumps, fallenDepth } from '../core/ground';
 import type { Patch, SnowField } from '../core/snowField';
-import type { GameData } from '../data';
+import type { GameData, Look } from '../data';
 
 type Uniforms = Record<string, THREE.IUniform>;
 
@@ -161,6 +161,9 @@ export class SnowMesh {
   /** The whole picture still has to go to the graphics chip, so a part won't do. */
   #allDue = true;
   readonly #uniforms: Uniforms;
+  readonly #far: THREE.Mesh;
+  /** How deep the far snow was built for. */
+  readonly #builtM: number;
 
   constructor(field: SnowField, data: GameData, noise: THREE.Texture, wideStep: number) {
     this.#field = field;
@@ -198,7 +201,9 @@ export class SnowMesh {
       uSpot: { value: new THREE.Vector4() },
       uSpotOn: { value: 0 },
     };
-    this.group.add(this.#yard(wideStep), this.#beyond(data));
+    this.#builtM = data.snow.depthM;
+    this.#far = this.#beyond(data);
+    this.group.add(this.#yard(wideStep), this.#far);
     this.update();
   }
 
@@ -276,7 +281,7 @@ export class SnowMesh {
       for (const z of zs) {
         for (const x of xs) {
           const out = Math.max(Math.abs(x) - hx, Math.abs(z) - hz, 0);
-          let y = fallenDepth(data, bumps, x, z) - 0.03;
+          let y = fallenDepth(data.snow, bumps, x, z) - 0.03;
           // The street, ploughed, with a bank along each side.
           const street = Math.abs(z - 14.5);
           y -= 0.25 * Math.max(0, 1 - Math.max(0, street - 2.6) / 0.6);
@@ -313,6 +318,18 @@ export class SnowMesh {
     const mesh = new THREE.Mesh(geo, snowMaterial(this.#uniforms, false));
     mesh.receiveShadow = true;
     return mesh;
+  }
+
+  /** Takes on the colours of a new storm, and brings the snow past the fence up or down to its depth. */
+  setLook({ snow }: Look, depthM: number): void {
+    const set = (name: string, hex: number): void => {
+      (this.#uniforms[name] as THREE.IUniform<THREE.Color>).value.set(hex);
+    };
+    set('uFresh', snow.fresh);
+    set('uChurned', snow.churned);
+    set('uDeep', snow.deep);
+    (this.#uniforms['uSparkle'] as THREE.IUniform<number>).value = snow.sparkle;
+    this.#far.position.y = depthM - this.#builtM;
   }
 
   /** The soft ring on the snow where the next scoop or toss goes, or null for none. */

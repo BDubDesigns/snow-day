@@ -1,0 +1,105 @@
+import type { GameDataInput } from './schema';
+
+// What fell overnight. Each storm says only what it changes: `snow` and `look` lay over the numbers in
+// snow.ts and look.ts, and everything under `dig`, `toss` and `air` multiplies the tool's own numbers.
+// The first one is what a new player gets.
+export const storms = [
+  {
+    id: 'fresh',
+    name: 'Fresh snow',
+    says: 'Six easy inches',
+    snowName: 'fresh snow',
+    kgPerM3: 130,
+    snow: {},
+    dig: { push: 1, fullSlow: 0.5, bite: 1, lift: 1, liftS: 1, spill: 1 },
+    toss: { reach: 1, flight: 1, clump: 1, scatter: 1, spread: 1, lost: 0, lumps: 0 },
+    air: { mist: 1, crumbs: 1, crumbSize: 1, pieces: 1 },
+    sound: { pitch: 1, loud: 1, thud: 0 },
+    look: {},
+  },
+  {
+    id: 'powder',
+    name: 'Light powder',
+    says: 'Slides fast, flies far',
+    snowName: 'powder',
+    kgPerM3: 60,
+    // Too dry to stick: it won't hold a wall, and a pile runs out wide and low.
+    snow: {
+      depthM: 0.13,
+      varyM: 0.03,
+      drift: { extraM: 0.2, reachM: 0.75 },
+      packSquash: 0.6,
+      slopeFresh: 1.5,
+      slopeLoose: 0.46,
+      slopeCrag: 0.12,
+    },
+    dig: { push: 1.5, fullSlow: 0.18, bite: 1.1, lift: 1.3, liftS: 0.72, spill: 1.6 },
+    toss: {
+      reach: 1.4,
+      flight: 1.18,
+      clump: 0.62,
+      scatter: 2.6,
+      spread: 1.5,
+      lost: 0.22,
+      lumps: 0,
+    },
+    air: { mist: 2.6, crumbs: 1.3, crumbSize: 0.7, pieces: 0.62 },
+    sound: { pitch: 1.4, loud: 0.62, thud: 0 },
+    look: {
+      sun: { colour: 0xffe9c8, strength: 5.3 },
+      sky: { top: 0x2467bf, middle: 0x82b9ec, low: 0xe9ecf2, glow: 0xfff3da, clear: 1 },
+      fog: { colour: 0xcfe0f2, nearM: 34, farM: 160 },
+      snow: { fresh: 0xf7faff, churned: 0xeff5ff, deep: 0x8db2ea, sparkle: 4.6 },
+      flakes: { share: 0.45, size: 0.62, fall: 0.55 },
+    },
+  },
+  {
+    id: 'deep',
+    name: 'Deep snow',
+    says: 'Over a foot. Dig in layers',
+    snowName: 'deep snow',
+    kgPerM3: 120,
+    snow: { depthM: 0.34, varyM: 0.04, drift: { extraM: 0.3, reachM: 0.8 } },
+    dig: { push: 0.95, fullSlow: 0.5, bite: 1.12, lift: 1.3, liftS: 1.08, spill: 1 },
+    toss: { reach: 1.05, flight: 1, clump: 1.15, scatter: 1.1, spread: 1.15, lost: 0, lumps: 0 },
+    air: { mist: 1.3, crumbs: 1.3, crumbSize: 1.1, pieces: 1.12 },
+    sound: { pitch: 0.86, loud: 1.1, thud: 0.25 },
+    // Still coming down, and the far houses are fading into it.
+    look: {
+      sun: { colour: 0xffe6cc, strength: 3.3 },
+      ambient: { sky: 0x9db9e2, ground: 0xc0cadb, strength: 1.95 },
+      sky: { top: 0x7f9fc6, middle: 0xaec5de, low: 0xe6dfda, glow: 0xffeed8, clear: 0.35 },
+      fog: { colour: 0xd3dde9, nearM: 9, farM: 74 },
+      flakes: { share: 1, size: 1.75, fall: 1.15 },
+    },
+  },
+  {
+    id: 'wet',
+    name: 'Heavy and wet',
+    says: 'Small loads, solid chunks',
+    snowName: 'wet, heavy snow',
+    kgPerM3: 380,
+    // It sticks to itself: cuts stand up straight, and what's thrown lands in lumps that stay put.
+    snow: {
+      depthM: 0.12,
+      varyM: 0.014,
+      drift: { extraM: 0.05, reachM: 0.5 },
+      packSquash: 0.55,
+      slopeFresh: 5,
+      slopeLoose: 1.05,
+      slopeCrag: 0.5,
+    },
+    dig: { push: 0.66, fullSlow: 0.74, bite: 0.9, lift: 0.72, liftS: 1.6, spill: 0.25 },
+    toss: { reach: 0.62, flight: 0.94, clump: 1.4, scatter: 2.1, spread: 0.9, lost: 0, lumps: 2.4 },
+    air: { mist: 0.12, crumbs: 0.7, crumbSize: 1.7, pieces: 1.6 },
+    sound: { pitch: 0.52, loud: 1.25, thud: 1 },
+    look: {
+      sun: { colour: 0xf3efe8, strength: 1.75 },
+      ambient: { sky: 0xaebdcd, ground: 0xb0b8c2, strength: 2.55 },
+      sky: { top: 0x8b9bab, middle: 0xa9b6c3, low: 0xc9d0d6, glow: 0xe4e6e6, clear: 0 },
+      fog: { colour: 0xbfc8d0, nearM: 16, farM: 105 },
+      snow: { fresh: 0xe6ecf3, churned: 0xcbd5e0, deep: 0x7089a6, sparkle: 0.35 },
+      flakes: { share: 0.3, size: 2, fall: 2.6 },
+    },
+  },
+] satisfies GameDataInput['storms'];

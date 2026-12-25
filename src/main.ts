@@ -1,5 +1,7 @@
 import { newGame, restart, type GameState } from './core/state';
+import { SnowField } from './core/snowField';
 import { step } from './core/step';
+import { stormOf } from './core/storm';
 import { loadGameData } from './data';
 import { Controls } from './view/controls';
 import { ACTIONS } from './view/input/padLayout';
@@ -27,12 +29,14 @@ function settings(start: number, coarse: boolean): Saved {
     pads: {},
     hints: [],
     labels: {},
+    storm: '',
   };
   try {
     const old = JSON.parse(localStorage.getItem('snow-day-settings') ?? '{}') as Partial<Saved>;
     if (typeof old.sensitivity === 'number') saved.sensitivity = old.sensitivity;
     saved.muted = old.muted === true;
     saved.fps = old.fps === true;
+    if (typeof old.storm === 'string') saved.storm = old.storm;
     if (typeof old.full === 'boolean') saved.full = old.full;
     if (Array.isArray(old.hints)) saved.hints = old.hints.filter((h) => typeof h === 'string');
     for (const [id, l] of Object.entries(old.labels ?? {}))
@@ -57,10 +61,15 @@ function start(): void {
   const tier = data.look.tiers[coarse ? 'phone' : 'pc'];
   const saved = settings(data.controls.sensitivity.start, coarse);
 
-  const state: GameState = newGame(data, 'snow-day');
+  const state: GameState = newGame(
+    data,
+    'snow-day',
+    new SnowField(data, stormOf(data, saved.storm)),
+  );
   const view = new GameView(canvas, data, state, tier);
   const sound = new Sound();
   sound.muted = saved.muted;
+  sound.snow = state.snow.storm.sound;
 
   // The yard waits while a menu is up, or a phone is upright.
   let menu = false;
@@ -77,8 +86,11 @@ function start(): void {
     muted: (v) => {
       sound.setMuted(v);
     },
-    freshSnow: () => {
-      restart(state, data, 'snow-day');
+    freshSnow: (id) => {
+      const storm = stormOf(data, id);
+      // Nothing to lay down again if they haven't touched the one that's there.
+      if (storm !== state.snow.storm || state.ticks > 0) restart(state, data, 'snow-day', storm);
+      sound.snow = storm.sound;
       controls.clear();
       controls.face(state.player.yaw, state.player.pitch);
     },
@@ -114,6 +126,7 @@ function start(): void {
     hud.offers(screen.canFill, install.way);
   };
   install.onChange();
+  hud.askStorm();
   for (const type of ['pointerdown', 'pointerup', 'keydown'] as const) {
     window.addEventListener(type, () => {
       sound.wake();
