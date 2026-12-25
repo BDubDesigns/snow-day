@@ -241,13 +241,32 @@ export const lookSchema = z.object({
   exposure: positive,
   snow: z.object({ fresh: colour, churned: colour, deep: colour, sparkle: z.number().min(0) }),
   ground: z.object({ grass: colour, grassDark: colour, drive: colour, path: colour }),
-  /** Up-and-down field of view: a phone upright, a phone on its side, and a PC. */
-  fov: z.object({ uprightDeg: positive, sidewaysDeg: positive, wideDeg: positive }),
+  /**
+   * Up-and-down field of view: a phone upright, a phone on its side, and a PC. The side-to-side view
+   * never passes `acrossDeg`.
+   */
+  fov: z.object({
+    uprightDeg: positive,
+    sidewaysDeg: positive,
+    wideDeg: positive,
+    acrossDeg: positive,
+  }),
   /** Tiers change only what's drawn, never the rules. */
   tiers: z.object({ phone: tier, pc: tier }),
   /** Below this frame rate the picture gets a little softer, down to minPixelRatio. */
   slowFps: positive,
   minPixelRatio: positive,
+  screen: z.object({
+    /** The progress ring: how long it lingers (s), the least change that counts, and when it stays. */
+    ringS: positive,
+    ringMove: share,
+    ringStaysAt: share,
+    /** How long a hint stays up (s). */
+    hintS: positive,
+    /** A button's label goes once it's been used this often, or has been up this long (s). */
+    labelUses: z.number().int().min(1),
+    labelS: positive,
+  }),
 });
 
 export const controlsSchema = z.object({

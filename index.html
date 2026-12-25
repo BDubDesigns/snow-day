@@ -9,10 +9,15 @@
     />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
     />
     <meta name="theme-color" content="#9cc6ea" />
     <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="apple-touch-icon" href="./icon-apple.png" />
     <link
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&display=swap"
@@ -22,8 +27,13 @@
         --ink: #17335c;
         --ice: #f3f8ff;
         --red: #d6453d;
+        --snow-top: rgb(255 255 255 / 96%);
+        --snow-low: rgb(236 242 253 / 96%);
+        --snow-shade: #c3cfef; /* the ring's shaded side, sun from upper left */
         --gap: max(18px, env(safe-area-inset-right));
         --low: max(20px, env(safe-area-inset-bottom));
+        --left: env(safe-area-inset-left, 0px);
+        --right: env(safe-area-inset-right, 0px);
       }
       * {
         box-sizing: border-box;
@@ -76,13 +86,50 @@
         pointer-events: none;
       }
       [data-view='ready'] #wait,
-      body:not([data-view]) #hud {
+      body:not([data-view]) :is(#hud, #turn) {
         display: none;
       }
       #hud {
         position: fixed;
         inset: 0;
         pointer-events: none;
+      }
+      /* Over everything while a phone is held upright: the yard needs the wide view. */
+      #turn {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 6px;
+        padding: 28px;
+        background: linear-gradient(#3f7fc8, #9cc6ea 60%, #eef3fb);
+        text-align: center;
+        touch-action: none;
+      }
+      #turn svg {
+        width: 132px;
+        margin-bottom: 14px;
+        color: #fff;
+      }
+      #turn b {
+        font-size: 32px;
+        font-weight: 600;
+        line-height: 1.1;
+      }
+      #turn .phone {
+        transform-origin: 48px 48px;
+        animation: tip 2.6s cubic-bezier(0.6, 0, 0.3, 1) infinite;
+      }
+      @keyframes tip {
+        0%,
+        20% {
+          transform: none;
+        }
+        55%,
+        100% {
+          transform: rotate(-90deg);
+        }
       }
       #hud button,
       #hud .menu {
@@ -125,6 +172,12 @@
         display: block;
         width: 44%;
         min-width: 26px;
+      }
+      .grab.known {
+        opacity: 0.6;
+      }
+      .round.known span {
+        display: none;
       }
       .round span {
         font-weight: 600;
@@ -228,39 +281,198 @@
       }
       /* With a mouse or a controller in use, the buttons make way for a list of what to press. */
       #hud:not(.touch) :is(.main, .second, .grab, .source, .stick),
-      .touch .tips {
+      .touch .tips,
+      .pad:not(.no-menu) .gear {
         display: none;
       }
+      /* Words over the yard are navy ink on small strips of packed snow. An outline only
+         gives a letter a pixel or two to stand on, so white words got lost on white snow.
+         A strip brings its own ground: on the lawn it nearly melts in, and over a tree or
+         the shovel it reads as a little drift. Same colours as the ring. */
+      /* Shared: the strip itself. Static gradients and box-shadows only, so the
+         browser paints each strip once and the game's frames never touch it.
+         No backdrop-filter, no filter. */
+      .hint > span,
+      .hint > small,
+      .tips li,
+      .toast,
+      .fps {
+        color: var(--ink);
+        font-weight: 600;
+        background: linear-gradient(var(--snow-top), var(--snow-low));
+        /* Uneven corners: hand-packed, not a pill. */
+        border-radius: 13px 16px 12px 17px / 15px 12px 16px 12px;
+        box-shadow:
+          inset -1.5px -2.5px 0 var(--snow-shade),
+          /* a hairline and a short soft shade, enough to find the edge on snow */ 0 0 0 0.5px
+            rgb(23 51 92 / 14%),
+          1px 1.5px 3px rgb(23 51 92 / 16%);
+      }
+      /* Lumps along the top, like the ring's rim: two rows of low mounds with
+         different spacing, so they never line up into a scallop. */
+      .hint > span,
+      .tips li {
+        position: relative;
+      }
+      .hint > span::before,
+      .tips li::before {
+        content: '';
+        position: absolute;
+        left: 9px;
+        right: 11px;
+        top: -2.5px;
+        height: 5px;
+        pointer-events: none;
+        background:
+          radial-gradient(50% 100% at 50% 100%, #fff 92%, #fff0) 3px 0 / 31px 5px round no-repeat,
+          radial-gradient(50% 100% at 50% 100%, #fff 92%, #fff0) 0 2px / 19px 3px round no-repeat;
+      }
+
+      /* (1) The hint, lower left. A long one folds into two short lines so it
+         stays in the corner, clear of the shovel and hands in the middle. */
+      .hint {
+        position: absolute;
+        left: max(16px, env(safe-area-inset-left));
+        bottom: max(14px, env(safe-area-inset-bottom));
+        margin: 0;
+        display: flex;
+        align-items: flex-end;
+        gap: 8px;
+        font-size: 15px;
+        line-height: 20px;
+        white-space: normal;
+        opacity: 0;
+        transform: translateY(4px);
+        transition:
+          opacity 0.45s ease,
+          transform 0.45s ease;
+      }
+      .hint.on {
+        opacity: 1;
+        transform: none;
+      }
+      .hint > span {
+        max-width: 258px;
+        padding: 4px 11px 5px;
+      }
+
+      /* The dismiss key. A sibling, not part of the sentence: smaller, lighter
+         weight, thinner snow, and no red, so it can't be read as the button the
+         hint is talking about. */
+      .hint > small {
+        flex: none;
+        margin: 0;
+        padding: 2px 4px 3px 8px;
+        font-size: 12px;
+        font-weight: 500;
+        line-height: 18px;
+        white-space: nowrap;
+        opacity: 0.86;
+        box-shadow:
+          inset -1px -1.5px 0 var(--snow-shade),
+          0 0 0 0.5px rgb(23 51 92 / 16%);
+      }
+
+      /* (2) Action labels, lower right. Each is its own short strip, hugging the
+         right edge, so the yard shows between them. */
       .tips {
         position: absolute;
-        right: var(--gap);
-        bottom: max(16px, env(safe-area-inset-bottom));
+        right: max(16px, env(safe-area-inset-right));
+        bottom: max(14px, env(safe-area-inset-bottom));
         margin: 0;
         padding: 0;
         list-style: none;
-        color: #fff;
+        display: grid;
+        justify-items: end;
         font-size: 15px;
-        font-weight: 600;
-        text-align: right;
         white-space: nowrap;
-        text-shadow: 0 1px 4px rgb(23 51 92 / 95%);
       }
       .tips li {
-        margin-top: 9px;
+        height: 28px;
+        margin-top: 7px;
+        padding: 0 4px 0 10px;
+        line-height: 27px;
+        /* It fades first, then the row closes, so nothing needs clipping. */
+        transition:
+          opacity 0.4s ease,
+          height 0.35s 0.4s,
+          margin 0.35s 0.4s;
       }
+      /* A label they've learned melts away, then gives up its row. */
+      .tips .known {
+        height: 0;
+        margin-top: 0;
+        opacity: 0;
+      }
+
+      /* Key caps. A raised lump of snow with the shovel's red showing under it,
+         the same reveal as the ring. Takes "ZR", "Y", "F" or "Left button". */
       kbd {
         display: inline-block;
         box-sizing: border-box;
-        min-width: 34px;
-        margin-left: 9px;
-        padding: 3px 9px;
-        border-radius: 9px;
-        background: rgb(243 248 255 / 90%);
-        color: var(--ink);
+        min-width: 26px;
+        margin: 0 0 0 8px;
+        padding: 0 7px;
+        border: 0;
+        border-radius: 8px 9px 8px 10px / 9px 8px 10px 8px;
         font: inherit;
+        font-size: 13px;
+        line-height: 19px;
         text-align: center;
-        text-shadow: none;
-        box-shadow: 0 2px 0 rgb(23 51 92 / 35%);
+        vertical-align: 2px;
+        color: var(--ink);
+        background: #fff;
+        box-shadow:
+          0 0 0 1px rgb(23 51 92 / 30%),
+          0 2.5px 0 var(--red),
+          0 3.5px 0 rgb(23 51 92 / 30%);
+      }
+      /* The Hide key: flat, outlined, no red. Secondary on purpose. */
+      .hint kbd {
+        min-width: 18px;
+        margin-left: 5px;
+        padding: 0 4px;
+        border-radius: 6px;
+        font-size: 11px;
+        line-height: 15px;
+        vertical-align: 0;
+        background: none;
+        box-shadow: inset 0 0 0 1px rgb(23 51 92 / 55%);
+      }
+
+      /* On glass the hint sits clear of the walking thumb and a tap sends it away;
+         the key is just a cross, with a finger-sized target around it. */
+      .touch .hint {
+        bottom: calc(var(--low) + 138px);
+      }
+      .touch .hint.on {
+        pointer-events: auto;
+      }
+      .touch .hint > small {
+        position: relative;
+      }
+      .touch .hint > small::after {
+        content: '';
+        position: absolute;
+        inset: -12px -10px;
+      }
+      .touch .hint kbd {
+        min-width: 0;
+        padding: 0 3px 0 0;
+        box-shadow: none;
+        font-size: 14px;
+      }
+
+      .ring {
+        position: absolute;
+        top: max(18px, env(safe-area-inset-top));
+        right: var(--gap);
+        line-height: 0;
+        opacity: 0;
+        transition: opacity 0.6s;
+      }
+      .ring.on {
+        opacity: 1;
       }
       .aim {
         position: absolute;
@@ -293,83 +505,16 @@
       .aim.full::before {
         background: #ffb743;
       }
-      .top {
-        position: absolute;
-        top: max(12px, env(safe-area-inset-top));
-        left: 70px;
-        right: 70px;
-        display: grid;
-        justify-items: center;
-        gap: 8px;
-      }
-      .job {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        height: 40px;
-        padding: 0 16px;
-        border-radius: 20px;
-        background: rgb(243 248 255 / 86%);
-        box-shadow: 0 3px 12px rgb(23 51 92 / 22%);
-        white-space: nowrap;
-      }
-      .job b {
-        min-width: 2.6em;
-        text-align: right;
-        font-weight: 600;
-        font-size: 18px;
-        font-variant-numeric: tabular-nums;
-      }
-      .job .bar {
-        width: clamp(48px, 16vw, 150px);
-        height: 9px;
-        border-radius: 5px;
-        background: rgb(23 51 92 / 18%);
-        overflow: hidden;
-      }
-      .job .bar i {
-        display: block;
-        height: 100%;
-        border-radius: 5px;
-        background: var(--red);
-        transform-origin: left;
-        transform: scaleX(var(--fill, 0));
-        transition: transform 0.25s;
-      }
-      .job.done .bar i {
-        background: #2f9e62;
-      }
-      .hint,
-      .toast {
-        margin: 0;
-        text-align: center;
-        text-wrap: balance;
-      }
       .toast {
         position: absolute;
         left: 50%;
-        transform: translateX(-50%);
-      }
-      .hint {
-        max-width: 440px;
-        padding: 9px 18px;
-        border-radius: 22px;
-        background: rgb(23 51 92 / 78%);
-        color: #fff;
-        font-size: 16px;
-      }
-      .hint:empty {
-        display: none;
-      }
-      .toast {
         top: 27%;
-        width: 100%;
-        font-size: 28px;
-        font-weight: 600;
-        color: #fff;
-        text-shadow:
-          0 2px 0 rgb(23 51 92 / 70%),
-          0 0 14px rgb(23 51 92 / 55%);
+        width: max-content;
+        margin: 0;
+        padding: 5px 18px 7px;
+        transform: translateX(-50%);
+        font-size: 24px;
+        line-height: 28px;
         opacity: 0;
         transition: opacity 0.35s;
       }
@@ -454,12 +599,11 @@
       }
       .fps {
         position: absolute;
-        right: 14px;
-        top: 20px;
-        font-size: 14px;
+        left: calc(var(--left) + 72px);
+        top: 24px;
+        padding: 2px 9px 4px;
+        font-size: 13px;
         font-variant-numeric: tabular-nums;
-        color: #fff;
-        text-shadow: 0 1px 3px rgb(23 51 92 / 90%);
       }
       .finish {
         position: absolute;
@@ -530,7 +674,6 @@
         height: 22px;
         margin: 0;
       }
-      .how,
       .again-key,
       .raw {
         margin: 6px 0;
@@ -545,6 +688,45 @@
       }
       .menu p {
         margin: 6px 0;
+      }
+      .settings {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+        gap: 14px 30px;
+        width: min(740px, calc(100% - 32px));
+      }
+      @media (max-width: 620px) {
+        .settings {
+          display: block;
+        }
+      }
+      .guide {
+        font-size: 14px;
+      }
+      .guide h3 {
+        margin: 6px 0 4px;
+        font-size: 15px;
+        font-weight: 600;
+      }
+      .guide h3:not(:first-child) {
+        margin-top: 12px;
+      }
+      .guide ul {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .guide li {
+        padding: 1.5px 0;
+      }
+      .presses li {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .presses b {
+        font-weight: 600;
+        text-align: right;
       }
       .test {
         width: min(460px, calc(100% - 32px));
@@ -634,8 +816,15 @@
         color: #fff;
       }
       @media (prefers-reduced-motion: reduce) {
-        #hud * {
+        :is(#hud, #turn) * {
           animation: none !important;
+        }
+        .hint {
+          transform: none;
+          transition: opacity 0.2s linear;
+        }
+        .tips li {
+          transition: opacity 0.2s linear;
         }
       }
     </style>
@@ -643,6 +832,7 @@
   <body>
     <div id="app"></div>
     <div id="hud"></div>
+    <div id="turn" hidden></div>
     <div id="wait">It snowed all night…</div>
     <script>
       // If the game's own file never arrives, say so rather than sit here.

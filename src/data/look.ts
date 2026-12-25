@@ -10,7 +10,7 @@ export const look = {
   exposure: 1.02,
   snow: { fresh: 0xf4f7ff, churned: 0xe3ebf8, deep: 0x7fa3dc, sparkle: 2.4 },
   ground: { grass: 0xa09a5c, grassDark: 0x6c7040, drive: 0x747882, path: 0xb4b1aa },
-  fov: { uprightDeg: 80, sidewaysDeg: 58, wideDeg: 66 },
+  fov: { uprightDeg: 80, sidewaysDeg: 58, wideDeg: 66, acrossDeg: 104 },
   tiers: {
     phone: {
       maxPixelRatio: 1.7,
@@ -33,6 +33,9 @@ export const look = {
   },
   slowFps: 42,
   minPixelRatio: 0.9,
+  // What's written over the yard, and how soon it gets out of the way. The ring shows while they're
+  // clearing and for ringS after, and from ringStaysAt it stays up to help find the last scraps.
+  screen: { ringS: 3, ringMove: 0.002, ringStaysAt: 0.9, hintS: 6, labelUses: 3, labelS: 25 },
 } satisfies GameDataInput['look'];
 
 export const controls = {

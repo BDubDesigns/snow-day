@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { bladeOf, eyeOf } from '../core/aim';
 import type { GameState } from '../core/state';
 import type { GameData, ShovelId } from '../data';
-import { Arm } from './gear/arm';
+import { Arm, REACH_M } from './gear/arm';
 import { SHAPES, type HandShape } from './gear/hand';
 import { Heap } from './gear/heap';
 import { asGear, SNOW } from './gear/material';
@@ -28,9 +28,17 @@ const COAT = 0x1d3557;
 const BALL_R = 0.046;
 /** How far the middle of a gripped bar sits from the palm. */
 const GRIP_M = 0.03;
+/** Half the view on a phone held sideways (radians), which the carried poses are set for. */
+const HALF_VIEW = (29 * Math.PI) / 180;
+/** How far below the bottom of the picture a shoulder stays, so the end of its sleeve never shows. */
+const OUT_OF_SIGHT_M = 0.1;
+/** How far forward they'll bend over the shovel to see straight down past it. */
+const BEND_M = 0.27;
+
+const RIGHT = new THREE.Vector3(1, 0, 0);
 
 // Poses for the right hand (the left mirrors them), in metres from the eyes: right, up, back.
-const REST = handPose([0.25, -0.295, -0.45], [-0.35, 0.12, -0.93], [0.7, 0.7, 0.1]);
+const REST = handPose([0.23, -0.225, -0.46], [-0.35, 0.12, -0.93], [0.7, 0.7, 0.1]);
 const READY = handPose([0.19, -0.2, -0.43], [-0.3, 0.42, -0.86], [0.35, -0.88, -0.35]);
 const UNDER = handPose([0.07, -0.325, -0.45], [-0.62, 0.12, -0.78], [0.22, -0.97, -0.1]);
 const HIP = handPose([0.27, -0.6, -0.08], [-0.2, -0.9, -0.4], [0.9, 0, -0.4]);
@@ -82,6 +90,8 @@ export class Held {
   #pitch = 0;
   /** Half of how tall the view is (radians). */
   #halfView = 0.52;
+  /** How far past reach the work is, for someone looking down at it. They bend over it to make that up. */
+  #strain = 0;
   /** Where the hand was when it closed on a handful. */
   #scooped = newPose();
 
@@ -116,6 +126,11 @@ export class Held {
   /** Where the hands and the shovel are, in the player's own space. */
   get poses(): Readonly<{ r: Pose; l: Pose; s: Pose }> {
     return this.#now;
+  }
+
+  /** Where each arm starts and ends, in the player's own space. */
+  get arms(): readonly Arm['ends'][] {
+    return [this.#right.ends, this.#left.ends];
   }
 
   /** The throwing hand, in the world. */
@@ -163,8 +178,8 @@ export class Held {
     );
     // An upright phone sees far less to the sides, so carried things come in toward the middle.
     const narrow = upright ? 0.62 : 1;
-    const carried = (a: Pose, follow = 0.85): Pose => {
-      const out = tipped({ p: a.p.clone().add(bob), q: a.q }, p.pitch * follow);
+    const carried = (a: Pose, follow = 1): Pose => {
+      const out = tipped({ p: a.p.clone().add(bob), q: a.q }, this.#tip(follow));
       out.p.x *= narrow;
       return out;
     };
@@ -186,7 +201,8 @@ export class Held {
     let rate = 9;
     let stoop = 0;
     if (kind === 'dig') {
-      Object.assign(to, { y: -0.1, z: -0.07, pitch: -0.02, roll: 0.012 });
+      const bend = Math.min(BEND_M, Math.max(0.07, this.#strain));
+      Object.assign(to, { y: -0.1, z: -bend, pitch: -0.02, roll: 0.012 });
       stoop = 1;
     } else if (kind === 'lift') {
       Object.assign(to, { y: 0.012, z: 0.03, pitch: 0.012, roll: -0.008 });
@@ -231,16 +247,50 @@ export class Held {
     if (p.act.kind === 'dig') this.#slide = p.scoop.pushed;
   }
 
-  #shoulder(side: 1 | -1): THREE.Vector3 {
+  /**
+   * Where a shoulder is, for a wrist there. The body leans or steps in to keep the hand in reach, so
+   * an arm is always its own length, and it stays below the bottom of the picture.
+   */
+  #shoulder(side: 1 | -1, wrist: THREE.Vector3): THREE.Vector3 {
     const b = this.#stoop;
-    const y = -0.27 - 0.06 * b;
-    // Looking down at their boots, the view would reach the open end of the sleeve, so it hangs further back.
-    const under = Math.max(0, -this.#pitch + this.#halfView - 1.45);
-    return new THREE.Vector3(
-      side * 0.2,
-      y,
-      Math.max(0.05 - 0.05 * b, -y * Math.tan(under) + 0.13 * Math.min(1, under * 5)),
-    );
+    // A shovel's lower hand leads, and that side of the body with it.
+    const lead = this.#shovel && side < 0 ? 0.14 * (1 - b) : 0;
+    const at = new THREE.Vector3(side * 0.2, -0.27 - 0.06 * b, 0.05 - 0.05 * b - lead);
+    // Leaning back to look up brings the shoulders round too. Looking down is partly the neck, and all
+    // of it once they're stooped over the work.
+    at.applyAxisAngle(RIGHT, this.#tip(0.7 * (1 - b)));
+    const up = this.#up();
+    const above = this.#above(wrist, up);
+    // Staring straight down, even bending over it may not be enough. Better a longish upper arm, end on,
+    // than one that stops in mid-air.
+    const far = Math.max(Math.min(REACH_M, at.distanceTo(wrist)), above + OUT_OF_SIGHT_M);
+    const way = at.sub(wrist).normalize();
+    const down = Math.max(-1, (-OUT_OF_SIGHT_M - above) / far);
+    if (way.dot(up) > down) {
+      way.addScaledVector(up, -way.dot(up)).normalize();
+      way.multiplyScalar(Math.sqrt(1 - down * down)).addScaledVector(up, down);
+    }
+    return wrist.clone().addScaledVector(way, far);
+  }
+
+  /** How far something is above the bottom edge of the picture. */
+  #above(v: THREE.Vector3, up = this.#up()): number {
+    return v.dot(up) - this.lean.x * up.x - this.lean.y * up.y - this.lean.z * up.z;
+  }
+
+  /** Straight up from the bottom edge of the picture. */
+  #up(): THREE.Vector3 {
+    const up = new THREE.Vector3(0, Math.cos(this.#halfView), -Math.sin(this.#halfView));
+    return up.applyAxisAngle(RIGHT, this.#pitch);
+  }
+
+  /**
+   * How far carried things tip with the view (radians). Looking up, they come all the way, so your
+   * hands are always there. A very thin window shows less below the middle, so they sit higher in it.
+   */
+  #tip(follow: number): number {
+    const thin = Math.max(0, HALF_VIEW - this.#halfView);
+    return (this.#pitch > 0 ? this.#pitch : this.#pitch * follow) + thin;
   }
 
   #withShovel(
@@ -260,8 +310,8 @@ export class Held {
     const from = this.#from.s;
     const back = 0.09 * (id === 'steel' ? 0 : 1);
 
-    const empty = carried(shovelPose([-0.27, -0.6, -1.0 + back], -4, 26, -14));
-    const full = carried(shovelPose([-0.09, -0.52, -1.16 + back], -13, 9, 2));
+    const empty = carried(shovelPose([-0.27, -0.375, -1.16 + back], -6, 26, -14));
+    const full = carried(shovelPose([-0.09, -0.36, -1.22 + back], -13, 10, 2));
     // Where the rules say the blade's front edge is.
     const edge = new THREE.Vector3(p.digAt.x - eye.x, p.digAt.y - eye.y, p.digAt.z - eye.z);
     edge.applyAxisAngle(new THREE.Vector3(0, 1, 0), p.yaw);
@@ -304,18 +354,18 @@ export class Held {
       // Thrown, it swings back, heaves up and flips. Set down close by, it stays low and just tips.
       const soft = p.tossTo.gentle;
       const wind = blend(
-        carried(shovelPose([-0.02, -0.66, -1.0 + back], -5, 18, 4), 0.7),
-        shovelPose([-0.06, -0.92, -1.08 + back], -8, 7, 0),
+        carried(shovelPose([-0.02, -0.53, -1.06 + back], -5, 18, 4), 0.7),
+        shovelPose([-0.06, -0.95, -0.98 + back], -8, 7, 0),
         soft,
       );
       const heave = blend(
         carried(shovelPose([-0.05, -0.33, -1.42 + back], -36, 3, 0), 0.55),
-        shovelPose([-0.05, -0.9, -1.2 + back], 14, 4, -10),
+        shovelPose([-0.05, -1.0, -1.06 + back], 0, 4, -18),
         soft,
       );
       const dump = blend(
         carried(shovelPose([-0.08, -0.27, -1.5 + back], -12, 0, -16), 0.55),
-        shovelPose([-0.02, -0.88, -1.22 + back], 24, 4, -30),
+        shovelPose([0, -0.97, -1.06 + back], 4, 4, -62),
         soft,
       );
       to = track(
@@ -347,18 +397,20 @@ export class Held {
     const on = (d: number): THREE.Vector3 =>
       turn(shape.neck.clone().addScaledVector(shape.along, d)).add(to.p);
     const along = turn(shape.along);
+    // Looking at your boots, the lower hand comes up the shaft to where that arm can reach from below.
+    const up = this.#up();
+    const rise = along.dot(up) * shape.shaftM;
+    const spare = REACH_M - OUT_OF_SIGHT_M;
+    const over = this.#above(on(this.#slip * shape.shaftM), up) - spare + 0.05;
+    const held = over > 0 && rise < 0 ? Math.min(0.82, this.#slip - over / rise) : this.#slip;
+    this.#strain = (on(held * shape.shaftM).dot(up) - spare + 0.05) / Math.max(0.5, -up.z);
     this.#grip(
       1,
       on(shape.shaftM),
       turn(new THREE.Vector3(1, 0, 0)),
-      new THREE.Vector3(0.9, -0.25, 0.55),
+      new THREE.Vector3(0.8, -0.55, 0.45),
     );
-    this.#grip(
-      -1,
-      on(this.#slip * shape.shaftM),
-      along.negate(),
-      new THREE.Vector3(-0.85, -0.6, 0.2),
-    );
+    this.#grip(-1, on(held * shape.shaftM), along.negate(), new THREE.Vector3(-0.85, -0.6, 0.2));
     this.#right.hand.shape(SHAPES.grip, 20, dt);
     this.#left.hand.shape(SHAPES.grip, 20, dt);
 
@@ -385,11 +437,11 @@ export class Held {
   /** Closes a hand round a bar. `bar` runs from the little finger to the thumb's side, mirrored for the left. */
   #grip(side: 1 | -1, at: THREE.Vector3, bar: THREE.Vector3, pole: THREE.Vector3): void {
     const arm = side > 0 ? this.#right : this.#left;
-    const shoulder = this.#shoulder(side);
+    pole.applyAxisAngle(RIGHT, this.#pitch);
     let palm = at;
     let pose: Pose = newPose();
     for (let i = 0; i < 2; i++) {
-      const fore = Arm.elbow(shoulder, palm, pole).sub(palm).normalize();
+      const fore = Arm.elbow(this.#shoulder(side, palm), palm, pole).sub(palm).normalize();
       // A fist can hold a bar at a slant, so the wrist only bends part of the way.
       const lean = Math.max(-0.45, Math.min(0.45, fore.dot(bar) * 0.55));
       const x = bar.clone().addScaledVector(fore, -lean).normalize();
@@ -402,7 +454,7 @@ export class Held {
       };
     }
     this.#now[side > 0 ? 'r' : 'l'] = pose;
-    arm.set(pose, shoulder, pole);
+    arm.set(pose, (wrist) => this.#shoulder(side, wrist), pole);
   }
 
   #withHands(
@@ -660,10 +712,12 @@ export class Held {
 
     this.#now.r = r;
     this.#now.l = l;
+    const tipUp = (pole: THREE.Vector3): THREE.Vector3 =>
+      pole.applyAxisAngle(RIGHT, Math.max(0, this.#pitch));
     this.#right.hand.shape(shapeR, quick, dt);
     this.#left.hand.shape(shapeL, quick, dt);
-    this.#right.set(r, this.#shoulder(1), poleR);
-    this.#left.set(l, this.#shoulder(-1), poleL);
+    this.#right.set(r, (wrist) => this.#shoulder(1, wrist), tipUp(poleR));
+    this.#left.set(l, (wrist) => this.#shoulder(-1, wrist), tipUp(poleL));
 
     this.#ball.visible = ball > 0.02;
     this.#ball.position.copy(ballAt ?? this.#inPalm(r));

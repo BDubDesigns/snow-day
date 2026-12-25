@@ -43,8 +43,17 @@ export default tseslint.config(
     languageOptions: { globals: { ...globals.node } },
   },
   {
-    files: ['eslint.config.js'],
+    files: ['eslint.config.js', 'public/*.js', 'src/view/snowRing.js'],
     ...tseslint.configs.disableTypeChecked,
+  },
+  {
+    files: ['public/*.js'],
+    languageOptions: { globals: { ...globals.serviceworker } },
+  },
+  {
+    // A drawing kept as it came, so its next version can replace it.
+    files: ['src/view/snowRing.js'],
+    rules: { '@typescript-eslint/no-unused-expressions': 'off' },
   },
   {
     // Add each new rules folder here (e.g. src/<mini game>/logic/**).
