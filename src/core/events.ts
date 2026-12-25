@@ -67,4 +67,4 @@ export type GameEvent =
   /** The job's share crossed another quarter, it's done, or the wind is taking the last scraps. */
   | { type: 'progress'; share: number }
   | { type: 'cleared'; seconds: number }
-  | ({ type: 'swept'; volume: number } & At);
+  | ({ type: 'swept'; volume: number; w: number; dir: { x: number; z: number } } & At);

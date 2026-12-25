@@ -1,7 +1,7 @@
 import type { GameData } from '../data';
 import type { Box, Storm } from '../data/schema';
 import { CarShape } from './carShape';
-import { Bumps, fallenDepth } from './ground';
+import { Bumps, fallenDepth, stepAt } from './ground';
 import { Rng } from './rng';
 import { snowUnder, stormOf } from './storm';
 
@@ -22,13 +22,16 @@ export interface Blade {
   l: number;
 }
 
+/** A blade can't get at anything on ground this much higher than its edge (m). */
+const STEP_UP_M = 0.05;
+
 const smooth = (t: number): number => {
   const c = Math.min(1, Math.max(0, t));
   return c * c * (3 - 2 * c);
 };
 
 /** Distance from a point to a box's edge, 0 inside it. */
-export function distToBox(box: Box, x: number, z: number): number {
+export function distToBox(box: Omit<Box, 'h'>, x: number, z: number): number {
   const dx = Math.max(0, Math.abs(x - box.x) - box.w / 2);
   const dz = Math.max(0, Math.abs(z - box.z) - box.d / 2);
   return Math.hypot(dx, dz);
@@ -42,6 +45,10 @@ export class SnowField {
   readonly cols: number;
   readonly rows: number;
   readonly cell: number;
+  /** How high the ground is in each square (m): 0, but for any steps. */
+  readonly ground: Float32Array;
+  /** Some of it is above 0. */
+  readonly stepped: boolean;
   /** Snow in each square as a height of loose snow (m). Never below zero, so digging stops at the ground. */
   readonly amount: Float32Array;
   /** How packed down each square is (0 to 1). Packing lowers the surface, not the amount. */
@@ -98,9 +105,27 @@ export class SnowField {
     this.#plate = new Int16Array(cols * rows).fill(-1);
     this.#bumps = new Bumps(data.yard.seed);
     this.roofed = new Uint8Array(cols * rows);
+    this.ground = new Float32Array(cols * rows);
+    this.stepped = data.yard.steps !== undefined;
+    this.#build();
     const rng = new Rng(data.yard.seed);
     this.#grip = Float32Array.from({ length: cols * rows }, () => rng.range(-1, 1));
     this.fall();
+  }
+
+  /** Sets out the steps, and carries on under the porch they lead to. */
+  #build(): void {
+    const { steps, boxes } = this.#data.yard;
+    if (!steps) return;
+    const { porch } = boxes;
+    for (let j = 0; j < this.rows; j++) {
+      for (let i = 0; i < this.cols; i++) {
+        const x = this.xOf(i);
+        const z = this.zOf(j);
+        const under = distToBox({ ...porch, w: steps.w - this.cell * 2 }, x, z) < 1e-6;
+        this.ground[j * this.cols + i] = under ? porch.h : stepAt(steps, x, z, this.cell);
+      }
+    }
   }
 
   /** The storm this snow came from. */
@@ -224,9 +249,32 @@ export class SnowField {
     return j * this.cols + i;
   }
 
-  /** The snow's surface above the ground in one square, after packing (m). */
-  surface(k: number): number {
+  /** How deep the snow lies in one square, after packing (m). */
+  depth(k: number): number {
     return (this.amount[k] as number) * (1 - this.#snow.packSquash * (this.pack[k] as number));
+  }
+
+  /** How high the top of the snow is in one square (m), steps and all. */
+  surface(k: number): number {
+    return (this.ground[k] as number) + this.depth(k);
+  }
+
+  /** How deep the snow is at a spot (m). */
+  depthAt(x: number, z: number): number {
+    if (!this.stepped) return this.heightAt(x, z);
+    const k = this.#at(x, z);
+    return k < 0 ? 0 : this.depth(k);
+  }
+
+  /** The highest ground under a blade's edge: how low it can go there (m). */
+  footing(x: number, z: number, yaw: number, w: number): number {
+    if (!this.stepped) return 0;
+    let high = 0;
+    for (const u of [-0.45, -0.22, 0, 0.22, 0.45]) {
+      const k = this.#at(x + Math.cos(yaw) * w * u, z + Math.sin(yaw) * w * u);
+      if (k >= 0 && !this.solid[k]) high = Math.max(high, this.ground[k] as number);
+    }
+    return high;
   }
 
   /** The surface at any spot, smoothed between squares. `packed` asks how high it would hold you. */
@@ -240,7 +288,7 @@ export class SnowField {
     const k = j * this.cols + i;
     const squash = 1 - this.#snow.packSquash;
     const h = (n: number): number =>
-      packed ? (this.amount[n] as number) * squash : this.surface(n);
+      packed ? (this.ground[n] as number) + (this.amount[n] as number) * squash : this.surface(n);
     return (
       (h(k) * (1 - u) + h(k + 1) * u) * (1 - v) +
       (h(k + this.cols) * (1 - u) + h(k + this.cols + 1) * u) * v
@@ -379,7 +427,7 @@ export class SnowField {
       const x = at.x + cos * side + sin * ahead;
       const z = at.z + sin * side - cos * ahead;
       // Against a tall pile, more of it squeezes out toward the ends of the blade.
-      const high = Math.min(1, this.heightAt(x, z) / 0.45);
+      const high = Math.min(1, this.depthAt(x, z) / 0.45);
       const out = side + (side / (w / 2)) * roll * high * next();
       const to = { x: at.x + cos * out + sin * ahead, z: at.z + sin * out - cos * ahead };
       this.#drop(to.x, to.z, has, byAdd, wet, broken);
@@ -481,14 +529,23 @@ export class SnowField {
     this.#touch(p, true);
   }
 
-  /** How much of a box is clear: less snow than `under` metres on it (0 to 1). */
-  clearShare(box: { x: number; z: number; w: number; d: number }, under: number): number {
+  /** How much of some boxes is clear: less snow than `under` metres on them (0 to 1). */
+  clearShare(boxes: readonly Omit<Box, 'h'>[], under: number): number {
     let all = 0;
     let clear = 0;
-    this.#within(box, (k) => {
-      all++;
-      if (this.surface(k) < (this.#cool(k) ? this.#data.ice.clearM : under) && !this.ice[k])
-        clear++;
+    boxes.forEach((box, n) => {
+      const before = boxes.slice(0, n);
+      this.#within(box, (k) => {
+        // Where two of them meet, a square counts once.
+        if (before.length) {
+          const x = this.xOf(k % this.cols);
+          const z = this.zOf(Math.floor(k / this.cols));
+          if (before.some((b) => distToBox(b, x, z) === 0)) return;
+        }
+        all++;
+        if (this.depth(k) < (this.#cool(k) ? this.#data.ice.clearM : under) && !this.ice[k])
+          clear++;
+      });
     });
     return all ? clear / all : 1;
   }
@@ -551,14 +608,15 @@ export class SnowField {
     const p = this.#patch(mx, mz, Math.hypot(half, w / 2 + edge));
     const area = this.cell * this.cell;
     const take = (k: number, i: number, j: number): number => {
-      if (this.solid[k]) return 0;
+      // Snow lying on the next step up is out of its way.
+      if (this.solid[k] || (this.ground[k] as number) > floor + STEP_UP_M) return 0;
       const dx = this.xOf(i) - mx;
       const dz = this.zOf(j) - mz;
       if (Math.abs(dx * sin - dz * cos) > half) return 0;
       const out = (Math.abs(dx * cos + dz * sin) - (w / 2 - edge)) / (2 * edge);
       if (out >= 1) return 0;
       // The blade's sides turn up a little, so the cut has steep walls and a flat floor.
-      const low = Math.max(0, floor) + (out > 0 ? out * out * 0.3 : 0);
+      const low = Math.max(this.ground[k] as number, floor) + (out > 0 ? out * out * 0.3 : 0);
       const over = this.surface(k) - low;
       if (over <= 0) return 0;
       return Math.min(this.amount[k] as number, over / (1 - packSquash * (this.pack[k] as number)));

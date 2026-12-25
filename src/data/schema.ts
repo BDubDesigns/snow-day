@@ -38,8 +38,19 @@ const spot = z.object({ x: z.number(), z: z.number() });
 export const boxSchema = spot.extend({ w: positive, d: positive, h: positive });
 const patch = spot.extend({ w: positive, d: positive });
 
+/** A flight of steps up to a porch, going north from `z`. The last one is the landing, `topM` deep. */
+const stepsSchema = spot.extend({
+  w: positive,
+  rises: z.number().int().min(1),
+  riseM: positive,
+  treadM: positive,
+  topM: positive,
+});
+
 export const yardSchema = z.object({
   seed: z.string().min(1),
+  /** Which way the view builds the house. */
+  style: z.enum(['gold', 'blue']).default('gold'),
   /** Where the player can walk. */
   walk: z.object({ minX: z.number(), maxX: z.number(), minZ: z.number(), maxZ: z.number() }),
   spawn: spot.extend({ yawDeg: z.number(), pitchDeg: z.number() }),
@@ -58,7 +69,10 @@ export const yardSchema = z.object({
     spot.extend({ kind: z.enum(['pine', 'bare', 'mailbox']), r: positive, h: positive }),
   ),
   driveway: patch.extend({ lessM: z.number().min(0) }),
+  /** The front walk, from the street. It can turn: `legs` are the rest of it, in order, and then `steps`. */
   path: patch,
+  legs: z.array(patch).default([]),
+  steps: stepsSchema.optional(),
   /** The bank the snowplough left across the end of the driveway. */
   plowBank: patch.extend({ extraM: positive }),
   shovelSpots: z.array(spot.extend({ shovel: shovelId, yawDeg: z.number() })),
@@ -300,6 +314,15 @@ export const iceSchema = z.object({
   clearM: positive,
 });
 
+/** A house to shovel at. Without a `yard` it's the one in yard.ts. */
+export const houseSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  yard: yardSchema.optional(),
+  /** Where its icy patch is. */
+  iceAt: spot.optional(),
+});
+
 const curve = z.array(z.tuple([z.number(), z.number()])).min(2);
 /** The parked car: a shape everything can bump into, and the snow on it. It stands in the yard's `car` box. */
 export const carSchema = z.object({
@@ -530,6 +553,7 @@ export const gameDataShape = z.object({
   snow: snowSchema,
   storms: z.tuple([stormSchema]).rest(stormSchema),
   yard: yardSchema,
+  houses: z.tuple([houseSchema]).rest(houseSchema),
   ice: iceSchema,
   car: carSchema,
   player: playerSchema,
@@ -550,6 +574,9 @@ export type Box = z.output<typeof boxSchema>;
 export type Tool = z.output<typeof toolSchema>;
 export type Storm = z.output<typeof stormSchema>;
 export type StormId = Storm['id'];
+export type House = z.output<typeof houseSchema>;
+export type Yard = z.output<typeof yardSchema>;
+export type Steps = NonNullable<Yard['steps']>;
 export type Look = z.output<typeof lookSchema>;
 export type ShovelId = keyof GameData['tools']['shovels'];
 export type Tier = z.output<typeof tier>;

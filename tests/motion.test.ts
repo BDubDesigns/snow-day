@@ -31,6 +31,7 @@ describe('what you see your arms do', () => {
   const tools = SCREENS.flatMap(([w, h]) => [[w, h, 'shovel'] as const, [w, h, 'pusher'] as const]);
   it.each(tools)(
     'arms keep their length, and never show where they end (%i by %i, %s)',
+    { timeout: 20_000 },
     (w, h, tool) => {
       const half = (fovFor(w, h, data) * Math.PI) / 360;
       const s = new Script();

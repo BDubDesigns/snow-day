@@ -2,6 +2,7 @@
 // Code reads these; it never repeats them.
 
 import { car } from './car';
+import { houses } from './houses';
 import { ice } from './ice';
 import { jobs } from './jobs';
 import { controls, look } from './look';
@@ -19,6 +20,7 @@ export const rawGameData: GameDataInput = {
   snow,
   storms,
   yard,
+  houses,
   ice,
   car,
   player,

@@ -62,7 +62,10 @@ export function walk(state: GameState, data: GameData, input: Input, dt: number)
   // Feet rest on the snow as a boot packs it. The eyes ease to that height.
   const stand = state.snow.heightAt(p.x, p.z, true);
   p.y += (stand - p.y) * (1 - Math.exp(-d.heightPerS * dt));
-  p.sunkM = Math.max(0, state.snow.heightAt(p.x + p.vx * 0.12, p.z + p.vz * 0.12) - stand);
+  const { snow } = state;
+  // On steps, only the snow counts: the next one up isn't something to wade through.
+  const on = snow.stepped ? stand - snow.footing(p.x, p.z, 0, 0) : stand;
+  p.sunkM = Math.max(0, snow.depthAt(p.x + p.vx * 0.12, p.z + p.vz * 0.12) - on);
 
   p.strideM += moved;
   if (p.strideM > (running ? d.step.runStrideM : d.step.strideM)) {
@@ -178,14 +181,14 @@ function handful(state: GameState, data: GameData): { x: number; z: number } | n
   // Never from under the car.
   const { shape } = state.car;
   const open = (x: number, z: number): boolean => shape.outside(x - shape.x, z - shape.z) > 0.16;
-  if (open(first.x, first.z) && state.snow.heightAt(first.x, first.z) > need) return first;
+  if (open(first.x, first.z) && state.snow.depthAt(first.x, first.z) > need) return first;
   let best: { x: number; z: number } | null = null;
   let most = need;
   for (let i = 0; i < 16; i++) {
     const a = (i / 16) * Math.PI * 2;
     const x = p.x + Math.cos(a) * t.nearSearchM;
     const z = p.z + Math.sin(a) * t.nearSearchM;
-    const h = state.snow.heightAt(x, z);
+    const h = state.snow.depthAt(x, z);
     if (h > most && open(x, z)) {
       most = h;
       best = { x, z };
@@ -275,12 +278,26 @@ function startScoop(state: GameState, data: GameData): void {
     if (clear < full || !at(full + blade.strokeM * 0.5))
       p.scoop.reach = clamp(clear - Math.max(0, blade.strokeM) * 0.45, least, full);
   }
+  // Looking at a step, it goes in at the front of that step, so there's all of it to push across.
+  if (state.snow.stepped && blade.strokeM > 0) {
+    const high = (reach: number): number => {
+      const spot = spotAhead(p, reach);
+      return state.snow.footing(spot.x, spot.z, p.yaw, blade.bladeW);
+    };
+    const on = high(aimed);
+    let edge = aimed;
+    while (edge > SHORT_M && aimed - edge < 0.45 && high(edge - 0.02) === on) edge -= 0.02;
+    if (on > 0) p.scoop.reach = edge;
+  }
   begin(p, 'dig');
   if (p.shovel) state.job.started = true;
   const x = p.x + Math.sin(p.yaw) * p.scoop.reach;
   const z = p.z - Math.cos(p.yaw) * p.scoop.reach;
   p.digAt = { x, y: state.snow.heightAt(x, z), z };
 }
+
+/** How far ahead of a blade's edge the front of a step counts as touching it (m). */
+const RISER_M = 0.05;
 
 /** The nearest a blade ever goes in: just past the boots. */
 const SHORT_M = 0.62;
@@ -361,7 +378,7 @@ function rollOff(
     const x = at.x + Math.cos(yaw) * side;
     const z = at.z + Math.sin(yaw) * side;
     // Beside a wall, or ground that's already clear, it stays on the blade: no fresh mess to chase.
-    if (state.snow.blocked(x, z) || state.snow.heightAt(x, z) < BARE_M) kept += volume / 2;
+    if (state.snow.blocked(x, z) || state.snow.depthAt(x, z) < BARE_M) kept += volume / 2;
     else state.snow.add(x, z, spread, volume / 2);
   }
   return kept;
@@ -391,7 +408,7 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
     const past = { x: at.x + Math.sin(p.yaw) * 0.3, z: at.z - Math.cos(p.yaw) * 0.3 };
     const h = snow.heightAt(at.x, at.z);
     const on = p.shovel && act.done ? Math.min(h, snow.heightAt(past.x, past.z)) : h;
-    return Math.max(0, on - blade.biteM);
+    return Math.max(snow.footing(at.x, at.z, p.yaw, blade.bladeW), on - blade.biteM);
   };
   if (act.s < blade.plungeS) {
     const at = spot(s.reach);
@@ -443,19 +460,46 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
     s.bumped = true;
     state.events.push({ type: 'bump', x: fit.x, y: p.digAt.y + 0.06, z: fit.z });
   }
-  const to = { x: fit.x, z: fit.z };
+  // The front of the next step stops it too. The load comes up from there.
+  const riser =
+    snow.footing(
+      fit.x + Math.sin(p.yaw) * way * RISER_M,
+      fit.z - Math.cos(p.yaw) * way * RISER_M,
+      p.yaw,
+      blade.bladeW,
+    ) >
+    p.digAt.y + 0.05;
+  if (riser) {
+    s.reach = Math.max(
+      SHORT_M * 0.7,
+      (from.x - p.x) * Math.sin(p.yaw) - (from.z - p.z) * Math.cos(p.yaw),
+    );
+    if (!s.bumped) {
+      s.bumped = true;
+      state.events.push({ type: 'bump', x: from.x, y: p.digAt.y + 0.06, z: from.z });
+    }
+  }
+  // The last of it, right in the corner, comes along too.
+  const to = riser
+    ? { x: from.x + Math.sin(p.yaw) * way * 0.045, z: from.z - Math.cos(p.yaw) * way * 0.045 }
+    : { x: fit.x, z: fit.z };
   const moved = Math.hypot(to.x - from.x, to.z - from.z);
   const on = ((to.x - from.x) * Math.sin(p.yaw) - (to.z - from.z) * Math.cos(p.yaw)) * way;
   s.pushed += Math.max(0, on);
   // It keeps its level, and follows the snow only gently, so a mound ahead fills it faster.
   const ahead = spot(s.reach + way * 0.06);
   const y = clamp(goal(ahead), p.digAt.y - tl.followDown * moved, p.digAt.y + tl.followUp * moved);
-  const wall = stopped || snow.blocked(to.x, to.z);
-  const thin = snow.heightAt(ahead.x, ahead.z) < 0.06;
+  const wall = stopped || riser || snow.blocked(to.x, to.z);
+  const thin = snow.depthAt(ahead.x, ahead.z) < 0.06;
+  // With a step just ahead, there's no room in front for a pile.
+  const close =
+    snow.stepped &&
+    snow.footing(to.x + Math.sin(p.yaw) * 0.2, to.z - Math.cos(p.yaw) * 0.2, p.yaw, blade.bladeW) >
+      p.digAt.y + 0.05;
   const spill = thin ? 0 : tl.spill * dig.spill;
   let cut = 0;
-  if (!wall || stopped) {
-    p.digAt = { ...to, y };
+  if (!wall || stopped || riser) {
+    p.digAt = { ...(riser ? from : to), y };
     if (on > 0)
       cut = snow.shave(from, to, p.yaw, blade.bladeW, y, (blade.liftM3 - p.load) / (1 - spill));
   }
@@ -464,12 +508,19 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
     p.load += cut * (1 - spill);
     s.spill += cut * spill;
     // Some of it rides ahead instead, and less as the blade fills, so the last of it goes on top.
-    if (p.shovel && !thin) {
+    if (p.shovel && !thin && !close) {
       const back = cut * dig.bunch * (1 - full * full);
       p.load -= back;
       snow.bunch(p.digAt, p.yaw, blade.bladeW, back, tl.bunchM, () => state.rng.next());
     }
-    state.events.push({ type: 'cut', ...p.digAt, volume: cut, full, tool, bare: y < 0.01 });
+    state.events.push({
+      type: 'cut',
+      ...p.digAt,
+      volume: cut,
+      full,
+      tool,
+      bare: y - snow.footing(to.x, to.z, p.yaw, blade.bladeW) < 0.01,
+    });
   } else if (moved > 0.002) state.events.push({ type: 'scrape', ...p.digAt, tool });
   // Swinging the view round slowly steers the blade. Looking up or away means: enough, lift it.
   const back = 1 - Math.exp(-2.5 * dt);
@@ -492,7 +543,7 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
   }
   if (!done) return;
   // Lifting, the blade scoops up what it can of the pile in front of it.
-  if (p.shovel && some && !wall) {
+  if (p.shovel && some && !wall && !close) {
     const more = snow.shave(
       p.digAt,
       spot(s.reach + tl.bunchM),

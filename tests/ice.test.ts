@@ -95,7 +95,7 @@ describe('the icy patch', () => {
     expect(sum(snow.ice)).toBeLessThan(was * 0.12);
     expect(s.saw('slushy')).toBe(1);
     // It's still a mess until it's shoveled off.
-    expect(snow.clearShare({ x: patch.x, z: patch.z, w: 0.6, d: 1.2 }, 0.03)).toBeLessThan(0.3);
+    expect(snow.clearShare([{ x: patch.x, z: patch.z, w: 0.6, d: 1.2 }], 0.03)).toBeLessThan(0.3);
   });
 
   it('slush thrown on snow sinks it, where dry snow piles up', () => {

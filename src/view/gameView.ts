@@ -35,26 +35,32 @@ export function fovFor(width: number, height: number, data: GameData): number {
   return Math.min(most, height < 500 ? sidewaysDeg : wideDeg);
 }
 
+/** What stands in a yard, on the screen. */
+interface Yard {
+  solid: THREE.Mesh;
+  lit: THREE.Mesh;
+  glows: THREE.Points;
+  chimney: THREE.Vector3;
+}
+
 /** Draws the game. It reads the state and never changes it. */
 export class GameView {
   readonly #data: GameData;
   readonly #renderer: THREE.WebGLRenderer;
   readonly #scene = new THREE.Scene();
   readonly #camera = new THREE.PerspectiveCamera(70, 1, 0.05, 400);
-  readonly #snow: SnowMesh;
+  #snow: SnowMesh;
   readonly #car: CarView;
   readonly #snowman: SnowmanView;
   readonly #held: Held;
   readonly #particles = new Particles(520);
   readonly #flakes: THREE.Points;
-  readonly #scaled: THREE.Points[];
   readonly #balls: THREE.InstancedMesh;
   readonly #clumps: THREE.InstancedMesh;
   readonly #splats: THREE.InstancedMesh;
   readonly #splatParts: (string | undefined)[] = [];
   #nextSplat = 0;
   readonly #shovels: { id: ShovelId; mesh: THREE.Mesh }[];
-  readonly #chimney: THREE.Vector3;
   #time = 0;
   #frame = 0;
   #upright = false;
@@ -65,6 +71,8 @@ export class GameView {
   #heldKey = '';
   readonly #tier: Tier;
   readonly #noise: THREE.Texture;
+  readonly #prop: THREE.MeshLambertMaterial;
+  #yard: Yard;
   readonly #sun: THREE.DirectionalLight;
   readonly #sky: THREE.HemisphereLight;
   readonly #fog: THREE.Fog;
@@ -136,19 +144,10 @@ export class GameView {
     this.#gear = [gear, cloth];
     this.#car = new CarView(state.car, data, r, noise, gear);
     scene.add(this.#car.group);
+    this.#prop = prop;
     this.#snow = new SnowMesh(state.snow, data, noise, tier.snowStep);
     scene.add(this.#snow.group);
-
-    const yard = buildYard(data);
-    const solid = new THREE.Mesh(yard.solid, prop);
-    solid.castShadow = solid.receiveShadow = true;
-    const lit = new THREE.Mesh(
-      yard.lit,
-      new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
-    );
-    const glows = glowPoints(yard.glows);
-    scene.add(solid, lit, glows);
-    this.#chimney = yard.chimney;
+    this.#yard = this.#build(data);
     const far = buildDistance(data, tier);
     far.pines.material = prop;
     scene.add(far.pines, far.hills);
@@ -180,8 +179,41 @@ export class GameView {
     scene.add(this.#held.group);
     this.#flakes = fallingSnow(tier.flakes);
     scene.add(this.#particles.points, this.#flakes);
-    this.#scaled = [this.#flakes, glows];
     this.#dress(state.snow.storm);
+  }
+
+  /** Puts up the house, the fence and the trees. */
+  #build(data: GameData): Yard {
+    const { solid: shape, lit: shine, glows: lights, chimney } = buildYard(data);
+    const solid = new THREE.Mesh(shape, this.#prop);
+    solid.castShadow = solid.receiveShadow = true;
+    const lit = new THREE.Mesh(
+      shine,
+      new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
+    );
+    const glows = glowPoints(lights);
+    this.#scene.add(solid, lit, glows);
+    return { solid, lit, glows, chimney };
+  }
+
+  /** Moves to another house: its yard, its snow, and all that stands in it. The car stays. */
+  move(state: GameState, data: GameData): void {
+    const { solid, lit, glows } = this.#yard;
+    for (const old of [solid, lit, glows]) {
+      old.removeFromParent();
+      old.geometry.dispose();
+    }
+    (lit.material as THREE.Material).dispose();
+    (glows.material as THREE.Material).dispose();
+    this.#yard = this.#build(data);
+    this.#snow.dispose();
+    this.#snow = new SnowMesh(state.snow, data, this.#noise, this.#tier.snowStep);
+    this.#scene.add(this.#snow.group);
+    // Its colours come with the storm, so put them on again.
+    this.#storm = null;
+    this.#dress(state.snow.storm);
+    this.#shadowDue = true;
+    this.resize(this.#size.w, this.#size.h, this.#ratio);
   }
 
   /** Changes the light, the sky and the snow's colours for a storm. Only when a new one falls. */
@@ -257,7 +289,7 @@ export class GameView {
     this.#upright = h >= w;
     const pxPerM = (h * this.#ratio) / 2 / Math.tan((this.#camera.fov * Math.PI) / 360);
     this.#particles.setScale(pxPerM);
-    for (const p of this.#scaled) {
+    for (const p of [this.#flakes, this.#yard.glows]) {
       ((p.material as THREE.ShaderMaterial).uniforms['uScale'] as THREE.IUniform<number>).value =
         pxPerM;
     }
@@ -420,10 +452,15 @@ export class GameView {
           break;
         case 'swept': {
           // The gust: scraps and powder running up the walk ahead of it.
-          const { w } = this.#data.yard[this.#data.jobs[0].area];
           for (let i = 0; i < 3; i++) {
-            const at = { x: e.x + (Math.random() - 0.5) * w, y: 0.12, z: e.z };
-            const dir = { x: (Math.random() - 0.5) * 1.6, y: 1.1, z: -2.4 };
+            const off = (Math.random() - 0.5) * e.w;
+            const side = (Math.random() - 0.5) * 1.6;
+            const at = { x: e.x - e.dir.z * off, y: e.y + 0.07, z: e.z + e.dir.x * off };
+            const dir = {
+              x: e.dir.x * 2.4 - e.dir.z * side,
+              y: 1.1,
+              z: e.dir.z * 2.4 + e.dir.x * side,
+            };
             this.#puff({ at, n: 2, dir, spread: 0.7, size: 0.022, life: 0.7 });
             if (i === 0)
               this.#puff({
@@ -702,7 +739,7 @@ export class GameView {
     if (this.#smoke < 0) {
       this.#smoke = 0.42;
       this.#particles.burst({
-        at: this.#chimney,
+        at: this.#yard.chimney,
         n: 1,
         dir: { x: 0.9, y: 2.6, z: 0.2 },
         spread: 0.15,

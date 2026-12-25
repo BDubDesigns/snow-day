@@ -1,4 +1,4 @@
-import type { GameData } from '../data';
+import type { GameData, Steps, Yard } from '../data';
 import { Rng } from './rng';
 
 /** Smooth, repeatable bumps: the same seed and spot always give the same height. */
@@ -44,4 +44,26 @@ export function fallenDepth(
   z: number,
 ): number {
   return depthM + varyM * bumps.rolling(x * varyPerM, z * varyPerM);
+}
+
+/** The part of a yard's front walk that's paved: every leg of it from the street, then any steps. */
+export function walkLegs(yard: Yard): { x: number; z: number; w: number; d: number }[] {
+  const { path, legs, steps } = yard;
+  const flight = steps
+    ? [{ x: steps.x, z: steps.z - deepOf(steps) / 2, w: steps.w, d: deepOf(steps) }]
+    : [];
+  return [path, ...legs, ...flight];
+}
+
+/** How far a flight of steps runs, landing and all (m). */
+export const deepOf = (s: Steps): number => s.treadM * (s.rises - 1) + s.topM;
+
+/**
+ * How high the steps are at a spot, 0 off them. `inM` pulls their edges in a little, so snow drawn over
+ * an edge starts from inside the stone.
+ */
+export function stepAt(s: Steps, x: number, z: number, inM = 0): number {
+  const on = s.z - z - inM;
+  if (Math.abs(x - s.x) > s.w / 2 - inM + 1e-6 || on < -1e-6 || on > deepOf(s)) return 0;
+  return Math.min(s.rises, Math.floor(on / s.treadM + 1e-6) + 1) * s.riseM;
 }

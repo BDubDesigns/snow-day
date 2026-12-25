@@ -1,9 +1,8 @@
 // What a frame costs the processor: rules, snow upload and arms, with nothing painted.
-// node cost.mjs [storm]
+// node cost.mjs [storm] [house]
 import { Rig } from './rig';
 
-const r = new Rig(64, 64, 'phone', process.argv[2]);
-if (process.argv[3]) r.run(0.05, { tool: true }).run(0.3, { tool: false });
+const r = new Rig(64, 64, 'phone', process.argv[2], process.argv[3]);
 const at: number[] = [];
 r.put(2, 4).look(0, -40);
 r.save('cost');

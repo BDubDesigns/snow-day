@@ -1,5 +1,6 @@
 import type { GameData } from '../data';
 import type { Surface } from './events';
+import { deepOf } from './ground';
 import type { GameState } from './state';
 
 /** Solid boxes and what they're made of, from the yard's floor plan. The car has a shape of its own. */
@@ -19,6 +20,14 @@ export function solidBoxes(
   ];
 }
 
+/** The handrail up the west side of any steps. It stops a person, and lets thrown snow by. */
+export function rails(data: GameData): { x: number; z: number; w: number; d: number }[] {
+  const { steps } = data.yard;
+  if (!steps) return [];
+  const d = deepOf(steps);
+  return [{ x: steps.x - steps.w / 2 + 0.05, z: steps.z - d / 2, w: 0.05, d }];
+}
+
 /** Pushes a round body out of everything solid, and keeps it in the yard. */
 export function pushOut(
   state: GameState,
@@ -29,7 +38,7 @@ export function pushOut(
 ): { x: number; z: number } {
   let px = x;
   let pz = z;
-  for (const b of solidBoxes(data)) {
+  for (const b of [...solidBoxes(data), ...rails(data)]) {
     const dx = px - b.x;
     const dz = pz - b.z;
     const nx = Math.max(-b.w / 2, Math.min(b.w / 2, dx));

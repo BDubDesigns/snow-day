@@ -1,4 +1,4 @@
-import type { Storm, StormId } from '../data';
+import type { House, Storm, StormId } from '../data';
 
 /** A ruler stood in the snow: how deep it is, and what sort, at a glance. */
 function ruler(storm: Storm, usualM: number): string {
@@ -57,36 +57,60 @@ function ruler(storm: Storm, usualM: number): string {
     <rect y="${ground}" width="96" height="6" fill="#8d8b86"/></svg>`;
 }
 
+/** What they chose this morning. */
+export interface Morning {
+  storm: StormId;
+  icy: boolean;
+  house: string;
+}
+
 /** The cards for what fell overnight. One tap on a card and you're in it. */
 export class StormPicker {
   readonly #cards: { id: StormId; el: HTMLButtonElement }[];
   /** Whether there's to be ice under the snow. */
   icy: boolean;
+  house: string;
 
   constructor(
     root: HTMLElement,
     storms: readonly Storm[],
+    houses: readonly House[],
     usualM: number,
-    icy: boolean,
-    pick: (id: StormId, icy: boolean) => void,
+    last: { icy: boolean; house: string },
+    pick: (morning: Morning) => void,
   ) {
-    this.icy = icy;
+    this.icy = last.icy;
+    this.house = (houses.find((h) => h.id === last.house) ?? houses[0])?.id ?? '';
     root.innerHTML = `<h2>It snowed all night. What fell?</h2><div class="cards">${storms
       .map(
         (s) =>
           `<button class="card">${ruler(s, usualM)}<b>${s.name}</b><small>${s.says}</small></button>`,
       )
-      .join('')}</div><button class="switch" role="switch">Icy patch on the walk<i></i></button>`;
+      .join(
+        '',
+      )}</div><div class="extras"><div class="which" role="group" aria-label="Which house">${houses
+      .map((h) => `<button>${h.name}</button>`)
+      .join('')}</div><button class="switch" role="switch">Icy patch<i></i></button></div>`;
     const cards = [...root.querySelectorAll<HTMLButtonElement>('.card')];
     this.#cards = storms.map((s, i) => ({ id: s.id, el: cards[i] as HTMLButtonElement }));
     for (const { id, el } of this.#cards)
       el.addEventListener('click', () => {
-        pick(id, this.icy);
+        pick({ storm: id, icy: this.icy, house: this.house });
       });
     const ice = root.querySelector('.switch') as HTMLButtonElement;
     const show = (): void => {
       ice.setAttribute('aria-checked', String(this.icy));
+      which.forEach((el, i) => {
+        el.setAttribute('aria-pressed', String(houses[i]?.id === this.house));
+      });
     };
+    const which = [...root.querySelectorAll<HTMLButtonElement>('.which button')];
+    which.forEach((el, i) => {
+      el.addEventListener('click', () => {
+        this.house = houses[i]?.id ?? this.house;
+        show();
+      });
+    });
     ice.addEventListener('click', () => {
       this.icy = !this.icy;
       show();

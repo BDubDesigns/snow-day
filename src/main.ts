@@ -1,3 +1,4 @@
+import { atHouse } from './core/house';
 import { newGame, restart, type GameState } from './core/state';
 import { SnowField } from './core/snowField';
 import { step } from './core/step';
@@ -31,6 +32,7 @@ function settings(start: number, coarse: boolean): Saved {
     labels: {},
     storm: '',
     icy: true,
+    house: '',
   };
   try {
     const old = JSON.parse(localStorage.getItem('snow-day-settings') ?? '{}') as Partial<Saved>;
@@ -39,6 +41,7 @@ function settings(start: number, coarse: boolean): Saved {
     saved.fps = old.fps === true;
     if (typeof old.storm === 'string') saved.storm = old.storm;
     saved.icy = old.icy !== false;
+    if (typeof old.house === 'string') saved.house = old.house;
     if (typeof old.full === 'boolean') saved.full = old.full;
     if (Array.isArray(old.hints)) saved.hints = old.hints.filter((h) => typeof h === 'string');
     for (const [id, l] of Object.entries(old.labels ?? {}))
@@ -63,12 +66,14 @@ function start(): void {
   const tier = data.look.tiers[coarse ? 'phone' : 'pc'];
   const saved = settings(data.controls.sensitivity.start, coarse);
 
+  // The data as it stands at the house they're at. Only the yard's own numbers differ.
+  let here = atHouse(data, saved.house);
   const state: GameState = newGame(
-    data,
+    here,
     'snow-day',
-    new SnowField(data, stormOf(data, saved.storm)),
+    new SnowField(here, stormOf(data, saved.storm)),
   );
-  const view = new GameView(canvas, data, state, tier);
+  const view = new GameView(canvas, here, state, tier);
   const sound = new Sound();
   sound.muted = saved.muted;
   sound.snow = state.snow.storm.sound;
@@ -88,11 +93,20 @@ function start(): void {
     muted: (v) => {
       sound.setMuted(v);
     },
-    freshSnow: (id, icy) => {
+    freshSnow: ({ storm: id, icy, house }) => {
       const storm = stormOf(data, id);
+      const next = atHouse(data, house);
+      if (next.yard !== here.yard) {
+        here = next;
+        const snow = new SnowField(here, storm);
+        snow.fall(storm, icy);
+        Object.assign(state, newGame(here, 'snow-day', snow, state.car));
+        state.car.fall(storm);
+        view.move(state, here);
+      }
       // Nothing to lay down again if they haven't touched the one that's there.
       const same = storm === state.snow.storm && icy === state.snow.icy;
-      if (!same || state.ticks > 0) restart(state, data, 'snow-day', storm, icy);
+      if (!same || state.ticks > 0) restart(state, here, 'snow-day', storm, icy);
       sound.snow = storm.sound;
       controls.clear();
       controls.face(state.player.yaw, state.player.pitch);
@@ -155,7 +169,7 @@ function start(): void {
     // The controller is looked at even while a menu is up, since it can work the menu.
     const input = controls.read(dt);
     hud.nav(controls.pad.navs());
-    if (!controls.paused) step(state, input, dt, data);
+    if (!controls.paused) step(state, input, dt, here);
     const events = state.events.splice(0);
     view.react(events);
     view.render(state, Math.min(dt, data.timing.maxStepS));

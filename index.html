@@ -797,12 +797,36 @@
         font-size: 13px;
         line-height: 1.2;
       }
-      /* An extra to go with whatever fell. */
+      /* Extras to go with whatever fell: which house, and whether there's ice. */
+      .extras {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 10px 14px;
+        margin-top: 12px;
+      }
+      .which {
+        display: flex;
+        padding: 4px;
+        border-radius: 999px;
+        background: #dbe7f7;
+      }
+      .which button {
+        background: none;
+        min-height: 40px;
+        padding: 0 16px;
+        border-radius: 999px;
+        font-size: 16px;
+        font-weight: 600;
+      }
+      .which [aria-pressed='true'] {
+        background: #fff;
+        box-shadow: 0 1px 3px rgb(20 38 66 / 25%);
+      }
       .switch {
         display: inline-flex;
         align-items: center;
         gap: 12px;
-        margin-top: 12px;
         padding: 9px 12px 9px 18px;
         border-radius: 999px;
         background: #dbe7f7;

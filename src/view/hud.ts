@@ -3,7 +3,7 @@ import { buttonsFor, type ButtonIcon } from '../core/buttons';
 import type { GameEvent } from '../core/events';
 import { powerLeft } from '../core/player';
 import type { GameState, Input } from '../core/state';
-import type { GameData, Storm, StormId } from '../data';
+import type { GameData, Storm } from '../data';
 import type { ControlParts } from './controls';
 import type { DeviceKind } from './input/moves';
 import type { Nav, Pad, PadChanges } from './input/pad';
@@ -11,7 +11,7 @@ import { ACTIONS, buttonName, noButton, type PadAction, yesButton } from './inpu
 import { PadTest } from './padTest';
 import { type Hint, HINTS, Hints, type Label, type Learned, Labels, RingTimer } from './quiet';
 import { Ring } from './ring';
-import { StormPicker } from './stormPicker';
+import { StormPicker, type Morning } from './stormPicker';
 
 const line = (d: string): string =>
   `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -72,7 +72,7 @@ export interface MenuHooks {
   sensitivity: (v: number) => void;
   muted: (v: boolean) => void;
   /** They've picked what fell overnight: a whole fresh yard of it. */
-  freshSnow: (storm: StormId, icy: boolean) => void;
+  freshSnow: (morning: Morning) => void;
   /** A panel opened or closed: the yard waits while one is up. */
   opened: (open: boolean) => void;
   /** They want full screen, or they've had enough of it. */
@@ -97,6 +97,8 @@ export interface Saved {
   storm: string;
   /** They want ice under the snow. */
   icy: boolean;
+  /** The house they picked. */
+  house: string;
 }
 
 /** Everything drawn over the picture: buttons, the aim dot, hints and the small menu. */
@@ -281,15 +283,15 @@ export class Hud {
     this.#storms = new StormPicker(
       this.#el.storms,
       data.storms,
+      data.houses,
       data.snow.depthM,
-      saved.icy,
-      (id, icy) => {
-        saved.storm = id;
-        saved.icy = icy;
+      saved,
+      (morning) => {
+        Object.assign(saved, morning);
         save();
         open(false);
         this.closeFinish();
-        hooks.freshSnow(id, icy);
+        hooks.freshSnow(morning);
       },
     );
     const fresh = (): void => {

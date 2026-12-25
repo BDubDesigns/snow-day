@@ -13,23 +13,33 @@ const pushOf = (state: GameState, data: GameData): { tool: Tool; push: Push } =>
   return { tool, push: tool.push };
 };
 
+/** The ground the edge would rest on at a spot. */
+const lowAt = (state: GameState, data: GameData, at: { x: number; z: number }): number =>
+  state.snow.footing(at.x, at.z, state.player.yaw, bladeOf(state, data).bladeW);
+
 /** Where the middle of the edge is, `reach` ahead of the feet: up against a wall or the car, it stops short. */
 function edgeAt(
   state: GameState,
   data: GameData,
   reach: number,
-): { x: number; z: number; reach: number } {
+): { x: number; z: number; reach: number; step: number } {
   const p = state.player;
   const { bladeW } = bladeOf(state, data);
   const sin = Math.sin(p.yaw);
   const cos = Math.cos(p.yaw);
+  const feet = lowAt(state, data, p);
+  let up = false;
   for (let r = reach; ; r -= 0.03) {
     const at = { x: p.x + sin * r, z: p.z - cos * r };
     const open = [-0.5, -0.25, 0, 0.25, 0.5].every(
       (u) => !state.snow.blocked(at.x + cos * bladeW * u, at.z + sin * bladeW * u),
     );
     const fit = fitBlade(state, data, at, p.yaw);
-    if ((open && fit.back < 0.002) || r < 0.35) return { ...at, reach: r };
+    // It can be pushed off a step, and never up one.
+    const step = lowAt(state, data, at) > feet + 0.05;
+    up ||= step;
+    if ((open && fit.back < 0.002 && !step) || r < 0.35)
+      return { ...at, reach: r, step: up ? clamp((0.75 - r) / 0.35, 0, 1) : 0 };
   }
 }
 
@@ -53,7 +63,7 @@ function plough(state: GameState, data: GameData, reach: number, low: number): v
   const went = (at.x - p.digAt.x) * Math.sin(p.yaw) - (at.z - p.digAt.z) * Math.cos(p.yaw);
   const aside = Math.hypot(at.x - p.digAt.x, at.z - p.digAt.z);
   p.shove.reach = at.reach;
-  p.digAt = { x: at.x, y: low, z: at.z };
+  p.digAt = { x: at.x, y: low + lowAt(state, data, at), z: at.z };
   // Dragged back, it slides over the top and moves nothing.
   const moved =
     went > -0.001
@@ -74,12 +84,14 @@ function plough(state: GameState, data: GameData, reach: number, low: number): v
   const strain = clamp((p.shove.kg / push.stallKg) ** push.hardness, 0, 1);
   // Eased, so the pace never stutters over a lump.
   p.shove.strain += (strain - p.shove.strain) * 0.2;
+  // Up against a step, they slow to a stop.
+  p.shove.strain = Math.max(p.shove.strain, at.step);
   const spot = { ...p.digAt, tool: 'pusher' };
   const full = Math.min(1, p.shove.strain);
   if (moved > 1e-5) {
     state.events.push({ type: 'cut', ...spot, volume: moved, full, bare: m3 < 0.02 });
   } else if (aside > 0.003) state.events.push({ type: 'scrape', ...spot });
-  if (p.shove.strain > 0.93 && !p.shove.stuck) {
+  if (p.shove.strain > 0.93 && !p.shove.stuck && !at.step) {
     p.shove.stuck = true;
     state.events.push({ type: 'stuck' });
   }
@@ -97,7 +109,12 @@ export function shove(state: GameState, data: GameData, held: boolean, dt: numbe
   }
   if (!act.done) {
     act.done = true;
-    state.events.push({ type: 'stab', ...p.digAt, y: 0, tool: 'pusher' });
+    state.events.push({
+      type: 'stab',
+      ...p.digAt,
+      y: lowAt(state, data, p.digAt),
+      tool: 'pusher',
+    });
   }
   if (!held) {
     begin(p, 'heave');

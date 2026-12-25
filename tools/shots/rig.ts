@@ -5,26 +5,35 @@ import { IDLE, newGame, type GameState, type Input } from '../../src/core/state'
 import { SnowField } from '../../src/core/snowField';
 import { step } from '../../src/core/step';
 import { stormOf } from '../../src/core/storm';
-import { loadGameData } from '../../src/data';
+import { atHouse } from '../../src/core/house';
+import { loadGameData, type GameData } from '../../src/data';
 import { GameView } from '../../src/view/gameView';
 
 export const data = loadGameData();
 
 export class Rig {
   readonly state: GameState;
+  readonly data: GameData;
   readonly view: GameView;
   readonly #gl: WebGL2RenderingContext;
   input: Input;
   readonly w: number;
   readonly h: number;
 
-  constructor(w: number, h: number, tier: 'phone' | 'pc' = 'phone', storm?: string) {
+  constructor(
+    w: number,
+    h: number,
+    tier: 'phone' | 'pc' = 'phone',
+    storm?: string,
+    house?: string,
+  ) {
+    const at = (this.data = atHouse(data, house));
     this.w = w;
     this.h = h;
     const canvas = createCanvas(w, h) as unknown as HTMLCanvasElement;
     this.#gl = canvas.getContext('webgl2', { antialias: true }) as WebGL2RenderingContext;
-    this.state = newGame(data, 'shots', new SnowField(data, stormOf(data, storm)));
-    this.view = new GameView(canvas, data, this.state, data.look.tiers[tier], this.#gl);
+    this.state = newGame(at, 'shots', new SnowField(at, stormOf(at, storm)));
+    this.view = new GameView(canvas, at, this.state, data.look.tiers[tier], this.#gl);
     this.view.resize(w, h, 1);
     this.input = { ...IDLE, yaw: this.state.player.yaw, pitch: this.state.player.pitch };
   }
@@ -34,7 +43,7 @@ export class Rig {
     this.input = { ...this.input, ...change };
     const n = Math.max(1, Math.round(seconds * 60));
     for (let i = 0; i < n; i++) {
-      step(this.state, this.input, 1 / 60 + 1e-6, data);
+      step(this.state, this.input, 1 / 60 + 1e-6, this.data);
       this.view.react(this.state.events.splice(0));
       this.view.render(this.state, 1 / 60, i >= n - draw);
     }
