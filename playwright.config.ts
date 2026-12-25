@@ -38,8 +38,9 @@ export default defineConfig({
         },
       }),
   },
-  // A phone on its side, the way the game is played, drawn at 1x to keep software drawing quick.
-  projects: [{ name: 'phone', use: { ...devices['Pixel 7 landscape'], deviceScaleFactor: 1 } }],
+  // A phone on its side, the way the game is played. The page is laid out at full size, but drawn at
+  // half the pixels each way: in software, at 1x, a frame took seconds and a single scoop 45 s.
+  projects: [{ name: 'phone', use: { ...devices['Pixel 7 landscape'], deviceScaleFactor: 0.5 } }],
   webServer: {
     command: `npm run build && npm run preview -- --port ${String(port)} --strictPort`,
     port,
