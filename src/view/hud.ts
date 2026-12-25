@@ -80,6 +80,9 @@ export interface MenuHooks {
   freshSnow: () => void;
   /** A panel opened or closed: the yard waits while one is up. */
   opened: (open: boolean) => void;
+  /** They want full screen, or they've had enough of it. */
+  full: (v: boolean) => void;
+  install: () => void;
   /** They'd rather carry on without the controller that dropped out. */
   goOn: () => void;
 }
@@ -88,6 +91,8 @@ export interface Saved {
   sensitivity: number;
   muted: boolean;
   fps: boolean;
+  /** Whether a tap (or a click) takes the page full screen. */
+  full: boolean;
   /** What they've changed on each controller. */
   pads: PadChanges;
 }
@@ -163,7 +168,10 @@ export class Hud {
         <label>Look speed<input type="range" id="speed" min="${min}" max="${max}" step="0.05" value="${saved.sensitivity}" /></label>
         <label class="row"><input type="checkbox" id="sound" ${saved.muted ? '' : 'checked'} /> Sound</label>
         <label class="row"><input type="checkbox" id="rate" ${saved.fps ? 'checked' : ''} /> Show frame rate</label>
+        <label class="row full-row"><input type="checkbox" id="full" ${saved.full ? 'checked' : ''} /> Full screen</label>
         <p class="how"></p>
+        <p class="how share" hidden>To install it, tap your browser's Share button, then Add to Home Screen.</p>
+        <div class="acts" hidden><button class="install">Install on this device</button></div>
         <div class="acts"><button class="testing">Controller test</button></div>
         <div class="acts"><button class="fresh">Fresh snow</button><button class="back">Back to the yard</button></div>
       </section>
@@ -275,6 +283,20 @@ export class Hud {
       this.#el.fps.hidden = !saved.fps;
       save();
     });
+    get('#full').addEventListener('change', (e) => {
+      saved.full = (e.target as HTMLInputElement).checked;
+      hooks.full(saved.full);
+      save();
+    });
+    get('.install').addEventListener('click', hooks.install);
+  }
+
+  /** Shows only what this device can do: go full screen, and be installed (and how). */
+  offers(canFill: boolean, install: 'ask' | 'share' | null): void {
+    const { menu } = this.#el;
+    (menu.querySelector('.full-row') as HTMLElement).hidden = !canFill;
+    (menu.querySelector('.share') as HTMLElement).hidden = install !== 'share';
+    (menu.querySelector('.install')?.parentElement as HTMLElement).hidden = install !== 'ask';
   }
 
   /** The controller, once the controls exist, for its button names and the test. */

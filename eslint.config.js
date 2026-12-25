@@ -43,8 +43,12 @@ export default tseslint.config(
     languageOptions: { globals: { ...globals.node } },
   },
   {
-    files: ['eslint.config.js'],
+    files: ['eslint.config.js', 'public/*.js'],
     ...tseslint.configs.disableTypeChecked,
+  },
+  {
+    files: ['public/*.js'],
+    languageOptions: { globals: { ...globals.serviceworker } },
   },
   {
     // Add each new rules folder here (e.g. src/<mini game>/logic/**).

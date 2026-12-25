@@ -5,7 +5,12 @@ import { Controls } from './view/controls';
 import { ACTIONS } from './view/input/padLayout';
 import { GameView } from './view/gameView';
 import { Hud, type Saved } from './view/hud';
+import { Install, keepOffline } from './view/install';
 import { Sound } from './view/sound';
+import { WideScreen } from './view/wideScreen';
+
+// From the very start, since the browser may only offer once.
+const install = new Install();
 
 const element = (id: string): HTMLElement => {
   const el = document.getElementById(id);
@@ -13,13 +18,14 @@ const element = (id: string): HTMLElement => {
   return el;
 };
 
-function settings(start: number): Saved {
-  const saved: Saved = { sensitivity: start, muted: false, fps: false, pads: {} };
+function settings(start: number, coarse: boolean): Saved {
+  const saved: Saved = { sensitivity: start, muted: false, fps: false, full: coarse, pads: {} };
   try {
     const old = JSON.parse(localStorage.getItem('snow-day-settings') ?? '{}') as Partial<Saved>;
     if (typeof old.sensitivity === 'number') saved.sensitivity = old.sensitivity;
     saved.muted = old.muted === true;
     saved.fps = old.fps === true;
+    if (typeof old.full === 'boolean') saved.full = old.full;
     for (const [id, binds] of Object.entries(old.pads ?? {}))
       if (ACTIONS.every((a) => binds[a.id]?.every((b) => Number.isInteger(b))))
         saved.pads[id] = binds;
@@ -37,12 +43,20 @@ function start(): void {
   host.appendChild(canvas);
   const coarse = window.matchMedia('(pointer: coarse)').matches;
   const tier = data.look.tiers[coarse ? 'phone' : 'pc'];
-  const saved = settings(data.controls.sensitivity.start);
+  const saved = settings(data.controls.sensitivity.start, coarse);
 
   const state: GameState = newGame(data, 'snow-day');
   const view = new GameView(canvas, data, state, tier);
   const sound = new Sound();
   sound.muted = saved.muted;
+
+  // The yard waits while a menu is up, or a phone is upright.
+  let menu = false;
+  const wait = (): void => {
+    controls.release();
+    controls.paused = menu || screen.upright;
+  };
+  const screen = new WideScreen(element('turn'), saved.full, coarse);
 
   const hud = new Hud(element('hud'), data, saved, {
     sensitivity: (v) => {
@@ -57,9 +71,15 @@ function start(): void {
       controls.face(state.player.yaw, state.player.pitch);
     },
     opened: (open) => {
-      controls.release();
-      controls.paused = open;
+      menu = open;
+      wait();
       if (open && document.pointerLockElement) document.exitPointerLock();
+    },
+    full: (v) => {
+      screen.want(v);
+    },
+    install: () => {
+      void install.ask();
     },
     goOn: () => {
       controls.using = coarse ? 'touch' : 'keys';
@@ -76,6 +96,12 @@ function start(): void {
     hud.lost();
   };
   controls.sensitivity = saved.sensitivity;
+  screen.onTurn = wait;
+  wait();
+  install.onChange = () => {
+    hud.offers(screen.canFill, install.way);
+  };
+  install.onChange();
   for (const type of ['pointerdown', 'pointerup', 'keydown'] as const) {
     window.addEventListener(type, () => {
       sound.wake();
@@ -132,6 +158,8 @@ function fail(error: unknown): void {
   element('wait').textContent =
     `The yard didn't load: ${error instanceof Error ? error.message : String(error)}`;
 }
+
+void keepOffline();
 
 // Lets the loading line draw first, since building the yard holds the page for a moment.
 requestAnimationFrame(() => {

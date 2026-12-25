@@ -9,10 +9,15 @@
     />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
     />
     <meta name="theme-color" content="#9cc6ea" />
     <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="apple-touch-icon" href="./icon-apple.png" />
     <link
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&display=swap"
@@ -24,6 +29,8 @@
         --red: #d6453d;
         --gap: max(18px, env(safe-area-inset-right));
         --low: max(20px, env(safe-area-inset-bottom));
+        --left: env(safe-area-inset-left, 0px);
+        --right: env(safe-area-inset-right, 0px);
       }
       * {
         box-sizing: border-box;
@@ -76,13 +83,50 @@
         pointer-events: none;
       }
       [data-view='ready'] #wait,
-      body:not([data-view]) #hud {
+      body:not([data-view]) :is(#hud, #turn) {
         display: none;
       }
       #hud {
         position: fixed;
         inset: 0;
         pointer-events: none;
+      }
+      /* Over everything while a phone is held upright: the yard needs the wide view. */
+      #turn {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+        gap: 6px;
+        padding: 28px;
+        background: linear-gradient(#3f7fc8, #9cc6ea 60%, #eef3fb);
+        text-align: center;
+        touch-action: none;
+      }
+      #turn svg {
+        width: 132px;
+        margin-bottom: 14px;
+        color: #fff;
+      }
+      #turn b {
+        font-size: 32px;
+        font-weight: 600;
+        line-height: 1.1;
+      }
+      #turn .phone {
+        transform-origin: 48px 48px;
+        animation: tip 2.6s cubic-bezier(0.6, 0, 0.3, 1) infinite;
+      }
+      @keyframes tip {
+        0%,
+        20% {
+          transform: none;
+        }
+        55%,
+        100% {
+          transform: rotate(-90deg);
+        }
       }
       #hud button,
       #hud .menu {
@@ -296,8 +340,8 @@
       .top {
         position: absolute;
         top: max(12px, env(safe-area-inset-top));
-        left: 70px;
-        right: 70px;
+        left: calc(var(--left) + 70px);
+        right: calc(var(--right) + 70px);
         display: grid;
         justify-items: center;
         gap: 8px;
@@ -454,7 +498,7 @@
       }
       .fps {
         position: absolute;
-        right: 14px;
+        right: calc(var(--right) + 14px);
         top: 20px;
         font-size: 14px;
         font-variant-numeric: tabular-nums;
@@ -634,7 +678,7 @@
         color: #fff;
       }
       @media (prefers-reduced-motion: reduce) {
-        #hud * {
+        :is(#hud, #turn) * {
           animation: none !important;
         }
       }
@@ -643,6 +687,7 @@
   <body>
     <div id="app"></div>
     <div id="hud"></div>
+    <div id="turn" hidden></div>
     <div id="wait">It snowed all night…</div>
     <script>
       // If the game's own file never arrives, say so rather than sit here.

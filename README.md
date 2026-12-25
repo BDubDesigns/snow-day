@@ -10,6 +10,11 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 - `src/data/jobs.ts` the jobs (one so far) and `src/core/job.ts` how one is measured and finished
 - `src/view/input/` one file per way to play: touch, mouse and keyboard, game controller. Each turns
   into the same `Moves`, `src/view/controls.ts` adds them up, and the rules never know which it was
+- `src/view/wideScreen.ts` a tap goes full screen and turns the phone wide. Where the page can't turn
+  it (iPhones), it asks them to
+- `src/view/install.ts`, `public/manifest.webmanifest` and `public/sw.js` make it installable, and let
+  an installed copy open with no signal. The newest build always wins when there is one
+- `public/icon.svg` is the icon. `tools/icon.mjs` draws the PNG sizes from it
 - `tests/` Vitest rules tests. `tests/walker.ts` clears the walk like a person would, for timing it
 - `tools/shots/` draws the game with no browser (needs the `gl` package, not installed by default)
 

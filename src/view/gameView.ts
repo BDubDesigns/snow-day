@@ -20,11 +20,16 @@ const MAX_CLUMPS = 160;
 const PIECES = 5;
 const MAX_SPLATS = 60;
 
-/** Fits the up-and-down view to the screen's shape, so things stay about as big either way round. */
+/**
+ * Fits the up-and-down view to the screen's shape, so things stay about as big either way round. A
+ * very thin window gets less of it, since a wider and wider view stretches whatever's near the sides.
+ */
 export function fovFor(width: number, height: number, data: GameData): number {
-  const { uprightDeg, sidewaysDeg, wideDeg } = data.look.fov;
+  const { uprightDeg, sidewaysDeg, wideDeg, acrossDeg } = data.look.fov;
   if (height >= width) return uprightDeg;
-  return height < 500 ? sidewaysDeg : wideDeg;
+  const most =
+    (Math.atan((Math.tan((acrossDeg * Math.PI) / 360) * height) / width) * 360) / Math.PI;
+  return Math.min(most, height < 500 ? sidewaysDeg : wideDeg);
 }
 
 /** Draws the game. It reads the state and never changes it. */
