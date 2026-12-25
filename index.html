@@ -213,6 +213,20 @@
       .second svg {
         width: 32px;
       }
+      /* Changes tools. It sits by the big button, and moves up a row when the small one's there. */
+      .tool {
+        right: calc(var(--gap) + 116px);
+        bottom: calc(var(--low) + 86px);
+        width: 72px;
+        height: 72px;
+        font-size: 13px;
+      }
+      .tool.alone {
+        bottom: var(--low);
+      }
+      .tool svg {
+        width: 32px;
+      }
       .pill {
         min-height: 44px;
         padding: 0 16px;
@@ -280,7 +294,7 @@
         }
       }
       /* With a mouse or a controller in use, the buttons make way for a list of what to press. */
-      #hud:not(.touch) :is(.main, .second, .grab, .source, .stick),
+      #hud:not(.touch) :is(.main, .second, .tool, .grab, .source, .stick),
       .touch .tips,
       .pad:not(.no-menu) .gear {
         display: none;

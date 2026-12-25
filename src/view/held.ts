@@ -21,6 +21,7 @@ import {
   type Pose,
   type V3,
 } from './gear/pose';
+import { bristleGeometry, BRISTLE_M, handleGeometry, headGeometry, JOINT_M } from './gear/brush';
 import { shovelGeometry, shovelShape, type ShovelShape } from './gear/shovel';
 import { lumpyBall } from './snowmanView';
 
@@ -36,6 +37,29 @@ const OUT_OF_SIGHT_M = 0.1;
 const BEND_M = 0.27;
 
 const RIGHT = new THREE.Vector3(1, 0, 0);
+const UP = new THREE.Vector3(0, 1, 0);
+
+/** The brush: where its joint is, the way the handle runs back from there, and how the head is turned. */
+interface BrushPose {
+  p: THREE.Vector3;
+  d: THREE.Vector3;
+  q: THREE.Quaternion;
+}
+/** How many points along the handle get checked against the car. */
+const HANDLE_POINTS = 12;
+/** Carried: head up ahead on the left, bristles turned out. */
+const CARRIED = {
+  p: new THREE.Vector3(-0.24, -0.235, -0.86),
+  d: new THREE.Vector3(0.5, -0.12, 0.72).normalize(),
+  n: new THREE.Vector3(0.35, 0.8, 0.45).normalize(),
+};
+/** The brush drawn in across the body, for the same. */
+const NEAR = {
+  p: new THREE.Vector3(-0.27, -0.17, -0.36),
+  d: new THREE.Vector3(0.86, -0.36, 0.22).normalize(),
+};
+/** The shovel held across the body, blade on edge, for standing right up against something. */
+const ACROSS_BODY = shovelPose([-0.6, -0.4, -0.36], -4, 76, -62);
 
 // Poses for the right hand (the left mirrors them), in metres from the eyes: right, up, back.
 const REST = handPose([0.23, -0.225, -0.46], [-0.35, 0.12, -0.93], [0.7, 0.7, 0.1]);
@@ -70,6 +94,7 @@ export class Held {
   readonly lean: Lean = { x: 0, y: 0, z: 0, pitch: 0, roll: 0 };
   readonly #data: GameData;
   readonly #shovels: Record<ShovelId, { mesh: THREE.Mesh; shape: ShovelShape }>;
+  readonly #brush: { head: THREE.Mesh; bristles: THREE.Mesh; handle: THREE.Mesh };
   readonly #right: Arm;
   readonly #left: Arm;
   readonly #heap: Heap;
@@ -92,6 +117,21 @@ export class Held {
   #halfView = 0.52;
   /** How far past reach the work is, for someone looking down at it. They bend over it to make that up. */
   #strain = 0;
+  /** The brush's pose, how far it has come down onto the car (0 to 1), and how far its bristles lean. */
+  #sweep: BrushPose = { p: CARRIED.p.clone(), d: CARRIED.d.clone(), q: new THREE.Quaternion() };
+  #touch = 0;
+  /** Where the brush was when it started down, or over an edge onto another face, and how long ago that was (s). */
+  #reached: { from: BrushPose; s: number; face: string } | null = null;
+  #flex = 0;
+  #brushOut = 0;
+  /** How far the shovel has turned across the body to keep off the car (0 to 1). */
+  #aside = 0;
+  /** Whether a point in the player's own space is inside the car or the snow on it. Set every frame. */
+  #solid: (v: THREE.Vector3) => boolean = () => false;
+  /** The same for the car alone: a brush's handle can lie in the snow it's working through. */
+  #metal: (v: THREE.Vector3) => boolean = () => false;
+  /** The way from the car to the player, in their own space, or null when it's too far off to matter. */
+  #back: THREE.Vector3 | null = null;
   /** Where the hand was when it closed on a handful. */
   #scooped = newPose();
 
@@ -102,15 +142,33 @@ export class Held {
       mesh.frustumCulled = false;
       mesh.matrixAutoUpdate = false;
       mesh.receiveShadow = true;
+      mesh.name = `${id} shovel`;
       this.group.add(mesh);
       return { mesh, shape: shovelShape(id, data) };
     };
     this.#shovels = { red: shovel('red'), steel: shovel('steel') };
+    const part = (g: THREE.BufferGeometry, name = ''): THREE.Mesh => {
+      const mesh = new THREE.Mesh(g, gear);
+      mesh.frustumCulled = false;
+      mesh.matrixAutoUpdate = false;
+      mesh.receiveShadow = true;
+      mesh.visible = false;
+      mesh.name = name;
+      this.group.add(mesh);
+      return mesh;
+    };
+    this.#brush = {
+      head: part(headGeometry(data), 'brush head'),
+      bristles: part(bristleGeometry(data)),
+      handle: part(handleGeometry(data), 'brush handle'),
+    };
     this.#right = new Arm(1, gear, cloth, COAT);
     this.#left = new Arm(-1, gear, cloth, COAT);
     this.#heap = new Heap(gear);
+    this.#heap.mesh.name = 'load';
     this.#ball = new THREE.Mesh(asGear(lumpyBall(BALL_R, 3, 0.05, 9), SNOW, 0xffffff), gear);
     this.#ball.frustumCulled = false;
+    this.#ball.name = 'snowball';
     this.group.add(this.#right.group, this.#left.group, this.#heap.mesh, this.#ball);
     this.#right.hand.shape(SHAPES.relaxed, 1e6, 1);
     this.#left.hand.shape(SHAPES.relaxed, 1e6, 1);
@@ -126,6 +184,11 @@ export class Held {
   /** Where the hands and the shovel are, in the player's own space. */
   get poses(): Readonly<{ r: Pose; l: Pose; s: Pose }> {
     return this.#now;
+  }
+
+  /** The brush's joint and its head, in the player's own space, and how far down it is. */
+  get brush(): Readonly<BrushPose> & { touch: number } {
+    return { ...this.#sweep, touch: this.#touch };
   }
 
   /** Where each arm starts and ends, in the player's own space. */
@@ -153,7 +216,7 @@ export class Held {
     this.group.rotation.set(0, -p.yaw, 0);
 
     // A new move starts from wherever the last one had got to.
-    const mode = `${kind}/${p.shovel ?? ''}/${p.load > 0 && kind === 'none' ? 'full' : ''}/${p.ball && kind === 'none' ? 'ball' : ''}`;
+    const mode = `${kind}/${p.shovel ?? ''}${p.brush ? 'brush' : ''}/${p.load > 0 && kind === 'none' ? 'full' : ''}/${p.ball && kind === 'none' ? 'ball' : ''}`;
     if (mode !== this.#mode) {
       this.#mode = mode;
       this.#since = 0;
@@ -169,6 +232,7 @@ export class Held {
       };
     }
     this.#since += dt;
+    this.#surroundings(state);
     this.#body(state, dt);
 
     const bob = new THREE.Vector3(
@@ -188,7 +252,10 @@ export class Held {
     for (const id of ['red', 'steel'] as const) {
       this.#shovels[id].mesh.visible = p.shovel === id;
     }
-    if (p.shovel) this.#withShovel(state, p.shovel, carried, dt, s);
+    this.#brush.head.visible = this.#brush.bristles.visible = this.#brush.handle.visible = p.brush;
+    if (!p.brush) this.#touch = this.#brushOut = 0;
+    if (p.brush) this.#withBrush(state, carried, dt);
+    else if (p.shovel) this.#withShovel(state, p.shovel, carried, dt, s);
     else this.#withHands(state, carried, dt, s);
   }
 
@@ -213,6 +280,12 @@ export class Held {
       if (s < releaseS * 0.45) Object.assign(to, { y: -0.035, z: 0.03, roll: -0.014 });
       else if (s < releaseS + 0.08) Object.assign(to, { y: 0.02, z: -0.06, roll: 0.022 });
       rate = 16;
+    } else if (kind === 'sweep') {
+      // Up on their toes for the roof, and leaning in for the far side of it.
+      const high = p.sweep.y > eyeOf(state, this.#data).y - 0.3 ? 0.1 : 0;
+      Object.assign(to, { y: high, z: -Math.min(0.2, Math.max(0, this.#strain)), roll: 0.01 });
+      stoop = high ? 0 : 0.3;
+      rate = 7;
     } else if (kind === 'gather' && s < t.scoopS) {
       Object.assign(to, { y: -0.13, z: -0.05, roll: -0.012 });
       stoop = 1;
@@ -236,6 +309,314 @@ export class Held {
       this.lean[key] += (to[key] - this.lean[key]) * k;
     }
     this.#stoop += (stoop - this.#stoop) * (1 - Math.exp(-10 * dt));
+  }
+
+  /** What's near enough for a tool to run into. */
+  #surroundings(state: GameState): void {
+    const p = state.player;
+    const { car } = state;
+    const { shape } = car;
+    this.#back = null;
+    this.#solid = this.#metal = () => false;
+    const x = p.x - shape.x;
+    const z = p.z - shape.z;
+    if (shape.outside(x, z) > 2.2) return;
+    const eye = eyeOf(state, this.#data).y;
+    const sin = Math.sin(p.yaw);
+    const cos = Math.cos(p.yaw);
+    const out = shape.away(x, z);
+    this.#back = new THREE.Vector3(out.x * cos + out.z * sin, 0, -out.x * sin + out.z * cos);
+    const placed = (v: THREE.Vector3): [number, number, number] => [
+      x + v.x * cos - v.z * sin,
+      eye + v.y,
+      z + v.x * sin + v.z * cos,
+    ];
+    this.#metal = (v) => shape.inside(...placed(v), 0.012);
+    this.#solid = (v) => {
+      const [lx, y, lz] = placed(v);
+      return shape.inside(lx, y, lz, 0.012) || (y > 0.9 && y < car.surface(lx, lz) + 0.01);
+    };
+  }
+
+  /** How far back toward the player something has to come for none of these points to be in the car. */
+  #tooFar(points: readonly THREE.Vector3[]): number {
+    if (!this.#back) return 0;
+    let most = 0;
+    const v = new THREE.Vector3();
+    // Round again, since moving one point clear can bring another one in.
+    for (const p of [...points, ...points]) {
+      const inThere = (s: number): boolean =>
+        this.#solid(v.copy(p).addScaledVector(this.#back as THREE.Vector3, s));
+      if (!inThere(most)) continue;
+      let s = most;
+      while (s < 1.1 && inThere(s)) s += 0.04;
+      // Then to the nearest millimetre or so, so it glides rather than steps.
+      let low = s - 0.04;
+      for (let i = 0; i < 5; i++) {
+        const mid = (low + s) / 2;
+        if (inThere(mid)) low = mid;
+        else s = mid;
+      }
+      most = s;
+    }
+    return most;
+  }
+
+  /** Keeps a shovel out of the car: it turns across the body as they walk up, and draws back. */
+  #keepOff(to: Pose, shape: ShovelShape, kind: string, load: number, dt: number): Pose {
+    if (!this.#back) {
+      this.#aside *= Math.exp(-6 * dt);
+      return this.#aside < 0.001 ? to : blend(to, ACROSS_BODY, smooth(this.#aside));
+    }
+    const { w, l, neck, along, shaftM } = shape;
+    const points: THREE.Vector3[] = [];
+    // Close enough together that a corner of the car can't poke between them.
+    for (const u of [-1, -0.67, -0.33, 0, 0.33, 0.67, 1]) {
+      for (const t of [-0.02, 0.2, 0.4, 0.6, 0.8, 1])
+        points.push(new THREE.Vector3((u * w) / 2, shape.floor(u, Math.max(0, t)), t * l));
+      if (load > 0)
+        for (const t of [0.3, 0.6, 0.9]) points.push(new THREE.Vector3(u * w * 0.42, 0.14, t * l));
+    }
+    for (const t of [0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 1, 1.06])
+      points.push(neck.clone().addScaledVector(along, t * shaftM));
+    const at = (a: Pose): THREE.Vector3[] =>
+      points.map((v) => v.clone().applyQuaternion(a.q).add(a.p));
+    const working = kind === 'dig' || kind === 'lift';
+    const facing = clamp01(this.#back.z * 1.5 - 0.35);
+    const want = working ? 0 : clamp01((this.#tooFar(at(to)) - 0.02) / 0.3) * facing;
+    this.#aside += (want - this.#aside) * (1 - Math.exp(-(want > this.#aside ? 13 : 5) * dt));
+    const pose = this.#aside < 0.001 ? copyPose(to) : blend(to, ACROSS_BODY, smooth(this.#aside));
+    const back = this.#tooFar(at(pose));
+    if (back > 0) pose.p.addScaledVector(this.#back, back);
+    return pose;
+  }
+
+  /** The same for a bare hand. */
+  #keepHandOff(a: Pose): Pose {
+    if (!this.#back) return a;
+    const tip = new THREE.Vector3(0, 0, -0.1).applyQuaternion(a.q).add(a.p);
+    const back = this.#tooFar([a.p, tip]);
+    return back > 0 ? { p: a.p.clone().addScaledVector(this.#back, back), q: a.q } : a;
+  }
+
+  /** Both hands on the brush: carried, or with the head down on the car where the rules have it. */
+  #withBrush(state: GameState, carried: (a: Pose, follow?: number) => Pose, dt: number): void {
+    const p = state.player;
+    const { sweep } = p;
+    const { longM } = this.#data.tools.brush;
+    const eye = eyeOf(state, this.#data);
+    const mine = (v: { x: number; y: number; z: number }): THREE.Vector3 =>
+      new THREE.Vector3(v.x, v.y, v.z).applyAxisAngle(UP, p.yaw);
+    const down = p.act.kind === 'sweep' && sweep.on;
+    if (!down) this.#reached = null;
+    this.#touch += ((down ? 1 : 0) - this.#touch) * (1 - Math.exp(-(down ? 22 : 11) * dt));
+    // Taking it out, it comes up from the belt.
+    this.#brushOut = Math.min(1, this.#brushOut + dt / 0.3);
+    const rise = 1 - smooth(this.#brushOut);
+
+    const tip = carried({
+      p: CARRIED.p.clone().add(new THREE.Vector3(0.12 * rise, -0.6 * rise, 0.25 * rise)),
+      q: new THREE.Quaternion(),
+    });
+    const idleD = CARRIED.d.clone().applyQuaternion(tip.q);
+    const idleN = CARRIED.n.clone().applyQuaternion(tip.q);
+    const turned = (n: THREE.Vector3, wide: THREE.Vector3): THREE.Quaternion => {
+      const x = wide.clone().addScaledVector(n, -wide.dot(n)).normalize();
+      return new THREE.Quaternion().setFromRotationMatrix(
+        new THREE.Matrix4().makeBasis(x, n, x.clone().cross(n)),
+      );
+    };
+    const idle: BrushPose = {
+      p: tip.p,
+      d: idleD,
+      q: turned(idleN, idleD.clone().cross(idleN)),
+    };
+    if (this.#back) {
+      // Carried near the car, it draws back the way the shovel does.
+      const facing = clamp01(this.#back.z * 1.5 - 0.35);
+      const want = down
+        ? 0
+        : clamp01((this.#tooFar(this.#ends(idle, longM)) - 0.02) / 0.3) * facing;
+      this.#aside += (want - this.#aside) * (1 - Math.exp(-(want > this.#aside ? 13 : 5) * dt));
+      const turn = smooth(this.#aside);
+      const shift = new THREE.Vector3()
+        .copy(NEAR.p)
+        .applyAxisAngle(RIGHT, Math.max(-0.35, this.#pitch))
+        .sub(idle.p)
+        .multiplyScalar(turn);
+      const d0 = idle.d.clone();
+      idle.p.add(shift);
+      idle.d.lerp(NEAR.d, turn).normalize();
+      idle.q.premultiply(new THREE.Quaternion().setFromUnitVectors(d0, idle.d));
+      idle.p.addScaledVector(this.#back, this.#tooFar(this.#ends(idle, longM)));
+    } else this.#aside = 0;
+
+    const now = this.#sweep;
+    if (this.#touch > 0.002 && (down || this.#touch < 1)) {
+      const n = mine({ x: sweep.nx, y: sweep.ny, z: sweep.nz });
+      const at = mine({ x: sweep.at.x - eye.x, y: sweep.at.y - eye.y, z: sweep.at.z - eye.z });
+      // It comes down through whatever snow is lying there.
+      const { shape } = state.car;
+      const deep =
+        sweep.face === 'top' ? state.car.depthAt(sweep.x - shape.x, sweep.z - shape.z) : 0;
+      const lift = Math.max(0, sweep.hopS / this.#data.tools.brush.hopS) * (deep + 0.05);
+      const joint = at.addScaledVector(n, JOINT_M + lift);
+      // The right hand stays by the ribs, or up by the shoulder for the roof.
+      const hand = new THREE.Vector3(0.27, Math.max(-0.4, Math.min(0.02, joint.y + 0.05)), -0.22);
+      const d = hand.clone().sub(joint);
+      this.#strain = d.length() - longM * 0.9;
+      d.normalize();
+      for (let i = 0; i < 14; i++) {
+        const low = 0.27 - d.dot(n);
+        if (low > 0) d.addScaledVector(n, low).normalize();
+        const hits = [0.12, 0.25, 0.4, 0.55, 0.7, 0.85, 1].some((t) =>
+          this.#metal(joint.clone().addScaledVector(d, t * longM)),
+        );
+        if (!hits) break;
+        d.addScaledVector(n, 0.05).addScaledVector(UP, 0.05).normalize();
+      }
+      // The head swivels to lie across the way it's going. Either way round will do.
+      const go = mine(sweep.go);
+      const wide = go.cross(n);
+      const was = new THREE.Vector3(1, 0, 0).applyQuaternion(now.q);
+      if (wide.lengthSq() < 0.05) wide.copy(was);
+      if (wide.dot(was) < 0) wide.negate();
+      const q = turned(n, wide);
+      if (down) {
+        // It swings out to the car in the time the rules give it, then stays on it.
+        if (this.#reached?.face !== sweep.face)
+          this.#reached = {
+            from: { p: now.p.clone(), d: now.d.clone(), q: now.q.clone() },
+            s: 0,
+            face: sweep.face,
+          };
+        const { from } = this.#reached;
+        this.#reached.s += dt;
+        const there = smooth(clamp01(this.#reached.s / this.#data.tools.brush.hopS));
+        now.p.lerpVectors(from.p, joint, there);
+        now.d.lerp(d, Math.max(there ** 3, 1 - Math.exp(-20 * dt))).normalize();
+        now.q.slerp(q, 1 - Math.exp(-14 * dt));
+        // Turning with the car's curves takes it a moment, so until then it rides a little proud.
+        const block = this.#ends(now, longM).slice(HANDLE_POINTS);
+        const v = new THREE.Vector3();
+        let off = 0;
+        while (off < 0.24 && block.some((e) => this.#metal(v.copy(e).addScaledVector(n, off))))
+          off += 0.012;
+        now.p.addScaledVector(n, off);
+        this.#clearHandle(now, longM);
+      }
+    } else this.#strain = 0;
+    if (!down) {
+      const k = 1 - Math.exp(-11 * dt);
+      now.p.lerp(idle.p, k);
+      now.d.lerp(idle.d, k).normalize();
+      now.q.slerp(idle.q, k);
+      if (rise > 0 || this.#touch < 0.01) {
+        now.p.copy(idle.p);
+        now.d.copy(idle.d);
+        now.q.copy(idle.q);
+      } else {
+        // Coming away, it goes up and over the edge rather than through the roof.
+        const ends = this.#ends(now, longM);
+        const v = new THREE.Vector3();
+        const hits = (up: number): boolean =>
+          ends.some((e) => this.#metal(v.copy(e).addScaledVector(UP, up)));
+        let up = 0;
+        while (up < 0.5 && hits(up)) up += 0.015;
+        now.p.y += up;
+        this.#clearHandle(now, longM);
+      }
+    }
+
+    // The bristles drag behind the way it's going, and splay a little under the push.
+    const { head, bristles, handle } = this.#brush;
+    const fore = new THREE.Vector3(0, 0, 1).applyQuaternion(now.q).dot(mine(sweep.go));
+    const lean = down && sweep.hopS <= 0 ? -fore * Math.min(1, sweep.speed / 0.8) * 0.62 : 0;
+    this.#flex += (lean - this.#flex) * (1 - Math.exp(-24 * dt));
+    const one = new THREE.Vector3(1, 1, 1);
+    const base = now.p.clone().add(new THREE.Vector3(0, -JOINT_M, 0).applyQuaternion(now.q));
+    // Bent over, they reach less far, so the block rides lower.
+    const sink = BRISTLE_M * (1 - 1 / Math.sqrt(1 + this.#flex ** 2));
+    base.addScaledVector(new THREE.Vector3(0, 1, 0).applyQuaternion(now.q), -sink);
+    head.matrix.compose(base, now.q, one);
+    const f = this.#flex;
+    const shear = new THREE.Matrix4().set(
+      1,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0,
+      0,
+      0,
+      -f,
+      1,
+      f * BRISTLE_M,
+      0,
+      0,
+      0,
+      1,
+    );
+    const squash = 1 / Math.sqrt(1 + f * f);
+    shear.elements[5] = squash;
+    shear.elements[13] = BRISTLE_M * (1 - squash);
+    bristles.matrix.copy(head.matrix).multiply(shear);
+    // The handle keeps its flat side to the car, so the scraper at its end does too.
+    const top = new THREE.Vector3(0, 1, 0).applyQuaternion(now.q);
+    const x = top.clone().cross(now.d);
+    if (x.lengthSq() < 1e-4) x.set(1, 0, 0);
+    x.normalize();
+    const turn = new THREE.Quaternion().setFromRotationMatrix(
+      new THREE.Matrix4().makeBasis(x, now.d.clone().cross(x), now.d),
+    );
+    const joint = now.p.clone().addScaledVector(top, -sink);
+    handle.matrix.compose(joint, turn, one);
+    for (const m of [head, bristles, handle]) m.matrixWorldNeedsUpdate = true;
+
+    const along = (t: number): THREE.Vector3 => joint.clone().addScaledVector(now.d, t);
+    // Hands slide along it as it reaches and comes back.
+    const reach = new THREE.Vector3(0.27, -0.3, -0.26).sub(joint).dot(now.d);
+    const right = Math.min(longM - 0.17, Math.max(0.5, reach));
+    this.#slip += (right - this.#slip) * (1 - Math.exp(-14 * dt));
+    const bar = now.d.clone().negate();
+    this.#grip(1, along(this.#slip), bar, new THREE.Vector3(0.85, -0.6, 0.3));
+    this.#grip(
+      -1,
+      along(Math.max(0.2, this.#slip - 0.36)),
+      bar,
+      new THREE.Vector3(-0.85, -0.6, 0.2),
+    );
+    this.#right.hand.shape(SHAPES.grip, 20, dt);
+    this.#left.hand.shape(SHAPES.grip, 20, dt);
+    this.#heap.shape(1, 1, 0, 0, 0, 0);
+    this.#ball.visible = false;
+  }
+
+  /** Points all over the head and along the handle, for telling whether it's clear of the car. */
+  #ends(b: BrushPose, longM: number): THREE.Vector3[] {
+    const { headW, headM } = this.#data.tools.brush;
+    const out = Array.from(
+      { length: HANDLE_POINTS },
+      (_, i) => (i / (HANDLE_POINTS - 1)) * 1.1,
+    ).map((t) => b.p.clone().addScaledVector(b.d, t * longM));
+    for (const u of [-0.5, -0.3, -0.1, 0.1, 0.3, 0.5])
+      for (const y of [0, BRISTLE_M - JOINT_M])
+        for (const z of [-0.5, 0.5])
+          out.push(new THREE.Vector3(u * headW, y, z * headM).applyQuaternion(b.q).add(b.p));
+    return out;
+  }
+
+  /** Lifts a handle until none of it is in the car. The head stays where it is. */
+  #clearHandle(b: BrushPose, longM: number): void {
+    const n = new THREE.Vector3(0, 1, 0).applyQuaternion(b.q);
+    for (let i = 0; i < 16; i++) {
+      const hits = this.#ends(b, longM)
+        .slice(1, HANDLE_POINTS)
+        .some((e) => this.#metal(e));
+      if (!hits) return;
+      b.d.addScaledVector(n, 0.04).addScaledVector(UP, 0.05).normalize();
+    }
   }
 
   /** Keeps the mound in step with the load the rules say is there. */
@@ -388,6 +769,7 @@ export class Held {
     } else {
       to = blend(from, empty, smooth(this.#since / 0.32));
     }
+    to = this.#keepOff(to, shape, kind, p.load, dt);
     this.#now.s = to;
     this.#slip += (slip - this.#slip) * (1 - Math.exp(-12 * dt));
     mesh.matrix.compose(to.p, to.q, new THREE.Vector3(1, 1, 1));
@@ -710,6 +1092,8 @@ export class Held {
       shapeR = SHAPES.ball;
     }
 
+    r = this.#keepHandOff(r);
+    l = this.#keepHandOff(l);
     this.#now.r = r;
     this.#now.l = l;
     const tipUp = (pole: THREE.Vector3): THREE.Vector3 =>

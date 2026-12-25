@@ -1,5 +1,6 @@
 import type { GameData } from '../data';
 import type { Box } from '../data/schema';
+import { CarShape } from './carShape';
 import { Bumps, fallenDepth } from './ground';
 import { Rng } from './rng';
 
@@ -46,8 +47,10 @@ export class SnowField {
   readonly pack: Float32Array;
   /** How dug-up each square is (0 fresh, 1 loose). Loose snow slides more easily. */
   readonly churn: Float32Array;
-  /** Squares under a building or the car: no snow goes in or out. */
+  /** Squares under a building or a tyre: no snow goes in or out. */
   readonly solid: Uint8Array;
+  /** Squares under the car, where nothing falls. */
+  readonly roofed: Uint8Array;
   /** How well each square holds its slope, so piles come out craggy. */
   readonly #grip: Float32Array;
   readonly #data: GameData;
@@ -64,6 +67,7 @@ export class SnowField {
     this.pack = new Float32Array(cols * rows);
     this.churn = new Float32Array(cols * rows);
     this.solid = new Uint8Array(cols * rows);
+    this.roofed = new Uint8Array(cols * rows);
     const rng = new Rng(data.yard.seed);
     const crag = data.snow.slopeCrag;
     this.#grip = Float32Array.from({ length: cols * rows }, () => 1 + rng.range(-crag, crag));
@@ -78,14 +82,14 @@ export class SnowField {
       house,
       porch,
       garage,
-      car,
       fenceWest,
       fenceEast,
       fenceSouthWest,
       fenceSouth,
       fenceSouthEast,
     } = yard.boxes;
-    const solids = [house, porch, garage, car];
+    const solids = [house, porch, garage];
+    const car = new CarShape(this.#data);
     const walls = [...solids, fenceWest, fenceEast, fenceSouthWest, fenceSouth, fenceSouthEast];
     const inside = (p: { x: number; z: number; w: number; d: number }, x: number, z: number) =>
       smooth((p.w / 2 - Math.abs(x - p.x)) / 0.5) * smooth((p.d / 2 - Math.abs(z - p.z)) / 0.5);
@@ -100,13 +104,20 @@ export class SnowField {
           continue;
         }
         let depth = fallenDepth(this.#data, bumps, x, z);
-        let near = Infinity;
+        const byCar = car.outside(x - car.x, z - car.z);
+        let near = Math.abs(byCar);
         for (const wall of walls) near = Math.min(near, distToBox(wall, x, z));
         depth += snow.drift.extraM * Math.exp(-near / snow.drift.reachM) * 0.8;
         depth -= yard.driveway.lessM * inside(yard.driveway, x, z);
         const bank = inside(yard.plowBank, x, z);
         depth += yard.plowBank.extraM * bank * (0.85 + 0.3 * bumps.at(x * 1.9, z * 1.9));
-        this.amount[k] = Math.max(0, depth);
+        // It blows in a little way under the car, then there's bare ground, and the tyres.
+        if (byCar < 0) {
+          this.roofed[k] = 1;
+          depth *= smooth(1 + byCar / 0.34) * 0.8;
+          if (car.under(x - car.x, z - car.z) < 0.02) this.solid[k] = 1;
+        }
+        this.amount[k] = this.solid[k] ? 0 : Math.max(0, depth);
         this.churn[k] = bank * 0.8;
       }
     }
@@ -326,7 +337,8 @@ export class SnowField {
   add(x: number, z: number, spread: number, volume: number): void {
     const p = this.#patch(x, z, spread * 2);
     const weight = (i: number, j: number): number => {
-      if (this.solid[j * this.cols + i]) return 0;
+      const k = j * this.cols + i;
+      if (this.solid[k] || this.roofed[k]) return 0;
       const d2 = (this.xOf(i) - x) ** 2 + (this.zOf(j) - z) ** 2;
       return Math.exp(-d2 / (spread * spread));
     };

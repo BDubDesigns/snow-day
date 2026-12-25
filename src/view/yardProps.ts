@@ -212,41 +212,6 @@ function porch(p: Pieces, lit: Pieces, box: Box, door: number, glows: Glow[]): v
   glows.push({ x: 0.95, y: h + 1.6, z: back + 0.25, colour: 0xffb765, size: 1.7 });
 }
 
-/** A car under a night's snow: mostly quilt, with paint and glass showing at the sides. */
-function car(p: Pieces, box: Box): void {
-  const { w, d } = box;
-  const paint = 0xb53a35;
-  p.soft(w, 0.55, d, 0.2, { colour: paint, at: [0, 0.62, 0] }, 6);
-  p.soft(w * 0.88, 0.62, d * 0.52, 0.2, { colour: 0x24303c, at: [0, 1.06, 0.12] }, 6);
-  for (const s of [-1, 1]) {
-    for (const z of [-d * 0.31, d * 0.31]) {
-      p.add(new THREE.CylinderGeometry(0.33, 0.33, 0.22, 16), {
-        colour: 0x22252a,
-        at: [s * (w / 2 - 0.12), 0.34, z],
-        turn: [0, 0, Math.PI / 2],
-      });
-    }
-    p.box(0.3, 0.13, 0.05, { colour: 0xf6efda, at: [s * w * 0.34, 0.68, d / 2 - 0.02] });
-    p.soft(
-      0.12,
-      0.14,
-      0.2,
-      0.05,
-      { colour: paint, snow: 1, at: [s * (w / 2 + 0.05), 1.0, 0.95] },
-      3,
-    );
-  }
-  for (const s of [-1, 1]) {
-    for (const z of [-0.72, 0.16, 0.92]) {
-      p.box(0.05, 0.5, 0.09, { colour: paint, at: [s * w * 0.435, 1.06, z] });
-    }
-  }
-  p.box(0.55, 0.15, 0.04, { colour: 0xe5e8ea, at: [0, 0.5, d / 2 + 0.01] });
-  p.soft(w * 0.95, 0.42, d * 0.56, 0.2, { colour: WHITE, at: [0, 1.46, 0.1] }, 8);
-  p.soft(w * 0.98, 0.3, d * 0.27, 0.14, { colour: WHITE, at: [0, 0.96, d * 0.36] }, 7);
-  p.soft(w * 0.98, 0.3, d * 0.2, 0.14, { colour: WHITE, at: [0, 0.96, -d * 0.39] }, 7);
-}
-
 function fence(p: Pieces, box: Box, high: boolean): void {
   const long = Math.max(box.w, box.d);
   const n = Math.round(long / (high ? 0.155 : 0.2));
@@ -486,9 +451,6 @@ export function buildYard(data: GameData): YardModels {
   });
   at(place(boxes.porch.x, 0, boxes.porch.z), (own) => {
     porch(p, lit, boxes.porch, 0xa8322d, own);
-  });
-  at(place(boxes.car.x, 0, boxes.car.z), () => {
-    car(p, boxes.car);
   });
   const quarter = Math.PI / 2;
   at(place(boxes.fenceWest.x, 0, boxes.fenceWest.z, quarter), () => {

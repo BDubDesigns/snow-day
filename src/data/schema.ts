@@ -119,6 +119,30 @@ export const toolsSchema = z.object({
   reachM: positive,
   hands: toolSchema,
   shovels: z.object({ red: toolSchema, steel: toolSchema }),
+  /** The car brush. Its head follows where you look while the button's held. */
+  brush: z.object({
+    name: z.string().min(1),
+    /** The head: how wide a swath it clears, and how thick the bristles are front to back. */
+    headW: positive,
+    headM: positive,
+    /** From the head to the end of the handle. */
+    longM: positive,
+    reachM: positive,
+    /** Tilting the view this far up (radians) carries it from the near edge of the roof to the far one. */
+    roofTilt: positive,
+    moveMps: positive,
+    followPerS: positive,
+    /** The snow in front that slows it right down (m³). */
+    heavyM3: positive,
+    /** Held still, it scrubs this far to each side. */
+    scrubM: positive,
+    scrubHz: positive,
+    scrubUnderMps: positive,
+    /** Lifting off one side of the car and coming down on another. */
+    hopS: positive,
+    /** How thick the snow clinging to a window is. */
+    clingM: positive,
+  }),
   /** How soft the edge of a cut is. */
   edgeM: positive,
   /** Hold the button and the blade stays down until it's full, you look away, or you rest this long. */
@@ -214,6 +238,59 @@ export const jobSchema = z.object({
   stakes: z.object({ everyM: positive, outM: z.number().min(0), highM: positive }),
 });
 
+const curve = z.array(z.tuple([z.number(), z.number()])).min(2);
+/** The parked car: a shape everything can bump into, and the snow on it. It stands in the yard's `car` box. */
+export const carSchema = z.object({
+  shape: z.object({
+    /** How rounded its corners are, seen from above, and how high its floor is. */
+    cornerM: positive,
+    clearM: positive,
+    /** How softly its top rounds over into its sides. */
+    shoulderM: positive,
+    /** How high the bumpers come, and how far the body stands back behind them at each end. */
+    bumper: z.object({ y: positive, noseM: z.number().min(0), tailM: z.number().min(0) }),
+    /** Heights along the middle, back to front: the body, then the cabin that rises out of it. */
+    deck: curve,
+    cabin: curve,
+    /** Half the width of the roof and the glass, back to front. The middle stands `crownM` higher. */
+    rail: curve,
+    crownM: positive,
+    axles: z.tuple([z.number(), z.number()]),
+    /** A tyre's size, and how far in from the car's side it sits. */
+    tyre: z.object({ r: positive, w: positive, inM: z.number().min(0) }),
+    archM: positive,
+    mirror: z.object({ z: z.number(), y: positive, outM: positive, w: positive, h: positive }),
+  }),
+  /** How close a body gets to it, and how far a blade's edge slips in under it. */
+  standoffM: positive,
+  tuckM: z.number().min(0),
+  snow: z.object({
+    cellM: positive,
+    depthM: positive,
+    varyM: z.number().min(0),
+    /** How far in from an edge the snow takes to reach its full depth. */
+    lipM: positive,
+    /** The steepest slope loose snow holds, on paint and on glass. */
+    slopeLoose: positive,
+    slopeGlass: positive,
+    /** How much of its height snow keeps once a brush has broken it up. */
+    squash: share,
+    /** Loose snow deeper than this at an edge falls off. */
+    shedM: positive,
+    /** A spot is clear with less snow than this, and with less than this much still clinging. */
+    clearM: positive,
+    clearFilm: share,
+    doneShare: share,
+    /** How often it's measured (ticks). */
+    everyTicks: count,
+    settle: z.object({ passes: count, share: z.number().positive().max(0.25), minM: positive }),
+    /** Snow comes off the edge in lumps of about this much. */
+    clumpM3: positive,
+    /** The little cap on each mirror. */
+    mirrorM3: positive,
+  }),
+});
+
 export const timingSchema = z.object({
   /** Longest frame step the rules accept (s): a hitch or a backgrounded tab can't jump the game. */
   maxStepS: positive,
@@ -240,6 +317,7 @@ export const lookSchema = z.object({
   fog: z.object({ colour, nearM: positive, farM: positive }),
   exposure: positive,
   snow: z.object({ fresh: colour, churned: colour, deep: colour, sparkle: z.number().min(0) }),
+  car: z.object({ paint: colour }),
   ground: z.object({ grass: colour, grassDark: colour, drive: colour, path: colour }),
   /**
    * Up-and-down field of view: a phone upright, a phone on its side, and a PC. The side-to-side view
@@ -277,6 +355,7 @@ export const controlsSchema = z.object({
     reachPx: positive,
   }),
   mouseRadPerPx: positive,
+  wheelMs: positive,
   keyRadPerS: positive,
   /** Turning slows to this share while digging or winding up, for a steadier aim. */
   busySlow: share,
@@ -311,6 +390,7 @@ export const controlsSchema = z.object({
 export const gameDataShape = z.object({
   snow: snowSchema,
   yard: yardSchema,
+  car: carSchema,
   player: playerSchema,
   tools: toolsSchema,
   throwing: throwingSchema,

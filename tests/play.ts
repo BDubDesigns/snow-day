@@ -29,7 +29,7 @@ export class Script {
     return this;
   }
 
-  tap(button: 'main' | 'second' | 'grab' | 'swap'): this {
+  tap(button: 'main' | 'second' | 'grab' | 'swap' | 'tool'): this {
     return this.run(0.05, { [button]: true }).run(0.05, { [button]: false });
   }
 
