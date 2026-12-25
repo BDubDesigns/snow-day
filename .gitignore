@@ -1,0 +1,12 @@
+node_modules
+dist
+playwright-report
+test-results
+e2e-timings
+e2e-times
+*.log
+.DS_Store
+# Agents' local copies of the repo and scratch scripts: never committed, and lint and Prettier
+# (which reads this file) skip them, or they'd check every file twice and run out of memory.
+.claude/worktrees/
+*.tmp.mjs

@@ -1,0 +1,548 @@
+import * as THREE from 'three';
+import { eyeOf, workSpot } from '../core/aim';
+import type { GameEvent } from '../core/events';
+import type { GameState } from '../core/state';
+import type { GameData, ShovelId, Tier } from '../data';
+import { asGear, gearMaterial, SNOW } from './gear/material';
+import { shovelGeometry } from './gear/shovel';
+import { Held } from './held';
+import { noiseTexture } from './noise';
+import { fallingSnow, glowPoints, Particles } from './particles';
+import { propMaterial } from './propKit';
+import { makeSky } from './sky';
+import { lumpyBall, SnowmanView } from './snowmanView';
+import { SnowMesh } from './snowMesh';
+import { buildDistance, buildYard } from './yardProps';
+
+const MAX_BALLS = 24;
+const MAX_CLUMPS = 160;
+/** A flying clump is drawn as this many broken pieces. */
+const PIECES = 5;
+const MAX_SPLATS = 60;
+
+/** Fits the up-and-down view to the screen's shape, so things stay about as big either way round. */
+export function fovFor(width: number, height: number, data: GameData): number {
+  const { uprightDeg, sidewaysDeg, wideDeg } = data.look.fov;
+  if (height >= width) return uprightDeg;
+  return height < 500 ? sidewaysDeg : wideDeg;
+}
+
+/** Draws the game. It reads the state and never changes it. */
+export class GameView {
+  readonly #data: GameData;
+  readonly #renderer: THREE.WebGLRenderer;
+  readonly #scene = new THREE.Scene();
+  readonly #camera = new THREE.PerspectiveCamera(70, 1, 0.05, 400);
+  readonly #snow: SnowMesh;
+  readonly #snowman: SnowmanView;
+  readonly #held: Held;
+  readonly #particles = new Particles(520);
+  readonly #flakes: THREE.Points;
+  readonly #scaled: THREE.Points[];
+  readonly #balls: THREE.InstancedMesh;
+  readonly #clumps: THREE.InstancedMesh;
+  readonly #splats: THREE.InstancedMesh;
+  readonly #splatParts: (string | undefined)[] = [];
+  #nextSplat = 0;
+  readonly #shovels: { id: ShovelId; mesh: THREE.Mesh }[];
+  readonly #chimney: THREE.Vector3;
+  #time = 0;
+  #frame = 0;
+  #upright = false;
+  #breath = 2;
+  #smoke = 0;
+  #spotOn = 0;
+  #shadowDue = true;
+  #heldKey = '';
+  readonly #tier: Tier;
+  #ratio = 1;
+  #size = { w: 1, h: 1 };
+
+  constructor(
+    canvas: HTMLCanvasElement,
+    data: GameData,
+    state: GameState,
+    tier: Tier,
+    context?: WebGL2RenderingContext,
+  ) {
+    this.#data = data;
+    this.#tier = tier;
+    const { look } = data;
+    this.#renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: tier.antialias,
+      powerPreference: 'high-performance',
+      ...(context ? { context } : {}),
+    });
+    const r = this.#renderer;
+    r.toneMapping = THREE.ACESFilmicToneMapping;
+    r.toneMappingExposure = look.exposure;
+    r.shadowMap.enabled = true;
+    r.shadowMap.type = THREE.PCFShadowMap;
+    // Shadows are redrawn only when something moved. The snow is the biggest thing in them.
+    r.shadowMap.autoUpdate = false;
+
+    const noise = noiseTexture();
+    const prop = propMaterial(noise);
+    const scene = this.#scene;
+    scene.fog = new THREE.Fog(look.fog.colour, look.fog.nearM, look.fog.farM);
+
+    const sun = new THREE.DirectionalLight(look.sun.colour, look.sun.strength);
+    const toSun = new THREE.Vector3(look.sun.x, look.sun.y, look.sun.z).normalize();
+    sun.position.copy(toSun).multiplyScalar(40);
+    sun.castShadow = true;
+    sun.shadow.mapSize.setScalar(tier.shadowPx);
+    Object.assign(sun.shadow.camera, {
+      left: -16.5,
+      right: 16.5,
+      top: 13.5,
+      bottom: -13.5,
+      near: 8,
+      far: 72,
+    });
+    sun.shadow.bias = -0.0006;
+    sun.shadow.normalBias = 0.035;
+    sun.shadow.radius = tier.shadowPx > 1500 ? 2 : 1.2;
+    scene.add(
+      sun,
+      new THREE.HemisphereLight(look.ambient.sky, look.ambient.ground, look.ambient.strength),
+    );
+
+    scene.add(makeSky(data, noise));
+    // Close-up things reflect the sky: a tiny picture of it, taken once.
+    const around = new THREE.Scene();
+    around.add(makeSky(data, noise));
+    const taker = new THREE.PMREMGenerator(r);
+    const env = taker.fromScene(around, 0, 0.1, 500).texture;
+    taker.dispose();
+    const gear = gearMaterial(noise, env);
+    const cloth = gearMaterial(noise, env);
+    cloth.defines = { GEAR_REST: '' };
+    this.#snow = new SnowMesh(state.snow, data, noise, tier.snowStep);
+    scene.add(this.#snow.group);
+
+    const yard = buildYard(data);
+    const solid = new THREE.Mesh(yard.solid, prop);
+    solid.castShadow = solid.receiveShadow = true;
+    const lit = new THREE.Mesh(
+      yard.lit,
+      new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
+    );
+    const glows = glowPoints(yard.glows);
+    scene.add(solid, lit, glows);
+    this.#chimney = yard.chimney;
+    const far = buildDistance(data, tier);
+    far.pines.material = prop;
+    scene.add(far.pines, far.hills);
+
+    this.#snowman = new SnowmanView(data, prop);
+    scene.add(this.#snowman.group, ...this.#snowman.looseParts);
+
+    this.#shovels = state.shovels.map(({ id }) => {
+      const mesh = new THREE.Mesh(shovelGeometry(id, data), gear);
+      mesh.castShadow = true;
+      scene.add(mesh);
+      return { id, mesh };
+    });
+
+    const lump = (rad: number, detail: number, bump: number, seed: number): THREE.BufferGeometry =>
+      asGear(lumpyBall(rad, detail, bump, seed), SNOW, 0xffffff);
+    const many = (g: THREE.BufferGeometry, n: number): THREE.InstancedMesh => {
+      const m = new THREE.InstancedMesh(g, gear, n);
+      m.frustumCulled = false;
+      m.count = 0;
+      scene.add(m);
+      return m;
+    };
+    this.#balls = many(lump(1, 2, 0.07, 4), MAX_BALLS);
+    this.#clumps = many(lump(1, 2, 0.34, 6), MAX_CLUMPS);
+    this.#splats = many(lump(1, 2, 0.24, 8), MAX_SPLATS);
+
+    this.#held = new Held(data, gear, cloth);
+    scene.add(this.#held.group);
+    this.#flakes = fallingSnow(tier.flakes);
+    scene.add(this.#particles.points, this.#flakes);
+    this.#scaled = [this.#flakes, glows];
+  }
+
+  get pixelRatio(): number {
+    return this.#ratio;
+  }
+
+  /** Triangles and draw calls in the last frame, for tuning. */
+  get cost(): { triangles: number; calls: number } {
+    const { triangles, calls } = this.#renderer.info.render;
+    return { triangles, calls };
+  }
+
+  /** Fits the canvas to its host, with the pixel ratio capped for cheap phones. */
+  resize(width: number, height: number, ratio: number): void {
+    const w = Math.max(1, width);
+    const h = Math.max(1, height);
+    this.#size = { w, h };
+    this.#ratio = Math.min(ratio, this.#tier.maxPixelRatio);
+    this.#renderer.setPixelRatio(this.#ratio);
+    this.#renderer.setSize(w, h, false);
+    this.#camera.aspect = w / h;
+    this.#camera.fov = fovFor(w, h, this.#data);
+    this.#camera.updateProjectionMatrix();
+    this.#upright = h >= w;
+    const pxPerM = (h * this.#ratio) / 2 / Math.tan((this.#camera.fov * Math.PI) / 360);
+    this.#particles.setScale(pxPerM);
+    for (const p of this.#scaled) {
+      ((p.material as THREE.ShaderMaterial).uniforms['uScale'] as THREE.IUniform<number>).value =
+        pxPerM;
+    }
+  }
+
+  /** Draws a little softer when frames come slowly, and never below the floor in the data. */
+  soften(): boolean {
+    const next = Math.max(this.#data.look.minPixelRatio, this.#ratio * 0.85);
+    if (next >= this.#ratio) return false;
+    this.resize(this.#size.w, this.#size.h, next);
+    return true;
+  }
+
+  /** Turns what just happened into flying snow. */
+  react(events: readonly GameEvent[]): void {
+    for (const e of events) {
+      switch (e.type) {
+        case 'cut': {
+          if (Math.random() < 0.55) {
+            this.#particles.burst({
+              at: e,
+              n: 1 + Math.round(Math.random() * 2),
+              dir: { x: 0, y: 1.3, z: 0 },
+              spread: 0.7,
+              size: 0.028,
+              life: 0.45,
+            });
+          }
+          if (Math.random() < 0.16)
+            this.#particles.burst({
+              at: e,
+              n: 1,
+              spread: 0.3,
+              size: 0.16,
+              life: 0.7,
+              mist: 1,
+              alpha: 0.35,
+            });
+          break;
+        }
+        case 'step':
+          this.#particles.burst({
+            at: e,
+            n: e.deep > 0.06 ? 4 : 1,
+            dir: { x: 0, y: 0.9, z: 0 },
+            spread: 0.5,
+            size: 0.02,
+            life: 0.35,
+          });
+          break;
+        case 'gather':
+          this.#particles.burst({
+            at: e,
+            n: 7,
+            dir: { x: 0, y: 1.2, z: 0 },
+            spread: 0.5,
+            size: 0.022,
+            life: 0.4,
+          });
+          break;
+        case 'stab':
+          this.#particles.burst({
+            at: e,
+            n: 9,
+            dir: { x: 0, y: 1.2, z: 0 },
+            spread: 0.8,
+            size: 0.022,
+            life: 0.45,
+          });
+          break;
+        case 'swept': {
+          // The gust: scraps and powder running up the walk ahead of it.
+          const { w } = this.#data.yard[this.#data.jobs[0].area];
+          for (let i = 0; i < 3; i++) {
+            const at = { x: e.x + (Math.random() - 0.5) * w, y: 0.12, z: e.z };
+            const dir = { x: (Math.random() - 0.5) * 1.6, y: 1.1, z: -2.4 };
+            this.#particles.burst({ at, n: 2, dir, spread: 0.7, size: 0.022, life: 0.7 });
+            if (i === 0)
+              this.#particles.burst({
+                at,
+                n: 1,
+                dir,
+                spread: 0.4,
+                size: 0.17,
+                life: 0.9,
+                mist: 1,
+                alpha: 0.32,
+              });
+          }
+          break;
+        }
+        case 'toss': {
+          // The load leaves as chunks (the rules throw those) in a cloud of loose powder.
+          const at = this.#held.heapAt();
+          const way = this.#camera.getWorldDirection(new THREE.Vector3());
+          const go = 1 - e.gentle * 0.8;
+          const dir = { x: way.x * 2.6 * go, y: 1.9 * go, z: way.z * 2.6 * go };
+          const many = Math.round(10 + e.volume * 500);
+          this.#particles.burst({ at, n: many, dir, spread: 1, size: 0.026, life: 0.6 });
+          this.#particles.burst({
+            at,
+            n: 5,
+            dir,
+            spread: 0.6,
+            size: 0.2,
+            life: 0.7,
+            mist: 1,
+            alpha: 0.3,
+          });
+          break;
+        }
+        case 'throw': {
+          const at = this.#held.palm();
+          this.#particles.burst({ at, n: 4, spread: 0.7, size: 0.012, life: 0.35 });
+          break;
+        }
+        case 'land':
+          this.#particles.burst({
+            at: e,
+            n: 8,
+            dir: { x: 0, y: 1.1, z: 0 },
+            spread: 0.9,
+            size: 0.032,
+            life: 0.5,
+          });
+          this.#particles.burst({
+            at: e,
+            n: 3,
+            dir: { x: 0, y: 0.4, z: 0 },
+            spread: 0.8,
+            size: 0.22,
+            life: 0.9,
+            mist: 1,
+            alpha: 0.38,
+          });
+          break;
+        case 'splat': {
+          const n = Math.round(12 + e.power * 16);
+          const out = 1 + e.power * 1.6;
+          this.#particles.burst({
+            at: e,
+            n,
+            dir: { x: e.nx * out, y: e.ny * out + 0.8, z: e.nz * out },
+            spread: 1.1 + e.power,
+            size: 0.03,
+            life: 0.55,
+          });
+          this.#particles.burst({
+            at: e,
+            n: 5,
+            dir: { x: e.nx, y: e.ny + 0.2, z: e.nz },
+            spread: 0.8,
+            size: 0.2,
+            life: 0.8,
+            mist: 1,
+            alpha: 0.5,
+          });
+          if (e.on !== 'snow') this.#stick(e);
+          break;
+        }
+        case 'headOff':
+        case 'crumble':
+          this.#particles.burst({
+            at: e,
+            n: 46,
+            dir: { x: 0, y: 1.8, z: 0 },
+            spread: 2.1,
+            size: 0.045,
+            life: 0.75,
+          });
+          this.#particles.burst({
+            at: e,
+            n: 12,
+            dir: { x: 0, y: 0.5, z: 0 },
+            spread: 1.4,
+            size: 0.36,
+            life: 1.1,
+            mist: 1,
+            alpha: 0.5,
+          });
+          this.#unstick(e.type === 'headOff' ? ['head', 'hat'] : ['head', 'hat', 'middle']);
+          break;
+        case 'rebuilt':
+          this.#unstick(['head', 'hat', 'middle', 'base']);
+          break;
+        default:
+          break;
+      }
+    }
+  }
+
+  /** A flattened blob of snow left on whatever the ball hit. */
+  #stick(e: Extract<GameEvent, { type: 'splat' }>): void {
+    const i = this.#nextSplat;
+    this.#nextSplat = (i + 1) % MAX_SPLATS;
+    this.#splatParts[i] = e.part;
+    const n = new THREE.Vector3(e.nx, e.ny, e.nz);
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
+    q.multiply(
+      new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.random() * 6),
+    );
+    const s = e.size * (1.25 + e.power * 0.5);
+    const at = new THREE.Vector3(e.x, e.y, e.z).addScaledVector(n, -e.size * 0.75);
+    this.#splats.setMatrixAt(
+      i,
+      new THREE.Matrix4().compose(at, q, new THREE.Vector3(s, s, s * 0.42)),
+    );
+    this.#splats.count = Math.max(this.#splats.count, i + 1);
+    this.#splats.instanceMatrix.needsUpdate = true;
+  }
+
+  #unstick(parts: string[]): void {
+    const none = new THREE.Matrix4().makeScale(0, 0, 0);
+    this.#splatParts.forEach((p, i) => {
+      if (p && parts.includes(p)) this.#splats.setMatrixAt(i, none);
+    });
+    this.#splats.instanceMatrix.needsUpdate = true;
+  }
+
+  /** One frame. `draw` false moves everything on without painting it, for the tools that take pictures. */
+  render(state: GameState, dt: number, draw = true): void {
+    const p = state.player;
+    this.#time += dt;
+    const cam = this.#camera;
+    const eye = eyeOf(state, this.#data);
+    const speed = Math.hypot(p.vx, p.vz);
+    const step = Math.sin(this.#time * 10.5) * Math.min(1, speed / 4) * 0.012;
+    // The body moves with the work. It shifts the eyes a little and never where they're aimed.
+    this.#held.update(state, dt, this.#upright, (cam.fov * Math.PI) / 360);
+    const { lean } = this.#held;
+    const ahead = { x: Math.sin(p.yaw), z: -Math.cos(p.yaw) };
+    cam.position.set(
+      eye.x - ahead.z * lean.x - ahead.x * lean.z,
+      eye.y + step + lean.y,
+      eye.z + ahead.x * lean.x - ahead.z * lean.z,
+    );
+    cam.rotation.set(p.pitch + lean.pitch, -p.yaw, lean.roll, 'YXZ');
+    cam.updateMatrixWorld();
+
+    if (this.#snow.update()) this.#shadowDue = true;
+    if (this.#snowman.update(state, dt)) this.#shadowDue = true;
+    if (this.#snow.setEye(cam.position)) this.#shadowDue = true;
+    const spot = workSpot(state, this.#data);
+    this.#spotOn += ((spot ? 1 : 0) - this.#spotOn) * (1 - Math.exp(-14 * dt));
+    this.#snow.setSpot(spot, this.#spotOn * (p.act.kind === 'dig' ? 0.35 : 0.8));
+
+    this.#placeShovels(state);
+    this.#placeBodies(state);
+    this.#air(dt, cam);
+    this.#particles.update(dt);
+    const flakes = (this.#flakes.material as THREE.ShaderMaterial).uniforms;
+    (flakes['uTime'] as THREE.IUniform<number>).value = this.#time;
+    (flakes['uEye'] as THREE.IUniform<THREE.Vector3>).value.copy(cam.position);
+
+    this.#frame++;
+    if (this.#shadowDue && this.#frame % this.#tier.shadowEvery === 0) {
+      this.#renderer.shadowMap.needsUpdate = true;
+      this.#shadowDue = false;
+    }
+    if (draw) this.#renderer.render(this.#scene, cam);
+  }
+
+  #placeShovels(state: GameState): void {
+    const key = state.shovels.map((s) => `${String(s.held)}${s.x}${s.z}`).join();
+    if (key === this.#heldKey) return;
+    this.#heldKey = key;
+    this.#shadowDue = true;
+    for (const { id, mesh } of this.#shovels) {
+      const s = state.shovels.find((v) => v.id === id);
+      if (!s) continue;
+      mesh.visible = !s.held;
+      // Stood on its edge in the snow, leaning back a little.
+      mesh.position.set(s.x, s.y - 0.2, s.z);
+      mesh.rotation.set(-1.02, -s.yaw + Math.PI, 0.07, 'YXZ');
+    }
+  }
+
+  #placeBodies(state: GameState): void {
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const e = new THREE.Euler();
+    let balls = 0;
+    let clumps = 0;
+    for (const b of state.bodies) {
+      const ball = b.kind === 'ball';
+      if (!ball && b.kind !== 'clump') continue;
+      if (ball ? balls >= MAX_BALLS : clumps > MAX_CLUMPS - PIECES) continue;
+      const spin = b.ageS * 9 + b.id;
+      m.compose(
+        new THREE.Vector3(b.x, b.y, b.z),
+        q.setFromEuler(e.set(spin, spin * 0.7, b.id)),
+        new THREE.Vector3(b.r, b.r, b.r),
+      );
+      if (ball) this.#balls.setMatrixAt(balls++, m);
+      else {
+        // Loose snow breaks up as it flies: a big piece and some smaller ones drifting off it.
+        for (let i = 0; i < PIECES; i++) {
+          const a = b.id * 2.4 + i * 1.9;
+          const apart = b.r * (i === 0 ? 0 : 0.9 + b.ageS * 2.6);
+          const size = b.r * (i === 0 ? 0.85 : 0.3 + 0.32 * Math.abs(Math.sin(a * 3.7)));
+          m.compose(
+            new THREE.Vector3(
+              b.x + Math.cos(a) * apart,
+              b.y + Math.sin(a * 1.7) * apart * 0.8,
+              b.z + Math.sin(a) * apart,
+            ),
+            q.setFromEuler(e.set(spin + a, a, b.id)),
+            new THREE.Vector3(size, size * 0.72, size * 0.9),
+          );
+          this.#clumps.setMatrixAt(clumps++, m);
+        }
+      }
+      if (ball && b.power > 0.3 && Math.random() < 0.5) {
+        this.#particles.burst({ at: b, n: 1, spread: 0.12, size: 0.02, life: 0.3 });
+      }
+    }
+    this.#balls.count = balls;
+    this.#clumps.count = clumps;
+    this.#balls.instanceMatrix.needsUpdate = true;
+    this.#clumps.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Breath in the cold, and smoke from the chimney. */
+  #air(dt: number, cam: THREE.PerspectiveCamera): void {
+    this.#breath -= dt;
+    if (this.#breath < 0) {
+      this.#breath = 3.6;
+      const f = new THREE.Vector3(0, -0.14, -0.42).applyMatrix4(cam.matrixWorld);
+      const d = new THREE.Vector3(0, -0.12, -0.5).applyQuaternion(cam.quaternion);
+      this.#particles.burst({
+        at: f,
+        n: 7,
+        dir: d,
+        spread: 0.06,
+        size: 0.07,
+        life: 1.1,
+        mist: 1,
+        alpha: 0.1,
+      });
+    }
+    this.#smoke -= dt;
+    if (this.#smoke < 0) {
+      this.#smoke = 0.42;
+      this.#particles.burst({
+        at: this.#chimney,
+        n: 1,
+        dir: { x: 0.9, y: 2.6, z: 0.2 },
+        spread: 0.15,
+        size: 0.75,
+        life: 4.2,
+        mist: 1,
+        alpha: 0.34,
+      });
+    }
+  }
+}

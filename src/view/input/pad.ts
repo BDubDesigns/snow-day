@@ -1,0 +1,267 @@
+import type { GameData } from '../../data';
+import { type Device, type Moves, STILL, walk } from './moves';
+import {
+  AT,
+  type Brand,
+  brandOf,
+  buttonsOf,
+  DEFAULT_BINDS,
+  inUse,
+  noButton,
+  type PadAction,
+  type PadBinds,
+  type RawPad,
+  Stick,
+  yesButton,
+} from './padLayout';
+
+/** A step through a menu, made with a controller. */
+export type Nav = 'up' | 'down' | 'left' | 'right' | 'yes' | 'no' | 'menu';
+
+/** What the button test shows. */
+export interface PadReport {
+  /** `blocked`: this page may not read controllers. `none`: nothing has been pressed yet. */
+  status: 'blocked' | 'none' | 'on';
+  id: string;
+  mapping: string;
+  brand: Brand;
+  buttons: number[];
+  axes: readonly number[];
+}
+
+type Getter = () => readonly (RawPad | null)[];
+
+const browserPads: Getter = () => navigator.getGamepads();
+
+/** Changes a player made to what the buttons do, by controller. */
+export type PadChanges = Record<string, Partial<PadBinds>>;
+
+/**
+ * A game controller. Browsers don't say when a button goes down, so it's looked at every frame, menus
+ * included. It wakes up on the first press, because browsers hide a controller until then.
+ */
+export class Pad implements Device {
+  readonly kind = 'pad';
+  readonly #data: GameData;
+  readonly #get: Getter;
+  readonly #used: () => void;
+  readonly #lost: () => void;
+  #index = -1;
+  #blocked = false;
+  #raw: RawPad | null = null;
+  /** Which one it is, or was: its buttons keep their names while it's gone. */
+  #id = '';
+  /** Every controller's axes as last seen, by its number. */
+  readonly #axes = new Map<number, number[]>();
+  #now: number[] = [];
+  #before: number[] = [];
+  readonly #sticks: { left: Stick; right: Stick };
+  #left = { x: 0, y: 0 };
+  #right = { x: 0, y: 0 };
+  /** How long the look stick has been hard over (s). */
+  #hardS = 0;
+  readonly #tapped = { grab: false, swap: false };
+  readonly #down = { main: false, second: false };
+  /** After letting go of everything, a button still under the finger counts only once it's pressed again. */
+  #deaf = { main: false, second: false };
+  #navs: Nav[] = [];
+  /** The menu step being held, and how long until it repeats (s). */
+  #repeat: { nav: Nav; s: number } | null = null;
+  readonly changes: PadChanges;
+  /** Set while the button test waits for a press to use for something. */
+  learn: ((button: number) => void) | null = null;
+
+  constructor(
+    data: GameData,
+    changes: PadChanges,
+    hooks: { used: () => void; lost: () => void },
+    get: Getter = browserPads,
+  ) {
+    this.#data = data;
+    this.#get = get;
+    this.#used = hooks.used;
+    this.#lost = hooks.lost;
+    this.changes = changes;
+    const { reach } = data.controls.pad;
+    this.#sticks = { left: new Stick(reach), right: new Stick(reach) };
+  }
+
+  get brand(): Brand {
+    return brandOf(this.#id);
+  }
+
+  binds(id = this.#id): PadBinds {
+    return { ...DEFAULT_BINDS, ...this.changes[id] };
+  }
+
+  /** Gives a job to a button on this controller, taking it off whatever else had it. */
+  bind(action: PadAction, button: number): void {
+    const id = this.#raw?.id;
+    if (id === undefined) return;
+    const next = this.binds(id);
+    for (const key of Object.keys(next) as PadAction[])
+      next[key] = next[key].filter((b) => b !== button);
+    next[action] = [button];
+    this.changes[id] = next;
+  }
+
+  report(): PadReport {
+    const pad = this.#raw;
+    return {
+      status: this.#blocked ? 'blocked' : pad ? 'on' : 'none',
+      id: pad?.id ?? '',
+      mapping: pad?.mapping ?? '',
+      brand: this.brand,
+      buttons: this.#now,
+      axes: pad?.axes ?? [],
+    };
+  }
+
+  #pads(): readonly (RawPad | null)[] {
+    try {
+      const pads = this.#get();
+      this.#blocked = false;
+      return pads;
+    } catch {
+      // The page it's embedded in doesn't allow it.
+      this.#blocked = true;
+      return [];
+    }
+  }
+
+  /** Looks at the controller. Call once a frame, paused or not. */
+  poll(dt: number): void {
+    // Browsers hand out holes for controllers that have gone.
+    const pads = [...this.#pads()].filter((p): p is RawPad => p?.connected === true);
+    let pad = pads.find((p) => p.index === this.#index);
+    if (this.#index >= 0 && !pad) {
+      this.#forget();
+      this.#lost();
+    }
+    // Whichever one is being used, if there are two.
+    const lively = (p: RawPad): boolean => inUse(p, this.#axes.get(p.index) ?? []);
+    if (!pad || !lively(pad)) pad = pads.find(lively) ?? pad;
+    const active = pad && lively(pad);
+    for (const p of pads) this.#axes.set(p.index, [...p.axes]);
+    if (!pad) return;
+    if (pad.index !== this.#index) {
+      this.#index = pad.index;
+      this.#before = [];
+    } else this.#before = this.#now;
+    this.#raw = pad;
+    this.#id = pad.id;
+    this.#now = buttonsOf(pad);
+    if (active) this.#used();
+    const { dead } = this.#data.controls.pad;
+    const axis = (i: number): number => Math.max(-1, Math.min(1, pad.axes[i] ?? 0));
+    this.#left = this.#sticks.left.read(axis(0), axis(1), dt, dead);
+    this.#right = this.#sticks.right.read(axis(2), axis(3), dt, dead);
+
+    if (this.learn) {
+      const button = this.#now.findIndex((_, i) => this.#went(i));
+      if (button >= 0) {
+        const learn = this.learn;
+        this.learn = null;
+        learn(button);
+        // It was pressed to be learned, not to do its job.
+        this.#before = this.#now;
+      }
+      return;
+    }
+    const binds = this.binds();
+    if (binds.grab.some((b) => this.#went(b))) this.#tapped.grab = true;
+    if (binds.swap.some((b) => this.#went(b))) this.#tapped.swap = true;
+    for (const [which, job] of [
+      ['main', binds.shovel],
+      ['second', binds.second],
+    ] as const) {
+      const held = this.#holds(job, this.#down[which]);
+      if (!held) this.#deaf[which] = false;
+      this.#down[which] = held && !this.#deaf[which];
+    }
+    this.#navigate(dt, binds);
+  }
+
+  /** Whether a button has just gone down. */
+  #went(b: number): boolean {
+    const { pressAt } = this.#data.controls.pad;
+    return (this.#now[b] ?? 0) >= pressAt && (this.#before[b] ?? 1) < pressAt;
+  }
+
+  /** Whether any is held. A trigger lets go a little later than it bites, so it can't flutter. */
+  #holds(which: readonly number[], was: boolean): boolean {
+    const { pressAt, letGoAt } = this.#data.controls.pad;
+    return which.some((b) => (this.#now[b] ?? 0) >= (was ? letGoAt : pressAt));
+  }
+
+  #navigate(dt: number, binds: PadBinds): void {
+    const { brand } = this;
+    if (binds.menu.some((b) => this.#went(b))) this.#navs.push('menu');
+    if (this.#went(yesButton(brand))) this.#navs.push('yes');
+    if (this.#went(noButton(brand))) this.#navs.push('no');
+    const { x, y } = this.#left;
+    const on = (b: number): boolean => (this.#now[b] ?? 0) > 0.5;
+    const way: Nav | null =
+      on(AT.up) || y < -0.6
+        ? 'up'
+        : on(AT.down) || y > 0.6
+          ? 'down'
+          : on(AT.dpadLeft) || x < -0.6
+            ? 'left'
+            : on(AT.dpadRight) || x > 0.6
+              ? 'right'
+              : null;
+    if (!way) this.#repeat = null;
+    else if (this.#repeat?.nav !== way) {
+      this.#repeat = { nav: way, s: 0.42 };
+      this.#navs.push(way);
+    } else if ((this.#repeat.s -= dt) <= 0) {
+      this.#repeat.s = 0.13;
+      this.#navs.push(way);
+    }
+  }
+
+  /** The menu steps made since last asked. */
+  navs(): Nav[] {
+    const out = this.#navs;
+    this.#navs = [];
+    return out;
+  }
+
+  #forget(): void {
+    this.#index = -1;
+    this.#raw = null;
+    this.#now = this.#before = [];
+    this.#left = this.#right = { x: 0, y: 0 };
+    this.learn = null;
+    this.release();
+  }
+
+  release(): void {
+    this.#down.main = this.#down.second = false;
+    this.#deaf = { main: true, second: true };
+    this.#tapped.grab = this.#tapped.swap = false;
+    this.#hardS = 0;
+  }
+
+  read(dt: number): Moves {
+    if (!this.#raw) return STILL;
+    const c = this.#data.controls;
+    const { x, y } = this.#right;
+    const push = Math.min(1, Math.hypot(x, y));
+    // Fine near the middle for aiming, and quicker still when it's held hard over to swing round.
+    this.#hardS = push > 0.95 ? this.#hardS + dt : 0;
+    const swing = 1 + (c.pad.swing - 1) * Math.min(1, this.#hardS / c.pad.swingS);
+    const k = push > 0 ? (push ** c.pad.curve / push) * dt : 0;
+    const { grab, swap } = this.#tapped;
+    this.#tapped.grab = this.#tapped.swap = false;
+    return {
+      ...walk(this.#left.x, this.#left.y, { ...c, stick: { ...c.stick, dead: 0 } }),
+      lookX: x * k * c.pad.turnRadPerS * swing,
+      lookY: -y * k * c.pad.tiltRadPerS,
+      ...this.#down,
+      grab,
+      swap,
+    };
+  }
+}

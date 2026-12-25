@@ -1,0 +1,71 @@
+import type { GameData } from '../data';
+import type { Surface } from './events';
+import type { GameState } from './state';
+
+/** Solid boxes and what they're made of, from the yard's floor plan. */
+export function solidBoxes(
+  data: GameData,
+): { x: number; z: number; w: number; d: number; h: number; on: Surface }[] {
+  const b = data.yard.boxes;
+  return [
+    { ...b.house, on: 'wall' },
+    { ...b.porch, on: 'wood' },
+    { ...b.garage, on: 'wall' },
+    { ...b.car, on: 'car' },
+    { ...b.fenceWest, on: 'wood' },
+    { ...b.fenceEast, on: 'wood' },
+    { ...b.fenceSouthWest, on: 'wood' },
+    { ...b.fenceSouth, on: 'wood' },
+    { ...b.fenceSouthEast, on: 'wood' },
+  ];
+}
+
+/** Pushes a round body out of everything solid, and keeps it in the yard. */
+export function pushOut(
+  state: GameState,
+  data: GameData,
+  x: number,
+  z: number,
+  r: number,
+): { x: number; z: number } {
+  let px = x;
+  let pz = z;
+  for (const b of solidBoxes(data)) {
+    const dx = px - b.x;
+    const dz = pz - b.z;
+    const nx = Math.max(-b.w / 2, Math.min(b.w / 2, dx));
+    const nz = Math.max(-b.d / 2, Math.min(b.d / 2, dz));
+    const ox = dx - nx;
+    const oz = dz - nz;
+    const d = Math.hypot(ox, oz);
+    if (d >= r) continue;
+    if (d > 1e-6) {
+      px = b.x + nx + (ox / d) * r;
+      pz = b.z + nz + (oz / d) * r;
+    } else if (b.w / 2 - Math.abs(dx) < b.d / 2 - Math.abs(dz)) {
+      px = b.x + Math.sign(dx || 1) * (b.w / 2 + r);
+    } else {
+      pz = b.z + Math.sign(dz || 1) * (b.d / 2 + r);
+    }
+  }
+  const man = state.snowman;
+  const rounds = [
+    ...data.yard.posts.map((p) => ({ x: p.x, z: p.z, r: p.r })),
+    { x: man.x, z: man.z, r: data.snowman.base.r * 0.85 },
+  ];
+  for (const c of rounds) {
+    const dx = px - c.x;
+    const dz = pz - c.z;
+    const d = Math.hypot(dx, dz);
+    const gap = c.r + r;
+    if (d >= gap) continue;
+    const s = d > 1e-6 ? gap / d : 0;
+    px = d > 1e-6 ? c.x + dx * s : c.x + gap;
+    pz = d > 1e-6 ? c.z + dz * s : c.z;
+  }
+  const w = data.yard.walk;
+  return {
+    x: Math.min(w.maxX, Math.max(w.minX, px)),
+    z: Math.min(w.maxZ, Math.max(w.minZ, pz)),
+  };
+}

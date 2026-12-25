@@ -1,0 +1,55 @@
+import { loadGameData, type ShovelId } from '../src/data';
+import { newGame, type GameState, type Input } from '../src/core/state';
+import { tick } from '../src/core/step';
+
+export const data = loadGameData();
+
+/** A player with a script: holds buttons for a while, a tick at a time. */
+export class Script {
+  readonly state: GameState;
+  input: Input;
+
+  constructor(seed = 'test') {
+    this.state = newGame(data, seed);
+    this.input = { ...this.state.last };
+  }
+
+  /** Hands them a shovel, or none at all, with any other lying a long way off. */
+  give(id: ShovelId | null): this {
+    const { state } = this;
+    state.player.shovel = id;
+    state.shovels = id ? [{ id, x: 0, z: 0, y: 0, yaw: 0, held: true }] : [];
+    return this;
+  }
+
+  run(seconds: number, change: Partial<Input> = {}): this {
+    this.input = { ...this.input, ...change };
+    const ticks = Math.round(seconds / data.timing.tickS);
+    for (let i = 0; i < ticks; i++) tick(this.state, this.input, data);
+    return this;
+  }
+
+  tap(button: 'main' | 'second' | 'grab' | 'swap'): this {
+    return this.run(0.05, { [button]: true }).run(0.05, { [button]: false });
+  }
+
+  put(x: number, z: number, yaw = 0, pitch = 0): this {
+    Object.assign(this.state.player, { x, z, y: this.state.snow.heightAt(x, z, true) });
+    return this.run(0.02, { yaw, pitch });
+  }
+
+  /** Looks straight at a spot, `y` metres up. */
+  face(x: number, y: number, z: number): this {
+    const p = this.state.player;
+    const flat = Math.hypot(x - p.x, z - p.z);
+    return this.run(0.02, {
+      yaw: Math.atan2(x - p.x, -(z - p.z)),
+      pitch: Math.atan2(y - (p.y + data.player.eyeM), flat),
+    });
+  }
+
+  /** Counts events of one type, wherever they are in the log. */
+  saw(type: string): number {
+    return this.state.events.filter((e) => e.type === type).length;
+  }
+}

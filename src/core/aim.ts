@@ -1,0 +1,86 @@
+import type { GameData } from '../data';
+import type { GameState } from './state';
+
+export interface Vec {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** Where the eyes are. */
+export function eyeOf(state: GameState, data: GameData): Vec {
+  const p = state.player;
+  return { x: p.x, y: p.y + data.player.eyeM, z: p.z };
+}
+
+/** The way a yaw and pitch look. Yaw 0 is north (−z), and turning right goes east (+x). */
+export function lookDir(yaw: number, pitch: number): Vec {
+  const c = Math.cos(pitch);
+  return { x: Math.sin(yaw) * c, y: Math.sin(pitch), z: -Math.cos(yaw) * c };
+}
+
+/**
+ * The spot of snow the player is looking at, kept between `near` and `far` metres from their feet.
+ * Look at a spot in reach and that's the spot. Look past it, and it's as far that way as they can reach.
+ */
+export function aimAtSnow(state: GameState, data: GameData, near: number, far: number): Vec {
+  const p = state.player;
+  const eye = eyeOf(state, data);
+  const dir = lookDir(p.yaw, p.pitch);
+  let reach = far;
+  const flat = Math.hypot(dir.x, dir.z);
+  if (dir.y < -0.02) {
+    const stride = 0.05;
+    for (let t = 0.2; t * flat <= far; t += stride) {
+      const y = eye.y + dir.y * t;
+      if (y <= state.snow.heightAt(eye.x + dir.x * t, eye.z + dir.z * t)) {
+        reach = t * flat;
+        break;
+      }
+      if (t > 12) break;
+    }
+  }
+  reach = Math.min(far, Math.max(near, reach));
+  const x = p.x + Math.sin(p.yaw) * reach;
+  const z = p.z - Math.cos(p.yaw) * reach;
+  return { x, y: state.snow.heightAt(x, z), z };
+}
+
+/** Where the main button would act right now: a scoop, or where a load would land. Null for a throw. */
+export function workSpot(state: GameState, data: GameData): (Vec & { r: number }) | null {
+  const p = state.player;
+  const t = data.tools;
+  if (p.act.kind === 'wind' || p.ball) return null;
+  if (p.act.kind === 'dig') return null;
+  if (p.act.kind === 'toss') return { ...p.tossTo, r: t.clump.spreadM * 1.7 };
+  if (p.load > 0) {
+    return { ...aimAtSnow(state, data, t.toss.minM, t.toss.reachM), r: t.clump.spreadM * 1.7 };
+  }
+  if (p.shovel) {
+    return {
+      ...aimAtSnow(state, data, t.minReachM, t.reachM),
+      r: t.shovels[p.shovel].bladeW * 0.75,
+    };
+  }
+  return null;
+}
+
+/** Where the ball leaves the hand: out in front, just above and to the right of the eyes. */
+export function releasePoint(state: GameState, data: GameData): Vec {
+  const p = state.player;
+  const { right, up, ahead } = data.throwing.handM;
+  const eye = eyeOf(state, data);
+  const d = lookDir(p.yaw, p.pitch);
+  const u = lookDir(p.yaw, p.pitch + Math.PI / 2);
+  return {
+    x: eye.x + Math.cos(p.yaw) * right + u.x * up + d.x * ahead,
+    y: eye.y + u.y * up + d.y * ahead,
+    z: eye.z + Math.sin(p.yaw) * right + u.z * up + d.z * ahead,
+  };
+}
+
+/** The tool doing the digging: the shovel in hand, or the hands themselves. */
+export function bladeOf(state: GameState, data: GameData): GameData['tools']['hands'] {
+  const { shovel } = state.player;
+  return shovel ? data.tools.shovels[shovel] : data.tools.hands;
+}

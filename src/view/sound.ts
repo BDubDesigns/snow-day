@@ -1,0 +1,254 @@
+import type { GameEvent } from '../core/events';
+
+/** Every sound is made here from noise and a few tones, so there are no files to load. */
+export class Sound {
+  #ctx: AudioContext | null = null;
+  #out: GainNode | null = null;
+  #noise: AudioBuffer | null = null;
+  #dig: { gain: GainNode; band: BiquadFilterNode } | null = null;
+  #digFor = 0;
+  muted = false;
+
+  /** Phones keep sound off until a touch, so call this from one. */
+  wake(): void {
+    if (this.#ctx) {
+      if (this.#ctx.state === 'suspended') void this.#ctx.resume();
+      return;
+    }
+    try {
+      const ctx = new AudioContext();
+      this.#ctx = ctx;
+      const out = ctx.createGain();
+      out.gain.value = this.muted ? 0 : 0.8;
+      out.connect(ctx.destination);
+      this.#out = out;
+      const len = ctx.sampleRate * 2;
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      this.#noise = buf;
+      this.#wind(ctx, out, buf);
+      this.#dig = this.#scrunch(ctx, out, buf);
+    } catch {
+      // No sound on this device. The game plays on without it.
+      this.#ctx = null;
+    }
+  }
+
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    if (this.#out && this.#ctx)
+      this.#out.gain.setTargetAtTime(muted ? 0 : 0.8, this.#ctx.currentTime, 0.05);
+  }
+
+  #loop(ctx: AudioContext, buf: AudioBuffer): AudioBufferSourceNode {
+    const s = ctx.createBufferSource();
+    s.buffer = buf;
+    s.loop = true;
+    s.start();
+    return s;
+  }
+
+  #wind(ctx: AudioContext, out: GainNode, buf: AudioBuffer): void {
+    const low = ctx.createBiquadFilter();
+    low.type = 'bandpass';
+    low.frequency.value = 340;
+    low.Q.value = 0.6;
+    const g = ctx.createGain();
+    g.gain.value = 0.035;
+    const slow = ctx.createOscillator();
+    slow.frequency.value = 0.09;
+    const much = ctx.createGain();
+    much.gain.value = 0.018;
+    slow.connect(much).connect(g.gain);
+    slow.start();
+    this.#loop(ctx, buf).connect(low).connect(g).connect(out);
+  }
+
+  #scrunch(
+    ctx: AudioContext,
+    out: GainNode,
+    buf: AudioBuffer,
+  ): { gain: GainNode; band: BiquadFilterNode } {
+    const band = ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.frequency.value = 1900;
+    band.Q.value = 0.8;
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    this.#loop(ctx, buf).connect(band).connect(gain).connect(out);
+    return { gain, band };
+  }
+
+  /** One puff of filtered noise: most of what snow sounds like. */
+  #puff(
+    freq: number,
+    q: number,
+    vol: number,
+    attack: number,
+    decay: number,
+    delay = 0,
+    slideTo = freq,
+  ): void {
+    const { ctx, out, buf } = { ctx: this.#ctx, out: this.#out, buf: this.#noise };
+    if (!ctx || !out || !buf || this.muted) return;
+    const t = ctx.currentTime + delay;
+    const s = ctx.createBufferSource();
+    s.buffer = buf;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.Q.value = q;
+    f.frequency.setValueAtTime(freq, t);
+    f.frequency.exponentialRampToValueAtTime(Math.max(40, slideTo), t + attack + decay);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
+    s.connect(f).connect(g).connect(out);
+    s.start(t, Math.random());
+    s.stop(t + attack + decay + 0.05);
+  }
+
+  #tone(
+    freq: number,
+    to: number,
+    vol: number,
+    length: number,
+    type: OscillatorType = 'sine',
+    delay = 0,
+  ): void {
+    const ctx = this.#ctx;
+    const out = this.#out;
+    if (!ctx || !out || this.muted) return;
+    const t = ctx.currentTime + delay;
+    const o = ctx.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(freq, t);
+    o.frequency.exponentialRampToValueAtTime(to, t + length);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + length);
+    o.connect(g).connect(out);
+    o.start(t);
+    o.stop(t + length + 0.02);
+  }
+
+  /** Snow under a boot is a run of tiny cracks, not one hiss. */
+  #crunch(vol: number, low: number): void {
+    for (let i = 0; i < 5; i++) {
+      this.#puff(
+        low + Math.random() * 1300,
+        1.6,
+        vol * (0.5 + Math.random() * 0.6),
+        0.004,
+        0.03 + Math.random() * 0.03,
+        i * 0.017 + Math.random() * 0.012,
+      );
+    }
+    this.#puff(170, 0.8, vol * 1.1, 0.008, 0.07);
+  }
+
+  react(events: readonly GameEvent[], dt: number): void {
+    const ctx = this.#ctx;
+    if (!ctx) return;
+    this.#digFor -= dt;
+    for (const e of events) {
+      switch (e.type) {
+        case 'step':
+          this.#crunch(0.11 + Math.min(0.14, e.deep * 0.7), 950);
+          break;
+        case 'stab':
+          this.#crunch(0.2, e.tool === 'hands' ? 1500 : 1100);
+          if (e.tool !== 'hands') this.#puff(3200, 3, 0.1, 0.004, 0.09, 0, 2100);
+          break;
+        case 'cut':
+          this.#digFor = 0.07;
+          this.#dig?.band.frequency.setTargetAtTime(
+            // A blade on bare concrete rasps. In snow it hushes.
+            (e.bare ? 2900 : e.tool === 'steel' ? 1300 : e.tool === 'red' ? 1800 : 2300) +
+              e.full * 600,
+            ctx.currentTime,
+            0.03,
+          );
+          break;
+        case 'scrape':
+          this.#digFor = 0.05;
+          this.#dig?.band.frequency.setTargetAtTime(4200, ctx.currentTime, 0.02);
+          break;
+        case 'progress':
+          this.#tone(523, 784, 0.1, 0.22, 'triangle');
+          break;
+        case 'cleared':
+          this.#puff(300, 0.5, 0.35, 0.5, 1.1, 0, 1400);
+          for (const [i, f] of [392, 494, 587, 784, 988].entries())
+            this.#tone(f, f * 1.005, 0.14, 0.5, 'triangle', 0.9 + i * 0.09);
+          break;
+        case 'lift':
+          this.#puff(900, 0.7, 0.14, 0.03, 0.12, 0, 1700);
+          break;
+        case 'toss':
+          this.#puff(500, 0.8, 0.22, 0.05, 0.16, 0, 1500);
+          break;
+        case 'land':
+          this.#puff(420, 0.6, 0.2 + Math.min(0.2, e.volume * 14), 0.006, 0.14, 0, 200);
+          break;
+        case 'gather':
+          this.#crunch(0.16, 1700);
+          break;
+        case 'packed':
+          for (let i = 0; i < 3; i++) this.#puff(2500 - i * 250, 5, 0.12, 0.01, 0.05, i * 0.08);
+          break;
+        case 'draw':
+        case 'grab':
+        case 'putDown':
+          this.#puff(1200, 1, 0.14, 0.008, 0.08, 0, 600);
+          break;
+        case 'throw':
+          this.#puff(
+            500 + e.power * 500,
+            1.2,
+            0.12 + e.power * 0.22,
+            0.05,
+            0.16,
+            0,
+            1900 + e.power * 1300,
+          );
+          break;
+        case 'splat': {
+          const v = 0.2 + e.power * 0.28;
+          this.#puff(e.on === 'snow' ? 650 : 1500, 0.6, v, 0.003, 0.13, 0, 380);
+          if (e.on === 'wood' || e.on === 'wall') this.#tone(190, 85, v * 0.7, 0.13, 'triangle');
+          if (e.on === 'car') this.#tone(320, 130, v * 0.7, 0.22, 'triangle');
+          break;
+        }
+        case 'snowmanHit':
+          this.#tone(150, 60, 0.5, 0.13);
+          break;
+        case 'headOff':
+          this.#tone(240, 720, 0.3, 0.16, 'triangle');
+          this.#puff(700, 0.5, 0.4, 0.004, 0.3, 0.02, 250);
+          break;
+        case 'crumble':
+          this.#puff(380, 0.5, 0.5, 0.01, 0.5, 0, 140);
+          break;
+        case 'rebuilt':
+          for (const [i, f] of [392, 494, 587, 784].entries())
+            this.#tone(f, f * 1.01, 0.12, 0.24, 'triangle', i * 0.075);
+          break;
+        case 'noSnow':
+        case 'pocketFull':
+        case 'tired':
+          this.#tone(260, 190, 0.09, 0.12, 'triangle');
+          break;
+        default:
+          break;
+      }
+    }
+    const on = this.#digFor > 0 && !this.muted;
+    this.#dig?.gain.gain.setTargetAtTime(
+      on ? 0.2 + Math.random() * 0.12 : 0,
+      ctx.currentTime,
+      on ? 0.02 : 0.04,
+    );
+  }
+}

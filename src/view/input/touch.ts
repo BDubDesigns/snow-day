@@ -1,0 +1,192 @@
+import type { GameData } from '../../data';
+import { type Device, type Feel, type Moves, pastEdge, walk } from './moves';
+
+/** The parts of the page the controls listen to. The HUD owns how they look. */
+export interface ControlParts {
+  stage: HTMLElement;
+  main: HTMLElement;
+  second: HTMLElement;
+  grab: HTMLElement;
+  source: HTMLElement;
+  stick: HTMLElement;
+  knob: HTMLElement;
+}
+
+/**
+ * Thumbs on glass. The left one walks with a stick that appears where it lands, the right one looks,
+ * and a press on a button keeps aiming as that thumb slides.
+ */
+export class Touch implements Device {
+  readonly kind = 'touch';
+  readonly #data: GameData;
+  readonly #parts: ControlParts;
+  readonly #held = { main: new Set<number>(), second: new Set<number>() };
+  readonly #tapped = { grab: false, swap: false };
+  readonly #turned = { x: 0, y: 0 };
+  #stick: { id: number; x: number; y: number; dx: number; dy: number } | null = null;
+  readonly #lookers = new Map<number, { x: number; y: number }>();
+  /** The finger on a button, where it went down, and whether it has slid off to look. */
+  #press: { id: number; x: number; y: number; far: boolean } | null = null;
+
+  constructor(data: GameData, parts: ControlParts, paused: () => boolean, used: () => void) {
+    this.#data = data;
+    this.#parts = parts;
+    const { stage, main, second, grab, source } = parts;
+    const button = (el: HTMLElement, which: 'main' | 'second'): void => {
+      el.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        if (e.pointerType !== 'mouse') used();
+        el.setPointerCapture(e.pointerId);
+        this.#held[which].add(e.pointerId);
+        this.#lookers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        this.#press = { id: e.pointerId, x: e.clientX, y: e.clientY, far: false };
+        el.classList.add('down');
+      });
+      el.addEventListener('pointermove', (e) => {
+        this.#look(e);
+      });
+      const up = (e: PointerEvent): void => {
+        this.#held[which].delete(e.pointerId);
+        this.#lookers.delete(e.pointerId);
+        if (this.#press?.id === e.pointerId) this.#press = null;
+        el.classList.remove('down');
+      };
+      el.addEventListener('pointerup', up);
+      el.addEventListener('pointercancel', up);
+    };
+    button(main, 'main');
+    button(second, 'second');
+    for (const [el, which] of [
+      [grab, 'grab'],
+      [source, 'swap'],
+    ] as const) {
+      el.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        if (e.pointerType !== 'mouse') used();
+        this.#tapped[which] = true;
+      });
+    }
+
+    stage.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' || paused()) return;
+      used();
+      e.preventDefault();
+      stage.setPointerCapture(e.pointerId);
+      const left = e.clientX < stage.clientWidth * 0.45;
+      if (left && !this.#stick) {
+        this.#stick = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0 };
+        this.#draw();
+      } else this.#lookers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    });
+    stage.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'mouse') return;
+      if (this.#stick?.id === e.pointerId) this.#push(this.#stick, e);
+      else this.#look(e);
+    });
+    const up = (e: PointerEvent): void => {
+      if (this.#stick?.id === e.pointerId) {
+        this.#stick = null;
+        this.#draw();
+      }
+      this.#lookers.delete(e.pointerId);
+    };
+    stage.addEventListener('pointerup', up);
+    stage.addEventListener('pointercancel', up);
+    // Keeps a phone from scrolling, zooming or selecting under the thumbs.
+    for (const type of ['touchstart', 'touchmove'] as const) {
+      stage.addEventListener(
+        type,
+        (e) => {
+          e.preventDefault();
+        },
+        { passive: false },
+      );
+    }
+  }
+
+  #push(s: { x: number; y: number; dx: number; dy: number }, e: PointerEvent): void {
+    const { reachPx } = this.#data.controls.touch;
+    const dx = e.clientX - s.x;
+    const dy = e.clientY - s.y;
+    const d = Math.hypot(dx, dy);
+    // Past the rim, the stick's middle follows the thumb, so turning back answers at once.
+    if (d > reachPx) {
+      s.x += dx * (1 - reachPx / d);
+      s.y += dy * (1 - reachPx / d);
+    }
+    const k = Math.min(1, reachPx / Math.max(d, 1e-3)) / reachPx;
+    s.dx = dx * k;
+    s.dy = dy * k;
+    this.#draw();
+  }
+
+  #look(e: PointerEvent): void {
+    const from = this.#lookers.get(e.pointerId);
+    if (!from) return;
+    this.#turned.x += e.clientX - from.x;
+    this.#turned.y += e.clientY - from.y;
+    from.x = e.clientX;
+    from.y = e.clientY;
+    const p = this.#press;
+    if (p?.id !== e.pointerId) return;
+    if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > this.#data.controls.edge.fromPx)
+      p.far = true;
+  }
+
+  #draw(): void {
+    const { stick, knob } = this.#parts;
+    const s = this.#stick;
+    stick.classList.toggle('on', s !== null);
+    if (!s) {
+      stick.style.transform = '';
+      knob.style.transform = '';
+      stick.classList.remove('run');
+      return;
+    }
+    const { reachPx } = this.#data.controls.touch;
+    stick.style.transform = `translate(${s.x}px, ${s.y}px)`;
+    knob.style.transform = `translate(${s.dx * reachPx}px, ${s.dy * reachPx}px)`;
+    stick.classList.toggle('run', Math.hypot(s.dx, s.dy) > this.#data.controls.stick.runAt);
+  }
+
+  release(): void {
+    this.#held.main.clear();
+    this.#held.second.clear();
+    this.#lookers.clear();
+    this.#press = null;
+    this.#stick = null;
+    this.#draw();
+    this.#parts.main.classList.remove('down');
+    this.#parts.second.classList.remove('down');
+  }
+
+  read(dt: number, feel: Feel): Moves {
+    const c = this.#data.controls;
+    const { clientWidth: w, clientHeight: h } = this.#parts.stage;
+    // The same slide turns as far on any phone. With a load up it turns further: the lawn is big.
+    const rate =
+      ((feel.aiming ? c.touch.aimBoost : 1) * c.touch.radPerPx * c.touch.perShortSidePx) /
+      Math.max(280, Math.min(w, h, 700));
+    let lookX = this.#turned.x * rate;
+    let lookY = -this.#turned.y * rate;
+    this.#turned.x = this.#turned.y = 0;
+    // The button sits in a corner, so a thumb sliding off it to aim soon runs out of glass. Held
+    // against an edge, the view keeps turning that way.
+    const at = this.#press?.far ? this.#lookers.get(this.#press.id) : undefined;
+    if (at) {
+      lookX += pastEdge(at.x, w, c.edge.px) * c.edge.radPerS * dt;
+      lookY -= pastEdge(at.y, h, c.edge.px) * c.edge.radPerS * dt * 0.6;
+    }
+    const { grab, swap } = this.#tapped;
+    this.#tapped.grab = this.#tapped.swap = false;
+    return {
+      ...walk(this.#stick?.dx ?? 0, this.#stick?.dy ?? 0, c),
+      lookX,
+      lookY,
+      main: this.#held.main.size > 0,
+      second: this.#held.second.size > 0,
+      grab,
+      swap,
+    };
+  }
+}

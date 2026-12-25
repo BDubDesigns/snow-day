@@ -1,0 +1,574 @@
+import type { GameData } from '../data';
+import { aimAtSnow, bladeOf, eyeOf, lookDir, releasePoint } from './aim';
+import { spawnBody } from './bodies';
+import type { ActKind, GameState, Input, Player } from './state';
+import { pushOut } from './world';
+
+const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
+
+function begin(p: Player, kind: ActKind): void {
+  p.act = { kind, s: 0, done: false };
+}
+
+/** Walking: slower in deep snow and uphill, and every step packs the snow into a trail. */
+export function walk(state: GameState, data: GameData, input: Input, dt: number): void {
+  const p = state.player;
+  const d = data.player;
+  p.yaw = input.yaw;
+  p.pitch = clamp(input.pitch, (d.pitchMinDeg * Math.PI) / 180, (d.pitchMaxDeg * Math.PI) / 180);
+
+  const push = Math.min(1, Math.hypot(input.moveX, input.moveZ));
+  const s = d.stamina;
+  const running = input.run && push > 0.5 && p.stamina > 0.02 && p.act.kind !== 'dig';
+  const sin = Math.sin(p.yaw);
+  const cos = Math.cos(p.yaw);
+  let wx = 0;
+  let wz = 0;
+  if (push > 0) {
+    const len = Math.hypot(input.moveX, input.moveZ);
+    const mx = input.moveX / len;
+    const mz = input.moveZ / len;
+    wx = mx * cos + mz * sin;
+    wz = mx * sin - mz * cos;
+  }
+  let speed = (running ? d.runMps : d.walkMps) * push;
+  speed *= 1 - d.deepSlow * clamp(p.sunkM / d.deepM, 0, 1);
+  if (p.act.kind === 'dig') speed *= 0.6 - 0.2 * (p.load / bladeOf(state, data).liftM3);
+  if (p.load > 0) speed *= 0.85;
+  if (p.act.kind === 'wind') speed *= 0.75;
+
+  const here = state.snow.heightAt(p.x, p.z, true);
+  if (push > 0) {
+    const rise = state.snow.heightAt(p.x + wx * d.probeM, p.z + wz * d.probeM, true) - here;
+    if (rise > 0) speed *= 1 - d.climbSlow * clamp(rise / d.climbM, 0, 1);
+    if (rise > d.climbM) speed = 0;
+  }
+  const ease = 1 - Math.exp(-d.accelPerS * dt);
+  p.vx += (wx * speed - p.vx) * ease;
+  p.vz += (wz * speed - p.vz) * ease;
+  const next = pushOut(state, data, p.x + p.vx * dt, p.z + p.vz * dt, d.radiusM);
+  const moved = Math.hypot(next.x - p.x, next.z - p.z);
+  p.x = next.x;
+  p.z = next.z;
+
+  // Feet rest on the snow as a boot packs it. The eyes ease to that height.
+  const stand = state.snow.heightAt(p.x, p.z, true);
+  p.y += (stand - p.y) * (1 - Math.exp(-d.heightPerS * dt));
+  p.sunkM = Math.max(0, state.snow.heightAt(p.x + p.vx * 0.12, p.z + p.vz * 0.12) - stand);
+
+  p.strideM += moved;
+  if (p.strideM > (running ? d.step.runStrideM : d.step.strideM)) {
+    p.strideM = 0;
+    p.leftFoot = !p.leftFoot;
+    const side = (p.leftFoot ? -1 : 1) * d.step.sideM;
+    const x = p.x + cos * side;
+    const z = p.z + sin * side;
+    state.events.push({ type: 'step', x, y: stand, z, deep: p.sunkM, run: running });
+    state.snow.press(x, z, d.step.radiusM, d.step.pack);
+  }
+
+  if (running && moved > 0) {
+    p.stamina = Math.max(0, p.stamina - s.runPerS * dt);
+    p.restS = 0;
+  } else {
+    p.restS += dt;
+    if (p.restS > s.regenDelayS && p.act.kind !== 'wind') {
+      p.stamina = Math.min(1, p.stamina + s.regenPerS * dt);
+    }
+  }
+}
+
+/** The strongest throw the stamina left can pay for. */
+export function powerLeft(p: Player, data: GameData): number {
+  const { throwSoft, throwHard } = data.player.stamina;
+  return clamp((p.stamina - throwSoft) / (throwHard - throwSoft), 0, 1);
+}
+
+/** Settles where a load is going, from where they look right now. */
+function aimToss(state: GameState, data: GameData): void {
+  const p = state.player;
+  const { minM, reachM, gentleM } = data.tools.toss;
+  const at = aimAtSnow(state, data, minM, reachM);
+  const far = Math.hypot(at.x - p.x, at.z - p.z);
+  p.tossTo = {
+    ...at,
+    gentle: clamp((gentleM - far) / (gentleM - minM) + 0.35, 0, far < gentleM ? 1 : 0),
+  };
+}
+
+/** Lets a load go: it flies to `to` as a few clumps, spread across the blade. */
+function release(
+  state: GameState,
+  data: GameData,
+  to: { x: number; y: number; z: number },
+  gentle = 0,
+): void {
+  const p = state.player;
+  const { toss, clump } = data.tools;
+  const n = clamp(Math.round(p.load / clump.m3Each), 1, clump.max);
+  const eye = eyeOf(state, data);
+  const ahead = lookDir(p.yaw, 0);
+  const right = lookDir(p.yaw + Math.PI / 2, 0);
+  // Tipped out close by, it slides off a low blade. Thrown, it leaves at the top of the heave.
+  const out = p.shovel ? 1.25 - 0.3 * gentle : 0.6;
+  const drop = 0.36 + 0.5 * gentle;
+  const wide = bladeOf(state, data).bladeW * 0.4;
+  const g = data.throwing.gravity;
+  for (let i = 0; i < n; i++) {
+    const side = state.rng.range(-wide, wide);
+    const from = {
+      x: p.x + ahead.x * out + right.x * side,
+      y: eye.y - drop + state.rng.range(-0.04, 0.08),
+      z: p.z + ahead.z * out + right.z * side,
+    };
+    const tx = to.x + right.x * side * 0.7 + state.rng.range(-1, 1) * clump.scatterM;
+    const tz = to.z + right.z * side * 0.7 + state.rng.range(-1, 1) * clump.scatterM;
+    const far = Math.hypot(tx - from.x, tz - from.z);
+    const t = (toss.flightS + toss.flightPerM * far) * (1 - 0.25 * gentle) + i * 0.014;
+    spawnBody(
+      state,
+      'clump',
+      from,
+      { x: (tx - from.x) / t, y: (to.y - from.y) / t + (g * t) / 2, z: (tz - from.z) / t },
+      { r: 0.04 + 0.035 * state.rng.next(), volume: p.load / n },
+    );
+  }
+  state.events.push({ type: 'toss', volume: p.load, gentle });
+  p.load = 0;
+}
+
+/** Lets go of whatever loose snow is in hand, at the feet. */
+function dropSnow(state: GameState, data: GameData): void {
+  const p = state.player;
+  if (p.load > 0) release(state, data, aimAtSnow(state, data, 0.7, 0.7));
+  if (p.ball) {
+    if (p.pocket < data.throwing.pocket) p.pocket++;
+    p.ball = false;
+  }
+}
+
+/** Finds a handful of snow near the feet: straight ahead first, then the deepest spot close by. */
+function handful(state: GameState, data: GameData): { x: number; z: number } | null {
+  const p = state.player;
+  const t = data.throwing;
+  const need = 0.05;
+  const ahead = lookDir(p.yaw, 0);
+  const first = { x: p.x + ahead.x * t.nearM, z: p.z + ahead.z * t.nearM };
+  if (state.snow.heightAt(first.x, first.z) > need) return first;
+  let best: { x: number; z: number } | null = null;
+  let most = need;
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    const x = p.x + Math.cos(a) * t.nearSearchM;
+    const z = p.z + Math.sin(a) * t.nearSearchM;
+    const h = state.snow.heightAt(x, z);
+    if (h > most) {
+      most = h;
+      best = { x, z };
+    }
+  }
+  return best;
+}
+
+function startBall(state: GameState, data: GameData): void {
+  const p = state.player;
+  p.mainSpent = true;
+  const carried = p.pocket > 0;
+  const spot = p.source === 'carried' && carried ? null : handful(state, data);
+  if (spot) {
+    p.digAt = { x: spot.x, y: state.snow.heightAt(spot.x, spot.z), z: spot.z };
+    begin(p, 'gather');
+  } else if (carried) {
+    begin(p, 'draw');
+    p.pocket--;
+    state.events.push({ type: 'draw' });
+  } else {
+    state.events.push({ type: 'noSnow' });
+  }
+}
+
+/** The arm starts forward. The ball leaves the hand a moment later, at the top of the swing. */
+function startThrow(state: GameState, data: GameData): void {
+  const p = state.player;
+  const { throwSoft, throwHard } = data.player.stamina;
+  p.stamina = Math.max(0, p.stamina - (throwSoft + (throwHard - throwSoft) * p.power));
+  p.restS = 0;
+  begin(p, 'throw');
+}
+
+function letGo(state: GameState, data: GameData): void {
+  const p = state.player;
+  const t = data.throwing;
+  const eye = eyeOf(state, data);
+  const up = lookDir(p.yaw, p.pitch + (t.liftDeg * Math.PI) / 180);
+  const from = releasePoint(state, data);
+  // The hand is off to one side, so aim it to cross the line of sight a throw's length away.
+  const cross = 9;
+  const to = { x: eye.x + up.x * cross, y: eye.y + up.y * cross, z: eye.z + up.z * cross };
+  const len = Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z);
+  const speed = t.slowMps + (t.fastMps - t.slowMps) * p.power;
+  spawnBody(
+    state,
+    'ball',
+    from,
+    {
+      x: ((to.x - from.x) / len) * speed + p.vx * 0.5,
+      y: ((to.y - from.y) / len) * speed,
+      z: ((to.z - from.z) / len) * speed + p.vz * 0.5,
+    },
+    { r: t.ballR, volume: t.ballM3, power: p.power },
+  );
+  p.ball = false;
+  state.events.push({ type: 'throw', power: p.power });
+}
+
+/** The blade goes in just short of where they look, so the push carries it through that spot. */
+function startScoop(state: GameState, data: GameData): void {
+  const p = state.player;
+  const tl = data.tools;
+  const blade = bladeOf(state, data);
+  const at = aimAtSnow(state, data, tl.minReachM, tl.reachM);
+  const aimed = Math.hypot(at.x - p.x, at.z - p.z);
+  const far = blade.strokeM > 0 ? tl.reachM - blade.strokeM : 1.05;
+  p.scoop = {
+    reach: clamp(aimed - blade.strokeM * 0.45, tl.minReachM * 0.9, far),
+    arm: 0,
+    pushed: 0,
+    spill: 0,
+    yaw: p.yaw,
+    pitch: p.pitch,
+    restS: 0,
+  };
+  begin(p, 'dig');
+  if (p.shovel) state.job.started = true;
+  const x = p.x + Math.sin(p.yaw) * p.scoop.reach;
+  const z = p.z - Math.cos(p.yaw) * p.scoop.reach;
+  p.digAt = { x, y: state.snow.heightAt(x, z), z };
+}
+
+/** Less snow than this and the ground shows through. */
+const BARE_M = 0.03;
+
+/** Snow that slides off both sides of a blade and lies along the edge of its cut. Returns what stays on. */
+function rollOff(
+  state: GameState,
+  at: { x: number; z: number },
+  yaw: number,
+  w: number,
+  volume: number,
+  spread: number,
+): number {
+  let kept = 0;
+  const off = w / 2 + spread * 1.25;
+  for (const side of [-off, off]) {
+    const x = at.x + Math.cos(yaw) * side;
+    const z = at.z + Math.sin(yaw) * side;
+    // Beside a wall, or ground that's already clear, it stays on the blade: no fresh mess to chase.
+    if (state.snow.blocked(x, z) || state.snow.heightAt(x, z) < BARE_M) kept += volume / 2;
+    else state.snow.add(x, z, spread, volume / 2);
+  }
+  return kept;
+}
+
+/** The short way round from one heading to another (radians). */
+const angleTo = (from: number, to: number): number => {
+  const d = (to - from) % (Math.PI * 2);
+  return d > Math.PI ? d - Math.PI * 2 : d < -Math.PI ? d + Math.PI * 2 : d;
+};
+
+/** One tick of a scoop. The load comes only from snow the blade has moved through. */
+function scoop(state: GameState, data: GameData, held: boolean, dt: number): void {
+  const p = state.player;
+  const { act, scoop: s } = p;
+  const tl = data.tools;
+  const { snow } = state;
+  const blade = bladeOf(state, data);
+  const tool = p.shovel ?? 'hands';
+  const spot = (reach: number): { x: number; z: number } => ({
+    x: p.x + Math.sin(p.yaw) * reach,
+    z: p.z - Math.cos(p.yaw) * reach,
+  });
+  const goal = (at: { x: number; z: number }): number =>
+    Math.max(0, snow.heightAt(at.x, at.z) - blade.biteM);
+  if (act.s < blade.plungeS) {
+    const at = spot(s.reach);
+    p.digAt = { ...at, y: snow.heightAt(at.x, at.z) };
+    return;
+  }
+  const from = { x: p.digAt.x, z: p.digAt.z };
+  if (!act.done) {
+    act.done = true;
+    p.digAt = { ...from, y: goal(from) };
+    state.events.push({ type: 'stab', ...p.digAt, tool });
+    // It came in at a slant, so it leaves a ramp behind it, narrowing up to the surface. That's
+    // also what lets the shaft lie low without passing through the snow.
+    if (blade.strokeM > 0) {
+      const { entryM } = tl;
+      const parts = 8;
+      for (let i = 0; i < parts; i++) {
+        const near = i / parts;
+        const a = spot(s.reach - entryM * near);
+        const b = spot(s.reach - (entryM * (i + 1)) / parts);
+        const low = p.digAt.y + blade.biteM * near;
+        const took = snow.shave(a, b, p.yaw, blade.bladeW * (1 - 0.6 * near), low, 1);
+        // Half of that rides up onto the blade, and half gets shoved aside.
+        p.load += took / 2;
+        p.load += rollOff(state, b, p.yaw, blade.bladeW, took / 2, 0.09);
+      }
+    }
+  }
+  const full = p.load / blade.liftM3;
+  const way = Math.sign(blade.strokeM);
+  const whole = Math.abs(blade.strokeM);
+  // The arms get going, then slow as the load builds. Past their reach, walking carries the blade on.
+  const ease = Math.min(1, 0.35 + (act.s - blade.plungeS) * 7);
+  const ds = Math.min(whole - s.arm, blade.pushMps * ease * (1 - 0.5 * full) * dt);
+  s.arm += ds;
+  s.reach += ds * way;
+  const to = spot(s.reach);
+  const moved = Math.hypot(to.x - from.x, to.z - from.z);
+  const on = ((to.x - from.x) * Math.sin(p.yaw) - (to.z - from.z) * Math.cos(p.yaw)) * way;
+  s.pushed += Math.max(0, on);
+  // It keeps its level, and follows the snow only gently, so a mound ahead fills it faster.
+  const ahead = spot(s.reach + way * 0.06);
+  const y = clamp(goal(ahead), p.digAt.y - tl.followDown * moved, p.digAt.y + tl.followUp * moved);
+  const wall = snow.blocked(to.x, to.z);
+  const thin = snow.heightAt(ahead.x, ahead.z) < 0.06;
+  const spill = thin ? 0 : tl.spill;
+  let cut = 0;
+  if (!wall) {
+    p.digAt = { ...to, y };
+    if (on > 0)
+      cut = snow.shave(from, to, p.yaw, blade.bladeW, y, (blade.liftM3 - p.load) / (1 - spill));
+  }
+  if (cut > 1e-7) {
+    p.load += cut * (1 - spill);
+    s.spill += cut * spill;
+    state.events.push({ type: 'cut', ...p.digAt, volume: cut, full, tool, bare: y < 0.01 });
+  } else if (moved > 0.002) state.events.push({ type: 'scrape', ...p.digAt, tool });
+  // Swinging the view round slowly steers the blade. Looking up or away means: enough, lift it.
+  const back = 1 - Math.exp(-2.5 * dt);
+  s.yaw += angleTo(s.yaw, p.yaw) * back;
+  const away =
+    p.pitch - s.pitch > (tl.lookUpDeg * Math.PI) / 180 ||
+    Math.abs(angleTo(s.yaw, p.yaw)) > (tl.turnDeg * Math.PI) / 180;
+  s.restS = on > 0.001 ? 0 : s.restS + dt;
+  const some = p.load >= blade.liftM3 * 0.05;
+  const least = s.arm >= whole * tl.leastStroke;
+  const done =
+    wall ||
+    p.load >= blade.liftM3 * 0.999 ||
+    (least && (!held || away)) ||
+    (s.arm >= whole - 1e-6 && (blade.strokeM < 0 || (s.restS > tl.restS && some)));
+  // What rolls off the sides leaves a little ridge along each edge of the cut.
+  if (s.spill > 0.0003 || (done && s.spill > 0)) {
+    p.load += rollOff(state, p.digAt, p.yaw, blade.bladeW, s.spill, 0.065);
+    s.spill = 0;
+  }
+  if (!done) return;
+  // A scrape off bare ground isn't a load. The last crumbs scatter, so there's no chasing them.
+  if (!some) {
+    p.load = 0;
+    begin(p, 'none');
+  } else {
+    if (p.shovel && !state.job.done) state.job.liftedM3 += p.load;
+    state.events.push({ type: 'lift', volume: p.load, tool });
+    begin(p, 'lift');
+  }
+}
+
+/** The nearest shovel in reach that isn't in hand. */
+export function shovelInReach(state: GameState, data: GameData) {
+  const p = state.player;
+  let best = null;
+  let near = data.tools.grabM;
+  for (const s of state.shovels) {
+    const d = Math.hypot(s.x - p.x, s.z - p.z);
+    if (!s.held && d < near) {
+      near = d;
+      best = s;
+    }
+  }
+  return best;
+}
+
+function putDown(state: GameState, data: GameData): void {
+  const p = state.player;
+  const item = state.shovels.find((s) => s.id === p.shovel);
+  if (!item) return;
+  const ahead = lookDir(p.yaw, 0);
+  const right = lookDir(p.yaw + Math.PI / 2, 0);
+  const m = data.tools.putDownM;
+  // Off to the side, out of the way of a throw.
+  const spot = pushOut(
+    state,
+    data,
+    p.x + ahead.x * m + right.x * 0.5,
+    p.z + ahead.z * m + right.z * 0.5,
+    0.1,
+  );
+  item.x = spot.x;
+  item.z = spot.z;
+  item.y = state.snow.heightAt(spot.x, spot.z);
+  item.yaw = p.yaw;
+  item.held = false;
+  p.shovel = null;
+  state.events.push({ type: 'putDown', shovel: item.id });
+}
+
+/** Hands and tools. One press does one job, and what it does follows from what you hold. */
+export function useHands(state: GameState, data: GameData, input: Input, dt: number): void {
+  const p = state.player;
+  const t = data.throwing;
+  const tl = data.tools;
+  if (!input.main) p.mainSpent = false;
+  if (!input.second) p.secondSpent = false;
+  if (!input.grab) p.grabSpent = false;
+  if (!input.swap) p.swapSpent = false;
+  const act = p.act;
+  act.s += dt;
+  const free = act.kind === 'none' || (act.kind === 'throw' && act.s >= t.recoverS);
+  if (free && act.kind !== 'none') begin(p, 'none');
+
+  if (free && input.grab && !p.grabSpent) {
+    p.grabSpent = true;
+    const near = shovelInReach(state, data);
+    if (near || p.shovel) dropSnow(state, data);
+    if (p.shovel) putDown(state, data);
+    if (near) {
+      near.held = true;
+      p.shovel = near.id;
+      state.events.push({ type: 'grab', shovel: near.id });
+    }
+    begin(p, 'none');
+    return;
+  }
+  if (free && input.swap && !p.swapSpent) {
+    p.swapSpent = true;
+    p.source = p.source === 'near' ? 'carried' : 'near';
+  }
+
+  const mainNew = input.main && !p.mainSpent;
+  // One button does the whole job with a shovel: hold to push and fill, let go to throw.
+  const letGoOfLoad = p.shovel !== null && p.load > 0 && !input.main;
+  const toss = (): void => {
+    aimToss(state, data);
+    begin(p, 'toss');
+  };
+  const secondNew = input.second && !p.secondSpent;
+  switch (p.act.kind) {
+    case 'none':
+      if (letGoOfLoad) toss();
+      else if (p.load > 0) {
+        if (mainNew && !p.shovel) {
+          p.mainSpent = true;
+          toss();
+        } else if (secondNew && !p.shovel) {
+          p.secondSpent = true;
+          if (p.pocket >= t.pocket) state.events.push({ type: 'pocketFull' });
+          else begin(p, 'pack');
+        }
+      } else if (p.shovel) {
+        if (mainNew) {
+          p.mainSpent = true;
+          startScoop(state, data);
+        }
+      } else if (mainNew) {
+        if (p.ball) {
+          p.mainSpent = true;
+          p.power = 0;
+          begin(p, 'wind');
+        } else startBall(state, data);
+      } else if (secondNew) {
+        p.secondSpent = true;
+        if (!p.ball) startScoop(state, data);
+        else if (p.pocket < t.pocket) {
+          p.pocket++;
+          p.ball = false;
+          state.events.push({ type: 'packed', pocket: p.pocket });
+        } else state.events.push({ type: 'pocketFull' });
+      }
+      break;
+
+    case 'dig':
+      scoop(state, data, p.shovel ? input.main : input.second, dt);
+      break;
+
+    case 'lift': {
+      const { liftS } = bladeOf(state, data);
+      if (letGoOfLoad) {
+        if (act.s >= liftS * tl.toss.afterLift) toss();
+      } else if (mainNew && !p.shovel && act.s >= liftS * 0.65) {
+        // Late in the lift the next press already counts.
+        p.mainSpent = true;
+        toss();
+      } else if (act.s >= liftS) begin(p, 'none');
+      break;
+    }
+
+    case 'toss':
+      if (!act.done && act.s >= tl.toss.releaseS) {
+        act.done = true;
+        release(state, data, p.tossTo, p.shovel ? p.tossTo.gentle : 0);
+      }
+      if (mainNew && p.shovel && act.s >= tl.toss.againS) {
+        p.mainSpent = true;
+        startScoop(state, data);
+      } else if (act.s >= tl.toss.totalS) begin(p, 'none');
+      break;
+
+    case 'gather':
+      if (!act.done && act.s >= t.scoopS) {
+        act.done = true;
+        const r = 0.17;
+        state.snow.cut({ x: p.digAt.x, z: p.digAt.z, yaw: 0, w: r, l: r }, 0.3, t.ballM3);
+        state.events.push({ type: 'gather', ...p.digAt });
+      }
+      if (act.s >= t.gatherS) {
+        p.ball = true;
+        p.power = 0;
+        begin(p, input.main ? 'wind' : 'none');
+      }
+      break;
+
+    case 'draw':
+      if (act.s >= t.drawS) {
+        p.ball = true;
+        p.power = 0;
+        begin(p, input.main ? 'wind' : 'none');
+      }
+      break;
+
+    case 'wind': {
+      const most = powerLeft(p, data);
+      const before = p.power;
+      p.power = Math.min(most, p.power + dt / t.windS);
+      if (p.power === most && before < most && most < 1) state.events.push({ type: 'tired' });
+      if (secondNew) {
+        p.secondSpent = true;
+        p.mainSpent = true;
+        p.power = 0;
+        begin(p, 'none');
+      } else if (!input.main) startThrow(state, data);
+      break;
+    }
+
+    case 'pack':
+      if (act.s >= t.packS) {
+        const made = clamp(Math.floor(p.load / t.ballM3), 1, t.pocket - p.pocket);
+        p.pocket += made;
+        p.load = Math.max(0, p.load - made * t.ballM3);
+        if (p.load > 0) release(state, data, aimAtSnow(state, data, 0.7, 0.7));
+        state.events.push({ type: 'packed', pocket: p.pocket });
+        begin(p, 'none');
+      }
+      break;
+
+    case 'throw':
+      if (!act.done && act.s >= t.releaseS) {
+        act.done = true;
+        letGo(state, data);
+      }
+      break;
+  }
+}

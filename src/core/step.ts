@@ -1,0 +1,28 @@
+import type { GameData } from '../data';
+import { stepBodies, stepSnowman } from './bodies';
+import { stepJob } from './job';
+import { useHands, walk } from './player';
+import type { GameState, Input } from './state';
+
+/** One tick of the rules. */
+export function tick(state: GameState, input: Input, data: GameData): void {
+  const dt = data.timing.tickS;
+  walk(state, data, input, dt);
+  useHands(state, data, input, dt);
+  stepBodies(state, data, dt);
+  stepSnowman(state, data, dt);
+  state.snow.settle();
+  state.ticks++;
+  stepJob(state, data, dt);
+  state.last = { ...input };
+  state.elapsedS += dt;
+}
+
+/** Plays a frame's worth of whole ticks. The frame is clamped so a long hitch can't jump the game. */
+export function step(state: GameState, input: Input, dtS: number, data: GameData): void {
+  state.spareS += Math.min(Math.max(dtS, 0), data.timing.maxStepS);
+  while (state.spareS >= data.timing.tickS) {
+    state.spareS -= data.timing.tickS;
+    tick(state, input, data);
+  }
+}

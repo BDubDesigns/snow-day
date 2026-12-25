@@ -1,0 +1,18 @@
+import type { GameDataInput } from './schema';
+
+// The snow itself: the grid it lives on, how deep it starts, and how it packs, slides and piles.
+export const snow = {
+  cols: 512,
+  rows: 384,
+  cellM: 0.05,
+  depthM: 0.15,
+  varyM: 0.025,
+  varyPerM: 0.22,
+  drift: { extraM: 0.13, reachM: 0.6 },
+  packSquash: 0.45,
+  slopeFresh: 2.6,
+  slopeLoose: 0.78,
+  slopeCrag: 0.3,
+  settle: { passes: 5, share: 0.24, minM: 0.0006 },
+  churn: { byCut: 0.9, byShave: 0.3, byAdd: 0.9 },
+} satisfies GameDataInput['snow'];

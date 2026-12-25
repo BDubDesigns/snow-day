@@ -1,13 +1,29 @@
 # Snow Day
 
-A snow shoveling game for the browser.
+A cozy first-person snow shoveling game. One front walk, one little red shovel, one button: hold to
+push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-starter. Design and status live in Notion (QC Failed, Snow Day).
 
-The game's code isn't here yet. It will be added once controller support is done.
+- `src/data/` every number: snow, yard plan, tools, throws, snowman, look, controls
+- `src/core/` the rules, with no drawing code: the snow grid, digging, sliding, throwing, hits. They
+  run in fixed ticks from one `Input` per tick, so a bot or a server could drive them later
+- `src/view/` three.js: draws the state, plus touch, mouse and keyboard, buttons and sound
+- `src/data/jobs.ts` the jobs (one so far) and `src/core/job.ts` how one is measured and finished
+- `src/view/input/` one file per way to play: touch, mouse and keyboard, game controller. Each turns
+  into the same `Moves`, `src/view/controls.ts` adds them up, and the rules never know which it was
+- `tests/` Vitest rules tests. `tests/walker.ts` clears the walk like a person would, for timing it
+- `tools/shots/` draws the game with no browser (needs the `gl` package, not installed by default)
+
+Everything you see and hear is made in code, except the shape of the hands (see `CREDITS.md`).
+
+Not in yet: qc-kit's logger, Send logs and the grown-ups' menu (they need the `/api/logs` function),
+Playwright tests and CI.
 
 ## Build and deploy
 
-A static Vite and TypeScript site, deployed on Cloudflare Pages:
+A static Vite and TypeScript site, deployed on Cloudflare Pages. `npm ci`, then:
 
-- **Build:** `npm run build`, which outputs to `dist`
+- **Build:** `npm run build`, which outputs to `dist`. The page there works from any folder
+- **Check first:** `npm run format:check && npm run lint && npm run typecheck && npm test`
 - **Production:** every push to `main` deploys to the live site
 - **Previews:** every push to another branch gets its own preview link
+- **Save builds:** a commit that only touches docs starts with `[CF-Pages-Skip]`

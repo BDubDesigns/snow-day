@@ -1,0 +1,402 @@
+import * as THREE from 'three';
+import { Bumps, fallenDepth } from '../core/ground';
+import type { Patch, SnowField } from '../core/snowField';
+import type { GameData } from '../data';
+
+type Uniforms = Record<string, THREE.IUniform>;
+
+const SPARKLE = /* glsl */ `
+float hash13(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+/** Tiny crystals: each square of a fine grid is a mirror facing its own way, and a few catch the sun. */
+float sparkle(vec3 at, vec3 view, float away) {
+  float fine = exp2(floor(log2(max(away, .8)) + .5));
+  vec3 cell = floor(at * 170. / fine);
+  float a = hash13(cell) * 6.2832;
+  float up = hash13(cell + 7.7);
+  vec3 face = normalize(vec3(cos(a) * (1. - up * .6), up * 1.4 + .15, sin(a) * (1. - up * .6)));
+  float glint = max(dot(face, normalize(uSun + view)), 0.);
+  return smoothstep(.975, .998, glint) * step(.3, hash13(cell + 3.1));
+}`;
+
+/**
+ * Two sheets share one shader. The wide one covers the yard in bigger squares. The fine one is a small
+ * patch at the full 5 cm that follows the player, and the wide one drops out of sight beneath it.
+ * `uFine` is the patch's middle and half its size; a vertex with y = 1 belongs to the patch.
+ */
+const PLACE = /* glsl */ `
+vec2 placed(vec3 p) { return p.xz + p.y * uFine.xy; }
+vec2 fieldUv(vec2 at) { return (at + uHalf) / (2. * uHalf + uCell) + uTexel * .5; }
+float sunk(vec3 p) {
+  vec2 d = abs(p.xz - uFine.xy);
+  return (1. - p.y) * step(max(d.x, d.y), uFine.z - uCell * 1.5) * .5;
+}`;
+
+/** What the yard's snow and the snow beyond the fence share: colour, soft bumps, and sparkle. */
+function snowMaterial(uniforms: Uniforms, yard: boolean): THREE.MeshLambertMaterial {
+  const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vAt;
+        varying vec4 vSnow;
+                ${yard ? `uniform sampler2D uField; uniform vec2 uTexel; uniform float uCell; uniform vec2 uHalf; uniform vec4 uFine; ${PLACE}` : ''}`,
+      )
+      .replace(
+        '#include <beginnormal_vertex>',
+        yard
+          ? `vec2 fieldAt = placed(position); vec2 fuv0 = fieldUv(fieldAt);
+             float hL = texture2D(uField, fuv0 - vec2(uTexel.x, 0.)).r;
+             float hR = texture2D(uField, fuv0 + vec2(uTexel.x, 0.)).r;
+             float hN = texture2D(uField, fuv0 - vec2(0., uTexel.y)).r;
+             float hS = texture2D(uField, fuv0 + vec2(0., uTexel.y)).r;
+             vec3 objectNormal = normalize(vec3(hL - hR, 2. * uCell, hN - hS));`
+          : '#include <beginnormal_vertex>',
+      )
+      .replace(
+        '#include <begin_vertex>',
+        yard
+          ? `vSnow = texture2D(uField, fuv0);
+             vec3 transformed = vec3(fieldAt.x, vSnow.r - sunk(position), fieldAt.y);
+             vAt = vec3(fieldAt.x, vSnow.r, fieldAt.y);`
+          : `vec3 transformed = position; vSnow = vec4(position.y, .4, 0., 0.); vAt = position;`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vAt;
+        varying vec4 vSnow;
+                uniform vec4 uDriveAt, uPathAt;
+        uniform sampler2D uNoise;
+        uniform vec3 uSun, uFresh, uChurned, uDeep, uGrass, uGrassDark, uDrive, uPath, uEye;
+        uniform float uSparkle;
+        uniform vec4 uSpot;
+        uniform float uSpotOn;
+        ${yard ? 'uniform sampler2D uField; uniform vec2 uTexel; uniform float uCell; uniform vec2 uHalf;' : ''}
+        ${SPARKLE}`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `vec4 near = texture2D(uNoise, vAt.xz * .62);
+        vec4 wide = texture2D(uNoise, vAt.xz * .071);
+        vec4 grain = texture2D(uNoise, vAt.xz * 2.9);
+        ${
+          yard
+            ? `vec2 fuv = (vAt.xz + uHalf) / (2. * uHalf + uCell) + uTexel * .5;
+               vec4 field = texture2D(uField, fuv);
+               float fL = texture2D(uField, fuv - vec2(uTexel.x, 0.)).r;
+               float fR = texture2D(uField, fuv + vec2(uTexel.x, 0.)).r;
+               float fN = texture2D(uField, fuv - vec2(0., uTexel.y)).r;
+               float fS = texture2D(uField, fuv + vec2(0., uTexel.y)).r;
+               vec3 upW = normalize(vec3(fL - fR, 2. * uCell, fN - fS));`
+            : `vec4 field = vSnow; vec3 upW = normalize(cross(dFdy(vAt), dFdx(vAt))); if (upW.y < 0.) upW = -upW;`
+        }
+        float away = distance(uEye, vAt);
+        float close = 1. - smoothstep(3., 16., away);
+        float loose = field.b;
+        float onPath = step(abs(vAt.x - uPathAt.x), uPathAt.z) * step(abs(vAt.z - uPathAt.y), uPathAt.w);
+        // Grass pokes through ragged. Concrete shows clean, right up to where a spot counts as clear.
+        float ragged = mix(1., .3, onPath);
+        float bare = 1. - smoothstep(.012, .05, field.g + ((grain.b - .5) * .035 + (near.a - .5) * .03) * ragged);
+        // Wind-smoothed where it's fresh, crumbly where it's been dug.
+        vec2 lumps = (near.rg - .5) * mix(.42, 1.7, loose) + (wide.rg - .5) * .5 + (grain.rg - .5) * mix(.22, 1.35, loose) * close;
+        vec3 nW = normalize(upW + vec3(-lumps.x, 0., -lumps.y) * (1. - bare * .4));
+        vec3 snowCol = mix(uFresh, uChurned, loose * .75);
+        snowCol *= .97 + (wide.a - .5) * .06 + (grain.b - .5) * .07 * loose;
+        // Light goes blue as it sinks into a hole.
+        snowCol = mix(snowCol, uDeep, clamp(field.a, 0., 1.) * .62);
+        vec3 turf = mix(uGrassDark, uGrass, smoothstep(.3, .75, grain.b * .6 + near.a * .5));
+        turf = mix(turf, vec3(.86, .9, .95), smoothstep(.56, .8, grain.a) * .55);
+        float onDrive = step(abs(vAt.x - uDriveAt.x), uDriveAt.z) * step(abs(vAt.z - uDriveAt.y), uDriveAt.w);
+        vec3 hard = uDrive * (.82 + grain.b * .34);
+        hard = mix(hard, vec3(.8, .86, .93), smoothstep(.6, .85, near.a) * .35);
+        // The walk: brushed concrete slabs, damp where the snow just came off, with a frosty film
+        // that fades as the last of it goes.
+        vec4 pebble = texture2D(uNoise, vAt.xz * 11.);
+        vec4 brush = texture2D(uNoise, vec2(vAt.x * 1.3, vAt.z * 19.));
+        float slab = (vAt.z - uPathAt.y + uPathAt.w) / 1.28;
+        float seam = abs(fract(slab + .5) - .5) * 1.28;
+        float rimmed = min(uPathAt.z - abs(vAt.x - uPathAt.x), uPathAt.w - abs(vAt.z - uPathAt.y));
+        vec3 slabCol = uPath * (.8 + .22 * grain.a + .24 * (pebble.b - .5) + .1 * (brush.a - .5) + .07 * sin(floor(slab) * 4.7));
+        slabCol = mix(slabCol, slabCol * vec3(.62, .66, .74), smoothstep(.5, .72, wide.a * .5 + near.a * .5) * .75);
+        slabCol = mix(slabCol, slabCol * .38, max(smoothstep(.014, .005, seam), smoothstep(.012, .004, abs(rimmed - .045)) * .7));
+        slabCol = mix(slabCol, vec3(.82, .88, .95), smoothstep(.002, .03, field.g) * .6);
+        hard = mix(hard, slabCol, onPath);
+        vec3 floorCol = mix(turf, hard, max(onDrive, onPath));
+        diffuseColor.rgb = mix(snowCol, floorCol * (1. - clamp(field.a, 0., 1.) * .12), bare);
+        // Where the next scoop or toss will land.
+        float ring = distance(vAt.xz, uSpot.xy) / max(uSpot.z, .01);
+        float glow = (smoothstep(1.22, 1.02, ring) - smoothstep(.98, .78, ring) * .82) * uSpotOn;`,
+      )
+      .replace(
+        '#include <normal_fragment_begin>',
+        `vec3 normal = normalize((viewMatrix * vec4(nW, 0.)).xyz);
+         vec3 nonPerturbedNormal = normal;`,
+      )
+      .replace(
+        '#include <aomap_fragment>',
+        `vec3 lit = reflectedLight.directDiffuse / max(diffuseColor.rgb, vec3(.05));
+        float sunlit = clamp(dot(lit, vec3(.333)) * .5, 0., 1.);
+        float glint = sparkle(vAt, normalize(uEye - vAt), away) * (1. - bare) * (1. - smoothstep(10., 26., away));
+        totalEmissiveRadiance += vec3(1., .96, .88) * glint * uSparkle * sunlit * mix(1., .5, loose);
+        totalEmissiveRadiance += vec3(.25, .75, 1.) * max(glow, 0.) * .55;`,
+      );
+  };
+  mat.customProgramCacheKey = () => (yard ? 'snow-yard' : 'snow-far');
+  return mat;
+}
+
+/** Half the fine patch, in snow squares. It divides by 2 and by 3, so its corners land on the wide sheet's. */
+const FINE = 72;
+
+/** Turns the snow rules' grid into something to look at. Reads the field, never changes it. */
+export class SnowMesh {
+  readonly group = new THREE.Group();
+  readonly #field: SnowField;
+  readonly #tex: THREE.DataTexture;
+  readonly #px: Uint16Array;
+  /** The whole picture still has to go to the graphics chip, so a part won't do. */
+  #allDue = true;
+  readonly #uniforms: Uniforms;
+
+  constructor(field: SnowField, data: GameData, noise: THREE.Texture, wideStep: number) {
+    this.#field = field;
+    const { cols, rows, cell } = field;
+    this.#px = new Uint16Array(cols * rows * 4);
+    this.#tex = new THREE.DataTexture(this.#px, cols, rows, THREE.RGBAFormat, THREE.HalfFloatType);
+    this.#tex.onUpdate = () => {
+      this.#allDue = false;
+    };
+    this.#tex.magFilter = this.#tex.minFilter = THREE.LinearFilter;
+    const c = (hex: number): THREE.IUniform => ({ value: new THREE.Color(hex) });
+    const { look } = data;
+    const { driveway, path } = data.yard;
+    this.#uniforms = {
+      uField: { value: this.#tex },
+      uTexel: { value: new THREE.Vector2(1 / cols, 1 / rows) },
+      uCell: { value: cell },
+      uHalf: { value: new THREE.Vector2(((cols - 1) * cell) / 2, ((rows - 1) * cell) / 2) },
+      uFine: { value: new THREE.Vector4(0, 0, FINE * cell, 0) },
+      uDriveAt: {
+        value: new THREE.Vector4(driveway.x, driveway.z, driveway.w / 2, driveway.d / 2),
+      },
+      uPathAt: { value: new THREE.Vector4(path.x, path.z, path.w / 2, path.d / 2) },
+      uNoise: { value: noise },
+      uSun: { value: new THREE.Vector3(look.sun.x, look.sun.y, look.sun.z).normalize() },
+      uEye: { value: new THREE.Vector3() },
+      uFresh: c(look.snow.fresh),
+      uChurned: c(look.snow.churned),
+      uDeep: c(look.snow.deep),
+      uGrass: c(look.ground.grass),
+      uGrassDark: c(look.ground.grassDark),
+      uDrive: c(look.ground.drive),
+      uPath: c(look.ground.path),
+      uSparkle: { value: look.snow.sparkle },
+      uSpot: { value: new THREE.Vector4() },
+      uSpotOn: { value: 0 },
+    };
+    this.group.add(this.#yard(wideStep), this.#beyond(data));
+    this.update();
+  }
+
+  #yard(step: number): THREE.Mesh {
+    const f = this.#field;
+    const pos: number[] = [];
+    const index: number[] = [];
+    const sheet = (xs: number[], zs: number[], fine: 0 | 1): void => {
+      const base = pos.length / 3;
+      const w = xs.length;
+      zs.forEach((z, j) => {
+        xs.forEach((x, i) => {
+          pos.push(x, fine, z);
+          if (i === w - 1 || j === zs.length - 1) return;
+          const k = base + j * w + i;
+          // Alternate the diagonal so ridges don't all lean the same way.
+          if ((i + j) % 2) index.push(k, k + w, k + 1, k + 1, k + w, k + w + 1);
+          else index.push(k, k + w, k + w + 1, k, k + w + 1, k + 1);
+        });
+      });
+    };
+    const every = (n: number, of: (i: number) => number): number[] => {
+      const out = Array.from({ length: Math.ceil(n / step) }, (_, i) => of(i * step));
+      if ((n - 1) % step) out.push(of(n - 1));
+      return out;
+    };
+    sheet(
+      every(f.cols, (i) => f.xOf(i)),
+      every(f.rows, (j) => f.zOf(j)),
+      0,
+    );
+    const line = Array.from({ length: FINE * 2 + 1 }, (_, i) => (i - FINE) * f.cell);
+    sheet(line, line, 1);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(pos.length).fill(1), 3));
+    geo.setIndex(index);
+    const mesh = new THREE.Mesh(geo, snowMaterial(this.#uniforms, true));
+    // three.js reads the geometry's own flat shape for these, so tell it the real one.
+    mesh.frustumCulled = false;
+    mesh.receiveShadow = true;
+    mesh.castShadow = true;
+    const depth = new THREE.MeshDepthMaterial();
+    depth.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, this.#uniforms);
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          uniform sampler2D uField; uniform vec2 uTexel; uniform float uCell; uniform vec2 uHalf; uniform vec4 uFine;
+          ${PLACE}`,
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `vec2 fieldAt = placed(position);
+          vec3 transformed = vec3(fieldAt.x, texture2D(uField, fieldUv(fieldAt)).r - sunk(position), fieldAt.y);`,
+        );
+    };
+    mesh.customDepthMaterial = depth;
+    return mesh;
+  }
+
+  /** The rest of the neighborhood's snow: four plain sheets round the yard, out to the haze. */
+  #beyond(data: GameData): THREE.Mesh {
+    const bumps = new Bumps(data.yard.seed);
+    const hx = ((this.#field.cols - 1) * this.#field.cell) / 2 - 0.15;
+    const hz = ((this.#field.rows - 1) * this.#field.cell) / 2 - 0.15;
+    const far = 95;
+    const pos: number[] = [];
+    const index: number[] = [];
+    const spread = (a: number, b: number, n: number, bias: number): number[] =>
+      Array.from({ length: n + 1 }, (_, i) => a + (b - a) * (i / n) ** bias);
+    const sheet = (xs: number[], zs: number[]): void => {
+      const base = pos.length / 3;
+      for (const z of zs) {
+        for (const x of xs) {
+          const out = Math.max(Math.abs(x) - hx, Math.abs(z) - hz, 0);
+          let y = fallenDepth(data, bumps, x, z) - 0.03;
+          // The street, ploughed, with a bank along each side.
+          const street = Math.abs(z - 14.5);
+          y -= 0.25 * Math.max(0, 1 - Math.max(0, street - 2.6) / 0.6);
+          y += 0.45 * Math.exp(-(((street - 3.7) / 0.55) ** 2)) * (0.8 + 0.4 * bumps.at(x, z));
+          y += Math.max(0, out - 30) ** 1.4 * 0.012;
+          pos.push(x, y, z);
+        }
+      }
+      const w = xs.length;
+      for (let j = 0; j < zs.length - 1; j++) {
+        for (let i = 0; i < w - 1; i++) {
+          const k = base + j * w + i;
+          const flip =
+            ((xs[1] as number) - (xs[0] as number)) * ((zs[1] as number) - (zs[0] as number)) < 0;
+          if (flip) index.push(k, k + 1, k + w, k + 1, k + w + 1, k + w);
+          else index.push(k, k + w, k + 1, k + 1, k + w, k + w + 1);
+        }
+      }
+    };
+    const across = spread(-hx, hx, 40, 1);
+    const wide = [
+      ...spread(-hx, -far, 22, 1.8).reverse().slice(0, -1),
+      ...across,
+      ...spread(hx, far, 22, 1.8).slice(1),
+    ];
+    sheet(wide, spread(hz, far, 46, 1.9));
+    sheet(wide, spread(-hz, -far, 26, 1.8));
+    sheet(spread(hx, far, 24, 1.8), spread(-hz, hz, 20, 1));
+    sheet(spread(-hx, -far, 24, 1.8), spread(-hz, hz, 20, 1));
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setIndex(index);
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, snowMaterial(this.#uniforms, false));
+    mesh.receiveShadow = true;
+    return mesh;
+  }
+
+  /** The soft ring on the snow where the next scoop or toss goes, or null for none. */
+  setSpot(spot: { x: number; z: number; r: number } | null, strength: number): void {
+    if (spot)
+      (this.#uniforms['uSpot'] as THREE.IUniform<THREE.Vector4>).value.set(
+        spot.x,
+        spot.z,
+        spot.r,
+        0,
+      );
+    (this.#uniforms['uSpotOn'] as THREE.IUniform<number>).value = strength;
+  }
+
+  /** Follows the player. Returns true if the fine patch moved, since its shadows move with it. */
+  setEye(eye: THREE.Vector3): boolean {
+    const f = this.#field;
+    const { value } = this.#uniforms['uFine'] as THREE.IUniform<THREE.Vector4>;
+    // It hops in steps, on the wide sheet's own corners, and stays inside the yard.
+    const snap = (v: number, n: number): number => {
+      const hop = 12;
+      const i = Math.round((v / f.cell + (n - 1) / 2) / hop) * hop;
+      return (Math.min(n - 2 - FINE, Math.max(FINE, i)) - (n - 1) / 2) * f.cell;
+    };
+    const x = snap(eye.x, f.cols);
+    const z = snap(eye.z, f.rows);
+    const moved = x !== value.x || z !== value.y;
+    value.x = x;
+    value.y = z;
+    (this.#uniforms['uEye'] as THREE.IUniform<THREE.Vector3>).value.copy(eye);
+    return moved;
+  }
+
+  /** Copies whatever part of the snow changed. Returns true if anything did. */
+  update(): boolean {
+    const p = this.#field.takeChanged();
+    if (!p) return false;
+    this.#write(p);
+    this.#tex.needsUpdate = true;
+    return true;
+  }
+
+  #write(p: Patch): void {
+    const f = this.#field;
+    const half = (v: number): number => THREE.DataUtils.toHalfFloat(v);
+    const wide = 9;
+    const j0 = Math.max(0, p.j0 - wide);
+    const j1 = Math.min(f.rows - 1, p.j1 + wide);
+    const i0 = Math.max(0, p.i0 - wide);
+    const i1 = Math.min(f.cols - 1, p.i1 + wide);
+    // A small change sends only its own rows to the graphics chip.
+    const whole = j1 - j0 > f.rows / 3;
+    if (whole) this.#allDue = true;
+    if (this.#allDue) this.#tex.clearUpdateRanges();
+    for (let j = j0; j <= j1; j++) {
+      if (!this.#allDue) this.#tex.addUpdateRange((j * f.cols + i0) * 4, (i1 - i0 + 1) * 4);
+      for (let i = i0; i <= i1; i++) {
+        const k = j * f.cols + i;
+        const h = f.surface(k);
+        // How far this spot sits below the snow around it: the shade at the bottom of a hole.
+        let round = 0;
+        for (const [di, dj] of AROUND) {
+          const ii = Math.min(f.cols - 1, Math.max(0, i + di));
+          const jj = Math.min(f.rows - 1, Math.max(0, j + dj));
+          const n = jj * f.cols + ii;
+          round += f.solid[n] ? h : Math.max(h, f.surface(n));
+        }
+        const sunk = (round / AROUND.length - h) * 3.4;
+        this.#px[k * 4] = half(h);
+        this.#px[k * 4 + 1] = half(f.solid[k] ? 0.4 : (f.amount[k] as number));
+        this.#px[k * 4 + 2] = half(f.churn[k] as number);
+        this.#px[k * 4 + 3] = half(Math.min(1, sunk));
+      }
+    }
+  }
+}
+
+const AROUND: readonly (readonly [number, number])[] = [
+  [3, 0],
+  [-3, 0],
+  [0, 3],
+  [0, -3],
+  [7, 6],
+  [-7, 6],
+  [6, -7],
+  [-6, -7],
+];

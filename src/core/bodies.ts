@@ -1,0 +1,253 @@
+import type { GameData } from '../data';
+import type { SnowmanPart, Surface } from './events';
+import { standingParts } from './snowman';
+import type { Body, BodyKind, GameState } from './state';
+import { solidBoxes } from './world';
+
+/** The longest hop between hit checks, so a fast ball can't skip through a thin fence. */
+const HOP_M = 0.09;
+
+export function spawnBody(
+  state: GameState,
+  kind: BodyKind,
+  at: { x: number; y: number; z: number },
+  v: { x: number; y: number; z: number },
+  more: { r: number; volume: number; power?: number },
+): void {
+  state.bodies.push({
+    id: state.nextBody++,
+    kind,
+    ...at,
+    vx: v.x,
+    vy: v.y,
+    vz: v.z,
+    r: more.r,
+    volume: more.volume,
+    power: more.power ?? 0,
+    ageS: 0,
+    resting: false,
+    fromX: at.x,
+    fromZ: at.z,
+  });
+}
+
+interface Hit {
+  nx: number;
+  ny: number;
+  nz: number;
+  on: Surface;
+  part?: SnowmanPart;
+}
+
+function hitBox(
+  b: { x: number; z: number; w: number; d: number; h: number; on: Surface },
+  p: Body,
+): Hit | null {
+  const dx = p.x - b.x;
+  const dz = p.z - b.z;
+  if (p.y > b.h + p.r) return null;
+  const ox = Math.abs(dx) - b.w / 2;
+  const oz = Math.abs(dz) - b.d / 2;
+  if (ox > p.r || oz > p.r) return null;
+  const top = p.y - b.h;
+  if (top > Math.max(ox, oz)) return { nx: 0, ny: 1, nz: 0, on: b.on };
+  if (ox > oz) return { nx: Math.sign(dx), ny: 0, nz: 0, on: b.on };
+  return { nx: 0, ny: 0, nz: Math.sign(dz), on: b.on };
+}
+
+function findHit(state: GameState, data: GameData, p: Body): Hit | null {
+  if (p.kind === 'ball') {
+    const man = state.snowman;
+    for (const s of standingParts(man, data)) {
+      const dx = p.x - man.x;
+      const dy = p.y - s.y;
+      const dz = p.z - man.z;
+      const d = Math.hypot(dx, dy, dz);
+      if (d < s.r + p.r) {
+        const n = 1 / Math.max(d, 1e-6);
+        return { nx: dx * n, ny: dy * n, nz: dz * n, on: 'snowman', part: s.part };
+      }
+    }
+  }
+  for (const b of solidBoxes(data)) {
+    const hit = hitBox(b, p);
+    if (hit) return hit;
+  }
+  for (const c of data.yard.posts) {
+    const dx = p.x - c.x;
+    const dz = p.z - c.z;
+    const d = Math.hypot(dx, dz);
+    if (p.y < c.h && d < c.r + p.r) {
+      const on = c.kind === 'mailbox' ? 'wood' : 'tree';
+      return { nx: dx / Math.max(d, 1e-6), ny: 0, nz: dz / Math.max(d, 1e-6), on };
+    }
+  }
+  const floor = state.snow.heightAt(p.x, p.z);
+  if (p.y - p.r * 0.5 < floor) {
+    return { nx: 0, ny: 1, nz: 0, on: floor > 0.03 ? 'snow' : 'ground' };
+  }
+  return null;
+}
+
+/** A snowball meets the snowman: wear a part down, knock the hat off, or take his head. */
+function hitSnowman(state: GameState, data: GameData, p: Body, part: SnowmanPart): void {
+  const man = state.snowman;
+  const s = data.snowman;
+  const hard = p.power >= data.throwing.hardPower;
+  const speed = Math.max(0.1, Math.hypot(p.vx, p.vz));
+  man.hits++;
+  man.push = { x: p.vx / speed, z: p.vz / speed, count: man.push.count + 1 };
+  const dist = Math.hypot(p.x - p.fromX, p.z - p.fromZ);
+  state.events.push({
+    type: 'snowmanHit',
+    part,
+    power: p.power,
+    hard,
+    dist,
+    x: p.x,
+    y: p.y,
+    z: p.z,
+  });
+  const damage = hard ? s.hardDamage : 1;
+  const flyOff = (up: number, share: number) => ({
+    x: p.vx * share + state.rng.range(-0.6, 0.6),
+    y: up,
+    z: p.vz * share + state.rng.range(-0.6, 0.6),
+  });
+  const dropHat = (up: number): void => {
+    if (!man.hatOn) return;
+    man.hatOn = false;
+    spawnBody(state, 'hat', { x: man.x, y: s.hat.y, z: man.z }, flyOff(up, 0.22), {
+      r: s.hat.r * 0.5,
+      volume: 0,
+    });
+  };
+  const dropHead = (up: number, share: number): void => {
+    if (man.headHp <= 0) return;
+    man.headHp = 0;
+    dropHat(up + 1.2);
+    spawnBody(state, 'head', { x: man.x, y: s.head.y, z: man.z }, flyOff(up, share), {
+      r: s.head.r,
+      volume: s.spillM3.head,
+    });
+    state.events.push({ type: 'headOff', x: man.x, y: s.head.y, z: man.z });
+  };
+  if (part === 'hat') dropHat(2.6);
+  if (part === 'head') {
+    if (man.headHp > damage) {
+      man.headHp -= damage;
+      if (man.headHp === 1) dropHat(1.8);
+    } else dropHead(2.4, 0.3);
+  }
+  if (part === 'middle') {
+    man.middleHp -= hard ? 2 : 1;
+    if (man.middleHp <= 0) {
+      man.middleHp = 0;
+      dropHead(0.8, 0.12);
+      state.events.push({ type: 'crumble', x: man.x, y: s.middle.y, z: man.z });
+      for (let i = 0; i < 5; i++) {
+        const a = state.rng.range(0, Math.PI * 2);
+        spawnBody(
+          state,
+          'clump',
+          { x: man.x + Math.cos(a) * 0.2, y: s.middle.y, z: man.z + Math.sin(a) * 0.2 },
+          { x: Math.cos(a) * 1.3 + p.vx * 0.06, y: 1.2, z: Math.sin(a) * 1.3 + p.vz * 0.06 },
+          { r: 0.12, volume: s.spillM3.middle / 5 },
+        );
+      }
+    }
+  }
+  if (!man.hatOn || man.headHp <= 0 || man.middleHp <= 0) man.rebuildS = s.rebuildS;
+}
+
+export function stepBodies(state: GameState, data: GameData, dt: number): void {
+  const g = data.throwing.gravity;
+  // A hit can add bodies (a flying head). Those start moving next tick.
+  const flying = state.bodies.slice();
+  const gone = new Set<number>();
+  for (const p of flying) {
+    p.ageS += dt;
+    if (p.resting) {
+      p.y = state.snow.heightAt(p.x, p.z) + p.r;
+      continue;
+    }
+    if (p.ageS > data.throwing.lifeS) {
+      gone.add(p.id);
+      continue;
+    }
+    const hops = Math.max(1, Math.ceil((Math.hypot(p.vx, p.vy, p.vz) * dt) / HOP_M));
+    const h = dt / hops;
+    for (let i = 0; i < hops; i++) {
+      p.x += p.vx * h;
+      p.y += p.vy * h - 0.5 * g * h * h;
+      p.z += p.vz * h;
+      p.vy -= g * h;
+      const hit = findHit(state, data, p);
+      if (!hit) continue;
+      if (land(state, data, p, hit)) gone.add(p.id);
+      break;
+    }
+  }
+  state.bodies = state.bodies.filter((b) => !gone.has(b.id));
+}
+
+/** Something arrives. Returns true if it's used up. */
+function land(state: GameState, data: GameData, p: Body, hit: Hit): boolean {
+  const { nx, ny, nz, on, part } = hit;
+  const at = { x: p.x, y: p.y, z: p.z };
+  if (p.kind === 'hat') {
+    if (ny > 0.5) {
+      p.resting = true;
+      p.vx = p.vy = p.vz = 0;
+    } else {
+      // Glances off a wall and drops.
+      p.x += nx * p.r;
+      p.z += nz * p.r;
+      p.vx = nx * 0.4;
+      p.vz = nz * 0.4;
+    }
+    return false;
+  }
+  if (p.kind === 'ball') {
+    const size = p.r;
+    state.events.push({
+      type: 'splat',
+      ...at,
+      nx,
+      ny,
+      nz,
+      on,
+      size,
+      power: p.power,
+      ...(part ? { part } : {}),
+    });
+    if (on === 'snowman' && part) hitSnowman(state, data, p, part);
+    if (on === 'snow' || on === 'ground') state.snow.add(p.x, p.z, 0.09, p.volume);
+    return true;
+  }
+  // A clump or a head: against a wall it slides down and lands at the foot of it.
+  const x = p.x + nx * 0.18;
+  const z = p.z + nz * 0.18;
+  const { spreadM } = data.tools.clump;
+  state.snow.add(x, z, p.kind === 'head' ? 0.24 : spreadM, p.volume);
+  state.events.push({ type: 'land', ...at, volume: p.volume });
+  return true;
+}
+
+/** He puts himself back together once nobody is standing on the spot. */
+export function stepSnowman(state: GameState, data: GameData, dt: number): void {
+  const man = state.snowman;
+  if (man.rebuildS <= 0) return;
+  man.rebuildS = Math.max(0, man.rebuildS - dt);
+  if (man.rebuildS > 0) return;
+  const { player } = state;
+  if (Math.hypot(player.x - man.x, player.z - man.z) < data.snowman.rebuildClearM) {
+    man.rebuildS = 0.5;
+    return;
+  }
+  man.headHp = data.snowman.head.hp;
+  man.middleHp = data.snowman.middle.hp;
+  man.hatOn = true;
+  state.bodies = state.bodies.filter((b) => b.kind !== 'hat');
+  state.events.push({ type: 'rebuilt' });
+}

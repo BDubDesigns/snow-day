@@ -1,0 +1,247 @@
+import { describe, expect, it } from 'vitest';
+import { walk } from '../src/view/input/moves';
+import { Pad, type PadChanges } from '../src/view/input/pad';
+import {
+  AT,
+  brandOf,
+  buttonName,
+  buttonsOf,
+  type RawPad,
+  Stick,
+} from '../src/view/input/padLayout';
+import { data, Script } from './play';
+
+const DT = 1 / 60;
+
+/** A pretend controller, reported the way a browser would. */
+class Pretend {
+  raw: { -readonly [K in keyof RawPad]: RawPad[K] } | null;
+  readonly axes: number[];
+  readonly buttons: { pressed: boolean; value: number }[];
+  readonly calls = { used: 0, lost: 0 };
+  readonly changes: PadChanges = {};
+  readonly pad: Pad;
+
+  constructor(id: string, mapping: string, buttons = 17, axes = 4) {
+    this.axes = Array<number>(axes).fill(0);
+    this.buttons = Array.from({ length: buttons }, () => ({ pressed: false, value: 0 }));
+    this.raw = {
+      id,
+      mapping,
+      index: 0,
+      connected: true,
+      axes: this.axes,
+      buttons: this.buttons,
+    };
+    this.pad = new Pad(
+      data,
+      this.changes,
+      { used: () => this.calls.used++, lost: () => this.calls.lost++ },
+      () => [null, this.raw],
+    );
+  }
+
+  press(button: number, value = 1): this {
+    this.buttons[button] = { pressed: value > 0.5, value };
+    return this;
+  }
+
+  frame(): ReturnType<Pad['read']> {
+    this.pad.poll(DT);
+    return this.pad.read(DT);
+  }
+}
+
+// What Chrome says about an original Switch Pro Controller: on a computer it maps it itself, and on
+// Android it passes it through in the same order without calling it standard.
+const onPc = (): Pretend =>
+  new Pretend('Pro Controller (STANDARD GAMEPAD Vendor: 057e Product: 2009)', 'standard', 18);
+const onPhone = (): Pretend => new Pretend('Pro Controller (Vendor: 057e Product: 2009)', '');
+
+describe('a game controller', () => {
+  for (const [where, make] of [
+    ['on a PC (standard)', onPc],
+    ['on an Android phone (not standard)', onPhone],
+  ] as const) {
+    it(`walks, looks and shovels ${where}`, () => {
+      const c = make();
+      c.frame();
+      expect(c.calls.used).toBe(0);
+      c.press(AT.zr);
+      expect(c.frame().main).toBe(true);
+      expect(c.calls.used).toBe(1);
+      c.press(AT.zr, 0);
+      expect(c.frame().main).toBe(false);
+      c.axes[1] = -1;
+      const m = c.frame();
+      expect(m.moveZ).toBeCloseTo(1, 2);
+      expect(m.moveX).toBeCloseTo(0, 5);
+      expect(m.run).toBe(true);
+      c.axes[2] = 1;
+      expect(c.frame().lookX).toBeGreaterThan(0.03);
+      c.axes[3] = -1;
+      expect(c.frame().lookY).toBeGreaterThan(0.01);
+      c.press(AT.left);
+      expect(c.frame().grab).toBe(true);
+      expect(c.frame().grab).toBe(false);
+    });
+  }
+
+  it('shovels with the button above the trigger too, since some phones mix the two up', () => {
+    const c = onPhone().press(AT.r);
+    expect(c.frame().main).toBe(true);
+  });
+
+  it('clears snow: hold to fill, aim with the stick, let go to throw', () => {
+    const c = onPhone();
+    const s = new Script().put(-3, 6, 0, -0.8);
+    let yaw = 0;
+    const play = (seconds: number): void => {
+      for (let i = 0; i < seconds * 60; i++) {
+        const m = c.frame();
+        yaw += m.lookX;
+        s.run(DT, { main: m.main, moveX: m.moveX, moveZ: m.moveZ, yaw });
+      }
+    };
+    c.press(AT.zr);
+    play(2);
+    const { load } = s.state.player;
+    expect(load).toBeGreaterThan(data.tools.shovels.red.liftM3 * 0.75);
+    c.axes[2] = 0.9;
+    play(0.55);
+    expect(s.state.player.load).toBe(load);
+    expect(yaw).toBeGreaterThan(0.8);
+    c.axes[2] = 0;
+    c.press(AT.zr, 0);
+    play(1.2);
+    expect(s.saw('toss')).toBe(1);
+    // Every bit of it lands on the lawn beside the walk.
+    const lands = s.state.events.filter((e) => e.type === 'land');
+    expect(lands.length).toBeGreaterThan(2);
+    for (const e of lands) expect(e.x).toBeGreaterThan(-3 + data.yard.path.w / 2);
+  });
+
+  it('says so when it drops out, with no button left stuck down', () => {
+    const c = onPc().press(AT.zr);
+    c.axes[1] = -1;
+    expect(c.frame().main).toBe(true);
+    const { raw } = c;
+    c.raw = null;
+    const gone = c.frame();
+    expect(c.calls.lost).toBe(1);
+    expect(gone).toMatchObject({ main: false, moveX: 0, moveZ: 0 });
+    c.frame();
+    expect(c.calls.lost).toBe(1);
+    // Back, with the trigger still squeezed: it has to be let go and pressed again to count.
+    c.raw = raw;
+    expect(c.frame().main).toBe(false);
+    c.press(AT.zr, 0).frame();
+    expect(c.press(AT.zr).frame().main).toBe(true);
+  });
+
+  it('asks browsers that refuse, and carries on without', () => {
+    const pad = new Pad(data, {}, { used: () => undefined, lost: () => undefined }, () => {
+      throw new Error('SecurityError');
+    });
+    pad.poll(DT);
+    expect(pad.report().status).toBe('blocked');
+    expect(pad.read(DT).main).toBe(false);
+  });
+
+  it('can give a job to another button, and remembers it for that controller', () => {
+    const c = onPhone();
+    c.press(AT.up).frame();
+    c.press(AT.up, 0).frame();
+    c.pad.learn = (b) => {
+      c.pad.bind('shovel', b);
+    };
+    c.press(AT.left);
+    expect(c.frame().grab).toBe(false);
+    expect(c.pad.binds().shovel).toEqual([AT.left]);
+    expect(c.pad.binds().grab).toEqual([]);
+    c.press(AT.left, 0).frame();
+    expect(c.press(AT.left).frame().main).toBe(true);
+    expect(Object.keys(c.changes)).toHaveLength(1);
+  });
+
+  it('works menus: one step a push, then repeats, with yes and no where the maker puts them', () => {
+    const c = onPc();
+    c.frame();
+    c.press(AT.down);
+    for (let i = 0; i < 10; i++) c.frame();
+    expect(c.pad.navs()).toEqual(['down']);
+    for (let i = 0; i < 40; i++) c.frame();
+    expect(c.pad.navs().length).toBeGreaterThan(1);
+    c.press(AT.down, 0).press(AT.right).frame();
+    expect(c.pad.navs()).toEqual(['yes']);
+    const x = new Pretend('Xbox Wireless Controller', 'standard');
+    // The first press only wakes it, as browsers have it.
+    x.press(AT.l).frame();
+    x.press(AT.l, 0).frame();
+    x.press(AT.right).frame();
+    expect(x.pad.navs()).toEqual(['no']);
+  });
+
+  it('is left alone until someone touches it, whatever its triggers and sensors rest at', () => {
+    const c = new Pretend('Some Pad', '', 11, 6);
+    c.axes[2] = -1;
+    for (let i = 0; i < 60; i++) c.frame();
+    expect(c.calls.used).toBe(0);
+    const motion = new Pretend('Pro Controller IMU', '', 0, 6);
+    for (let i = 0; i < 60; i++) {
+      motion.axes[0] = Math.sin(i);
+      motion.frame();
+    }
+    expect(motion.calls.used).toBe(0);
+  });
+
+  it('calls buttons what is printed on them', () => {
+    expect(brandOf('Pro Controller (Vendor: 057e Product: 2009)')).toBe('nintendo');
+    expect(brandOf('Xbox 360 Controller (XInput STANDARD GAMEPAD)')).toBe('xbox');
+    expect(brandOf('Wireless Controller (STANDARD GAMEPAD Vendor: 054c)')).toBe('playstation');
+    expect(buttonName('nintendo', AT.right)).toBe('A');
+    expect(buttonName('xbox', AT.right)).toBe('B');
+    expect(buttonName('nintendo', AT.zr)).toBe('ZR');
+  });
+
+  it('finds the arrows wherever a browser hides them', () => {
+    const c = new Pretend('x', '', 14, 10);
+    const arrows = (v: number): number[] => {
+      c.axes[9] = v;
+      return buttonsOf(c.raw as RawPad).slice(AT.up, AT.dpadRight + 1);
+    };
+    expect(arrows(-1)).toEqual([1, 0, 0, 0]);
+    expect(arrows(-1 + 4 / 3.5)).toEqual([0, 1, 0, 0]);
+    expect(arrows(9 / 7)).toEqual([0, 0, 0, 0]);
+    expect(arrows(0)).toEqual([0, 0, 0, 0]);
+  });
+});
+
+describe('sticks', () => {
+  it('learn where they rest and how far they reach', () => {
+    const s = new Stick(0.8);
+    for (let i = 0; i < 60; i++) s.read(0.08, -0.05, DT, 0.12);
+    expect(s.read(0.08, -0.05, DT, 0.12)).toEqual({ x: 0, y: 0 });
+    // One that only gets to 0.78 still counts as all the way over.
+    expect(Math.hypot(...Object.values(s.read(0.08, -0.83, DT, 0.12)))).toBeCloseTo(1, 1);
+    s.read(0.08, -1, DT, 0.12);
+    expect(-s.read(0.08, -0.5, DT, 0.12).y).toBeLessThan(0.5);
+  });
+
+  it('walk dead straight when pushed nearly straight, and turn smoothly past that', () => {
+    const at = (deg: number): number => {
+      const a = (deg * Math.PI) / 180;
+      const m = walk(Math.sin(a), -Math.cos(a), data.controls);
+      return (Math.atan2(m.moveX, m.moveZ) * 180) / Math.PI;
+    };
+    expect(at(6)).toBeCloseTo(0, 6);
+    expect(at(45)).toBeCloseTo(45, 4);
+    expect(at(84)).toBeCloseTo(90, 4);
+    let last = at(0);
+    for (let d = 1; d <= 90; d++) {
+      expect(at(d) - last).toBeLessThan(1.6);
+      expect(at(d)).toBeGreaterThanOrEqual(last - 1e-9);
+      last = at(d);
+    }
+  });
+});

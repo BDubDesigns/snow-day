@@ -1,0 +1,46 @@
+// What just happened, for the view to show and sound out. The rules never wait on any of it.
+
+export type SnowmanPart = 'base' | 'middle' | 'head' | 'hat';
+export type Surface = 'snow' | 'ground' | 'wood' | 'wall' | 'tree' | 'car' | 'snowman';
+
+interface At {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export type GameEvent =
+  | ({ type: 'step'; deep: number; run: boolean } & At)
+  | ({ type: 'stab'; tool: string } & At)
+  | ({ type: 'cut'; volume: number; full: number; tool: string; bare: boolean } & At)
+  | ({ type: 'scrape'; tool: string } & At)
+  | { type: 'lift'; volume: number; tool: string }
+  | { type: 'toss'; volume: number; gentle: number }
+  | ({ type: 'gather' } & At)
+  | { type: 'packed'; pocket: number }
+  | { type: 'pocketFull' }
+  | { type: 'noSnow' }
+  | { type: 'tired' }
+  | { type: 'draw' }
+  | { type: 'throw'; power: number }
+  | { type: 'grab'; shovel: string }
+  | { type: 'putDown'; shovel: string }
+  | ({
+      type: 'splat';
+      /** Which way the surface faces. */
+      nx: number;
+      ny: number;
+      nz: number;
+      on: Surface;
+      size: number;
+      power: number;
+      part?: SnowmanPart;
+    } & At)
+  | ({ type: 'land'; volume: number } & At)
+  | ({ type: 'snowmanHit'; part: SnowmanPart; power: number; hard: boolean; dist: number } & At)
+  | ({ type: 'headOff' | 'crumble' } & At)
+  | { type: 'rebuilt' }
+  /** The job's share crossed another quarter, it's done, or the wind is taking the last scraps. */
+  | { type: 'progress'; share: number }
+  | { type: 'cleared'; seconds: number }
+  | ({ type: 'swept'; volume: number } & At);

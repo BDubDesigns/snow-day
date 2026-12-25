@@ -1,0 +1,659 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Snow Day</title>
+    <meta
+      name="claude:search"
+      content="Snow Day, a cozy first-person 3D snow shoveling game. Clear a snowy front walk down to the concrete with a little red shovel: hold to push and fill, aim, and let go to throw the snow onto the lawn. Plays with touch on a phone, or mouse and keyboard on a computer."
+    />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"
+    />
+    <meta name="theme-color" content="#9cc6ea" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&display=swap"
+    />
+    <style>
+      :root {
+        --ink: #17335c;
+        --ice: #f3f8ff;
+        --red: #d6453d;
+        --gap: max(18px, env(safe-area-inset-right));
+        --low: max(20px, env(safe-area-inset-bottom));
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: linear-gradient(#3f7fc8, #9cc6ea 45%, #f6dfc6 62%, #eef3fb 63%);
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+        -webkit-tap-highlight-color: transparent;
+        overscroll-behavior: none;
+        font:
+          500 16px/1.3 Fredoka,
+          'Arial Rounded MT Bold',
+          system-ui,
+          sans-serif;
+        color: var(--ink);
+      }
+      [hidden] {
+        display: none !important;
+      }
+      #app {
+        position: fixed;
+        inset: 0;
+        touch-action: none;
+      }
+      #app canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        opacity: 0;
+        transition: opacity 0.7s;
+      }
+      [data-view='ready'] #app canvas {
+        opacity: 1;
+      }
+      #wait {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-content: center;
+        padding: 24px;
+        font-size: 22px;
+        text-align: center;
+        pointer-events: none;
+      }
+      [data-view='ready'] #wait,
+      body:not([data-view]) #hud {
+        display: none;
+      }
+      #hud {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+      }
+      #hud button,
+      #hud .menu {
+        pointer-events: auto;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        border: 0;
+        margin: 0;
+        padding: 0;
+        cursor: pointer;
+        touch-action: none;
+      }
+      button:focus-visible,
+      input:focus-visible {
+        outline: 3px solid #ffb743;
+        outline-offset: 3px;
+      }
+      .round,
+      .pill {
+        position: absolute;
+        background: rgb(243 248 255 / 82%);
+        box-shadow:
+          0 3px 0 rgb(23 51 92 / 28%),
+          0 6px 18px rgb(23 51 92 / 22%);
+        transition: transform 0.12s cubic-bezier(0.3, 1.8, 0.5, 1);
+      }
+      .round {
+        border-radius: 50%;
+        display: grid;
+        place-content: center;
+        justify-items: center;
+      }
+      .round.down,
+      .pill:active {
+        transform: scale(0.92);
+      }
+      .round svg {
+        display: block;
+        width: 44%;
+        min-width: 26px;
+      }
+      .round span {
+        font-weight: 600;
+        line-height: 1;
+        margin-top: 2px;
+      }
+      /* The ring round a button: how full the shovel is, or how far back the arm. */
+      .round u {
+        position: absolute;
+        inset: -7px;
+        border-radius: 50%;
+        background: conic-gradient(#ffb743 calc(var(--fill, 0) * 360deg), transparent 0);
+        mask: radial-gradient(closest-side, transparent calc(100% - 6px), #000 calc(100% - 5px));
+        pointer-events: none;
+      }
+      .main {
+        right: var(--gap);
+        bottom: var(--low);
+        width: 100px;
+        height: 100px;
+        font-size: 15px;
+      }
+      .main svg {
+        width: 50px;
+      }
+      .second {
+        right: calc(var(--gap) + 116px);
+        bottom: var(--low);
+        width: 72px;
+        height: 72px;
+        font-size: 13px;
+      }
+      .second svg {
+        width: 32px;
+      }
+      .pill {
+        min-height: 44px;
+        padding: 0 16px;
+        border-radius: 22px;
+        font-size: 15px;
+        font-weight: 600;
+      }
+      .grab {
+        right: var(--gap);
+        bottom: calc(var(--low) + 116px);
+      }
+      /* The finish card needs the room on a short screen. */
+      .finish:not([hidden]) ~ .grab {
+        visibility: hidden;
+      }
+      .grab.near {
+        background: var(--red);
+        color: #fff;
+        animation: nudge 1.3s infinite;
+      }
+      @keyframes nudge {
+        50% {
+          transform: scale(1.05);
+        }
+      }
+      .source {
+        right: calc(var(--gap) + 200px);
+        bottom: var(--low);
+        display: grid;
+        justify-items: center;
+        gap: 3px;
+        padding: 7px 14px 9px;
+        font-size: 15px;
+        line-height: 1.1;
+      }
+      .source small {
+        font-size: 12px;
+        font-weight: 500;
+      }
+      .pips {
+        margin-top: 2px;
+        display: flex;
+        gap: 5px;
+      }
+      .pips i {
+        width: 11px;
+        height: 11px;
+        border-radius: 50%;
+        border: 2px solid rgb(23 51 92 / 45%);
+      }
+      .pips i.full {
+        background: #fff;
+        border-color: var(--ink);
+      }
+      /* Upright there's no room in a row, so it sits above the small button. */
+      @media (max-width: 480px) {
+        .source {
+          right: calc(var(--gap) + 116px);
+          bottom: calc(var(--low) + 86px);
+          padding-inline: 6px;
+          width: 84px;
+        }
+        .grab {
+          bottom: calc(var(--low) + 160px);
+        }
+      }
+      /* With a mouse or a controller in use, the buttons make way for a list of what to press. */
+      #hud:not(.touch) :is(.main, .second, .grab, .source, .stick),
+      .touch .tips {
+        display: none;
+      }
+      .tips {
+        position: absolute;
+        right: var(--gap);
+        bottom: max(16px, env(safe-area-inset-bottom));
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        color: #fff;
+        font-size: 15px;
+        font-weight: 600;
+        text-align: right;
+        white-space: nowrap;
+        text-shadow: 0 1px 4px rgb(23 51 92 / 95%);
+      }
+      .tips li {
+        margin-top: 9px;
+      }
+      kbd {
+        display: inline-block;
+        box-sizing: border-box;
+        min-width: 34px;
+        margin-left: 9px;
+        padding: 3px 9px;
+        border-radius: 9px;
+        background: rgb(243 248 255 / 90%);
+        color: var(--ink);
+        font: inherit;
+        text-align: center;
+        text-shadow: none;
+        box-shadow: 0 2px 0 rgb(23 51 92 / 35%);
+      }
+      .aim {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 34px;
+        height: 34px;
+        margin: -17px;
+      }
+      .aim i {
+        position: absolute;
+        inset: 14px;
+        border-radius: 50%;
+        background: #fff;
+        box-shadow: 0 0 0 1.5px rgb(23 51 92 / 55%);
+      }
+      .aim::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        background: conic-gradient(#fff calc(var(--fill, 0) * 360deg), transparent 0);
+        mask: radial-gradient(
+          closest-side,
+          transparent calc(100% - 4.5px),
+          #000 calc(100% - 3.5px)
+        );
+        filter: drop-shadow(0 0 1px rgb(23 51 92 / 80%));
+      }
+      .aim.full::before {
+        background: #ffb743;
+      }
+      .top {
+        position: absolute;
+        top: max(12px, env(safe-area-inset-top));
+        left: 70px;
+        right: 70px;
+        display: grid;
+        justify-items: center;
+        gap: 8px;
+      }
+      .job {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        height: 40px;
+        padding: 0 16px;
+        border-radius: 20px;
+        background: rgb(243 248 255 / 86%);
+        box-shadow: 0 3px 12px rgb(23 51 92 / 22%);
+        white-space: nowrap;
+      }
+      .job b {
+        min-width: 2.6em;
+        text-align: right;
+        font-weight: 600;
+        font-size: 18px;
+        font-variant-numeric: tabular-nums;
+      }
+      .job .bar {
+        width: clamp(48px, 16vw, 150px);
+        height: 9px;
+        border-radius: 5px;
+        background: rgb(23 51 92 / 18%);
+        overflow: hidden;
+      }
+      .job .bar i {
+        display: block;
+        height: 100%;
+        border-radius: 5px;
+        background: var(--red);
+        transform-origin: left;
+        transform: scaleX(var(--fill, 0));
+        transition: transform 0.25s;
+      }
+      .job.done .bar i {
+        background: #2f9e62;
+      }
+      .hint,
+      .toast {
+        margin: 0;
+        text-align: center;
+        text-wrap: balance;
+      }
+      .toast {
+        position: absolute;
+        left: 50%;
+        transform: translateX(-50%);
+      }
+      .hint {
+        max-width: 440px;
+        padding: 9px 18px;
+        border-radius: 22px;
+        background: rgb(23 51 92 / 78%);
+        color: #fff;
+        font-size: 16px;
+      }
+      .hint:empty {
+        display: none;
+      }
+      .toast {
+        top: 27%;
+        width: 100%;
+        font-size: 28px;
+        font-weight: 600;
+        color: #fff;
+        text-shadow:
+          0 2px 0 rgb(23 51 92 / 70%),
+          0 0 14px rgb(23 51 92 / 55%);
+        opacity: 0;
+        transition: opacity 0.35s;
+      }
+      .toast.on {
+        opacity: 1;
+        animation: pop 0.35s cubic-bezier(0.3, 1.9, 0.5, 1);
+      }
+      @keyframes pop {
+        from {
+          transform: translateX(-50%) scale(0.6);
+        }
+      }
+      .stamina {
+        position: absolute;
+        left: 50%;
+        top: calc(50% + 34px);
+        width: 84px;
+        height: 7px;
+        margin-left: -42px;
+        border-radius: 4px;
+        background: rgb(23 51 92 / 45%);
+        overflow: hidden;
+        opacity: 0;
+        transition: opacity 0.3s;
+      }
+      .stamina.on {
+        opacity: 1;
+      }
+      .stamina i {
+        display: block;
+        height: 100%;
+        border-radius: 4px;
+        background: #fff;
+        transform-origin: left;
+        transform: scaleX(var(--fill, 1));
+      }
+      .stamina.low i {
+        background: #ffb743;
+      }
+      /* Resting, it shows faintly where a left thumb goes. It jumps to wherever the thumb lands. */
+      .stick {
+        position: absolute;
+        left: max(94px, calc(env(safe-area-inset-left) + 84px));
+        top: calc(100% - var(--low) - 62px);
+        opacity: 0.42;
+        transition: opacity 0.15s;
+      }
+      .stick.on {
+        left: 0;
+        top: 0;
+        opacity: 1;
+      }
+      .stick::before {
+        content: '';
+        position: absolute;
+        left: -60px;
+        top: -60px;
+        width: 120px;
+        height: 120px;
+        border-radius: 50%;
+        background: rgb(23 51 92 / 16%);
+        border: 3px solid rgb(243 248 255 / 75%);
+      }
+      .stick.run::before {
+        border-color: #ffb743;
+      }
+      .stick b {
+        position: absolute;
+        left: -28px;
+        top: -28px;
+        width: 56px;
+        height: 56px;
+        border-radius: 50%;
+        background: rgb(243 248 255 / 90%);
+        box-shadow: 0 3px 10px rgb(23 51 92 / 30%);
+      }
+      .gear {
+        left: max(12px, env(safe-area-inset-left));
+        top: max(12px, env(safe-area-inset-top));
+        width: 48px;
+        height: 48px;
+      }
+      .fps {
+        position: absolute;
+        right: 14px;
+        top: 20px;
+        font-size: 14px;
+        font-variant-numeric: tabular-nums;
+        color: #fff;
+        text-shadow: 0 1px 3px rgb(23 51 92 / 90%);
+      }
+      .finish {
+        position: absolute;
+        left: 50%;
+        top: max(64px, 14%);
+        width: min(330px, calc(100% - 32px));
+        transform: translateX(-50%);
+        padding: 14px 18px 16px;
+        border-radius: 24px;
+        background: var(--ice);
+        box-shadow: 0 14px 44px rgb(23 51 92 / 38%);
+        text-align: center;
+        pointer-events: auto;
+        animation: pop 0.35s cubic-bezier(0.3, 1.7, 0.5, 1);
+      }
+      .finish h2 {
+        margin: 0;
+        font-size: 28px;
+        font-weight: 600;
+      }
+      .finish p {
+        margin: 2px 0 0;
+      }
+      .finish .on {
+        background: var(--ink);
+        color: #fff;
+      }
+      .menu {
+        position: absolute;
+        inset: 0;
+        margin: auto;
+        width: min(340px, calc(100% - 32px));
+        height: fit-content;
+        max-height: calc(100% - 20px);
+        overflow-y: auto;
+        touch-action: pan-y;
+        padding: 18px 22px 20px;
+        border-radius: 24px;
+        background: var(--ice);
+        box-shadow: 0 18px 60px rgb(23 51 92 / 45%);
+      }
+      .menu h2 {
+        margin: 0 0 10px;
+        font-size: 22px;
+        font-weight: 600;
+      }
+      .menu label {
+        display: block;
+        padding: 7px 0;
+      }
+      .menu .row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 40px;
+      }
+      .menu input {
+        accent-color: var(--red);
+      }
+      .menu input[type='range'] {
+        display: block;
+        width: 100%;
+        height: 32px;
+        touch-action: none;
+      }
+      .menu input[type='checkbox'] {
+        width: 22px;
+        height: 22px;
+        margin: 0;
+      }
+      .how,
+      .again-key,
+      .raw {
+        margin: 6px 0;
+        font-size: 14px;
+      }
+      .finish .again-key:empty {
+        display: none;
+      }
+      .picked {
+        outline: 3px solid #ffb743;
+        outline-offset: 3px;
+      }
+      .menu p {
+        margin: 6px 0;
+      }
+      .test {
+        width: min(460px, calc(100% - 32px));
+      }
+      .sticks {
+        display: flex;
+        justify-content: center;
+        gap: 28px;
+        margin: 10px 0;
+      }
+      .dish {
+        position: relative;
+        width: 74px;
+        height: 74px;
+        border-radius: 50%;
+        background: #dbe7f7;
+      }
+      .dish i {
+        position: absolute;
+        left: 26px;
+        top: 26px;
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        background: var(--red);
+      }
+      .lamps {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 6px;
+      }
+      .lamps span {
+        min-width: 34px;
+        padding: 3px 9px;
+        border-radius: 9px;
+        background: #dbe7f7;
+        font-size: 14px;
+        text-align: center;
+      }
+      .lamps .lit {
+        background: var(--red);
+        color: #fff;
+      }
+      .jobs {
+        margin: 12px 0 6px;
+        padding: 0;
+        list-style: none;
+      }
+      .jobs li {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 48px;
+      }
+      .jobs span {
+        flex: 1;
+      }
+      .jobs button {
+        min-width: 84px;
+        min-height: 44px;
+        padding: 0 12px;
+        border-radius: 22px;
+        background: #dbe7f7;
+        font-weight: 600;
+        font-size: 14px;
+      }
+      .raw {
+        overflow-wrap: anywhere;
+      }
+      .acts {
+        display: flex;
+        gap: 10px;
+        margin-top: 12px;
+      }
+      .acts button {
+        flex: 1;
+        min-height: 46px;
+        padding: 0 10px;
+        border-radius: 23px;
+        background: #dbe7f7;
+        font-weight: 600;
+        font-size: 15px;
+      }
+      .acts .back {
+        background: var(--ink);
+        color: #fff;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #hud * {
+          animation: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="hud"></div>
+    <div id="wait">It snowed all night…</div>
+    <script>
+      // If the game's own file never arrives, say so rather than sit here.
+      setTimeout(() => {
+        if (!document.body.dataset.view) {
+          const wait = document.getElementById('wait');
+          if (wait.textContent.startsWith('It snowed'))
+            wait.textContent = 'The yard is taking too long to load. Try opening it again.';
+        }
+      }, 20000);
+    </script>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

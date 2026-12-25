@@ -1,0 +1,116 @@
+import type { GameData } from '../../data';
+import { type Device, type Moves, pastEdge } from './moves';
+
+/** Mouse and keyboard. The mouse locks to the page on the first press, and looks around either way. */
+export class MouseKeys implements Device {
+  readonly kind = 'keys';
+  readonly #data: GameData;
+  readonly #stage: HTMLElement;
+  readonly #keys = new Set<string>();
+  readonly #held = new Set<'main' | 'second'>();
+  readonly #tapped = { grab: false, swap: false };
+  readonly #turned = { x: 0, y: 0 };
+  /** The page wouldn't lock the mouse, so it looks around as it moves, and a drag held at an edge keeps turning. */
+  #loose = false;
+  #at: { x: number; y: number } | null = null;
+
+  constructor(data: GameData, stage: HTMLElement, paused: () => boolean, used: () => void) {
+    this.#data = data;
+    this.#stage = stage;
+    stage.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'mouse' || paused()) return;
+      used();
+      if (!this.locked) void this.#lock();
+      if (e.button === 0) this.#held.add('main');
+      if (e.button === 2) this.#held.add('second');
+      // A locked mouse is captured already, and asking again is an error.
+      if (!this.locked) stage.setPointerCapture(e.pointerId);
+    });
+    stage.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse' || paused()) return;
+      this.#at = { x: e.clientX, y: e.clientY };
+      if (!this.locked && !e.buttons && !this.#loose) return;
+      this.#turned.x += e.movementX;
+      this.#turned.y += e.movementY;
+      if (Math.abs(e.movementX) + Math.abs(e.movementY) > 2) used();
+    });
+    // A second button pressed while the first is down arrives as a move, so this reads them afresh.
+    const buttons = (e: PointerEvent): void => {
+      if (e.pointerType !== 'mouse') return;
+      if (!(e.buttons & 1)) this.#held.delete('main');
+      if (!(e.buttons & 2)) this.#held.delete('second');
+      if (e.type !== 'pointermove' || paused()) return;
+      if (e.button === 0 && e.buttons & 1) this.#held.add('main');
+      if (e.button === 2 && e.buttons & 2) this.#held.add('second');
+    };
+    for (const type of ['pointermove', 'pointerup', 'pointercancel'] as const)
+      stage.addEventListener(type, buttons);
+    stage.addEventListener('pointerleave', () => {
+      this.#at = null;
+    });
+    window.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+    });
+    window.addEventListener('keydown', (e) => {
+      if (e.repeat || e.ctrlKey || e.metaKey) return;
+      if (/^(Arrow|Space)/.test(e.code) && !paused()) e.preventDefault();
+      if (paused()) return;
+      used();
+      this.#keys.add(e.code);
+      if (e.code === 'KeyE') this.#tapped.grab = true;
+      if (e.code === 'KeyQ') this.#tapped.swap = true;
+    });
+    window.addEventListener('keyup', (e) => {
+      this.#keys.delete(e.code);
+    });
+  }
+
+  get locked(): boolean {
+    return document.pointerLockElement === this.#stage;
+  }
+
+  async #lock(): Promise<void> {
+    try {
+      await (this.#stage.requestPointerLock() as unknown as Promise<void> | undefined);
+      this.#loose = false;
+    } catch {
+      // Refused, or too soon after Escape. The next click asks again.
+      this.#loose = true;
+    }
+  }
+
+  release(): void {
+    this.#keys.clear();
+    this.#held.clear();
+    this.#at = null;
+  }
+
+  read(dt: number): Moves {
+    const c = this.#data.controls;
+    const key = (...codes: string[]): number => (codes.some((k) => this.#keys.has(k)) ? 1 : 0);
+    let lookX = this.#turned.x * c.mouseRadPerPx;
+    let lookY = -this.#turned.y * c.mouseRadPerPx;
+    this.#turned.x = this.#turned.y = 0;
+    lookX += (key('ArrowRight') - key('ArrowLeft')) * c.keyRadPerS * dt;
+    lookY += (key('ArrowUp') - key('ArrowDown')) * c.keyRadPerS * dt;
+    // Only while dragging, or the view would spin whenever the mouse went for the settings button.
+    if (this.#loose && !this.locked && this.#at && this.#held.size > 0) {
+      const { clientWidth: w, clientHeight: h } = this.#stage;
+      lookX += pastEdge(this.#at.x, w, c.edge.px) * c.edge.radPerS * dt;
+      lookY -= pastEdge(this.#at.y, h, c.edge.px) * c.edge.radPerS * dt * 0.6;
+    }
+    const { grab, swap } = this.#tapped;
+    this.#tapped.grab = this.#tapped.swap = false;
+    return {
+      moveX: key('KeyD') - key('KeyA'),
+      moveZ: key('KeyW') - key('KeyS'),
+      run: key('ShiftLeft', 'ShiftRight') > 0,
+      lookX,
+      lookY,
+      main: this.#held.has('main') || key('Space') > 0,
+      second: this.#held.has('second') || key('KeyF') > 0,
+      grab,
+      swap,
+    };
+  }
+}

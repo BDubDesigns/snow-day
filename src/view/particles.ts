@@ -1,0 +1,204 @@
+import * as THREE from 'three';
+
+const VERT = `attribute vec4 aLook; varying vec4 vLook; uniform float uScale;
+void main() { vLook = aLook; vec4 mv = modelViewMatrix * vec4(position, 1.);
+  gl_PointSize = clamp(aLook.x * uScale / max(-mv.z, .05), 0., 160.); gl_Position = projectionMatrix * mv; }`;
+const FRAG = `varying vec4 vLook; uniform vec3 uTint;
+void main() { vec2 q = gl_PointCoord * 2. - 1.; float d = dot(q, q); if (d > 1.) discard;
+  float soft = mix(smoothstep(1., .55, d), (1. - d) * (1. - d), vLook.z);
+  vec3 col = mix(uTint, vec3(1., .97, .92), clamp(.55 - q.y * .5 - q.x * .25, 0., 1.));
+  gl_FragColor = vec4(col, soft * vLook.y);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+interface Puff {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  life: number;
+  left: number;
+  size: number;
+  grow: number;
+  alpha: number;
+  mist: number;
+  fall: number;
+  drag: number;
+}
+
+export interface Burst {
+  at: { x: number; y: number; z: number };
+  n: number;
+  /** The main direction it flies, and how much it spreads (m/s). */
+  dir?: { x: number; y: number; z: number };
+  spread: number;
+  size: number;
+  life: number;
+  /** 0 is crumbs that fall, 1 is powder that hangs. */
+  mist?: number;
+  alpha?: number;
+}
+
+/** Crumbs and powder: everything the snow throws off. A fixed pool, so it never costs more than this. */
+export class Particles {
+  readonly points: THREE.Points;
+  readonly #max: number;
+  readonly #live: Puff[] = [];
+  readonly #pos: THREE.BufferAttribute;
+  readonly #look: THREE.BufferAttribute;
+  readonly #mat: THREE.ShaderMaterial;
+
+  constructor(max: number) {
+    this.#max = max;
+    const g = new THREE.BufferGeometry();
+    this.#pos = new THREE.BufferAttribute(new Float32Array(max * 3), 3);
+    this.#look = new THREE.BufferAttribute(new Float32Array(max * 4), 4);
+    g.setAttribute('position', this.#pos);
+    g.setAttribute('aLook', this.#look);
+    this.#mat = new THREE.ShaderMaterial({
+      vertexShader: VERT,
+      fragmentShader: FRAG,
+      transparent: true,
+      depthWrite: false,
+      uniforms: { uScale: { value: 500 }, uTint: { value: new THREE.Color(0xa9c4ec) } },
+    });
+    this.points = new THREE.Points(g, this.#mat);
+    this.points.frustumCulled = false;
+    this.points.renderOrder = 5;
+  }
+
+  /** Point sizes follow the screen: pixels per metre, one metre away. */
+  setScale(pxPerM: number): void {
+    (this.#mat.uniforms['uScale'] as THREE.IUniform<number>).value = pxPerM;
+  }
+
+  burst(b: Burst): void {
+    const r = (): number => Math.random() * 2 - 1;
+    const mist = b.mist ?? 0;
+    for (let i = 0; i < b.n; i++) {
+      if (this.#live.length >= this.#max) this.#live.shift();
+      const life = b.life * (0.6 + Math.random() * 0.8);
+      this.#live.push({
+        x: b.at.x + r() * 0.04,
+        y: b.at.y + r() * 0.03,
+        z: b.at.z + r() * 0.04,
+        vx: (b.dir?.x ?? 0) * (0.5 + Math.random() * 0.8) + r() * b.spread,
+        vy: (b.dir?.y ?? 0) * (0.5 + Math.random() * 0.8) + r() * b.spread * 0.8,
+        vz: (b.dir?.z ?? 0) * (0.5 + Math.random() * 0.8) + r() * b.spread,
+        life,
+        left: life,
+        size: b.size * (0.5 + Math.random()),
+        grow: mist * 2.4,
+        alpha: b.alpha ?? 1,
+        mist,
+        fall: 9.8 * (1 - mist * 0.94),
+        drag: 0.6 + mist * 3.4,
+      });
+    }
+  }
+
+  update(dt: number): void {
+    let n = 0;
+    for (let i = this.#live.length - 1; i >= 0; i--) {
+      const p = this.#live[i] as Puff;
+      p.left -= dt;
+      if (p.left <= 0) {
+        this.#live.splice(i, 1);
+        continue;
+      }
+      const slow = Math.exp(-p.drag * dt);
+      p.vx *= slow;
+      p.vy = p.vy * slow - p.fall * dt;
+      p.vz *= slow;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      const t = 1 - p.left / p.life;
+      this.#pos.setXYZ(n, p.x, p.y, p.z);
+      this.#look.setXYZW(
+        n,
+        p.size * (1 + p.grow * t),
+        p.alpha * Math.min(1, (1 - t) * 2.2),
+        p.mist,
+        0,
+      );
+      n++;
+    }
+    this.points.geometry.setDrawRange(0, n);
+    this.#pos.needsUpdate = true;
+    this.#look.needsUpdate = true;
+  }
+}
+
+/** Snow still falling, a few slow flakes. They wrap round the camera, so a small number fill the sky. */
+export function fallingSnow(count: number): THREE.Points {
+  const g = new THREE.BufferGeometry();
+  const pos = new Float32Array(count * 3).map(() => Math.random());
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const m = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: { uTime: { value: 0 }, uEye: { value: new THREE.Vector3() }, uScale: { value: 500 } },
+    vertexShader: `uniform float uTime; uniform vec3 uEye; uniform float uScale; varying float vA;
+      void main() { vec3 box = vec3(22., 13., 22.);
+        vec3 drift = vec3(uTime * .35 + sin(uTime * .7 + position.y * 40.) * .35, -uTime * (.55 + position.x * .4), sin(uTime * .5 + position.x * 50.) * .4);
+        vec3 p = mod(position * box + drift - uEye, box) - box * .5 + uEye;
+        vec4 mv = viewMatrix * vec4(p, 1.); float d = -mv.z;
+        vA = smoothstep(.3, 1.4, d) * smoothstep(11., 6., d);
+        gl_PointSize = clamp((.016 + position.z * .014) * uScale / max(d, .1), 1., 14.);
+        gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `varying float vA; void main() { vec2 q = gl_PointCoord * 2. - 1.; float d = dot(q, q);
+      if (d > 1.) discard; gl_FragColor = vec4(vec3(1.), (1. - d) * vA * .9); }`,
+  });
+  const points = new THREE.Points(g, m);
+  points.frustumCulled = false;
+  points.renderOrder = 6;
+  return points;
+}
+
+/** Soft halos round bulbs and windows. */
+export function glowPoints(
+  glows: { x: number; y: number; z: number; colour: number; size: number }[],
+): THREE.Points {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute(
+      glows.flatMap((v) => [v.x, v.y, v.z]),
+      3,
+    ),
+  );
+  g.setAttribute(
+    'aTint',
+    new THREE.Float32BufferAttribute(
+      glows.flatMap((v) => new THREE.Color(v.colour).toArray()),
+      3,
+    ),
+  );
+  g.setAttribute(
+    'aSize',
+    new THREE.Float32BufferAttribute(
+      glows.map((v) => v.size),
+      1,
+    ),
+  );
+  const m = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: { uScale: { value: 500 } },
+    vertexShader: `attribute vec3 aTint; attribute float aSize; varying vec3 vTint; uniform float uScale;
+      void main() { vTint = aTint; vec4 mv = modelViewMatrix * vec4(position, 1.);
+        gl_PointSize = clamp(aSize * uScale / max(-mv.z, .1), 0., 220.); gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `varying vec3 vTint; void main() { vec2 q = gl_PointCoord * 2. - 1.; float d = 1. - dot(q, q);
+      if (d < 0.) discard; gl_FragColor = vec4(vTint, d * d * d * .5);
+      #include <colorspace_fragment>
+    }`,
+  });
+  const p = new THREE.Points(g, m);
+  p.renderOrder = 4;
+  return p;
+}

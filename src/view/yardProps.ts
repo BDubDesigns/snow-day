@@ -1,0 +1,641 @@
+import * as THREE from 'three';
+import { Bumps, fallenDepth } from '../core/ground';
+import { Rng } from '../core/rng';
+import type { Box, GameData, Tier } from '../data';
+import { BARK, BRICK, Pieces, PLAIN, PLANKS, SHINGLES, SIDING, softBox } from './propKit';
+
+const WHITE = 0xf2f6ff;
+const TRIM = 0xe9edf2;
+const PINE = 0x2c5240;
+const BARK_BROWN = 0x5a4638;
+
+export interface Glow {
+  x: number;
+  y: number;
+  z: number;
+  colour: number;
+  size: number;
+}
+
+export interface YardModels {
+  solid: THREE.BufferGeometry;
+  /** Things that shine by themselves: windows and bulbs. */
+  lit: THREE.BufferGeometry;
+  glows: Glow[];
+  chimney: THREE.Vector3;
+}
+
+interface HouseLook {
+  wall: number;
+  door: number;
+  roof: number;
+  seed: string;
+  /** Near houses get lights, icicles and a wreath. Far ones don't need them. */
+  detail: boolean;
+}
+
+const BULBS = [0xff5a4d, 0xffc34d, 0x5fd47a, 0x5aa9ff, 0xff8ad1];
+
+/** A gable roof running left to right, with a thick quilt of snow on it. */
+function gable(p: Pieces, w: number, d: number, eave: number, rise: number, colour: number): void {
+  const over = 0.45;
+  const run = d / 2 + over;
+  const slope = Math.atan2(rise, d / 2);
+  const len = run / Math.cos(slope);
+  for (const side of [1, -1]) {
+    const midZ = (side * run) / 2;
+    const midY = eave + rise - (Math.tan(slope) * run) / 2;
+    p.box(w + over * 2, 0.16, len, {
+      colour,
+      pattern: SHINGLES,
+      at: [0, midY + 0.02, midZ],
+      turn: [side * slope, 0, 0],
+    });
+    p.soft(
+      w + over * 2 + 0.1,
+      0.42,
+      len + 0.16,
+      0.2,
+      { colour: WHITE, at: [0, midY + 0.26, midZ + side * 0.04], turn: [side * slope, 0, 0] },
+      8,
+    );
+  }
+  p.soft(w + over * 2 + 0.06, 0.42, 0.9, 0.2, { colour: WHITE, at: [0, eave + rise + 0.2, 0] }, 6);
+  // The triangle under each end.
+  const tri = new THREE.BufferGeometry();
+  tri.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute([0, 0, d / 2, 0, 0, -d / 2, 0, rise, 0], 3),
+  );
+  tri.setAttribute('normal', new THREE.Float32BufferAttribute([1, 0, 0, 1, 0, 0, 1, 0, 0], 3));
+  p.add(tri, { colour: TRIM, pattern: SIDING, at: [w / 2, eave, 0] });
+  p.add(tri, { colour: TRIM, pattern: SIDING, at: [-w / 2, eave, 0], scale: [-1, 1, 1] });
+}
+
+function windowAt(
+  p: Pieces,
+  lit: Pieces,
+  x: number,
+  y: number,
+  z: number,
+  w: number,
+  h: number,
+  warm: number,
+): void {
+  p.box(w + 0.2, h + 0.2, 0.08, { colour: TRIM, at: [x, y, z + 0.02] });
+  lit.box(w, h, 0.02, { colour: warm, at: [x, y, z + 0.07] });
+  p.box(0.045, h, 0.03, { colour: TRIM, at: [x, y, z + 0.09] });
+  p.box(w, 0.045, 0.03, { colour: TRIM, at: [x, y + h * 0.08, z + 0.09] });
+  // Curtains.
+  for (const s of [-1, 1]) {
+    lit.box(w * 0.2, h, 0.01, { colour: 0xc96f4a, at: [x + s * w * 0.4, y, z + 0.085] });
+  }
+  p.box(w + 0.32, 0.07, 0.18, { colour: TRIM, at: [x, y - h / 2 - 0.12, z + 0.08] });
+  p.soft(w + 0.3, 0.13, 0.2, 0.06, { colour: WHITE, at: [x, y - h / 2 - 0.04, z + 0.1] }, 4);
+}
+
+/** A house facing +z, its front wall centred on the box's front. */
+function house(p: Pieces, lit: Pieces, box: Box, look: HouseLook, glows: Glow[]): THREE.Vector3 {
+  const { w, d } = box;
+  const eave = 3.1;
+  const rise = box.h - eave;
+  const rng = new Rng(look.seed);
+  p.box(w, eave, d, { colour: look.wall, pattern: SIDING, at: [0, eave / 2, 0] });
+  p.box(w + 0.06, 0.35, d + 0.06, { colour: 0x8d8f96, pattern: BRICK, at: [0, 0.17, 0] });
+  for (const sx of [-1, 1]) {
+    p.box(0.16, eave, 0.16, { colour: TRIM, at: [(sx * w) / 2, eave / 2, d / 2] });
+  }
+  gable(p, w, d, eave, rise, look.roof);
+  const front = d / 2;
+  p.box(w + 0.9, 0.16, 0.06, { colour: TRIM, at: [0, eave - 0.24, front + 0.42] });
+  const chimney = new THREE.Vector3(w * 0.27, box.h + 0.75, -d * 0.12);
+  p.box(0.8, 2.6, 0.7, {
+    colour: 0x9a5a48,
+    pattern: BRICK,
+    at: [chimney.x, box.h - 0.55, chimney.z],
+  });
+  p.soft(0.95, 0.24, 0.85, 0.11, { colour: WHITE, at: [chimney.x, box.h + 0.83, chimney.z] });
+  if (!look.detail) {
+    for (const x of [-0.32, 0.05, 0.34]) windowAt(p, lit, x * w, 1.75, front, 1.1, 1.2, 0xffcf87);
+    p.box(1, 2.05, 0.08, { colour: look.door, at: [-0.14 * w, 1.05, front + 0.02] });
+    return chimney;
+  }
+  // Bulbs along the eave, and icicles between them.
+  const z = front + 0.47;
+  for (let x = -w / 2 - 0.3; x < w / 2 + 0.3; x += 0.42) {
+    const colour = rng.pick(BULBS);
+    const y = eave - 0.36 - Math.abs(Math.sin(x * 3.7)) * 0.07;
+    lit.ball(0.045, { colour, at: [x, y, z] }, 6);
+    glows.push({ x, y, z: z + 0.03, colour, size: 0.42 });
+    for (let i = 0; i < 3; i++) {
+      if (!rng.chance(0.55)) continue;
+      const h = rng.range(0.1, 0.42);
+      p.add(new THREE.ConeGeometry(0.028, h, 5), {
+        colour: 0xcfe6fb,
+        at: [x + rng.range(-0.18, 0.18), eave - 0.3 - h / 2, z - 0.07],
+        turn: [Math.PI, 0, 0],
+      });
+    }
+  }
+  return chimney;
+}
+
+function garage(p: Pieces, lit: Pieces, box: Box, glows: Glow[]): void {
+  const { w, d } = box;
+  const eave = 2.65;
+  const front = d / 2;
+  p.box(w, eave, d, { colour: 0x86a3b5, pattern: SIDING, at: [0, eave / 2, 0] });
+  gable(p, w, d, eave, box.h - eave, 0x4a4f5a);
+  p.box(4.7, 2.3, 0.1, { colour: TRIM, at: [0, 1.15, front] });
+  for (let r = 0; r < 4; r++) {
+    for (let c = 0; c < 4; c++) {
+      const o = {
+        colour: 0xd5dbe2,
+        at: [-1.65 + c * 1.1, 0.33 + r * 0.54, front + 0.06] as [number, number, number],
+      };
+      if (r === 3) lit.box(0.86, 0.32, 0.02, { colour: 0xf0b96f, at: o.at });
+      else p.box(0.95, 0.42, 0.03, o);
+    }
+  }
+  for (const s of [-1, 1]) {
+    p.box(0.12, 0.26, 0.14, { colour: 0x2f3338, at: [s * 2.7, 2.02, front + 0.08] });
+    lit.box(0.08, 0.16, 0.1, { colour: 0xffd9a0, at: [s * 2.7, 2.0, front + 0.11] });
+    glows.push({ x: s * 2.7, y: 2, z: front + 0.2, colour: 0xffb765, size: 1.3 });
+  }
+  const rng = new Rng('garage');
+  for (let x = -w / 2 - 0.3; x < w / 2 + 0.3; x += 0.42) {
+    const colour = rng.pick(BULBS);
+    lit.ball(0.045, { colour, at: [x, eave - 0.32, front + 0.47] }, 6);
+    glows.push({ x, y: eave - 0.32, z: front + 0.5, colour, size: 0.42 });
+  }
+}
+
+function porch(p: Pieces, lit: Pieces, box: Box, door: number, glows: Glow[]): void {
+  const { w, d, h } = box;
+  const back = -d / 2;
+  p.box(w, h, d, { colour: 0x9c8f84, pattern: PLANKS, at: [0, h / 2, 0] });
+  p.soft(w * 0.98, 0.1, d * 0.42, 0.05, { colour: WHITE, at: [0, h + 0.03, d * 0.28] }, 6);
+  p.box(1.4, h * 0.5, 0.36, { colour: 0x9c8f84, pattern: PLANKS, at: [0, h * 0.25, d / 2 + 0.18] });
+  for (const x of [-w / 2 + 0.12, -w * 0.18, w * 0.18, w / 2 - 0.12]) {
+    p.box(0.15, 2.3, 0.15, { colour: TRIM, at: [x, h + 1.15, d / 2 - 0.12] });
+  }
+  for (const s of [-1, 1]) {
+    p.box(w * 0.32, 0.07, 0.08, { colour: TRIM, at: [s * w * 0.34, h + 0.8, d / 2 - 0.12] });
+    p.soft(
+      w * 0.31,
+      0.1,
+      0.13,
+      0.045,
+      { colour: WHITE, at: [s * w * 0.34, h + 0.87, d / 2 - 0.12] },
+      4,
+    );
+    for (let i = 0; i < 7; i++) {
+      p.box(0.045, 0.75, 0.045, {
+        colour: TRIM,
+        at: [s * w * 0.34 + (i - 3) * 0.23, h + 0.4, d / 2 - 0.12],
+      });
+    }
+  }
+  p.box(w + 0.5, 0.14, d + 0.5, { colour: TRIM, at: [0, h + 2.36, 0.12] });
+  p.soft(w + 0.62, 0.42, d + 0.62, 0.2, { colour: WHITE, at: [0, h + 2.62, 0.14] }, 8);
+  // The front door, a wreath, and a light beside it.
+  p.box(1.2, 2.2, 0.08, { colour: TRIM, at: [0, h + 1.05, back + 0.05] });
+  p.box(0.98, 2.05, 0.08, { colour: door, at: [0, h + 1.0, back + 0.08] });
+  p.ball(0.04, { colour: 0xd9b45a, at: [0.38, h + 0.95, back + 0.15] }, 8);
+  p.add(new THREE.TorusGeometry(0.24, 0.085, 7, 18), {
+    colour: 0x2f6b41,
+    snow: 0.35,
+    at: [0, h + 1.5, back + 0.16],
+  });
+  p.ball(0.075, { colour: 0xc8352f, at: [0, h + 1.28, back + 0.25] }, 8);
+  lit.box(0.11, 0.2, 0.1, { colour: 0xffe0a8, at: [0.95, h + 1.6, back + 0.12] });
+  glows.push({ x: 0.95, y: h + 1.6, z: back + 0.25, colour: 0xffb765, size: 1.7 });
+}
+
+/** A car under a night's snow: mostly quilt, with paint and glass showing at the sides. */
+function car(p: Pieces, box: Box): void {
+  const { w, d } = box;
+  const paint = 0xb53a35;
+  p.soft(w, 0.55, d, 0.2, { colour: paint, at: [0, 0.62, 0] }, 6);
+  p.soft(w * 0.88, 0.62, d * 0.52, 0.2, { colour: 0x24303c, at: [0, 1.06, 0.12] }, 6);
+  for (const s of [-1, 1]) {
+    for (const z of [-d * 0.31, d * 0.31]) {
+      p.add(new THREE.CylinderGeometry(0.33, 0.33, 0.22, 16), {
+        colour: 0x22252a,
+        at: [s * (w / 2 - 0.12), 0.34, z],
+        turn: [0, 0, Math.PI / 2],
+      });
+    }
+    p.box(0.3, 0.13, 0.05, { colour: 0xf6efda, at: [s * w * 0.34, 0.68, d / 2 - 0.02] });
+    p.soft(
+      0.12,
+      0.14,
+      0.2,
+      0.05,
+      { colour: paint, snow: 1, at: [s * (w / 2 + 0.05), 1.0, 0.95] },
+      3,
+    );
+  }
+  for (const s of [-1, 1]) {
+    for (const z of [-0.72, 0.16, 0.92]) {
+      p.box(0.05, 0.5, 0.09, { colour: paint, at: [s * w * 0.435, 1.06, z] });
+    }
+  }
+  p.box(0.55, 0.15, 0.04, { colour: 0xe5e8ea, at: [0, 0.5, d / 2 + 0.01] });
+  p.soft(w * 0.95, 0.42, d * 0.56, 0.2, { colour: WHITE, at: [0, 1.46, 0.1] }, 8);
+  p.soft(w * 0.98, 0.3, d * 0.27, 0.14, { colour: WHITE, at: [0, 0.96, d * 0.36] }, 7);
+  p.soft(w * 0.98, 0.3, d * 0.2, 0.14, { colour: WHITE, at: [0, 0.96, -d * 0.39] }, 7);
+}
+
+function fence(p: Pieces, box: Box, high: boolean): void {
+  const long = Math.max(box.w, box.d);
+  const n = Math.round(long / (high ? 0.155 : 0.2));
+  const rng = new Rng(`fence${box.x}${box.z}`);
+  const colour = high ? 0x9a7a5c : 0xf0f3f7;
+  const put = (along: number, y: number): [number, number, number] => [along, y, 0];
+  for (let i = 0; i <= n; i++) {
+    const a = -long / 2 + (i / n) * long;
+    const h = box.h * (high ? 0.97 + rng.next() * 0.05 : 0.93);
+    p.box(high ? 0.14 : 0.09, h, 0.03, {
+      colour,
+      pattern: high ? PLANKS : PLAIN,
+      at: put(a, h / 2),
+    });
+    p.soft(
+      high ? 0.14 : 0.1,
+      0.07 + rng.next() * 0.05,
+      0.1,
+      0.035,
+      { colour: WHITE, at: put(a, h + 0.03) },
+      2,
+    );
+  }
+  for (const y of [0.3, 0.8]) {
+    p.box(long, 0.08, 0.06, { colour, at: [0, box.h * y, 0.045] });
+    p.box(long, 0.08, 0.06, { colour, at: [0, box.h * y, -0.045] });
+  }
+  for (let a = -long / 2; a <= long / 2 + 0.01; a += long / Math.round(long / 2.4)) {
+    p.box(0.13, box.h + 0.12, 0.13, { colour, at: put(a, box.h / 2 + 0.06) });
+    p.soft(0.22, 0.2, 0.22, 0.09, { colour: WHITE, at: put(a, box.h + 0.2) }, 4);
+  }
+}
+
+/** A drooping skirt of branches, jagged at the hem. */
+function skirt(r: number, h: number, teeth: number, rng: Rng): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const index: number[] = [];
+  const rings = 4;
+  const round = teeth * 2;
+  for (let j = 0; j <= rings; j++) {
+    const t = j / rings;
+    for (let i = 0; i < round; i++) {
+      const a = (i / round) * Math.PI * 2;
+      const jag = i % 2 ? 1 : 1 - 0.3 * t * t;
+      const rr = r * (0.02 + t ** 0.85) * jag * (1 + rng.range(-0.06, 0.06) * t);
+      const droop = -h * t ** 1.35 - (i % 2 ? 0.12 * h * t * t : 0);
+      pos.push(Math.cos(a) * rr, droop, Math.sin(a) * rr);
+    }
+  }
+  for (let j = 0; j < rings; j++) {
+    for (let i = 0; i < round; i++) {
+      const a = j * round + i;
+      const b = j * round + ((i + 1) % round);
+      index.push(a, b, a + round, b, b + round, a + round);
+    }
+  }
+  // Close the underside so you never see up inside it.
+  const under = pos.length / 3;
+  pos.push(0, -h * 0.55, 0);
+  for (let i = 0; i < round; i++) {
+    index.push(rings * round + i, rings * round + ((i + 1) % round), under);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
+}
+
+function pine(p: Pieces, h: number, seed: string, tiers = 7, teeth = 9): void {
+  const rng = new Rng(seed);
+  p.post(
+    h * 0.035,
+    h * 0.012,
+    h * 0.9,
+    { colour: BARK_BROWN, pattern: BARK, at: [0, h * 0.42, 0] },
+    7,
+  );
+  for (let i = 0; i < tiers; i++) {
+    const t = i / (tiers - 1);
+    const r = h * (0.27 * (1 - t) ** 0.9 + 0.035);
+    const tall = h * (0.24 - 0.09 * t);
+    p.add(skirt(r, tall, teeth, rng), {
+      colour: new THREE.Color(PINE).offsetHSL(0, 0, rng.range(-0.02, 0.025)).getHex(),
+      snow: 0.95,
+      at: [0, h * (0.32 + 0.68 * t), 0],
+      turn: [0, rng.range(0, 6), 0],
+    });
+  }
+}
+
+function bareTree(p: Pieces, h: number, seed: string): void {
+  const rng = new Rng(seed);
+  const limb = (
+    from: THREE.Vector3,
+    dir: THREE.Vector3,
+    len: number,
+    r: number,
+    depth: number,
+  ): void => {
+    const to = from.clone().addScaledVector(dir, len);
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    const e = new THREE.Euler().setFromQuaternion(q, 'YXZ');
+    const mid = from.clone().lerp(to, 0.5);
+    p.post(
+      r,
+      r * 0.68,
+      len * 1.03,
+      { colour: 0x6a584c, snow: 0.9, pattern: BARK, at: mid.toArray(), turn: [e.x, e.y, e.z] },
+      depth > 2 ? 9 : 5,
+    );
+    if (depth > 0 && Math.abs(dir.y) < 0.86) {
+      // Snow lying along the top of a branch.
+      p.post(
+        r * 0.85,
+        r * 0.56,
+        len * 0.92,
+        { colour: WHITE, at: [mid.x, mid.y + r * 0.55, mid.z], turn: [e.x, e.y, e.z] },
+        5,
+      );
+    }
+    if (depth === 0) return;
+    const kids = depth > 3 ? 4 : depth > 1 ? 3 : 2;
+    for (let i = 0; i < kids; i++) {
+      const a = (i / kids) * Math.PI * 2 + rng.range(-0.5, 0.5);
+      const side = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+      const next = dir
+        .clone()
+        .multiplyScalar(0.75)
+        .addScaledVector(side, rng.range(0.55, 0.95))
+        .normalize();
+      next.y = Math.max(next.y, 0.12);
+      limb(
+        from.clone().lerp(to, rng.range(0.72, 1)),
+        next.normalize(),
+        len * rng.range(0.55, 0.74),
+        r * 0.56,
+        depth - 1,
+      );
+    }
+  };
+  limb(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.04, 1, 0.02).normalize(), h * 0.36, 0.17, 4);
+}
+
+function mailbox(p: Pieces): void {
+  p.box(0.1, 1.1, 0.1, { colour: 0x7d6a58, pattern: PLANKS, at: [0, 0.55, 0] });
+  p.soft(0.24, 0.26, 0.46, 0.11, { colour: 0x35506f, at: [0, 1.16, 0] }, 5);
+  p.soft(0.27, 0.13, 0.48, 0.06, { colour: WHITE, at: [0, 1.31, 0] }, 5);
+  p.box(0.02, 0.16, 0.1, { colour: 0xd23c33, at: [0.14, 1.24, 0.05] });
+}
+
+/** The bendy orange markers people push in along an edge, so they can find it again under the snow. */
+function stakes(
+  p: Pieces,
+  area: Omit<Box, 'h'>,
+  how: GameData['jobs'][0]['stakes'],
+  rng: Rng,
+): void {
+  const gaps = Math.max(1, Math.round((area.d - 1) / how.everyM));
+  for (const side of [-1, 1]) {
+    for (let i = 0; i <= gaps; i++) {
+      const x = area.x + side * (area.w / 2 + how.outM);
+      const z = area.z - area.d / 2 + 0.5 + ((area.d - 1) * i) / gaps;
+      const lean = new THREE.Euler(rng.range(-0.05, 0.05), rng.range(0, 6), rng.range(-0.05, 0.05));
+      p.frame = new THREE.Matrix4().makeRotationFromEuler(lean).setPosition(x, 0, z);
+      const h = how.highM * rng.range(0.94, 1.06);
+      p.post(0.011, 0.009, h, { colour: 0xf26a1b, at: [0, h / 2, 0] }, 6);
+      p.post(0.0125, 0.0125, 0.07, { colour: 0xf4f6f8, at: [0, h - 0.1, 0] }, 6);
+      p.post(0.0125, 0.0125, 0.03, { colour: 0xf4f6f8, at: [0, h - 0.19, 0] }, 6);
+    }
+  }
+}
+
+/** Everything that stands in or around the yard, built from the same floor plan the rules use. */
+export function buildYard(data: GameData): YardModels {
+  const { boxes, posts } = data.yard;
+  const p = new Pieces();
+  const lit = new Pieces();
+  const glows: Glow[] = [];
+  const bumps = new Bumps(data.yard.seed);
+  const place = (x: number, y: number, z: number, turn = 0): THREE.Matrix4 =>
+    new THREE.Matrix4().makeRotationY(turn).setPosition(x, y, z);
+  /** Builds something at the origin, then sets it down with its lights. */
+  const at = (m: THREE.Matrix4, build: (own: Glow[]) => void): void => {
+    p.frame = m;
+    lit.frame = m;
+    const own: Glow[] = [];
+    build(own);
+    const v = new THREE.Vector3();
+    for (const g of own) {
+      v.set(g.x, g.y, g.z).applyMatrix4(m);
+      glows.push({ ...g, x: v.x, y: v.y, z: v.z });
+    }
+  };
+
+  let chimney = new THREE.Vector3();
+  const { house: home } = boxes;
+  at(place(home.x, 0, home.z), (own) => {
+    chimney = house(
+      p,
+      lit,
+      home,
+      { wall: 0xc9a35f, door: 0xa8322d, roof: 0x4b4a55, seed: 'home', detail: true },
+      own,
+    );
+    const f = home.d / 2;
+    windowAt(p, lit, -5.2, 1.75, f, 1.9, 1.35, 0xffd48c);
+    windowAt(p, lit, 5.4, 1.75, f, 1.6, 1.35, 0xffd48c);
+    windowAt(p, lit, -0.95, 1.9, f, 0.9, 1.1, 0xffcf80);
+    windowAt(p, lit, 2.45, 1.9, f, 0.9, 1.1, 0xffcf80);
+    // A Christmas tree standing in the big window.
+    for (let i = 0; i < 4; i++) {
+      lit.add(new THREE.ConeGeometry(0.42 - i * 0.09, 0.4, 9), {
+        colour: 0x2f6b3c,
+        at: [-5.2, 1.35 + i * 0.24, f + 0.02],
+        scale: [1, 1, 0.18],
+      });
+    }
+    for (let i = 0; i < 12; i++) {
+      const a = i * 2.4;
+      const y = 1.25 + i * 0.075;
+      lit.ball(
+        0.03,
+        {
+          colour: BULBS[i % 5] as number,
+          at: [-5.2 + Math.sin(a) * (0.36 - i * 0.027), y, f + 0.1],
+        },
+        5,
+      );
+    }
+    own.push({ x: -5.2, y: 1.7, z: f + 0.3, colour: 0xffb765, size: 3 });
+    own.push({ x: 5.4, y: 1.7, z: f + 0.3, colour: 0xffb765, size: 2.6 });
+  });
+  chimney.add(new THREE.Vector3(home.x, 0, home.z));
+  at(place(boxes.garage.x, 0, boxes.garage.z), (own) => {
+    garage(p, lit, boxes.garage, own);
+  });
+  at(place(boxes.porch.x, 0, boxes.porch.z), (own) => {
+    porch(p, lit, boxes.porch, 0xa8322d, own);
+  });
+  at(place(boxes.car.x, 0, boxes.car.z), () => {
+    car(p, boxes.car);
+  });
+  const quarter = Math.PI / 2;
+  at(place(boxes.fenceWest.x, 0, boxes.fenceWest.z, quarter), () => {
+    fence(p, boxes.fenceWest, true);
+  });
+  at(place(boxes.fenceEast.x, 0, boxes.fenceEast.z, quarter), () => {
+    fence(p, boxes.fenceEast, true);
+  });
+  at(place(boxes.fenceSouthWest.x, 0, boxes.fenceSouthWest.z), () => {
+    fence(p, boxes.fenceSouthWest, false);
+  });
+  at(place(boxes.fenceSouth.x, 0, boxes.fenceSouth.z), () => {
+    fence(p, boxes.fenceSouth, false);
+  });
+  at(place(boxes.fenceSouthEast.x, 0, boxes.fenceSouthEast.z), () => {
+    fence(p, boxes.fenceSouthEast, false);
+  });
+  posts.forEach((t, i) => {
+    at(place(t.x, 0, t.z, i * 1.7), () => {
+      if (t.kind === 'pine') pine(p, t.h, `pine${i}`, 8, 11);
+      else if (t.kind === 'bare') bareTree(p, t.h, `bare${i}`);
+      else mailbox(p);
+    });
+  });
+  for (const job of data.jobs) stakes(p, data.yard[job.area], job.stakes, new Rng(job.name));
+  // Shrubs under the front windows, buried to their shoulders.
+  const rng = new Rng('shrubs');
+  p.frame = new THREE.Matrix4();
+  for (const x of [-10.2, -9.1, -8.2, -7.2, 0.6, 1.6, 2.7]) {
+    const r = rng.range(0.38, 0.55);
+    p.ball(r, { colour: 0x37553a, snow: 1, at: [x, 0.45, -6.05], scale: [1.1, 0.95, 0.85] }, 12);
+    p.add(softBox(r * 1.7, r * 0.7, r * 1.4, r * 0.34, 5), {
+      colour: WHITE,
+      at: [x, 0.45 + r * 0.72, -6.05],
+    });
+  }
+
+  // The neighbours: across the street, and either side.
+  const far: [number, number, number, HouseLook][] = [
+    [
+      -15,
+      25,
+      Math.PI,
+      { wall: 0x7f9aa8, door: 0x3a5570, roof: 0x555a66, seed: 'a', detail: false },
+    ],
+    [3, 26, Math.PI, { wall: 0xa9584a, door: 0xe7e2d5, roof: 0x4c4540, seed: 'b', detail: false }],
+    [21, 25, Math.PI, { wall: 0x8fa583, door: 0x6d2f2f, roof: 0x4b4a55, seed: 'c', detail: false }],
+    [-24.5, -9.6, 0, { wall: 0xb8bfc9, door: 0x2f5d50, roof: 0x54505c, seed: 'd', detail: false }],
+    [24.5, -10.4, 0, { wall: 0xcbb68e, door: 0x37506e, roof: 0x4f4a48, seed: 'e', detail: false }],
+  ];
+  for (const [x, z, turn, how] of far) {
+    const y = fallenDepth(data, bumps, x, z) - 0.35;
+    at(place(x, y, z, turn), (own) => {
+      house(p, lit, { x, z, w: 11, d: 7, h: 5.2 }, how, own);
+      own.push({ x: 0.5, y: 1.75, z: 3.8, colour: 0xffb765, size: 2.4 });
+    });
+  }
+  return { solid: p.geometry(), lit: lit.geometry(), glows, chimney };
+}
+
+/** The tree line and the mountains behind it. */
+export function buildDistance(
+  data: GameData,
+  tier: Tier,
+): { pines: THREE.InstancedMesh; hills: THREE.Mesh } {
+  const p = new Pieces();
+  pine(p, 1, 'far', 5, 6);
+  const pines = new THREE.InstancedMesh(
+    p.geometry(),
+    new THREE.MeshLambertMaterial(),
+    tier.farPines,
+  );
+  const rng = new Rng('treeline');
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0);
+  const homes = [
+    [-15, 25],
+    [3, 26],
+    [21, 25],
+    [-24.5, -9.6],
+    [24.5, -10.4],
+  ] as const;
+  let n = 0;
+  while (n < tier.farPines) {
+    const a = rng.range(0, Math.PI * 2);
+    const r = rng.range(20, 62);
+    const x = Math.cos(a) * r;
+    const z = Math.sin(a) * r * 0.9;
+    if (Math.abs(z - 14.5) < 5 || (Math.abs(x) < 13 && Math.abs(z) < 15)) continue;
+    if (homes.some(([hx, hz]) => Math.abs(x - hx) < 7.6 && Math.abs(z - hz) < 6)) continue;
+    const h = rng.range(5.5, 11);
+    m.compose(
+      new THREE.Vector3(x, Math.max(0, r - 34) ** 1.35 * 0.02, z),
+      q.setFromAxisAngle(up, rng.range(0, 6)),
+      new THREE.Vector3(h * 0.95, h, h * 0.95),
+    );
+    pines.setMatrixAt(n++, m);
+  }
+  pines.frustumCulled = false;
+
+  // A ring of mountains, with one big white one, as you'd see from Bellingham.
+  const bumps = new Bumps('mountains');
+  const around = 220;
+  const pos: number[] = [];
+  const col: number[] = [];
+  const index: number[] = [];
+  const haze = new THREE.Color(data.look.fog.colour);
+  const blue = new THREE.Color(0x7f9fc6);
+  const white = new THREE.Color(0xf3f7ff);
+  const c = new THREE.Color();
+  const dist = 150;
+  for (let i = 0; i <= around; i++) {
+    const t = i / around;
+    const a = t * Math.PI * 2;
+    const loop = (f: number, s: number): number =>
+      bumps.at(Math.cos(a) * f + s, Math.sin(a) * f + s);
+    let top = 10 + loop(3, 5) * 5 + loop(9, 9) * 3 + loop(24, 3) * 1.6;
+    const big = Math.abs(((a - 5.35 + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+    top += 27 * Math.max(0, 1 - big / 0.3) ** 1.25;
+    for (const [share, tint] of [
+      [0, 0],
+      [0.45, 0.35],
+      [1, 1],
+    ] as const) {
+      pos.push(Math.cos(a) * dist, top * share - 2, Math.sin(a) * dist);
+      c.copy(haze)
+        .lerp(blue, 0.55 * share + 0.12)
+        .lerp(white, tint * THREE.MathUtils.clamp((top - 9) / 13, 0, 0.92));
+      col.push(c.r, c.g, c.b);
+    }
+    if (i < around) {
+      for (let k = 0; k < 2; k++) {
+        const b = i * 3 + k;
+        index.push(b, b + 3, b + 1, b + 1, b + 3, b + 4);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(index);
+  const hills = new THREE.Mesh(
+    g,
+    new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false }),
+  );
+  hills.frustumCulled = false;
+  hills.renderOrder = -9;
+  return { pines, hills };
+}

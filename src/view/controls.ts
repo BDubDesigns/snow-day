@@ -1,0 +1,139 @@
+import { IDLE, type Input } from '../core/state';
+import type { GameData } from '../data';
+import { MouseKeys } from './input/mouseKeys';
+import type { Device, DeviceKind } from './input/moves';
+import { Pad, type PadChanges } from './input/pad';
+import { type ControlParts, Touch } from './input/touch';
+
+export type { ControlParts } from './input/touch';
+
+const HALF_TURN = Math.PI / 2 - 0.05;
+
+/**
+ * Everything a person can play with, added up into the one input the rules read. The rules never know
+ * which device it came from, and any of them can be used at any moment.
+ */
+export class Controls {
+  readonly #data: GameData;
+  readonly #devices: readonly Device[];
+  readonly pad: Pad;
+  #yaw: number;
+  #pitch: number;
+  /** How fast turning is, set by the player. */
+  sensitivity: number;
+  /** True while digging or winding up, when turning slows for a steadier aim. */
+  busy = false;
+  /** True with a load up, ready to throw. */
+  aiming = false;
+  paused = false;
+  /** What they used last, so the screen can talk about that. */
+  using: DeviceKind;
+  /** Seconds a tap stays pressed, so one made mid-swing still counts when the hands are free. */
+  readonly #taps = { grab: 0, swap: 0 };
+  /**
+   * Set when the button was let go for them: a menu opened, the page lost focus, or the controller
+   * dropped out. The shovel stays up until they press again, so nothing gets thrown by accident.
+   */
+  #kept = false;
+  #main = false;
+  /** Called when the controller they're playing with goes away. */
+  onLost: () => void = () => undefined;
+
+  constructor(
+    data: GameData,
+    parts: ControlParts,
+    start: { yaw: number; pitch: number; using: DeviceKind; pads: PadChanges },
+    getPads?: ConstructorParameters<typeof Pad>[3],
+  ) {
+    this.#data = data;
+    this.#yaw = start.yaw;
+    this.#pitch = start.pitch;
+    this.using = start.using;
+    this.sensitivity = data.controls.sensitivity.start;
+    const paused = (): boolean => this.paused;
+    const used = (kind: DeviceKind) => (): void => {
+      this.using = kind;
+    };
+    this.pad = new Pad(
+      data,
+      start.pads,
+      {
+        used: used('pad'),
+        lost: () => {
+          if (this.using !== 'pad') return;
+          this.release();
+          this.onLost();
+        },
+      },
+      getPads,
+    );
+    this.#devices = [
+      new Touch(data, parts, paused, used('touch')),
+      new MouseKeys(data, parts.stage, paused, used('keys')),
+      this.pad,
+    ];
+    window.addEventListener('blur', () => {
+      this.release();
+    });
+  }
+
+  face(yaw: number, pitch: number): void {
+    this.#yaw = yaw;
+    this.#pitch = pitch;
+  }
+
+  /** Whether the shovel is only up because the button was let go for them. */
+  get kept(): boolean {
+    return this.#kept;
+  }
+
+  /** Lets go of everything, for when the page loses focus or a menu opens. A load stays up. */
+  release(): void {
+    if (this.#main) this.#kept = true;
+    for (const d of this.#devices) d.release();
+  }
+
+  /** Drops any press still being kept, for starting over. */
+  clear(): void {
+    this.release();
+    this.#kept = this.#main = false;
+  }
+
+  /** The input for this frame. */
+  read(dt: number): Input {
+    this.pad.poll(dt);
+    const input: Input = { ...IDLE, yaw: this.#yaw, pitch: this.#pitch };
+    if (this.paused) return input;
+    const c = this.#data.controls;
+    let lookX = 0;
+    let lookY = 0;
+    let main = false;
+    for (const d of this.#devices) {
+      const m = d.read(dt, this);
+      // The liveliest stick wins, so one lying on the couch can't drag against the one in use.
+      if (Math.hypot(m.moveX, m.moveZ) > Math.hypot(input.moveX, input.moveZ)) {
+        input.moveX = m.moveX;
+        input.moveZ = m.moveZ;
+      }
+      input.run ||= m.run;
+      lookX += m.lookX;
+      lookY += m.lookY;
+      main ||= m.main;
+      input.second ||= m.second;
+      if (m.grab) this.#taps.grab = c.tapS;
+      if (m.swap) this.#taps.swap = c.tapS;
+    }
+    if (main) this.#kept = false;
+    input.main = this.#main = main || this.#kept;
+    const rate = (this.busy ? c.busySlow : 1) * this.sensitivity;
+    this.#yaw += lookX * rate;
+    this.#pitch = Math.min(HALF_TURN, Math.max(-HALF_TURN, this.#pitch + lookY * rate));
+    input.yaw = this.#yaw;
+    input.pitch = this.#pitch;
+    input.grab = this.#taps.grab > 0;
+    input.swap = this.#taps.swap > 0;
+    this.#taps.grab -= dt;
+    this.#taps.swap -= dt;
+    return input;
+  }
+}
