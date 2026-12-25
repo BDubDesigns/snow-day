@@ -126,8 +126,10 @@ export function gearMaterial(noise: THREE.Texture): THREE.MeshStandardMaterial {
           float px = length(fwidth(rp));
           gHeight = (mid.a - .5) * .0075 * (1. - .7 * smoothstep(.0012, .004, px)) +
             (tiny.a - .5) * .0036 * (1. - smoothstep(.0006, .002, px)) + (big.a - .5) * .012;
-          diffuseColor.rgb = mix(vec3(.80, .87, .97), vec3(.97, .985, 1.), smoothstep(.2, .75, mid.a * .6 + tiny.b * .4));
-          gRough = .96;
+          // White, unless it's been told it's slush or ice, which are wetter too.
+          float dry = min(1., diffuseColor.r * 1.05);
+          diffuseColor.rgb *= mix(vec3(.80, .87, .97), vec3(.97, .985, 1.), smoothstep(.2, .75, mid.a * .6 + tiny.b * .4));
+          gRough = mix(.3, .96, dry);
         }
         // Snow caught in the grain.
         gSnow = kind > 5.5 ? 0. : smoothstep(.64, .78, big.a * .35 + mid.a * .3 + tiny.b * .2 + vGear.y * .3);

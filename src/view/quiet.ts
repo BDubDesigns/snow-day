@@ -87,6 +87,18 @@ export const HINTS: readonly Hint[] = [
     tool: 'pusher',
   },
   {
+    id: 'ice',
+    say: 'Ice! Chop it, or shake salt on it',
+    when: (e) => e.type === 'iceSeen',
+    done: (e) => e.type === 'chop' || (e.type === 'salt' && e.share > 0),
+  },
+  {
+    id: 'salted',
+    say: 'Salt takes a minute. Work somewhere else',
+    when: (e) => e.type === 'salt' && e.share > 0.2,
+    done: (e) => e.type === 'slushy',
+  },
+  {
     id: 'brush',
     say: { touch: 'Tap Brush to clean off the car', keys: BRUSH, pad: BRUSH },
     when: (e) => e.type === 'byCar',

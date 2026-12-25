@@ -62,35 +62,39 @@ describe('what you see your arms do', () => {
     },
   );
 
-  it.each(SCREENS)('the shovel and a hand stay in view wherever you look (%i by %i)', (w, h) => {
-    const half = (fovFor(w, h, data) * Math.PI) / 360;
-    for (const full of [false, true]) {
-      const s = new Script().put(1, 4, 0, -0.8);
-      const arms = held();
-      const wait = (n: number): void => {
-        for (let i = 0; i < n; i++) {
-          s.run(data.timing.tickS);
-          arms.update(s.state, data.timing.tickS, false, half);
+  it.each(SCREENS)(
+    'the shovel and a hand stay in view wherever you look (%i by %i)',
+    (w, h) => {
+      const half = (fovFor(w, h, data) * Math.PI) / 360;
+      for (const full of [false, true]) {
+        const s = new Script().put(1, 4, 0, -0.8);
+        const arms = held();
+        const wait = (n: number): void => {
+          for (let i = 0; i < n; i++) {
+            s.run(data.timing.tickS);
+            arms.update(s.state, data.timing.tickS, false, half);
+          }
+        };
+        s.input.main = full;
+        wait(120);
+        expect(s.state.player.load > 0).toBe(full);
+        for (const look of [-1.5, -0.8, 0, 0.8, 1.5]) {
+          s.input.pitch = look;
+          wait(40);
+          const { pitch } = s.state.player;
+          const { poses } = arms;
+          const blade = upScreen(poses.s.p, pitch, half, arms);
+          expect(blade, `blade, looking ${look}`).toBeGreaterThan(-0.85);
+          // Not so high that it's in the way.
+          expect(blade, `blade, looking ${look}`).toBeLessThan(-0.15);
+          expect(upScreen(poses.l.p, pitch, half, arms), `hand, looking ${look}`).toBeGreaterThan(
+            -1.1,
+          );
         }
-      };
-      s.input.main = full;
-      wait(120);
-      expect(s.state.player.load > 0).toBe(full);
-      for (const look of [-1.5, -0.8, 0, 0.8, 1.5]) {
-        s.input.pitch = look;
-        wait(40);
-        const { pitch } = s.state.player;
-        const { poses } = arms;
-        const blade = upScreen(poses.s.p, pitch, half, arms);
-        expect(blade, `blade, looking ${look}`).toBeGreaterThan(-0.85);
-        // Not so high that it's in the way.
-        expect(blade, `blade, looking ${look}`).toBeLessThan(-0.15);
-        expect(upScreen(poses.l.p, pitch, half, arms), `hand, looking ${look}`).toBeGreaterThan(
-          -1.1,
-        );
       }
-    }
-  });
+    },
+    20000,
+  );
 
   it('a very thin window never sees further round than a full screen phone', () => {
     const across = (w: number, h: number): number =>

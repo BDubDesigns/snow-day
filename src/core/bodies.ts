@@ -12,7 +12,7 @@ export function spawnBody(
   kind: BodyKind,
   at: { x: number; y: number; z: number },
   v: { x: number; y: number; z: number },
-  more: { r: number; volume: number; power?: number },
+  more: { r: number; volume: number; power?: number; wet?: number; broken?: number },
 ): void {
   state.bodies.push({
     id: state.nextBody++,
@@ -24,6 +24,8 @@ export function spawnBody(
     r: more.r,
     volume: more.volume,
     power: more.power ?? 0,
+    wet: more.wet ?? 0,
+    broken: more.broken ?? 0,
     ageS: 0,
     resting: false,
     fromX: at.x,
@@ -264,8 +266,13 @@ function land(state: GameState, data: GameData, p: Body, hit: Hit): boolean {
   const z = p.z + nz * 0.18;
   const { spreadM } = data.tools.clump;
   const { spread, lost } = state.snow.storm.toss;
+  if (p.kind === 'clump' && p.wet > 0.3) {
+    state.snow.soak(x, z, spreadM, p.volume, p.wet);
+    state.events.push({ type: 'soak', ...at, volume: p.volume });
+    return true;
+  }
   if (p.kind === 'head') state.snow.add(x, z, 0.24, p.volume);
-  else state.snow.add(x, z, spreadM * spread, p.volume * (1 - lost));
+  else state.snow.add(x, z, spreadM * spread, p.volume * (1 - lost), p.broken);
   state.events.push({ type: 'land', ...at, volume: p.volume });
   return true;
 }

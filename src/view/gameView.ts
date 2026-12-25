@@ -6,6 +6,7 @@ import { lookUnder } from '../core/storm';
 import type { GameData, ShovelId, Storm, Tier } from '../data';
 import { CarView } from './car/carView';
 import { asGear, gearMaterial, SNOW } from './gear/material';
+import { heapColour } from './gear/heap';
 import { shovelGeometry } from './gear/shovel';
 import { Held } from './held';
 import { noiseTexture } from './noise';
@@ -370,6 +371,43 @@ export class GameView {
             life: 0.4,
           });
           break;
+        case 'chop': {
+          // Shards jump off it, more of them when a whole plate goes.
+          const n = e.steel ? 12 : 6;
+          this.#particles.burst({
+            at: e,
+            n,
+            dir: { x: 0, y: e.steel ? 1.7 : 1.1, z: 0 },
+            spread: 1.2,
+            size: e.steel ? 0.022 : 0.014,
+            life: 0.45,
+          });
+          break;
+        }
+        case 'salt': {
+          // A spray of grains from the shaker down to the ground.
+          const from = this.#held.spout();
+          const s = 0.34;
+          this.#particles.burst({
+            at: from,
+            n: 3,
+            dir: { x: (e.x - from.x) / s, y: 1.2, z: (e.z - from.z) / s },
+            spread: 0.75,
+            size: 0.013,
+            life: 0.42,
+          });
+          break;
+        }
+        case 'soak':
+          this.#particles.burst({
+            at: e,
+            n: 5,
+            dir: { x: 0, y: 0.9, z: 0 },
+            spread: 0.6,
+            size: 0.022,
+            life: 0.35,
+          });
+          break;
         case 'stab':
           this.#puff({
             at: e,
@@ -613,6 +651,7 @@ export class GameView {
         // Loose snow breaks up as it flies: a big piece and some smaller ones drifting off it.
         // A crumb is just a crumb.
         const n = b.r < 0.034 ? 2 : PIECES;
+        const tint = heapColour(b.wet, b.broken);
         for (let i = 0; i < n; i++) {
           const a = b.id * 2.4 + i * 1.9;
           const apart = b.r * (i === 0 ? 0 : 0.9 + b.ageS * 2.6);
@@ -626,6 +665,7 @@ export class GameView {
             q.setFromEuler(e.set(spin + a, a, b.id)),
             new THREE.Vector3(size * 1.15, size * (0.4 + 0.3 * Math.sin(a) ** 2), size * 0.8),
           );
+          this.#clumps.setColorAt(clumps, tint);
           this.#clumps.setMatrixAt(clumps++, m);
         }
       }
@@ -637,6 +677,7 @@ export class GameView {
     this.#clumps.count = clumps;
     this.#balls.instanceMatrix.needsUpdate = true;
     this.#clumps.instanceMatrix.needsUpdate = true;
+    if (this.#clumps.instanceColor) this.#clumps.instanceColor.needsUpdate = true;
   }
 
   /** Breath in the cold, and smoke from the chimney. */

@@ -1,10 +1,21 @@
 import type { GameData } from '../data';
 import { nextTool, type ToolId } from './belt';
+import { canChop } from './ice';
 import { shovelInReach } from './player';
 import type { GameState } from './state';
 
 export type ButtonIcon =
-  'push' | 'dig' | 'toss' | 'ball' | 'throw' | 'scoop' | 'pack' | 'cancel' | 'sweep';
+  | 'push'
+  | 'chop'
+  | 'salt'
+  | 'dig'
+  | 'toss'
+  | 'ball'
+  | 'throw'
+  | 'scoop'
+  | 'pack'
+  | 'cancel'
+  | 'sweep';
 
 /** What each button does right now, from what's in hand. The one place that decides it. */
 export function buttonsFor(
@@ -21,20 +32,21 @@ export function buttonsFor(
   const p = state.player;
   const near = shovelInReach(state, data);
   const grab = near
-    ? `Grab ${data.tools.shovels[near.id].name.toLowerCase().replace("dad's", "Dad's")}`
+    ? `Grab ${data.tools.shovels[near.id].name.toLowerCase()}`
     : p.shovel
       ? `Put ${data.tools.shovels[p.shovel].push ? 'pusher' : 'shovel'} down`
       : null;
   const face = (id: ToolId): { icon: ButtonIcon; label: string } => {
     if (id === 'brush') return { icon: 'sweep', label: 'Brush' };
+    if (id === 'salt') return { icon: 'salt', label: 'Salt' };
     if (id === 'hands') return { icon: 'scoop', label: 'Hands' };
     const { push, name, short } = data.tools.shovels[id];
     return { icon: push ? 'push' : 'dig', label: short ?? name };
   };
   const next = face(nextTool(state));
-  if (p.brush)
+  if (p.brush || p.salting)
     return {
-      main: face('brush'),
+      main: face(p.brush ? 'brush' : 'salt'),
       second: null,
       grab: near ? grab : null,
       source: null,
@@ -48,7 +60,9 @@ export function buttonsFor(
       : data.tools.shovels[p.shovel].push
         ? { icon: 'push' as const, label: 'Push' }
         : { icon: 'dig' as const, label: 'Shovel' };
-    return { main, second: null, grab, source: null, tool: next };
+    // Only while there's bare ice in front of them.
+    const second = canChop(state, data) ? { icon: 'chop' as const, label: 'Chop' } : null;
+    return { main, second, grab, source: null, tool: next };
   }
   const source = p.source;
   // With bare hands there's plenty on the screen already, so it waits until there's a car to brush.

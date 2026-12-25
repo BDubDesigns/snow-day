@@ -261,6 +261,30 @@ export class Sound {
           for (const [i, f] of [392, 494, 587, 784, 988].entries())
             this.#tone(f, f * 1.005, 0.14, 0.5, 'triangle', 0.9 + i * 0.09);
           break;
+        case 'chop':
+          if (e.volume <= 0) this.#tone(1900, 1500, 0.06, 0.05, 'triangle');
+          else if (e.steel) {
+            // Steel on ice: a ring, a crack, and the pieces settling.
+            this.#tone(2300, 1750, 0.09, 0.14, 'triangle');
+            this.#puff(2600, 1.6, 0.4, 0.002, 0.05);
+            for (let i = 0; i < 4; i++)
+              this.#puff(3000 + Math.random() * 1800, 6, 0.1, 0.002, 0.04, 0.05 + i * 0.035);
+          } else {
+            this.#tone(520, 400, 0.1, 0.06, 'triangle');
+            this.#puff(2100, 2, 0.2, 0.002, 0.05);
+          }
+          break;
+        case 'salt':
+          if (Math.random() < 0.4) this.#puff(5200 + Math.random() * 1800, 4, 0.05, 0.003, 0.03);
+          break;
+        case 'soak':
+          this.#puff(340, 0.7, 0.3, 0.006, 0.16, 0, 120);
+          this.#puff(1400, 1.2, 0.1, 0.004, 0.1, 0.02, 500);
+          break;
+        case 'slushy':
+        case 'iceGone':
+          this.#tone(587, 880, 0.1, 0.24, 'triangle');
+          break;
         case 'shoved':
           this.#flump(520, 0.6, 0.12 + Math.min(0.16, e.volume), 0.03, 0.16, 260);
           break;

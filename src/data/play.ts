@@ -47,8 +47,8 @@ export const tools = {
       liftM3: 0.04,
     },
     steel: {
-      name: "Dad's big shovel",
-      short: 'Big shovel',
+      name: 'Steel shovel',
+      short: 'Steel',
       bladeW: 0.56,
       bladeL: 0.39,
       biteM: 0.2,
@@ -72,8 +72,8 @@ export const tools = {
       liftM3: 0.12,
       push: {
         nearM: 0.95,
-        thickM: 0.13,
-        stallKg: 48,
+        thickM: 0.3,
+        stallKg: 60,
         hardness: 1.5,
         walkShare: 0.92,
         leanM: 0.17,

@@ -31,7 +31,7 @@ export type PadAction = 'shovel' | 'second' | 'grab' | 'swap' | 'tool' | 'menu';
 export const ACTIONS: readonly { id: PadAction; name: string }[] = [
   { id: 'shovel', name: 'Shovel or brush' },
   { id: 'grab', name: 'Put down or pick up' },
-  { id: 'second', name: 'Scoop snow by hand' },
+  { id: 'second', name: 'Scoop by hand, or chop ice' },
   { id: 'swap', name: 'Switch tools, or snow' },
   { id: 'tool', name: 'Switch tools' },
   { id: 'menu', name: 'Settings' },

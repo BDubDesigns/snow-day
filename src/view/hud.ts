@@ -17,6 +17,12 @@ const line = (d: string): string =>
   `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 
 const ICONS: Record<ButtonIcon, string> = {
+  chop: line(
+    '<path d="M30 5L24 20"/><path d="M15 17l17 6-3 9-17-6z" fill="currentColor" fill-opacity=".22"/><path d="M6 41h36M20 41l-3-6M20 41l6-5"/>',
+  ),
+  salt: line(
+    '<path d="M14 7h16l3 17H11z" fill="currentColor" fill-opacity=".22"/><path d="M30 11h7c3 0 4 3 3 6l-2 5"/><path d="M14 32v.1M22 31v.1M30 32v.1M10 39v.1M18 39v.1M26 40v.1M34 39v.1"/>',
+  ),
   push: line(
     '<path d="M38 6L24 22"/><path d="M10 19c9-3 19 3 26 14l-4 4C25 28 16 24 8 25z" fill="currentColor" fill-opacity=".22"/><path d="M5 33l7 8M5 41h7v-7"/>',
   ),
@@ -66,7 +72,7 @@ export interface MenuHooks {
   sensitivity: (v: number) => void;
   muted: (v: boolean) => void;
   /** They've picked what fell overnight: a whole fresh yard of it. */
-  freshSnow: (storm: StormId) => void;
+  freshSnow: (storm: StormId, icy: boolean) => void;
   /** A panel opened or closed: the yard waits while one is up. */
   opened: (open: boolean) => void;
   /** They want full screen, or they've had enough of it. */
@@ -89,6 +95,8 @@ export interface Saved {
   labels: Learned;
   /** The last storm they picked. */
   storm: string;
+  /** They want ice under the snow. */
+  icy: boolean;
 }
 
 /** Everything drawn over the picture: buttons, the aim dot, hints and the small menu. */
@@ -270,13 +278,20 @@ export class Hud {
       e.preventDefault();
       this.#hints.dismiss();
     });
-    this.#storms = new StormPicker(this.#el.storms, data.storms, data.snow.depthM, (id) => {
-      saved.storm = id;
-      save();
-      open(false);
-      this.closeFinish();
-      hooks.freshSnow(id);
-    });
+    this.#storms = new StormPicker(
+      this.#el.storms,
+      data.storms,
+      data.snow.depthM,
+      saved.icy,
+      (id, icy) => {
+        saved.storm = id;
+        saved.icy = icy;
+        save();
+        open(false);
+        this.closeFinish();
+        hooks.freshSnow(id, icy);
+      },
+    );
     const fresh = (): void => {
       open(false);
       this.#el.storms.hidden = false;
@@ -447,7 +462,7 @@ export class Hud {
         ['Look', 'Mouse'],
         ['Use what you hold', 'Hold the left button'],
         ['Put down or pick up', 'E'],
-        ['Scoop snow by hand', 'F'],
+        ['Scoop by hand, or chop ice', 'F'],
         ['Switch tools, or snow', 'Q'],
         ['Switch tools', 'Wheel or B'],
         ['New storm', 'R'],
@@ -460,7 +475,7 @@ export class Hud {
       ['Look', 'Right thumb'],
       ['Use what you hold', 'Hold the big button'],
       ['Switch tools', 'Small button'],
-      ['Scoop snow by hand', 'Small button, no shovel'],
+      ['Scoop by hand, or chop ice', 'Small button'],
       ['Hide a hint', 'Tap it'],
     ];
   }
@@ -507,6 +522,8 @@ export class Hud {
       else if (e.type === 'carClear') this.#toast('Ready to roll!');
       else if (e.type === 'noCar') this.#toast('Aim at the car to brush it');
       else if (e.type === 'stuck') this.#toast('Too heavy! Take a narrower bite');
+      else if (e.type === 'slushy') this.#toast("It's gone to slush. Clear it off!");
+      else if (e.type === 'iceGone') this.#toast('No more ice!');
       else if (e.type === 'noSnow') this.#toast('No snow in reach here');
       else if (e.type === 'pocketFull')
         this.#toast(`You can only carry ${this.#data.throwing.pocket}`);

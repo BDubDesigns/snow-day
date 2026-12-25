@@ -1,6 +1,7 @@
 import type { GameData } from '../data';
 import { stepBodies, stepSnowman } from './bodies';
 import { stepCar } from './brush';
+import { stepIce } from './ice';
 import { stepJob } from './job';
 import { useHands, walk } from './player';
 import type { GameState, Input } from './state';
@@ -13,6 +14,7 @@ export function tick(state: GameState, input: Input, data: GameData): void {
   stepCar(state, data);
   stepBodies(state, data, dt);
   stepSnowman(state, data, dt);
+  stepIce(state, data, dt);
   state.snow.settle();
   state.ticks++;
   stepJob(state, data, dt);

@@ -22,6 +22,7 @@ import {
   type V3,
 } from './gear/pose';
 import { bristleGeometry, BRISTLE_M, handleGeometry, headGeometry, JOINT_M } from './gear/brush';
+import { SALT_GRIP_M, saltGeometry } from './gear/salt';
 import { shovelGeometry, shovelShape, type ShovelShape } from './gear/shovel';
 import { lumpyBall } from './snowmanView';
 
@@ -97,6 +98,7 @@ export class Held {
   readonly #data: GameData;
   readonly #shovels: Record<ShovelId, { mesh: THREE.Mesh; shape: ShovelShape }>;
   readonly #brush: { head: THREE.Mesh; bristles: THREE.Mesh; handle: THREE.Mesh };
+  readonly #salt: THREE.Mesh;
   readonly #right: Arm;
   readonly #left: Arm;
   readonly #heap: Heap;
@@ -164,6 +166,7 @@ export class Held {
       bristles: part(bristleGeometry(data)),
       handle: part(handleGeometry(data), 'brush handle'),
     };
+    this.#salt = part(saltGeometry(), 'salt');
     this.#right = new Arm(1, gear, cloth, COAT);
     this.#left = new Arm(-1, gear, cloth, COAT);
     this.#heap = new Heap(gear);
@@ -181,6 +184,12 @@ export class Held {
     this.group.updateMatrixWorld();
     const at = this.#shovel ? this.#now.s.p : this.#now.r.p.clone().lerp(this.#now.l.p, 0.5);
     return at.clone().applyMatrix4(this.group.matrixWorld);
+  }
+
+  /** The bottom of the salt spreader, in the world. */
+  spout(): THREE.Vector3 {
+    this.group.updateMatrixWorld();
+    return new THREE.Vector3(0, 0.01, 0).applyMatrix4(this.#salt.matrixWorld);
   }
 
   /** Where the hands and the shovel are, in the player's own space. */
@@ -218,7 +227,7 @@ export class Held {
     this.group.rotation.set(0, -p.yaw, 0);
 
     // A new move starts from wherever the last one had got to.
-    const mode = `${kind}/${p.shovel ?? ''}${p.brush ? 'brush' : ''}/${p.load > 0 && kind === 'none' ? 'full' : ''}/${p.ball && kind === 'none' ? 'ball' : ''}`;
+    const mode = `${kind}/${p.shovel ?? ''}${p.brush ? 'brush' : p.salting ? 'salt' : ''}/${p.load > 0 && kind === 'none' ? 'full' : ''}/${p.ball && kind === 'none' ? 'ball' : ''}`;
     if (mode !== this.#mode) {
       this.#mode = mode;
       this.#since = 0;
@@ -253,8 +262,12 @@ export class Held {
     this.#load(state, dt);
     for (const id of SHOVELS) this.#shovels[id].mesh.visible = p.shovel === id;
     this.#brush.head.visible = this.#brush.bristles.visible = this.#brush.handle.visible = p.brush;
-    if (!p.brush) this.#touch = this.#brushOut = 0;
+    if (!p.brush) this.#brushOut = 0;
+    if (!p.brush && !p.salting) this.#touch = 0;
+    this.#salt.visible = p.salting;
+    this.#heap.colour(p.load > 0 ? p.wet : 0, p.load > 0 ? p.broken : 0);
     if (p.brush) this.#withBrush(state, carried, dt);
+    else if (p.salting) this.#withSalt(carried, kind === 'salt', dt);
     else if (p.shovel) this.#withShovel(state, p.shovel, carried, dt, s);
     else this.#withHands(state, carried, dt, s);
   }
@@ -271,6 +284,16 @@ export class Held {
       const bend = Math.min(BEND_M, Math.max(0.07, this.#strain));
       Object.assign(to, { y: -0.1, z: -bend, pitch: -0.02, roll: 0.012 });
       stoop = 1;
+    } else if (kind === 'chop') {
+      const { hitS } = this.#data.ice.chop;
+      const down = s >= hitS && s < hitS + 0.12;
+      Object.assign(to, {
+        y: down ? -0.12 : 0.01,
+        z: down ? -0.1 : -0.03,
+        pitch: down ? -0.02 : 0,
+      });
+      stoop = 0.6;
+      rate = down ? 26 : 9;
     } else if (kind === 'shove' || kind === 'heave') {
       // Shoulders behind it, and more so the harder it pushes back.
       const push = p.shove.strain;
@@ -388,7 +411,8 @@ export class Held {
       points.push(neck.clone().addScaledVector(along, t * shaftM));
     const at = (a: Pose): THREE.Vector3[] =>
       points.map((v) => v.clone().applyQuaternion(a.q).add(a.p));
-    const working = kind === 'dig' || kind === 'lift' || kind === 'shove' || kind === 'heave';
+    const working =
+      kind === 'chop' || kind === 'dig' || kind === 'lift' || kind === 'shove' || kind === 'heave';
     const facing = clamp01(this.#back.z * 1.5 - 0.35);
     const want = working ? 0 : clamp01((this.#tooFar(at(to)) - 0.02) / 0.3) * facing;
     this.#aside += (want - this.#aside) * (1 - Math.exp(-(want > this.#aside ? 13 : 5) * dt));
@@ -404,6 +428,49 @@ export class Held {
     const tip = new THREE.Vector3(0, 0, -0.1).applyQuaternion(a.q).add(a.p);
     const back = this.#tooFar([a.p, tip]);
     return back > 0 ? { p: a.p.clone().addScaledVector(this.#back, back), q: a.q } : a;
+  }
+
+  /** The spreader hangs from the right hand, and gets shaken from side to side to use it. */
+  #withSalt(carried: (a: Pose, follow?: number) => Pose, on: boolean, dt: number): void {
+    this.#ball.visible = false;
+    this.#heap.shape(1, 1, 0, 0, 0, 0);
+    this.#aside = 0;
+    this.#touch += ((on ? 1 : 0) - this.#touch) * (1 - Math.exp(-12 * dt));
+    const t = this.#touch;
+    const rise = 1 - smooth(this.#since / 0.3);
+    const shake = Math.sin(this.#time * 21) * t;
+    const pose = carried(
+      shovelPose(
+        [
+          mix(0.24, 0.1, t) + shake * 0.028,
+          mix(-0.5, -0.47, t) - 0.4 * (on || t > 0.05 ? 0 : rise),
+          mix(-0.62, -0.74, t),
+        ],
+        mix(4, 24, t),
+        mix(-14, -4, t) + shake * 5,
+        mix(3, 0, t) + shake * 8,
+      ),
+      0.75,
+    );
+    const m = this.#salt;
+    m.matrix.compose(pose.p, pose.q, new THREE.Vector3(1, 1, 1));
+    m.matrixWorldNeedsUpdate = true;
+    const turn = (v: THREE.Vector3): THREE.Vector3 => v.applyQuaternion(pose.q);
+    this.#grip(
+      1,
+      turn(new THREE.Vector3(0, SALT_GRIP_M, 0)).add(pose.p),
+      turn(new THREE.Vector3(1, 0, 0)),
+      new THREE.Vector3(0.8, -0.6, 0.4),
+    );
+    const l = blend(this.#from.l, carried(mirrored(REST)), smooth(this.#since / 0.26));
+    this.#now.l = l;
+    this.#left.set(
+      l,
+      (wrist) => this.#shoulder(-1, wrist),
+      new THREE.Vector3(-0.75, -0.95, 0.35).applyAxisAngle(RIGHT, Math.max(0, this.#pitch)),
+    );
+    this.#right.hand.shape(SHAPES.grip, 20, dt);
+    this.#left.hand.shape(SHAPES.relaxed, 14, dt);
   }
 
   /** Both hands on the brush: carried, or with the head down on the car where the rules have it. */
@@ -757,6 +824,16 @@ export class Held {
       const t = clamp01((s - pusher.shoveS) / (pusher.doneS - pusher.shoveS));
       to = blend(flat, lifted, smooth(t));
       slip = 0.42;
+    } else if (kind === 'chop') {
+      // The blade goes up on end, comes straight down on its edge, bites and rocks back out.
+      const { raiseS, hitS, doneS } = this.#data.ice.chop;
+      const high = shovelPose([edge.x - 0.02, edge.y + 0.3, edge.z + 0.08], 30, 33, 0);
+      const hit = shovelPose([edge.x, edge.y + 0.012, edge.z], 42, 30, 0);
+      const rock = shovelPose([edge.x, edge.y + 0.03, edge.z + 0.02], 30, 31, 3);
+      if (s < raiseS) to = blend(from, high, smooth(s / raiseS));
+      else if (s < hitS) to = blend(high, hit, clamp01((s - raiseS) / (hitS - raiseS)) ** 2);
+      else to = blend(hit, rock, Math.sin(Math.PI * 0.5 * clamp01((s - hitS) / (doneS - hitS))));
+      slip = 0.45;
     } else if (kind === 'lift') {
       // Tip the front up to hold the load, then heave: slow off the ground, quicker once it's moving.
       const t = clamp01(s / blade.liftS);

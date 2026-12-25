@@ -60,25 +60,38 @@ function ruler(storm: Storm, usualM: number): string {
 /** The cards for what fell overnight. One tap on a card and you're in it. */
 export class StormPicker {
   readonly #cards: { id: StormId; el: HTMLButtonElement }[];
+  /** Whether there's to be ice under the snow. */
+  icy: boolean;
 
   constructor(
     root: HTMLElement,
     storms: readonly Storm[],
     usualM: number,
-    pick: (id: StormId) => void,
+    icy: boolean,
+    pick: (id: StormId, icy: boolean) => void,
   ) {
+    this.icy = icy;
     root.innerHTML = `<h2>It snowed all night. What fell?</h2><div class="cards">${storms
       .map(
         (s) =>
           `<button class="card">${ruler(s, usualM)}<b>${s.name}</b><small>${s.says}</small></button>`,
       )
-      .join('')}</div>`;
+      .join('')}</div><button class="switch" role="switch">Icy patch on the walk<i></i></button>`;
     const cards = [...root.querySelectorAll<HTMLButtonElement>('.card')];
     this.#cards = storms.map((s, i) => ({ id: s.id, el: cards[i] as HTMLButtonElement }));
     for (const { id, el } of this.#cards)
       el.addEventListener('click', () => {
-        pick(id);
+        pick(id, this.icy);
       });
+    const ice = root.querySelector('.switch') as HTMLButtonElement;
+    const show = (): void => {
+      ice.setAttribute('aria-checked', String(this.icy));
+    };
+    ice.addEventListener('click', () => {
+      this.icy = !this.icy;
+      show();
+    });
+    show();
   }
 
   /** The card for the storm they had last, or the first one. */

@@ -2,6 +2,7 @@ import type { GameData } from '../data';
 import { aimAtSnow, bladeOf, eyeOf, lookDir, releasePoint, tossReach } from './aim';
 import { nextTool } from './belt';
 import { sweep } from './brush';
+import { canChop, chop, iceSpot, spread, takeOn } from './ice';
 import { heave, shove, startShove } from './pusher';
 import { spawnBody } from './bodies';
 import type { ActKind, GameState, Input, Player } from './state';
@@ -145,7 +146,12 @@ function release(
       'clump',
       from,
       { x: (tx - from.x) / t, y: (to.y - from.y) / t + (g * t) / 2, z: (tz - from.z) / t },
-      { r: (0.04 + 0.035 * state.rng.next()) * pieces, volume: p.load / n },
+      {
+        r: (0.04 + 0.035 * state.rng.next()) * pieces,
+        volume: p.load / n,
+        wet: p.wet,
+        broken: p.broken,
+      },
     );
   }
   state.events.push({ type: 'toss', volume: p.load, gentle });
@@ -408,6 +414,7 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
         const b = spot(s.reach - (entryM * (i + 1)) / parts);
         const low = p.digAt.y + blade.biteM * near;
         const took = snow.shave(a, b, p.yaw, blade.bladeW * (1 - 0.6 * near), low, 1);
+        takeOn(state, data, took, snow.took);
         // Half of that rides up onto the blade, and half gets shoved aside.
         p.load += took / 2;
         p.load += rollOff(state, b, p.yaw, blade.bladeW, took / 2, 0.09);
@@ -453,6 +460,7 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
       cut = snow.shave(from, to, p.yaw, blade.bladeW, y, (blade.liftM3 - p.load) / (1 - spill));
   }
   if (cut > 1e-7) {
+    takeOn(state, data, cut, snow.took);
     p.load += cut * (1 - spill);
     s.spill += cut * spill;
     // Some of it rides ahead instead, and less as the blade fills, so the last of it goes on top.
@@ -485,7 +493,7 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
   if (!done) return;
   // Lifting, the blade scoops up what it can of the pile in front of it.
   if (p.shovel && some && !wall) {
-    const on = snow.shave(
+    const more = snow.shave(
       p.digAt,
       spot(s.reach + tl.bunchM),
       p.yaw,
@@ -493,7 +501,8 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
       p.digAt.y,
       blade.liftM3 - p.load,
     );
-    p.load += on;
+    takeOn(state, data, more, snow.took);
+    p.load += more;
   }
   // A scrape off bare ground isn't a load. The last crumbs scatter, so there's no chasing them.
   if (!some) {
@@ -552,7 +561,8 @@ function changeTool(state: GameState, data: GameData, way: 1 | -1): void {
   p.sweep.on = false;
   const to = nextTool(state, way);
   p.brush = to === 'brush';
-  p.shovel = to === 'brush' || to === 'hands' ? null : to;
+  p.salting = to === 'salt';
+  p.shovel = to === 'brush' || to === 'hands' || to === 'salt' ? null : to;
   begin(p, 'none');
   state.events.push({ type: 'tool', to });
 }
@@ -573,7 +583,7 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
     act.kind === 'none' || act.kind === 'sweep' || (act.kind === 'throw' && act.s >= t.recoverS);
   if (free && act.kind === 'throw') begin(p, 'none');
 
-  const holding = p.shovel !== null || p.brush;
+  const holding = p.shovel !== null || p.brush || p.salting;
   const change = (input.tool || input.toolBack) && !p.toolSpent;
   if (free && (change || (holding && input.swap && !p.swapSpent))) {
     p.toolSpent = p.swapSpent = true;
@@ -584,9 +594,9 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
     p.grabSpent = true;
     const near = shovelInReach(state, data);
     // The brush goes back on the belt if there's a shovel to pick up, and stays put if there isn't.
-    if (!near && p.brush) return;
+    if (!near && (p.brush || p.salting)) return;
     if (near || p.shovel) dropSnow(state, data);
-    p.brush = false;
+    p.brush = p.salting = false;
     // There's room for another, so picking one up leaves the rest where they are.
     if (!near && p.shovel) putDown(state, data);
     if (near) {
@@ -610,6 +620,14 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
     begin(p, 'toss');
   };
   const secondNew = input.second && !p.secondSpent;
+  if (p.salting) {
+    if (!input.main) begin(p, 'none');
+    else {
+      if (p.act.kind !== 'salt') begin(p, 'salt');
+      if (p.act.s > 0.18) spread(state, data, dt);
+    }
+    return;
+  }
   if (p.brush) {
     p.sweep.on &&= input.main;
     if (!input.main) begin(p, 'none');
@@ -640,6 +658,9 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
           p.mainSpent = true;
           if (bladeOf(state, data).push) startShove(state, data);
           else startScoop(state, data);
+        } else if (input.second && canChop(state, data)) {
+          p.digAt = iceSpot(state, data);
+          begin(p, 'chop');
         }
       } else if (mainNew) {
         if (p.ball) {
@@ -661,6 +682,18 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
     case 'dig':
       scoop(state, data, p.shovel ? input.main : input.second, dt);
       break;
+
+    case 'chop': {
+      const { hitS, doneS } = data.ice.chop;
+      if (p.act.s < hitS * 0.6) p.digAt = iceSpot(state, data);
+      if (p.act.s >= hitS && !p.act.done) {
+        p.act.done = true;
+        chop(state, data);
+      }
+      // Held down, it keeps chopping.
+      if (p.act.s >= doneS) begin(p, 'none');
+      break;
+    }
 
     case 'shove':
       shove(state, data, input.main, dt);

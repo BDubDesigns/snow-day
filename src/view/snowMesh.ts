@@ -31,6 +31,72 @@ float sunk(vec3 p) {
   return (1. - p.y) * step(max(d.x, d.y), uFine.z - uCell * 1.5) * .5;
 }`;
 
+/**
+ * Ice, broken ice, slush and salt. `uCold` holds how much of each is in every square, and `uPlates` the
+ * lines the ice breaks along: how far the nearest one is, a shade for each plate, and how it tips.
+ */
+const ICE_PARTS = /* glsl */ `
+uniform sampler2D uCold, uPlates; uniform vec4 uPlateAt; uniform float uIcy; uniform vec3 uSkyTop, uSkyLow;
+float gloss = 0.; float wetGlint = 0.; vec3 iceN = vec3(0., 1., 0.);`;
+
+const ICE_LOOK = /* glsl */ `
+vec4 cold = uIcy > .5 ? texture2D(uCold, fuv) : vec4(0.);
+if (cold.r + cold.g + cold.b > .012) {
+  // Not up the side of the snow next to it.
+  cold.gb *= smoothstep(.3, .75, upW.y);
+  vec2 pu = (vAt.xz - uPlateAt.xy) / uPlateAt.zw * .5 + .5;
+  vec4 plate = texture2D(uPlates, clamp(pu, 0., 1.));
+  vec4 fleck = texture2D(uNoise, vAt.xz * 7.3);
+  vec4 grit = texture2D(uNoise, vAt.xz * 21.);
+  float thin = 1. - smoothstep(.03, .075, field.g);
+  // Solid ice: the walk shows through dark and blue, with milky streaks and trapped bubbles.
+  float iceOn = smoothstep(.05, .3, cold.r + (near.b - .5) * .22);
+  float milk = smoothstep(.42, .78, wide.b * .35 + near.g * .65);
+  float bubbles = smoothstep(.7, .8, grain.a) * .5;
+  vec3 iceCol = mix(floorCol * vec3(.4, .52, .64), vec3(.66, .8, .9), .12 + milk * .5 + bubbles * .4 + cold.r * .12);
+  // Chipped or salted, it goes white and pitted.
+  iceCol = mix(iceCol, vec3(.88, .93, .97), smoothstep(.35, .75, cold.a * .5 + cold.b * .55 + fleck.b * .4) * .55);
+  floorCol = mix(floorCol, iceCol, iceOn);
+  // Broken loose: each plate its own shade, with dark gaps between them.
+  float brokenOn = smoothstep(.25, .6, cold.b) * smoothstep(.003, .009, field.g) * thin;
+  float gap = 1. - smoothstep(.05, .16, plate.r);
+  vec3 plateCol = mix(vec3(.5, .66, .78), vec3(.93, .97, 1.), plate.g * .75 + milk * .2);
+  plateCol = mix(plateCol, vec3(1.), smoothstep(.34, .16, plate.r) * .5);
+  plateCol = mix(plateCol, floorCol * .4, gap);
+  floorCol = mix(floorCol, plateCol, brokenOn);
+  // Slush: grey and soaked through, lumps of old snow standing in water.
+  float lumpy = smoothstep(.4, .63, grain.g * .7 + fleck.r * .3 + (near.a - .5) * .25);
+  vec3 slushCol = mix(vec3(.13, .165, .2), vec3(.5, .55, .6), lumpy);
+  slushCol *= .8 + .35 * fleck.b;
+  float slushOn = smoothstep(.2, .6, cold.g) * smoothstep(.0015, .006, field.g);
+  floorCol = mix(floorCol, slushCol, slushOn * .94);
+  floorCol = mix(floorCol, floorCol * .62, smoothstep(.15, .5, cold.g) * (1. - slushOn));
+  snowCol = mix(snowCol, slushCol * 1.15, smoothstep(.15, .75, cold.g) * .85);
+  bare = mix(bare, 1., max(brokenOn, slushOn * thin));
+  // Grains of salt lying on top.
+  float grains = smoothstep(.74 - cold.a * .2, .8 - cold.a * .2, grit.b * .6 + grit.r * .4) * smoothstep(.02, .15, cold.a);
+  floorCol = mix(floorCol, vec3(.98), grains * bare * .85);
+  gloss = max(iceOn * (1. - .55 * cold.a) * (1. - .6 * cold.b), max(brokenOn * (1. - gap) * .7, slushOn * (1. - lumpy) * .8 + smoothstep(.2, .7, cold.g) * .25)) * mix(.35, 1., bare);
+  wetGlint = slushOn;
+  vec2 tip = (plate.ba - .5) * .5 * brokenOn;
+  vec2 wave = (near.rg - .5) * .09 + (grain.rg - .5) * .05;
+  iceN = normalize(vec3(-upW.x * -.35, 1., -upW.z * -.35) + vec3(tip.x + wave.x, 0., tip.y + wave.y));
+  nW = normalize(mix(nW, iceN, clamp(max(iceOn, brokenOn) * bare + slushOn * (1. - lumpy) * .7, 0., 1.)));
+}`;
+
+/** The sky and the sun in it. */
+const ICE_SHINE = /* glsl */ `
+if (gloss > .001) {
+  vec3 look = normalize(uEye - vAt);
+  float edgeOn = pow(1. - max(dot(iceN, look), 0.), 4.);
+  vec3 back = reflect(-look, iceN);
+  vec3 sky = mix(uSkyLow, uSkyTop, smoothstep(0., .75, back.y));
+  float shade = .45 + .55 * sunlit;
+  totalEmissiveRadiance += sky * gloss * (.07 + .75 * edgeOn) * shade;
+  float hot = pow(max(dot(back, uSun), 0.), mix(260., 90., wetGlint));
+  totalEmissiveRadiance += vec3(1., .93, .8) * hot * gloss * 2.4 * sunlit;
+}`;
+
 /** What the yard's snow and the snow beyond the fence share: colour, soft bumps, and sparkle. */
 function snowMaterial(uniforms: Uniforms, yard: boolean): THREE.MeshLambertMaterial {
   const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
@@ -77,6 +143,7 @@ function snowMaterial(uniforms: Uniforms, yard: boolean): THREE.MeshLambertMater
         uniform float uSpotOn;
         uniform vec4 uCarAt;
         ${yard ? 'uniform sampler2D uField; uniform vec2 uTexel; uniform float uCell; uniform vec2 uHalf;' : ''}
+        ${yard ? ICE_PARTS : ''}
         ${SPARKLE}`,
       )
       .replace(
@@ -127,6 +194,7 @@ function snowMaterial(uniforms: Uniforms, yard: boolean): THREE.MeshLambertMater
         slabCol = mix(slabCol, vec3(.82, .88, .95), smoothstep(.002, .03, field.g) * .6);
         hard = mix(hard, slabCol, onPath);
         vec3 floorCol = mix(turf, hard, max(onDrive, onPath));
+        ${yard ? ICE_LOOK : ''}
         diffuseColor.rgb = mix(snowCol, floorCol * (1. - clamp(field.a, 0., 1.) * .12), bare);
         // Where the next scoop or toss will land.
         float ring = distance(vAt.xz, uSpot.xy) / max(uSpot.z, .01);
@@ -147,6 +215,7 @@ function snowMaterial(uniforms: Uniforms, yard: boolean): THREE.MeshLambertMater
         float sunlit = clamp(dot(lit, vec3(.333)) * .5, 0., 1.);
         float glint = sparkle(vAt, normalize(uEye - vAt), away) * (1. - bare) * (1. - smoothstep(10., 26., away));
         totalEmissiveRadiance += vec3(1., .96, .88) * glint * uSparkle * sunlit * mix(1., .5, loose);
+        ${yard ? ICE_SHINE : ''}
         totalEmissiveRadiance += vec3(.25, .75, 1.) * max(glow, 0.) * .55;`,
       );
   };
@@ -163,6 +232,10 @@ export class SnowMesh {
   readonly #field: SnowField;
   readonly #tex: THREE.DataTexture;
   readonly #px: Uint16Array;
+  readonly #cold: THREE.DataTexture;
+  readonly #coldPx: Uint8Array;
+  /** The ice was there last time, so its picture may need clearing. */
+  #wasIcy = false;
   /** The whole picture still has to go to the graphics chip, so a part won't do. */
   #allDue = true;
   readonly #uniforms: Uniforms;
@@ -175,6 +248,9 @@ export class SnowMesh {
     const { cols, rows, cell } = field;
     this.#px = new Uint16Array(cols * rows * 4);
     this.#tex = new THREE.DataTexture(this.#px, cols, rows, THREE.RGBAFormat, THREE.HalfFloatType);
+    this.#coldPx = new Uint8Array(cols * rows * 4);
+    this.#cold = new THREE.DataTexture(this.#coldPx, cols, rows, THREE.RGBAFormat);
+    this.#cold.magFilter = this.#cold.minFilter = THREE.LinearFilter;
     this.#tex.onUpdate = () => {
       this.#allDue = false;
     };
@@ -205,6 +281,12 @@ export class SnowMesh {
       uDrive: c(look.ground.drive),
       uPath: c(look.ground.path),
       uSparkle: { value: look.snow.sparkle },
+      uCold: { value: this.#cold },
+      uPlates: { value: null },
+      uPlateAt: { value: new THREE.Vector4(0, 0, 1, 1) },
+      uIcy: { value: 0 },
+      uSkyTop: c(look.sky.middle),
+      uSkyLow: c(look.sky.low),
       uSpot: { value: new THREE.Vector4() },
       uSpotOn: { value: 0 },
     };
@@ -328,13 +410,15 @@ export class SnowMesh {
   }
 
   /** Takes on the colours of a new storm, and brings the snow past the fence up or down to its depth. */
-  setLook({ snow }: Look, depthM: number): void {
+  setLook({ snow, sky }: Look, depthM: number): void {
     const set = (name: string, hex: number): void => {
       (this.#uniforms[name] as THREE.IUniform<THREE.Color>).value.set(hex);
     };
     set('uFresh', snow.fresh);
     set('uChurned', snow.churned);
     set('uDeep', snow.deep);
+    set('uSkyTop', sky.middle);
+    set('uSkyLow', sky.low);
     (this.#uniforms['uSparkle'] as THREE.IUniform<number>).value = snow.sparkle;
     this.#far.position.y = depthM - this.#builtM;
   }
@@ -374,12 +458,67 @@ export class SnowMesh {
   update(): boolean {
     const p = this.#field.takeChanged();
     if (!p) return false;
-    this.#write(p);
+    if (this.#field.icy && !this.#wasIcy) this.#drawPlates();
+    (this.#uniforms['uIcy'] as THREE.IUniform<number>).value = this.#field.icy ? 1 : 0;
+    const cold = this.#field.icy || this.#wasIcy;
+    this.#wasIcy = this.#field.icy;
+    this.#write(p, cold);
     this.#tex.needsUpdate = true;
+    if (cold) this.#cold.needsUpdate = true;
     return true;
   }
 
-  #write(p: Patch): void {
+  /** Works out the lines the ice breaks along, once, at about a centimetre. */
+  #drawPlates(): void {
+    const { plates } = this.#field;
+    const xs = plates.map((p) => p.x);
+    const zs = plates.map((p) => p.z);
+    const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+    const w = 176;
+    const h = Math.round((w * (z1 - z0)) / (x1 - x0));
+    const px = new Uint8Array(w * h * 4);
+    const near = (0.6 * (x1 - x0)) / 2;
+    for (let j = 0; j < h; j++) {
+      const z = z0 + ((j + 0.5) / h) * (z1 - z0);
+      const row = plates.map((p, i) => ({ ...p, i })).filter((p) => Math.abs(p.z - z) < near);
+      for (let i = 0; i < w; i++) {
+        const x = x0 + ((i + 0.5) / w) * (x1 - x0);
+        let first = Infinity;
+        let second = Infinity;
+        let mine = 0;
+        for (const p of row) {
+          const d = Math.hypot(p.x - x, p.z - z);
+          if (d < first) {
+            second = first;
+            first = d;
+            mine = p.i;
+          } else if (d < second) second = d;
+        }
+        const shade = (n: number): number => {
+          const v = Math.sin((mine + 1) * n) * 43758.5453;
+          return (v - Math.floor(v)) * 255;
+        };
+        px.set(
+          [Math.min(255, ((second - first) / 0.12) * 255), shade(12.99), shade(78.2), shade(39.3)],
+          (j * w + i) * 4,
+        );
+      }
+    }
+    const tex = new THREE.DataTexture(px, w, h, THREE.RGBAFormat);
+    tex.magFilter = tex.minFilter = THREE.LinearFilter;
+    tex.needsUpdate = true;
+    const slot = this.#uniforms['uPlates'] as THREE.IUniform<THREE.Texture | null>;
+    slot.value?.dispose();
+    slot.value = tex;
+    (this.#uniforms['uPlateAt'] as THREE.IUniform<THREE.Vector4>).value.set(
+      (x0 + x1) / 2,
+      (z0 + z1) / 2,
+      (x1 - x0) / 2,
+      (z1 - z0) / 2,
+    );
+  }
+
+  #write(p: Patch, cold: boolean): void {
     const f = this.#field;
     const half = (v: number): number => THREE.DataUtils.toHalfFloat(v);
     const wide = 9;
@@ -390,9 +529,15 @@ export class SnowMesh {
     // A small change sends only its own rows to the graphics chip.
     const whole = j1 - j0 > f.rows / 3;
     if (whole) this.#allDue = true;
-    if (this.#allDue) this.#tex.clearUpdateRanges();
+    if (this.#allDue) {
+      this.#tex.clearUpdateRanges();
+      this.#cold.clearUpdateRanges();
+    }
     for (let j = j0; j <= j1; j++) {
-      if (!this.#allDue) this.#tex.addUpdateRange((j * f.cols + i0) * 4, (i1 - i0 + 1) * 4);
+      if (!this.#allDue) {
+        this.#tex.addUpdateRange((j * f.cols + i0) * 4, (i1 - i0 + 1) * 4);
+        if (cold) this.#cold.addUpdateRange((j * f.cols + i0) * 4, (i1 - i0 + 1) * 4);
+      }
       for (let i = i0; i <= i1; i++) {
         const k = j * f.cols + i;
         const h = f.surface(k);
@@ -405,7 +550,13 @@ export class SnowMesh {
           round += f.solid[n] ? h : Math.max(h, f.surface(n));
         }
         const sunk = (round / AROUND.length - h) * 3.4;
-        this.#px[k * 4] = half(h);
+        if (cold) {
+          this.#coldPx[k * 4] = Math.min(255, (f.ice[k] as number) * 255 * 30);
+          this.#coldPx[k * 4 + 1] = (f.wet[k] as number) * 255;
+          this.#coldPx[k * 4 + 2] = (f.broken[k] as number) * 255;
+          this.#coldPx[k * 4 + 3] = (f.salt[k] as number) * 255;
+        }
+        this.#px[k * 4] = half(h + (f.ice[k] as number));
         this.#px[k * 4 + 1] = half(f.solid[k] ? 0.4 : (f.amount[k] as number));
         this.#px[k * 4 + 2] = half(f.churn[k] as number);
         this.#px[k * 4 + 3] = half(Math.min(1, sunk));

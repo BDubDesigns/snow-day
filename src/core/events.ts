@@ -21,6 +21,13 @@ export type GameEvent =
   /** The pusher: a last shove as they let go, and running into more than it can move. */
   | ({ type: 'shoved'; volume: number } & At)
   | { type: 'stuck' }
+  /** The icy patch: a chop at it, salt going down (`share` of it on ice), and how it's coming along. */
+  | ({ type: 'chop'; volume: number; steel: boolean } & At)
+  | ({ type: 'salt'; share: number } & At)
+  | ({ type: 'soak'; volume: number } & At)
+  | { type: 'iceSeen' }
+  | { type: 'slushy' }
+  | { type: 'iceGone' }
   | { type: 'lift'; volume: number; tool: string }
   | { type: 'toss'; volume: number; gentle: number }
   | ({ type: 'gather' } & At)

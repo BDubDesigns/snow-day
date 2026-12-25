@@ -262,6 +262,8 @@ export const jobSchema = z.object({
   shovel: shovelId,
   /** Others they bring along, to switch to. */
   also: z.array(shovelId),
+  /** And when there's ice about. */
+  onIce: z.array(shovelId),
   /** A spot counts as clear with less snow than this. The outermost edge isn't counted. */
   clearM: positive,
   insetM: z.number().min(0),
@@ -272,6 +274,30 @@ export const jobSchema = z.object({
   everyTicks: count,
   /** The orange markers along both edges: how far apart, how far out, how tall. */
   stakes: z.object({ everyM: positive, outM: z.number().min(0), highM: positive }),
+});
+
+/** ice.ts says what each one does. */
+export const iceSchema = z.object({
+  patch: patch.extend({ thickM: positive, ragged: z.number().min(0) }),
+  plateM: positive,
+  chop: z.object({
+    raiseS: positive,
+    hitS: positive,
+    doneS: positive,
+    missM: positive,
+    steel: z.object({ r: positive, takesM: positive }),
+    red: z.object({ r: positive, takesM: positive }),
+  }),
+  salt: z.object({
+    nearM: positive,
+    farM: positive,
+    r: positive,
+    perS: positive,
+    needs: positive,
+  }),
+  melt: z.object({ mPerS: positive, perM: positive, everyTicks: count }),
+  slush: z.object({ pack: share, runs: share, soaksM: positive, eats: share }),
+  clearM: positive,
 });
 
 const curve = z.array(z.tuple([z.number(), z.number()])).min(2);
@@ -504,6 +530,7 @@ export const gameDataShape = z.object({
   snow: snowSchema,
   storms: z.tuple([stormSchema]).rest(stormSchema),
   yard: yardSchema,
+  ice: iceSchema,
   car: carSchema,
   player: playerSchema,
   tools: toolsSchema,

@@ -54,7 +54,9 @@ export type ActKind =
   | 'pack'
   | 'sweep'
   | 'shove'
-  | 'heave';
+  | 'heave'
+  | 'chop'
+  | 'salt';
 
 export interface Player {
   x: number;
@@ -75,8 +77,13 @@ export interface Player {
   shovel: ShovelId | null;
   /** The snow brush is out. The shovel they carry meanwhile, if they do. */
   brush: boolean;
+  /** The salt spreader is out. */
+  salting: boolean;
   /** Snow on the shovel or in the arms (m³). */
   load: number;
+  /** How much of the load is slush, and how much broken ice (0 to 1). */
+  wet: number;
+  broken: number;
   /** A snowball in the hand, ready to throw. */
   ball: boolean;
   /** Snowballs carried for later. */
@@ -164,6 +171,9 @@ export interface Body {
   /** Snow it carries (m³), for what it leaves where it lands. */
   volume: number;
   power: number;
+  /** The share of it that's slush, or broken ice. */
+  wet: number;
+  broken: number;
   ageS: number;
   resting: boolean;
   fromX: number;
@@ -189,6 +199,8 @@ export interface GameState {
   bodies: Body[];
   nextBody: number;
   snowman: Snowman;
+  /** The icy patch, as shares of what there was: ice left, ice in plain sight, and slush. */
+  ice: { left: number; shown: number; slush: number; seen: boolean; told: boolean };
   job: Job;
   /** Everything since the view last looked. */
   events: GameEvent[];
@@ -230,7 +242,10 @@ export function newGame(
       restS: 0,
       shovel: data.jobs[0].shovel,
       brush: false,
+      salting: false,
       load: 0,
+      wet: 0,
+      broken: 0,
       ball: false,
       pocket: 0,
       source: 'near',
@@ -264,14 +279,16 @@ export function newGame(
       toolSpent: false,
     },
     shovels: [
-      ...[data.jobs[0].shovel, ...data.jobs[0].also].map((id) => ({
-        id,
-        x: spawn.x,
-        z: spawn.z,
-        y: 0,
-        yaw,
-        held: true,
-      })),
+      ...[data.jobs[0].shovel, ...data.jobs[0].also, ...(snow.icy ? data.jobs[0].onIce : [])].map(
+        (id) => ({
+          id,
+          x: spawn.x,
+          z: spawn.z,
+          y: 0,
+          yaw,
+          held: true,
+        }),
+      ),
       ...shovelSpots.map((s) => ({
         id: s.shovel,
         x: s.x,
@@ -284,6 +301,7 @@ export function newGame(
     bodies: [],
     nextBody: 1,
     snowman: newSnowman(data),
+    ice: { left: snow.icy ? 1 : 0, shown: 0, slush: 0, seen: false, told: false },
     job: newJob(),
     events: [],
     last: { ...IDLE, yaw, pitch },
@@ -296,8 +314,9 @@ export function restart(
   data: GameData,
   seed: number | string,
   storm = state.snow.storm,
+  icy = state.snow.icy,
 ): void {
-  state.snow.fall(storm);
+  state.snow.fall(storm, icy);
   state.car.fall(storm);
   Object.assign(state, newGame(data, seed, state.snow, state.car));
 }

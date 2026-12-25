@@ -30,6 +30,7 @@ function settings(start: number, coarse: boolean): Saved {
     hints: [],
     labels: {},
     storm: '',
+    icy: true,
   };
   try {
     const old = JSON.parse(localStorage.getItem('snow-day-settings') ?? '{}') as Partial<Saved>;
@@ -37,6 +38,7 @@ function settings(start: number, coarse: boolean): Saved {
     saved.muted = old.muted === true;
     saved.fps = old.fps === true;
     if (typeof old.storm === 'string') saved.storm = old.storm;
+    saved.icy = old.icy !== false;
     if (typeof old.full === 'boolean') saved.full = old.full;
     if (Array.isArray(old.hints)) saved.hints = old.hints.filter((h) => typeof h === 'string');
     for (const [id, l] of Object.entries(old.labels ?? {}))
@@ -86,10 +88,11 @@ function start(): void {
     muted: (v) => {
       sound.setMuted(v);
     },
-    freshSnow: (id) => {
+    freshSnow: (id, icy) => {
       const storm = stormOf(data, id);
       // Nothing to lay down again if they haven't touched the one that's there.
-      if (storm !== state.snow.storm || state.ticks > 0) restart(state, data, 'snow-day', storm);
+      const same = storm === state.snow.storm && icy === state.snow.icy;
+      if (!same || state.ticks > 0) restart(state, data, 'snow-day', storm, icy);
       sound.snow = storm.sound;
       controls.clear();
       controls.face(state.player.yaw, state.player.pitch);
@@ -148,7 +151,7 @@ function start(): void {
     last = now;
     const { kind } = state.player.act;
     controls.aiming = state.player.load > 0 && kind !== 'dig';
-    controls.busy = kind === 'dig' || kind === 'wind' || kind === 'shove';
+    controls.busy = kind === 'dig' || kind === 'wind' || kind === 'shove' || kind === 'chop';
     // The controller is looked at even while a menu is up, since it can work the menu.
     const input = controls.read(dt);
     hud.nav(controls.pad.navs());
