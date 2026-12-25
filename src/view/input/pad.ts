@@ -60,7 +60,7 @@ export class Pad implements Device {
   #right = { x: 0, y: 0 };
   /** How long the look stick has been hard over (s). */
   #hardS = 0;
-  readonly #tapped = { grab: false, swap: false, tool: false };
+  readonly #tapped = { grab: false, swap: false, tool: false, toolBack: false };
   readonly #down = { main: false, second: false };
   /** After letting go of everything, a button still under the finger counts only once it's pressed again. */
   #deaf = { main: false, second: false };
@@ -171,7 +171,9 @@ export class Pad implements Device {
     const binds = this.binds();
     if (binds.grab.some((b) => this.#went(b))) this.#tapped.grab = true;
     if (binds.swap.some((b) => this.#went(b))) this.#tapped.swap = true;
-    if (binds.tool.some((b) => this.#went(b))) this.#tapped.tool = true;
+    // The left arrow goes back through the tools. Anything else goes on.
+    for (const b of binds.tool)
+      if (this.#went(b)) this.#tapped[b === AT.dpadLeft ? 'toolBack' : 'tool'] = true;
     for (const [which, job] of [
       ['main', binds.shovel],
       ['second', binds.second],
@@ -241,7 +243,8 @@ export class Pad implements Device {
   release(): void {
     this.#down.main = this.#down.second = false;
     this.#deaf = { main: true, second: true };
-    this.#tapped.grab = this.#tapped.swap = this.#tapped.tool = false;
+    this.#tapped.tool = this.#tapped.toolBack = false;
+    this.#tapped.grab = this.#tapped.swap = false;
     this.#hardS = 0;
   }
 
@@ -254,8 +257,9 @@ export class Pad implements Device {
     this.#hardS = push > 0.95 ? this.#hardS + dt : 0;
     const swing = 1 + (c.pad.swing - 1) * Math.min(1, this.#hardS / c.pad.swingS);
     const k = push > 0 ? (push ** c.pad.curve / push) * dt : 0;
-    const { grab, swap, tool } = this.#tapped;
-    this.#tapped.grab = this.#tapped.swap = this.#tapped.tool = false;
+    const { grab, swap, tool, toolBack } = this.#tapped;
+    this.#tapped.tool = this.#tapped.toolBack = false;
+    this.#tapped.grab = this.#tapped.swap = false;
     return {
       ...walk(this.#left.x, this.#left.y, { ...c, stick: { ...c.stick, dead: 0 } }),
       lookX: x * k * c.pad.turnRadPerS * swing,
@@ -264,6 +268,7 @@ export class Pad implements Device {
       grab,
       swap,
       tool,
+      toolBack,
     };
   }
 }

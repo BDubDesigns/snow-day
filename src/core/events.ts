@@ -1,3 +1,5 @@
+import type { ShovelId } from '../data';
+import type { ToolId } from './belt';
 import type { Face } from './carSnow';
 
 // What just happened, for the view to show and sound out. The rules never wait on any of it.
@@ -16,6 +18,9 @@ export type GameEvent =
   | ({ type: 'stab'; tool: string } & At)
   | ({ type: 'cut'; volume: number; full: number; tool: string; bare: boolean } & At)
   | ({ type: 'scrape'; tool: string } & At)
+  /** The pusher: a last shove as they let go, and running into more than it can move. */
+  | ({ type: 'shoved'; volume: number } & At)
+  | { type: 'stuck' }
   | { type: 'lift'; volume: number; tool: string }
   | { type: 'toss'; volume: number; gentle: number }
   | ({ type: 'gather' } & At)
@@ -25,7 +30,7 @@ export type GameEvent =
   | { type: 'tired' }
   | { type: 'draw' }
   | { type: 'throw'; power: number }
-  | { type: 'grab'; shovel: string }
+  | { type: 'grab'; shovel: ShovelId }
   | { type: 'putDown'; shovel: string }
   | ({
       type: 'splat';
@@ -43,7 +48,7 @@ export type GameEvent =
   | ({ type: 'headOff' | 'crumble' } & At)
   | { type: 'rebuilt' }
   /** They changed what's in hand. */
-  | { type: 'tool'; to: 'shovel' | 'brush' | 'hands' }
+  | { type: 'tool'; to: ToolId }
   | { type: 'noCar' }
   | ({ type: 'sweep'; volume: number; speed: number; face: Face; dir: At } & At)
   /** Snow went over the car's edge. The car's all clear. A blade knocked into it. */

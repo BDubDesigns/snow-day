@@ -8,7 +8,7 @@ export class MouseKeys implements Device {
   readonly #stage: HTMLElement;
   readonly #keys = new Set<string>();
   readonly #held = new Set<'main' | 'second'>();
-  readonly #tapped = { grab: false, swap: false, tool: false };
+  readonly #tapped = { grab: false, swap: false, tool: false, toolBack: false };
   readonly #turned = { x: 0, y: 0 };
   /** The page wouldn't lock the mouse, so it looks around as it moves, and a drag held at an edge keeps turning. */
   #loose = false;
@@ -58,7 +58,7 @@ export class MouseKeys implements Device {
         wheelAt = e.timeStamp;
         if (!fresh) return;
         used();
-        this.#tapped.tool = true;
+        this.#tapped[e.deltaY < 0 ? 'toolBack' : 'tool'] = true;
       },
       { passive: true },
     );
@@ -114,8 +114,9 @@ export class MouseKeys implements Device {
       lookX += pastEdge(this.#at.x, w, c.edge.px) * c.edge.radPerS * dt;
       lookY -= pastEdge(this.#at.y, h, c.edge.px) * c.edge.radPerS * dt * 0.6;
     }
-    const { grab, swap, tool } = this.#tapped;
-    this.#tapped.grab = this.#tapped.swap = this.#tapped.tool = false;
+    const { grab, swap, tool, toolBack } = this.#tapped;
+    this.#tapped.tool = this.#tapped.toolBack = false;
+    this.#tapped.grab = this.#tapped.swap = false;
     return {
       moveX: key('KeyD') - key('KeyA'),
       moveZ: key('KeyW') - key('KeyS'),
@@ -127,6 +128,7 @@ export class MouseKeys implements Device {
       grab,
       swap,
       tool,
+      toolBack,
     };
   }
 }

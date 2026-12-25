@@ -36,6 +36,8 @@ const OUT_OF_SIGHT_M = 0.1;
 /** How far forward they'll bend over the shovel to see straight down past it. */
 const BEND_M = 0.27;
 
+const SHOVELS = ['red', 'steel', 'pusher'] as const;
+
 const RIGHT = new THREE.Vector3(1, 0, 0);
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -146,7 +148,7 @@ export class Held {
       this.group.add(mesh);
       return { mesh, shape: shovelShape(id, data) };
     };
-    this.#shovels = { red: shovel('red'), steel: shovel('steel') };
+    this.#shovels = { red: shovel('red'), steel: shovel('steel'), pusher: shovel('pusher') };
     const part = (g: THREE.BufferGeometry, name = ''): THREE.Mesh => {
       const mesh = new THREE.Mesh(g, gear);
       mesh.frustumCulled = false;
@@ -249,9 +251,7 @@ export class Held {
     };
 
     this.#load(state, dt);
-    for (const id of ['red', 'steel'] as const) {
-      this.#shovels[id].mesh.visible = p.shovel === id;
-    }
+    for (const id of SHOVELS) this.#shovels[id].mesh.visible = p.shovel === id;
     this.#brush.head.visible = this.#brush.bristles.visible = this.#brush.handle.visible = p.brush;
     if (!p.brush) this.#touch = this.#brushOut = 0;
     if (p.brush) this.#withBrush(state, carried, dt);
@@ -271,6 +271,13 @@ export class Held {
       const bend = Math.min(BEND_M, Math.max(0.07, this.#strain));
       Object.assign(to, { y: -0.1, z: -bend, pitch: -0.02, roll: 0.012 });
       stoop = 1;
+    } else if (kind === 'shove' || kind === 'heave') {
+      // Shoulders behind it, and more so the harder it pushes back.
+      const push = p.shove.strain;
+      const jolt = Math.sin(this.#time * 17) * 0.004 * push;
+      Object.assign(to, { y: -0.05 - 0.05 * push + jolt, z: -0.05 - 0.09 * push, pitch: -0.012 });
+      stoop = 0.35 + 0.35 * push;
+      rate = 7;
     } else if (kind === 'lift') {
       Object.assign(to, { y: 0.012, z: 0.03, pitch: 0.012, roll: -0.008 });
       stoop = 0.25;
@@ -381,7 +388,7 @@ export class Held {
       points.push(neck.clone().addScaledVector(along, t * shaftM));
     const at = (a: Pose): THREE.Vector3[] =>
       points.map((v) => v.clone().applyQuaternion(a.q).add(a.p));
-    const working = kind === 'dig' || kind === 'lift';
+    const working = kind === 'dig' || kind === 'lift' || kind === 'shove' || kind === 'heave';
     const facing = clamp01(this.#back.z * 1.5 - 0.35);
     const want = working ? 0 : clamp01((this.#tooFar(at(to)) - 0.02) / 0.3) * facing;
     this.#aside += (want - this.#aside) * (1 - Math.exp(-(want > this.#aside ? 13 : 5) * dt));
@@ -687,11 +694,16 @@ export class Held {
     const blade = bladeOf(state, this.#data);
     const { releaseS, totalS } = this.#data.tools.toss;
     const eye = eyeOf(state, this.#data);
+    const { push: pusher } = blade;
     const heavy = id === 'steel' ? 1 : 0.55;
     const from = this.#from.s;
     const back = 0.09 * (id === 'steel' ? 0 : 1);
 
-    const empty = carried(shovelPose([-0.27, -0.375, -1.16 + back], -6, 26, -14));
+    const empty = carried(
+      pusher
+        ? shovelPose([-0.22, -0.66, -1.24], -26, 18, -5)
+        : shovelPose([-0.27, -0.375, -1.16 + back], -6, 26, -14),
+    );
     const full = carried(shovelPose([-0.09, -0.36, -1.22 + back], -13, 10, 2));
     // Where the rules say the blade's front edge is.
     const edge = new THREE.Vector3(p.digAt.x - eye.x, p.digAt.y - eye.y, p.digAt.z - eye.z);
@@ -721,6 +733,30 @@ export class Held {
         );
       }
       slip = 0.4;
+    } else if (kind === 'shove' && pusher) {
+      // Close in, the handle stands up. At arm's length it lies down behind the blade.
+      const out = clamp01((p.shove.reach - pusher.nearM) / blade.strokeM);
+      const shake = Math.sin(this.#time * 53) * Math.sin(this.#time * 19) * (0.3 + p.shove.strain);
+      const goal = shovelPose(
+        [edge.x, edge.y + 0.004, edge.z],
+        mix(11, 0, out) + shake * 0.5,
+        shake * 0.7,
+        shake * 0.5,
+      );
+      const t = clamp01(s / blade.plungeS);
+      to = blend(from, goal, t * t * (3 - 2 * t));
+      slip = 0.42;
+    } else if (kind === 'heave' && pusher) {
+      // One last shove, then the blade tips back and comes up out of the way.
+      const lifted = shovelPose([edge.x, edge.y + 0.12, edge.z + 0.12], -12, 4, 0);
+      const flat = shovelPose(
+        [edge.x, edge.y + 0.004, edge.z],
+        -1 - 5 * clamp01(s / pusher.shoveS),
+        0,
+      );
+      const t = clamp01((s - pusher.shoveS) / (pusher.doneS - pusher.shoveS));
+      to = blend(flat, lifted, smooth(t));
+      slip = 0.42;
     } else if (kind === 'lift') {
       // Tip the front up to hold the load, then heave: slow off the ground, quicker once it's moving.
       const t = clamp01(s / blade.liftS);

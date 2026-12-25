@@ -17,6 +17,9 @@ const line = (d: string): string =>
   `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 
 const ICONS: Record<ButtonIcon, string> = {
+  push: line(
+    '<path d="M38 6L24 22"/><path d="M10 19c9-3 19 3 26 14l-4 4C25 28 16 24 8 25z" fill="currentColor" fill-opacity=".22"/><path d="M5 33l7 8M5 41h7v-7"/>',
+  ),
   dig: line(
     '<path d="M31 6l8 8M35 10L22 23"/><path d="M14 21l13 13-5 6c-6 3-12 1-14-1s-4-8-1-14z" fill="currentColor" fill-opacity=".22"/>',
   ),
@@ -442,7 +445,7 @@ export class Hud {
         ['Walk', 'W A S D'],
         ['Run', 'Shift'],
         ['Look', 'Mouse'],
-        ['Shovel or brush', 'Hold the left button'],
+        ['Use what you hold', 'Hold the left button'],
         ['Put down or pick up', 'E'],
         ['Scoop snow by hand', 'F'],
         ['Switch tools, or snow', 'Q'],
@@ -455,7 +458,7 @@ export class Hud {
       ['Walk', 'Left thumb, anywhere'],
       ['Run', 'Push it all the way'],
       ['Look', 'Right thumb'],
-      ['Shovel or brush', 'Hold the big button'],
+      ['Use what you hold', 'Hold the big button'],
       ['Switch tools', 'Small button'],
       ['Scoop snow by hand', 'Small button, no shovel'],
       ['Hide a hint', 'Tap it'],
@@ -492,7 +495,7 @@ export class Hud {
     for (const e of events) {
       this.#hints.react(e);
       if (e.type === 'progress' && Math.abs(e.share - 0.5) < 0.1) this.#toast('Halfway there!');
-      if (e.type === 'lift') this.closeFinish();
+      if (e.type === 'lift' || e.type === 'shoved') this.closeFinish();
       if (e.type === 'cleared') {
         this.#finishIn = this.#data.jobs[0].sweepS;
       }
@@ -503,6 +506,7 @@ export class Hud {
         this.#toast('Right in the face!');
       else if (e.type === 'carClear') this.#toast('Ready to roll!');
       else if (e.type === 'noCar') this.#toast('Aim at the car to brush it');
+      else if (e.type === 'stuck') this.#toast('Too heavy! Take a narrower bite');
       else if (e.type === 'noSnow') this.#toast('No snow in reach here');
       else if (e.type === 'pocketFull')
         this.#toast(`You can only carry ${this.#data.throwing.pocket}`);
@@ -623,7 +627,15 @@ export class Hud {
     });
     const holding = bladeOf(state, this.#data);
     const winding = p.act.kind === 'wind';
-    const fill = winding ? p.power : p.act.kind === 'dig' ? p.load / holding.liftM3 : 0;
+    // The pusher's ring is how hard the pile is pushing back.
+    const { kind } = p.act;
+    const fill = winding
+      ? p.power
+      : kind === 'dig'
+        ? p.load / holding.liftM3
+        : kind === 'shove'
+          ? Math.min(1, p.shove.strain)
+          : 0;
     const digButton = p.act.kind === 'dig' && !p.shovel ? second : main;
     for (const el of [main, second])
       el.style.setProperty('--fill', String(el === digButton ? fill : 0));

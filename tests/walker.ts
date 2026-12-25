@@ -177,9 +177,9 @@ export function brushCar(s: Script, maxS = 400): { seconds: number; share: numbe
           for (let j = -2; j <= 2; j++) if (left(x + i * 0.08, z + j * 0.08)) n++;
         const far =
           Math.abs(z + shape.z - p.z) + (Math.sign(x) === Math.sign(p.x - shape.x) ? 0 : 5);
-        // Not the same patch twice running, as nobody would.
-        const again = state.elapsedS - (tried.get(`${x.toFixed(1)},${z.toFixed(1)}`) ?? -99) < 12;
-        const score = again ? 0 : n / (1.5 + far);
+        // A patch that won't come clean from here gets left for the other side.
+        const tries = tried.get(`${Math.sign(p.x - shape.x)},${x.toFixed(1)},${z.toFixed(1)}`) ?? 0;
+        const score = n / (1.5 + far) / 4 ** tries;
         if (score > best.score) best = { x, z, score };
       }
     }
@@ -192,7 +192,8 @@ export function brushCar(s: Script, maxS = 400): { seconds: number; share: numbe
     }
     goTo(side * (shape.halfW + gap), best.z);
     // Aims at it, and pulls it toward them.
-    tried.set(`${best.x.toFixed(1)},${best.z.toFixed(1)}`, state.elapsedS);
+    const patch = `${side},${best.x.toFixed(1)},${best.z.toFixed(1)}`;
+    tried.set(patch, (tried.get(patch) ?? 0) + 1);
     if (best.z > shape.cabin.from && best.z < shape.cabin.to) {
       pull(-side * (Math.PI / 2), 0.22, -0.75, 1.4);
       continue;
@@ -203,4 +204,72 @@ export function brushCar(s: Script, maxS = 400): { seconds: number; share: numbe
   }
   s.run(1 / 60, { main: false });
   return { seconds: spent(), share: state.carShare };
+}
+
+/**
+ * Pushes the front walk clear with the wide pusher: across it from lawn to lawn, a lane at a time, and
+ * then back over whatever's left. Returns how long it took and how much of it came clean.
+ */
+export function pushWalk(
+  s: Script,
+  maxS = 400,
+): { seconds: number; share: number; pushes: number } {
+  const { path } = data.yard;
+  const { state } = s;
+  const { job, player: p } = state;
+  const { push, bladeW } = data.tools.shovels.pusher;
+  if (!push) throw new Error('no pusher');
+  while (p.shovel !== 'pusher') s.tap('tool');
+  const under = data.jobs[0].clearM;
+  let pushes = 0;
+  const goTo = (x: number, z: number): void => {
+    for (let i = 0; i < 400; i++) {
+      const dx = x - p.x;
+      const dz = z - p.z;
+      const far = Math.hypot(dx, dz);
+      if (far < 0.06) break;
+      const { yaw } = s.input;
+      const go = Math.min(1, far * 3);
+      s.run(1 / 60, {
+        moveX: ((dx * Math.cos(yaw) + dz * Math.sin(yaw)) / far) * go,
+        moveZ: ((dx * Math.sin(yaw) - dz * Math.cos(yaw)) / far) * go,
+      });
+    }
+    s.run(1 / 60, { moveX: 0, moveZ: 0 });
+  };
+  const left = path.x - path.w / 2;
+  /** How much of a lane still has snow on it. */
+  const dirty = (z: number): number => {
+    let n = 0;
+    for (let i = 0; i <= 16; i++)
+      for (let j = -5; j <= 5; j++)
+        if (state.snow.heightAt(left + (path.w * i) / 16, z + (bladeW * j) / 11) > under) n++;
+    return n / 187;
+  };
+  while (!job.done && state.elapsedS < maxS) {
+    let best = { z: 0, score: 0 };
+    for (let z = path.z - path.d / 2 + 0.35; z <= path.z + path.d / 2 - 0.3; z += 0.08) {
+      const score = dirty(z) - 0.12 * Math.abs(z - p.z);
+      if (dirty(z) > 0.005 && (!best.score || score > best.score)) best = { z, score };
+    }
+    if (!best.score) break;
+    // From whichever side they're on, facing the other.
+    let side = p.x < path.x ? 1 : -1;
+    // The snowman stands in the way on the right, so those lanes go from the left.
+    if (side < 0 && Math.abs(best.z - data.yard.snowman.z) < 1.1) {
+      goTo(path.x - path.w, p.z);
+      side = 1;
+    }
+    const n = 18;
+    const from = s.input.yaw;
+    for (let i = 1; i <= n; i++)
+      s.run(1 / 60, { yaw: from + ((side * Math.PI) / 2 - from) * (i / n), pitch: -0.7 });
+    goTo(path.x - side * (path.w / 2 + push.nearM + 0.12), best.z);
+    s.run(0.3, { main: true });
+    for (let i = 0; i < 420 && (p.digAt.x - path.x) * side < path.w / 2 + 0.12; i++)
+      s.run(1 / 60, { moveZ: 1 });
+    s.run(0.5, { main: false, moveZ: 0 });
+    pushes++;
+  }
+  return { seconds: job.workedS, share: job.share, pushes };
 }

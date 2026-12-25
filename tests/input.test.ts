@@ -167,13 +167,16 @@ describe('a game controller', () => {
   });
 
   it('changes tools with left or right on the arrows, once a press', () => {
-    for (const button of [AT.dpadLeft, AT.dpadRight]) {
+    for (const [button, way] of [
+      [AT.dpadLeft, 'toolBack'],
+      [AT.dpadRight, 'tool'],
+    ] as const) {
       // The first press only wakes it.
       const c = onPhone().press(AT.zr);
       c.frame();
       c.press(AT.zr, 0).press(button);
-      expect(c.frame().tool).toBe(true);
-      expect(c.frame().tool).toBe(false);
+      expect(c.frame()[way]).toBe(true);
+      expect(c.frame()[way]).toBe(false);
     }
   });
 

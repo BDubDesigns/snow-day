@@ -1,3 +1,4 @@
+import { belt, inHand, nextTool } from '../src/core/belt';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { buttonsFor } from '../src/core/buttons';
@@ -23,7 +24,7 @@ describe('what you hold stays out of the car', () => {
     (tool) => {
       const s = new Script('clip');
       const { shape } = s.state.car;
-      if (tool === 'brush') s.tap('tool');
+      if (tool === 'brush') s.tap('toolBack');
       if (tool === 'hands') s.give(null);
       const held = new Held(data, new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial());
       const rng = new Rng(tool);
@@ -100,7 +101,11 @@ const allSnow = (s: Script): number => {
 const brushOut = (z = 0): Script => {
   const s = new Script();
   const { shape } = s.state.car;
-  s.tap('tool').put(shape.x - shape.halfW - data.car.standoffM - 0.03, shape.z + z, Math.PI / 2);
+  s.tap('toolBack').put(
+    shape.x - shape.halfW - data.car.standoffM - 0.03,
+    shape.z + z,
+    Math.PI / 2,
+  );
   return s;
 };
 
@@ -130,15 +135,17 @@ describe('changing tools', () => {
   it('swaps the shovel for the brush and back, with either button, and the shovel is never lost', () => {
     const s = new Script();
     const mine = s.state.player.shovel;
-    s.tap('swap');
-    expect(s.state.player).toMatchObject({ brush: true, shovel: null, stowed: mine });
+    s.tap('swap').tap('tool');
+    expect(s.state.player).toMatchObject({ brush: true, shovel: null });
     expect(buttonsFor(s.state, data)).toMatchObject({
       main: { label: 'Brush' },
       tool: { label: 'Shovel' },
     });
     s.tap('tool');
-    expect(s.state.player).toMatchObject({ brush: false, shovel: mine, stowed: null });
-    expect(buttonsFor(s.state, data).tool?.label).toBe('Brush');
+    expect(s.state.player).toMatchObject({ brush: false, shovel: mine });
+    expect(buttonsFor(s.state, data).tool?.label).toBe('Pusher');
+    s.tap('toolBack');
+    expect(s.state.player.brush).toBe(true);
   });
 
   it('holding the button down changes once, and a load goes back on the snow first', () => {
@@ -146,27 +153,30 @@ describe('changing tools', () => {
     s.run(0.6, { main: true }).run(0.5, { tool: true });
     expect(s.state.player.act.kind).not.toBe('sweep');
     s.run(1, { main: false }).run(1, { tool: false });
-    const before = s.state.player.brush;
+    const next = nextTool(s.state);
     s.run(1, { tool: true });
-    expect(s.state.player.brush).toBe(!before);
+    expect(inHand(s.state)).toBe(next);
     expect(s.state.player.load).toBe(0);
   });
 
-  it('picking up another shovel with the brush out leaves the first one there', () => {
+  it('picking up another shovel adds it to what they carry', () => {
     const s = new Script();
     const p = s.state.player;
     const first = p.shovel;
     s.state.shovels.push({ id: 'steel', x: p.x, z: p.z - 0.6, y: 0, yaw: 0, held: false });
-    s.tap('tool').tap('grab');
-    expect(p).toMatchObject({ brush: false, shovel: 'steel', stowed: null });
-    expect(s.state.shovels.find((x) => x.id === first)?.held).toBe(false);
+    s.tap('toolBack').tap('grab');
+    expect(p).toMatchObject({ brush: false, shovel: 'steel' });
+    expect(s.state.shovels.find((x) => x.id === first)?.held).toBe(true);
+    expect(belt(s.state)).toEqual(['red', 'pusher', 'steel', 'brush']);
+    // Putting one down leaves their hands empty, and it's not in the round any more.
+    s.tap('grab').tap('grab');
   });
 
   it('with bare hands, the swap button still picks where snow comes from', () => {
     const s = new Script();
     s.give(null).tap('swap');
     expect(s.state.player).toMatchObject({ brush: false, source: 'carried' });
-    s.tap('tool');
+    s.tap('toolBack');
     expect(s.state.player.brush).toBe(true);
   });
 });
@@ -189,8 +199,6 @@ describe('brushing the car off', () => {
     const { car, snow } = s.state;
     const beside = (): number =>
       snow.heightAt(car.shape.x - car.shape.halfW - 0.2, car.shape.z - 0.4);
-    // Broken up, it settles lower than it lay, so it's counted once it's all loose.
-    car.loose.fill(1);
     const [all, was] = [allSnow(s), beside()];
     for (let i = 0; i < 4; i++) {
       s.run(0.05, { main: false });
@@ -202,9 +210,65 @@ describe('brushing the car off', () => {
     expect(Math.abs(allSnow(s) - all)).toBeLessThan(0.004);
   });
 
+  /** Pushes the brush straight across, and says how far along the first snow went over the far edge. */
+  const stroke = (from: [number, number], to: [number, number]) => {
+    const { state } = new Script();
+    const { car } = state;
+    const long = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    const n = Math.round(long * 60);
+    let last = { x: from[0], z: from[1] };
+    let first = Infinity;
+    let over = 0;
+    let heap = 0;
+    const all = car.total();
+    for (let i = 1; i <= n; i++) {
+      const t = i / n;
+      const at = { x: from[0] + (to[0] - from[0]) * t, z: from[1] + (to[1] - from[1]) * t };
+      car.sweep(last, at, data.tools.brush.headW, data.tools.brush.headM, () =>
+        state.rng.range(-1, 1),
+      );
+      last = at;
+      car.settle();
+      for (const s of car.takeShed()) {
+        over += s.volume;
+        const ahead = ((s.x - at.x) * (to[0] - from[0]) + (s.z - at.z) * (to[1] - from[1])) / long;
+        if (ahead > 0.2) first = Math.min(first, t);
+      }
+      heap = Math.max(heap, ...car.amount);
+    }
+    return { first, over, heap, kept: car.total() + over - all, share: car.share() };
+  };
+
+  it.each([
+    ['across the roof', [-0.56, -0.3], [0.56, -0.3]],
+    ['back across the roof', [0.56, -0.3], [-0.56, -0.3]],
+    ['across the hood', [-0.8, 1.5], [0.8, 1.5]],
+    ['down the hood', [0.3, 0.95], [0.3, 2.1]],
+    ['across the trunk', [-0.8, -1.8], [0.8, -1.8]],
+    ['across the windshield', [-0.6, 0.6], [0.6, 0.6]],
+  ] as [string, [number, number], [number, number]][])(
+    'pushed %s, snow falls off the far side long before the brush gets there',
+    (_, from, to) => {
+      const { first, over, heap, kept, share } = stroke(from, to);
+      expect(first).toBeGreaterThan(0.1);
+      expect(first).toBeLessThan(0.5);
+      expect(over).toBeGreaterThan(0.02);
+      // It slides rather than stacking up, and one stroke clears one lane.
+      expect(heap).toBeLessThan(data.car.snow.depthM * 1.8);
+      expect(share).toBeLessThan(0.3);
+      expect(Math.abs(kept)).toBeLessThan(1e-3);
+    },
+  );
+
+  it('a short dab only packs what is ahead of it', () => {
+    const { first, over } = stroke([-0.4, -0.3], [-0.28, -0.3]);
+    expect(first).toBe(Infinity);
+    expect(over).toBeLessThan(0.002);
+  });
+
   it('does nothing away from the car but say so, once a press', () => {
     const s = new Script();
-    s.tap('tool').run(1, { main: true });
+    s.tap('toolBack').run(1, { main: true });
     expect(s.saw('noCar')).toBe(1);
     expect(s.saw('sweep')).toBe(0);
   });
@@ -219,6 +283,42 @@ describe('brushing the car off', () => {
     expect(s.state.car.total()).toBeLessThan(0.001);
     expect(s.state.job.share).toBe(0);
   }, 30000);
+});
+
+describe('the ground under the car', () => {
+  const underneath = (s: Script, inM: number): number[] => {
+    const { snow, car } = s.state;
+    const out: number[] = [];
+    for (let k = 0; k < snow.amount.length; k++) {
+      const x = snow.xOf(k % snow.cols) - car.shape.x;
+      const z = snow.zOf(Math.floor(k / snow.cols)) - car.shape.z;
+      if (car.shape.outside(x, z) < -inM) out.push(snow.amount[k] as number);
+    }
+    return out;
+  };
+
+  it('is bare, since it was parked there while it snowed, with snow lying up to its edges', () => {
+    const s = new Script();
+    const { snow, car } = s.state;
+    const inside = underneath(s, 0.27);
+    expect(inside.length).toBeGreaterThan(1000);
+    expect(Math.max(...inside)).toBe(0);
+    const beside = snow.heightAt(car.shape.x - car.shape.halfW - 0.05, car.shape.z);
+    expect(beside).toBeGreaterThan(0.1);
+    // Low enough to see in under the sills.
+    expect(beside).toBeLessThan(car.shape.data.clearM);
+  });
+
+  it('lets a pile beside it slump in a little way, and none of it vanishes', () => {
+    const s = new Script();
+    const { snow, car } = s.state;
+    const sum = (): number => underneath(s, 0.02).reduce((a, b) => a + b, 0);
+    const [was, all] = [sum(), snow.total()];
+    snow.add(car.shape.x - car.shape.halfW - 0.1, car.shape.z, 0.12, 0.03);
+    s.run(3);
+    expect(sum()).toBeGreaterThan(was);
+    expect(snow.total()).toBeCloseTo(all + 0.03, 3);
+  });
 });
 
 describe('shoveling by the car', () => {

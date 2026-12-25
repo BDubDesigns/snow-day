@@ -148,7 +148,7 @@ function start(): void {
     last = now;
     const { kind } = state.player.act;
     controls.aiming = state.player.load > 0 && kind !== 'dig';
-    controls.busy = kind === 'dig' || kind === 'wind';
+    controls.busy = kind === 'dig' || kind === 'wind' || kind === 'shove';
     // The controller is looked at even while a menu is up, since it can work the menu.
     const input = controls.read(dt);
     hud.nav(controls.pad.navs());

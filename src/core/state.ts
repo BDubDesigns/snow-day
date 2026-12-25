@@ -24,6 +24,8 @@ export interface Input {
   swap: boolean;
   /** Change tools, whatever's in hand. */
   tool: boolean;
+  /** The same, the other way round. */
+  toolBack: boolean;
 }
 
 export const IDLE: Input = {
@@ -37,10 +39,22 @@ export const IDLE: Input = {
   grab: false,
   swap: false,
   tool: false,
+  toolBack: false,
 };
 
 export type ActKind =
-  'none' | 'dig' | 'lift' | 'toss' | 'gather' | 'draw' | 'wind' | 'throw' | 'pack' | 'sweep';
+  | 'none'
+  | 'dig'
+  | 'lift'
+  | 'toss'
+  | 'gather'
+  | 'draw'
+  | 'wind'
+  | 'throw'
+  | 'pack'
+  | 'sweep'
+  | 'shove'
+  | 'heave';
 
 export interface Player {
   x: number;
@@ -61,7 +75,6 @@ export interface Player {
   shovel: ShovelId | null;
   /** The snow brush is out. The shovel they carry meanwhile, if they do. */
   brush: boolean;
-  stowed: ShovelId | null;
   /** Snow on the shovel or in the arms (m³). */
   load: number;
   /** A snowball in the hand, ready to throw. */
@@ -111,6 +124,11 @@ export interface Player {
     push: number;
     hopS: number;
   };
+  /**
+   * The pusher at work: how far ahead its edge is, the pile in front of it (kg), and how hard that is to
+   * move (0 to 1, where it stops). `moved` is what it has shoved along so far (m³).
+   */
+  shove: { reach: number; kg: number; strain: number; stuck: boolean; moved: number };
   /** Where a toss is going: settled the moment it starts. `gentle` is 1 for tipping it out close by. */
   tossTo: { x: number; y: number; z: number; gentle: number };
   /** A press does one job. These stay set until the button comes up. */
@@ -212,7 +230,6 @@ export function newGame(
       restS: 0,
       shovel: data.jobs[0].shovel,
       brush: false,
-      stowed: null,
       load: 0,
       ball: false,
       pocket: 0,
@@ -238,6 +255,7 @@ export function newGame(
         push: 0,
         hopS: 0,
       },
+      shove: { reach: 1, kg: 0, strain: 0, stuck: false, moved: 0 },
       tossTo: { x: spawn.x, y: 0, z: spawn.z, gentle: 0 },
       mainSpent: false,
       secondSpent: false,
@@ -246,7 +264,14 @@ export function newGame(
       toolSpent: false,
     },
     shovels: [
-      { id: data.jobs[0].shovel, x: spawn.x, z: spawn.z, y: 0, yaw, held: true },
+      ...[data.jobs[0].shovel, ...data.jobs[0].also].map((id) => ({
+        id,
+        x: spawn.x,
+        z: spawn.z,
+        y: 0,
+        yaw,
+        held: true,
+      })),
       ...shovelSpots.map((s) => ({
         id: s.shovel,
         x: s.x,

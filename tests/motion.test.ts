@@ -28,33 +28,39 @@ const upScreen = (v: THREE.Vector3, pitch: number, half: number, { lean }: Held)
 };
 
 describe('what you see your arms do', () => {
-  it.each(SCREENS)('arms keep their length, and never show where they end (%i by %i)', (w, h) => {
-    const half = (fovFor(w, h, data) * Math.PI) / 360;
-    const s = new Script();
-    const arms = held();
-    const rng = new Rng('reach');
-    s.put(1, 4);
-    for (let i = 0; i < 2500; i++) {
-      if (i % 14 === 0) {
-        s.input = {
-          ...s.input,
-          main: rng.next() < 0.6,
-          second: rng.next() < 0.2,
-          grab: rng.next() < 0.04,
-        };
+  const tools = SCREENS.flatMap(([w, h]) => [[w, h, 'shovel'] as const, [w, h, 'pusher'] as const]);
+  it.each(tools)(
+    'arms keep their length, and never show where they end (%i by %i, %s)',
+    (w, h, tool) => {
+      const half = (fovFor(w, h, data) * Math.PI) / 360;
+      const s = new Script();
+      const arms = held();
+      const rng = new Rng('reach');
+      s.put(1, 4);
+      if (tool === 'pusher') s.tap('tool');
+      for (let i = 0; i < 2500; i++) {
+        if (i % 14 === 0) {
+          s.input = {
+            ...s.input,
+            main: rng.next() < 0.6,
+            second: rng.next() < 0.2,
+            // The pusher stays in hand, since it's the one being looked at.
+            grab: rng.next() < 0.04 && tool === 'shovel',
+          };
+        }
+        s.run(data.timing.tickS, { pitch: 1.5 * Math.sin(i / 60) });
+        arms.update(s.state, data.timing.tickS, false, half);
+        const { pitch, act } = s.state.player;
+        const at = `${act.kind} at ${act.s.toFixed(2)}, looking ${pitch.toFixed(2)}`;
+        for (const { wrist, shoulder } of arms.arms) {
+          // Staring down at your boots mid-push is the one place an upper arm may run long.
+          const most = pitch > -0.7 ? 1.03 : 2.1;
+          expect(wrist.distanceTo(shoulder) / REACH_M, at).toBeLessThan(most);
+          expect(upScreen(shoulder, pitch, half, arms), at).toBeLessThan(-0.99);
+        }
       }
-      s.run(data.timing.tickS, { pitch: 1.5 * Math.sin(i / 60) });
-      arms.update(s.state, data.timing.tickS, false, half);
-      const { pitch, act } = s.state.player;
-      const at = `${act.kind} at ${act.s.toFixed(2)}, looking ${pitch.toFixed(2)}`;
-      for (const { wrist, shoulder } of arms.arms) {
-        // Staring down at your boots mid-push is the one place an upper arm may run long.
-        const most = pitch > -0.7 ? 1.03 : 2.1;
-        expect(wrist.distanceTo(shoulder) / REACH_M, at).toBeLessThan(most);
-        expect(upScreen(shoulder, pitch, half, arms), at).toBeLessThan(-0.99);
-      }
-    }
-  });
+    },
+  );
 
   it.each(SCREENS)('the shovel and a hand stay in view wherever you look (%i by %i)', (w, h) => {
     const half = (fovFor(w, h, data) * Math.PI) / 360;

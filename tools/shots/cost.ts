@@ -3,6 +3,7 @@
 import { Rig } from './rig';
 
 const r = new Rig(64, 64, 'phone', process.argv[2]);
+if (process.argv[3]) r.run(0.05, { tool: true }).run(0.3, { tool: false });
 const at: number[] = [];
 r.put(2, 4).look(0, -40);
 r.save('cost');

@@ -2,10 +2,13 @@ import * as THREE from 'three';
 import type { GameData, ShovelId } from '../../data';
 import { asGear, joinGear, METAL, PLASTIC, WOOD } from './material';
 
-/** How steeply the handle rises from the flat of the blade. */
-const RISE = (23 * Math.PI) / 180;
+const RAD = Math.PI / 180;
 
 interface Build {
+  /** How steeply the handle rises from the flat of the blade (degrees). */
+  rise: number;
+  /** A pusher's blade stands up this high instead of lying flat. */
+  tall?: number;
   blade: number;
   kind: number;
   shaft: number;
@@ -19,6 +22,7 @@ interface Build {
 
 const BUILDS: Record<ShovelId, Build> = {
   red: {
+    rise: 23,
     blade: 0xb5231c,
     kind: PLASTIC,
     shaft: 0x8f979f,
@@ -30,6 +34,7 @@ const BUILDS: Record<ShovelId, Build> = {
     ribs: 3,
   },
   steel: {
+    rise: 23,
     blade: 0xa9b2ba,
     kind: METAL,
     shaft: 0xb98d5b,
@@ -39,6 +44,19 @@ const BUILDS: Record<ShovelId, Build> = {
     shaftR: 0.0155,
     wall: 0.1,
     ribs: 5,
+  },
+  pusher: {
+    rise: 41,
+    tall: 0.3,
+    blade: 0x1c5fb0,
+    kind: PLASTIC,
+    shaft: 0xb98d5b,
+    shaftKind: WOOD,
+    grip: 0x17181b,
+    shaftM: 1.06,
+    shaftR: 0.0155,
+    wall: 0.085,
+    ribs: 6,
   },
 };
 
@@ -58,11 +76,23 @@ export interface ShovelShape {
 export function shovelShape(id: ShovelId, data: GameData): ShovelShape {
   const { bladeW, bladeL } = data.tools.shovels[id];
   const b = BUILDS[id];
+  const along = new THREE.Vector3(0, Math.sin(b.rise * RAD), Math.cos(b.rise * RAD));
+  if (b.tall) {
+    const { tall } = b;
+    return {
+      w: bladeW,
+      l: bladeL,
+      neck: new THREE.Vector3(0, tall * 0.42, b.wall + 0.012),
+      along,
+      shaftM: b.shaftM,
+      floor: (_, v) => tall * v,
+    };
+  }
   return {
     w: bladeW,
     l: bladeL,
     neck: new THREE.Vector3(0, 0.035, bladeL * 0.86),
-    along: new THREE.Vector3(0, Math.sin(RISE), Math.cos(RISE)),
+    along,
     shaftM: b.shaftM,
     floor: (u, v) => bladeY(b, Math.min(1, Math.abs(u)), Math.min(1, v * 1.08)),
   };
@@ -76,13 +106,32 @@ function bladeY(b: Build, u: number, v: number): number {
   return b.wall * back ** 2.2 + side + rib;
 }
 
+/** A pusher's blade: a tall sheet that curls back and over, ribbed so it can't buckle. */
+function pusherAt(
+  b: Build,
+  tall: number,
+  w: number,
+  u: number,
+  v: number,
+): [number, number, number] {
+  const rib =
+    Math.cos(u * Math.PI * b.ribs) * 0.0028 * Math.min(1, v * 6) * Math.min(1, (1 - v) * 8);
+  const corner = Math.max(0, v - 0.84) / 0.16;
+  // The ends come forward a little, to keep the snow in front of it.
+  const wings = u ** 6 * 0.018;
+  const z = b.wall * Math.sin(Math.min(1, v * 1.25) * Math.PI * 0.5) - 0.045 * Math.max(0, v - 0.6);
+  return [(u * w * (1 - 0.035 * corner * corner)) / 2, tall * v, z + rib - wings];
+}
+
+/** A blade is a sheet with a rim: `at` places each point of it, across (−1 to 1) and back (0 to 1). */
 function bladeGeometry(b: Build, w: number, l: number): THREE.BufferGeometry {
   const nu = 40;
   const nv = 18;
-  const thick = 0.0042;
+  const thick = b.tall ? 0.007 : 0.0042;
   const pos: number[] = [];
   const index: number[] = [];
   const at = (u: number, v: number): [number, number, number] => {
+    if (b.tall) return pusherAt(b, b.tall, w, u, v);
     // Corners at the back are rounded off, and the front edge bows forward a touch.
     const corner = Math.max(0, v - 0.82) / 0.18;
     const x = (u * w * (1 - 0.06 * corner * corner)) / 2;
@@ -95,7 +144,7 @@ function bladeGeometry(b: Build, w: number, l: number): THREE.BufferGeometry {
     for (let j = 0; j <= nv; j++) {
       for (let i = 0; i <= nu; i++) {
         const [x, y, z] = at((i / nu) * 2 - 1, j / nv);
-        pos.push(x, y - (down ? thick : 0), z);
+        pos.push(x, y - (down && !b.tall ? thick : 0), z + (down && b.tall ? thick : 0));
         if (i === nu || j === nv) continue;
         const k = base + j * (nu + 1) + i;
         const n = k + nu + 1;
@@ -115,7 +164,7 @@ function bladeGeometry(b: Build, w: number, l: number): THREE.BufferGeometry {
   const base = pos.length / 3;
   rim.forEach(([u, v], i) => {
     const [x, y, z] = at(u, v);
-    pos.push(x, y, z, x, y - thick, z);
+    pos.push(x, y, z, x, y - (b.tall ? 0 : thick), z + (b.tall ? thick : 0));
     if (i === rim.length - 1) return;
     const k = base + i * 2;
     index.push(k, k + 2, k + 1, k + 1, k + 2, k + 3);
@@ -169,25 +218,45 @@ export function shovelGeometry(id: ShovelId, data: GameData): THREE.BufferGeomet
       .add(new THREE.Vector3(0, off, 0));
   const parts = [asGear(bladeGeometry(b, s.w, s.l), b.kind, b.blade, 0.32)];
   // The wear strip along the front edge.
-  const strip = new THREE.BoxGeometry(s.w * 0.985, 0.0055, 0.024, 24, 1, 1);
+  const strip = b.tall
+    ? new THREE.BoxGeometry(s.w * 0.99, 0.03, 0.013, 24, 1, 1).translate(0, 0.012, 0)
+    : new THREE.BoxGeometry(s.w * 0.985, 0.0055, 0.024, 24, 1, 1);
   const sp = strip.getAttribute('position');
   for (let i = 0; i < sp.count; i++) {
     const u = sp.getX(i) / (s.w / 2);
-    sp.setZ(i, sp.getZ(i) - 0.008 * (1 - u * u) + 0.007);
+    sp.setZ(i, sp.getZ(i) + (b.tall ? 0.006 - 0.018 * u ** 6 : 0.007 - 0.008 * (1 - u * u)));
     sp.setY(i, sp.getY(i) + 0.0008);
   }
   strip.computeVertexNormals();
-  parts.push(asGear(strip, METAL, 0xd5dade, 0.1));
+  parts.push(asGear(strip, b.tall ? PLASTIC : METAL, b.tall ? 0x15171b : 0xd5dade, 0.1));
+  if (b.tall) {
+    // A plate and two struts take the shove from the shaft out to the blade.
+    const plate = new THREE.BoxGeometry(0.17, 0.13, 0.014).translate(
+      0,
+      s.neck.y - 0.005,
+      s.neck.z - 0.004,
+    );
+    parts.push(asGear(plate, PLASTIC, 0x15171b, 0.2));
+    for (const side of [-1, 1]) {
+      const foot = new THREE.Vector3(side * 0.24, s.neck.y - 0.01, s.neck.z - 0.004);
+      const mid = foot.clone().lerp(on(0.16), 0.5);
+      parts.push(
+        asGear(tube([foot, mid, on(0.16)], [0.0085, 0.0085, 0.0085], 8), METAL, 0x8f979f, 0.15),
+      );
+    }
+  }
   // The socket: flat where it's riveted to the blade, round where it takes the shaft.
   const flare = [0.036, 0.034, 0.028, 0.0235, 0.021, 0.0205, 0.0205];
   parts.push(
     asGear(
       tube(
-        flare.map((_, i) => on(-0.1 + i * 0.043, i < 2 ? -0.012 + i * 0.006 : 0)),
+        flare.map((_, i) =>
+          b.tall ? on(-0.01 + i * 0.03) : on(-0.1 + i * 0.043, i < 2 ? -0.012 + i * 0.006 : 0),
+        ),
         flare.map((r) => r * (b.shaftR / 0.0155)),
       ),
       b.kind,
-      b.blade,
+      b.tall ? 0x15171b : b.blade,
       0.28,
       0.12,
     ),

@@ -187,7 +187,15 @@ export class Sound {
           this.#digFor = 0.07;
           this.#dig?.band.frequency.setTargetAtTime(
             // A blade on bare concrete rasps. In snow it hushes.
-            ((e.bare ? 2900 : e.tool === 'steel' ? 1300 : e.tool === 'red' ? 1800 : 2300) +
+            ((e.bare
+              ? 2900
+              : e.tool === 'steel'
+                ? 1300
+                : e.tool === 'red'
+                  ? 1800
+                  : e.tool === 'pusher'
+                    ? 1150
+                    : 2300) +
               e.full * 600) *
               this.snow.pitch,
             ctx.currentTime,
@@ -210,8 +218,20 @@ export class Sound {
           break;
         }
         case 'shed':
-          if (e.volume > 0.0012)
-            this.#puff(520, 0.6, Math.min(0.13, 0.03 + e.volume * 12), 0.02, 0.12, 0.28, 220);
+          // It lets go with a soft crack, and thumps down a moment later. Big chunks thump lower.
+          if (e.volume > 0.0012) {
+            const big = Math.min(1, e.volume / 0.008);
+            this.#puff(1500 - 500 * big, 1.2, 0.03 + 0.05 * big, 0.004, 0.06, 0, 700);
+            this.#puff(
+              520 - 200 * big,
+              0.6,
+              0.05 + 0.17 * big,
+              0.012,
+              0.12 + 0.08 * big,
+              0.36,
+              170,
+            );
+          }
           break;
         case 'bump':
           // A plastic blade against rubber or a bumper: a dull knock.
@@ -240,6 +260,13 @@ export class Sound {
           this.#puff(300, 0.5, 0.35, 0.5, 1.1, 0, 1400);
           for (const [i, f] of [392, 494, 587, 784, 988].entries())
             this.#tone(f, f * 1.005, 0.14, 0.5, 'triangle', 0.9 + i * 0.09);
+          break;
+        case 'shoved':
+          this.#flump(520, 0.6, 0.12 + Math.min(0.16, e.volume), 0.03, 0.16, 260);
+          break;
+        case 'stuck':
+          this.#tone(130, 72, 0.22, 0.16, 'triangle');
+          this.#puff(480, 1, 0.18, 0.01, 0.14, 0, 200);
           break;
         case 'lift':
           this.#flump(900, 0.7, 0.14, 0.03, 0.12, 1700);

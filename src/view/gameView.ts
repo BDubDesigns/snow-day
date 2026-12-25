@@ -326,16 +326,30 @@ export class GameView {
           }
           break;
         }
-        case 'shed':
+        case 'shed': {
+          // A chunk breaking off sends powder up, so you can tell it went on the far side too.
+          const big = Math.min(1, e.volume / 0.008);
           this.#puff({
             at: { x: e.x, y: e.y + 0.04, z: e.z },
-            n: 2 + Math.round(Math.min(4, e.volume * 1200)),
-            dir: { x: 0, y: 0.1, z: 0 },
-            spread: 0.35,
+            n: 2 + Math.round(big * 7),
+            dir: { x: 0, y: 0.1 + big * 1.1, z: 0 },
+            spread: 0.4,
             size: 0.022,
             life: 0.7,
           });
+          if (big > 0.2)
+            this.#puff({
+              at: { x: e.x, y: e.y + 0.1, z: e.z },
+              n: 1 + Math.round(big),
+              dir: { x: 0, y: 0.35 + big * 0.4, z: 0 },
+              spread: 0.3,
+              size: 0.2 + big * 0.16,
+              life: 0.9,
+              mist: 1,
+              alpha: 0.2 + 0.2 * big,
+            });
           break;
+        }
         case 'step':
           this.#puff({
             at: e,

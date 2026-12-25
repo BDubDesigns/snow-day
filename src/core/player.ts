@@ -1,13 +1,15 @@
 import type { GameData } from '../data';
 import { aimAtSnow, bladeOf, eyeOf, lookDir, releasePoint, tossReach } from './aim';
+import { nextTool } from './belt';
 import { sweep } from './brush';
+import { heave, shove, startShove } from './pusher';
 import { spawnBody } from './bodies';
 import type { ActKind, GameState, Input, Player } from './state';
 import { pushOut } from './world';
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
-function begin(p: Player, kind: ActKind): void {
+export function begin(p: Player, kind: ActKind): void {
   p.act = { kind, s: 0, done: false };
 }
 
@@ -37,6 +39,10 @@ export function walk(state: GameState, data: GameData, input: Input, dt: number)
   if (p.act.kind === 'dig') speed *= 0.6 - 0.2 * (p.load / bladeOf(state, data).liftM3);
   if (p.load > 0 || p.act.kind === 'sweep') speed *= 0.85;
   if (p.act.kind === 'wind') speed *= 0.75;
+  // Behind the pusher, the pile in front sets the pace. Stepping back or aside is free.
+  const { push: pusher } = bladeOf(state, data);
+  if (pusher && p.act.kind === 'shove')
+    speed *= pusher.walkShare * (1 - p.shove.strain * Math.max(0, input.moveZ));
 
   const here = state.snow.heightAt(p.x, p.z, true);
   if (push > 0) {
@@ -510,22 +516,16 @@ function putDown(state: GameState, data: GameData): void {
   state.events.push({ type: 'putDown', shovel: item.id });
 }
 
-/** Swaps the shovel for the brush, or back. With the shovel left somewhere, it's brush or bare hands. */
-function changeTool(state: GameState, data: GameData): void {
+/** Puts away what's in hand and takes out the next thing they carry, or the one before it. */
+function changeTool(state: GameState, data: GameData, way: 1 | -1): void {
   const p = state.player;
   dropSnow(state, data);
   p.sweep.on = false;
-  if (p.brush) {
-    p.brush = false;
-    p.shovel = p.stowed;
-    p.stowed = null;
-  } else {
-    p.brush = true;
-    p.stowed = p.shovel;
-    p.shovel = null;
-  }
+  const to = nextTool(state, way);
+  p.brush = to === 'brush';
+  p.shovel = to === 'brush' || to === 'hands' ? null : to;
   begin(p, 'none');
-  state.events.push({ type: 'tool', to: p.brush ? 'brush' : p.shovel ? 'shovel' : 'hands' });
+  state.events.push({ type: 'tool', to });
 }
 
 /** Hands and tools. One press does one job, and what it does follows from what you hold. */
@@ -537,7 +537,7 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
   if (!input.second) p.secondSpent = false;
   if (!input.grab) p.grabSpent = false;
   if (!input.swap) p.swapSpent = false;
-  if (!input.tool) p.toolSpent = false;
+  if (!input.tool && !input.toolBack) p.toolSpent = false;
   const act = p.act;
   act.s += dt;
   const free =
@@ -545,9 +545,10 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
   if (free && act.kind === 'throw') begin(p, 'none');
 
   const holding = p.shovel !== null || p.brush;
-  if (free && ((input.tool && !p.toolSpent) || (holding && input.swap && !p.swapSpent))) {
+  const change = (input.tool || input.toolBack) && !p.toolSpent;
+  if (free && (change || (holding && input.swap && !p.swapSpent))) {
     p.toolSpent = p.swapSpent = true;
-    changeTool(state, data);
+    changeTool(state, data, change && input.toolBack ? -1 : 1);
     return;
   }
   if (free && input.grab && !p.grabSpent) {
@@ -556,12 +557,9 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
     // The brush goes back on the belt if there's a shovel to pick up, and stays put if there isn't.
     if (!near && p.brush) return;
     if (near || p.shovel) dropSnow(state, data);
-    if (p.brush) {
-      p.brush = false;
-      p.shovel = p.stowed;
-      p.stowed = null;
-    }
-    if (p.shovel) putDown(state, data);
+    p.brush = false;
+    // There's room for another, so picking one up leaves the rest where they are.
+    if (!near && p.shovel) putDown(state, data);
     if (near) {
       near.held = true;
       p.shovel = near.id;
@@ -611,7 +609,8 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
       } else if (p.shovel) {
         if (mainNew) {
           p.mainSpent = true;
-          startScoop(state, data);
+          if (bladeOf(state, data).push) startShove(state, data);
+          else startScoop(state, data);
         }
       } else if (mainNew) {
         if (p.ball) {
@@ -632,6 +631,14 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
 
     case 'dig':
       scoop(state, data, p.shovel ? input.main : input.second, dt);
+      break;
+
+    case 'shove':
+      shove(state, data, input.main, dt);
+      break;
+
+    case 'heave':
+      heave(state, data, dt);
       break;
 
     case 'lift': {

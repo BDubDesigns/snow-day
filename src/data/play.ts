@@ -36,6 +36,7 @@ export const tools = {
   shovels: {
     red: {
       name: 'Little red shovel',
+      short: 'Shovel',
       bladeW: 0.42,
       bladeL: 0.32,
       biteM: 0.17,
@@ -47,6 +48,7 @@ export const tools = {
     },
     steel: {
       name: "Dad's big shovel",
+      short: 'Big shovel',
       bladeW: 0.56,
       bladeL: 0.39,
       biteM: 0.2,
@@ -55,6 +57,35 @@ export const tools = {
       plungeS: 0.3,
       liftS: 0.5,
       liftM3: 0.085,
+    },
+    // Wide, tough plastic. It rides on the ground and shoves whatever is in front of it along.
+    pusher: {
+      name: 'Wide pusher',
+      short: 'Pusher',
+      bladeW: 0.76,
+      bladeL: 0.12,
+      biteM: 0.3,
+      strokeM: 0.37,
+      pushMps: 1.5,
+      plungeS: 0.24,
+      liftS: 0.4,
+      liftM3: 0.12,
+      push: {
+        nearM: 0.95,
+        thickM: 0.13,
+        stallKg: 48,
+        hardness: 1.5,
+        walkShare: 0.92,
+        leanM: 0.17,
+        rollM: 0.17,
+        wall: { wide: 0.12, pack: 0.15, churn: 0.3 },
+        shoveM: 0.3,
+        shoveS: 0.26,
+        doneS: 0.46,
+        patM: 0.3,
+        patPack: 0.35,
+        patChurn: 0.2,
+      },
     },
   },
   brush: {

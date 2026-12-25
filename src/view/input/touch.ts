@@ -190,6 +190,7 @@ export class Touch implements Device {
       grab,
       swap,
       tool,
+      toolBack: false,
     };
   }
 }

@@ -73,7 +73,15 @@ export function workSpot(state: GameState, data: GameData): (Vec & { r: number }
       r: t.clump.spreadM * 1.7,
     };
   }
+  if (p.act.kind === 'shove' || p.act.kind === 'heave') return null;
   if (p.shovel) {
+    const { push, bladeW } = t.shovels[p.shovel];
+    // The pusher always goes down at the same distance, wherever they're looking.
+    if (push) {
+      const x = p.x + Math.sin(p.yaw) * push.nearM;
+      const z = p.z - Math.cos(p.yaw) * push.nearM;
+      return { x, y: state.snow.heightAt(x, z), z, r: bladeW * 0.62 };
+    }
     return {
       ...aimAtSnow(state, data, t.minReachM, t.reachM),
       r: t.shovels[p.shovel].bladeW * 0.75,

@@ -15,7 +15,9 @@ export interface Moves {
   /** Tapped since last frame. */
   grab: boolean;
   swap: boolean;
+  /** On to the next tool, or back to the one before. */
   tool: boolean;
+  toolBack: boolean;
 }
 
 export const STILL: Moves = {
@@ -29,6 +31,7 @@ export const STILL: Moves = {
   grab: false,
   swap: false,
   tool: false,
+  toolBack: false,
 };
 
 export type DeviceKind = 'touch' | 'keys' | 'pad';
