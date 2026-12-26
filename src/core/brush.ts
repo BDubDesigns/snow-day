@@ -155,10 +155,9 @@ export function sweep(state: GameState, data: GameData, dt: number): boolean {
   }
   const first = !w.on;
   if (first) {
-    Object.assign(w, { ...goal, on: true, hopS: b.hopS, scrub: 0, push: 0, speed: 0 });
-    w.at = { x: goal.x, y: goal.y, z: goal.z };
+    Object.assign(w, { ...goal, on: true, hopS: b.hopS, push: 0, speed: 0 });
   }
-  const before = { ...w.at };
+  const before = { x: w.x, y: w.y, z: w.z };
   const face = w.face;
   const gap = Math.hypot(goal.x - w.x, goal.y - w.y, goal.z - w.z);
   if (!first && goal.face !== w.face) {
@@ -179,21 +178,7 @@ export function sweep(state: GameState, data: GameData, dt: number): boolean {
     w.z + (goal.z - w.z) * k - shape.z,
   );
   Object.assign(w, next);
-  // Held still, the arm scrubs from side to side, so a tap still clears a patch.
-  const pace = go / dt;
-  const still = clamp(1 - pace / b.scrubUnderMps, 0, 1);
-  w.scrubbing += (still - w.scrubbing) * (1 - Math.exp(-8 * dt));
-  w.scrub += dt * b.scrubHz * Math.PI * 2;
-  const wide = Math.sin(w.scrub) * b.scrubM * w.scrubbing;
-  const at = onFace(
-    state,
-    w.face,
-    w.x + Math.cos(p.yaw) * wide - shape.x,
-    w.y,
-    w.z + Math.sin(p.yaw) * wide - shape.z,
-  );
-  w.at = { x: at.x, y: at.y, z: at.z };
-  const move = { x: at.x - before.x, y: at.y - before.y, z: at.z - before.z };
+  const move = { x: w.x - before.x, y: w.y - before.y, z: w.z - before.z };
   const len = Math.hypot(move.x, move.y, move.z);
   w.speed += (len / dt - w.speed) * (1 - Math.exp(-18 * dt));
   if (len > 1e-4) {
@@ -208,8 +193,8 @@ export function sweep(state: GameState, data: GameData, dt: number): boolean {
     w.hopS -= dt;
     return true;
   }
-  const lx = at.x - shape.x;
-  const lz = at.z - shape.z;
+  const lx = w.x - shape.x;
+  const lz = w.z - shape.z;
   let volume = 0;
   if (w.face === 'top' || face === 'top') {
     volume = car.sweep(
@@ -222,7 +207,7 @@ export function sweep(state: GameState, data: GameData, dt: number): boolean {
   }
   if (w.face !== 'top' && w.face === face) {
     const along = w.face === 'left' || w.face === 'right' ? lz : lx;
-    const off = car.wipe(w.face, along, at.y, b.headW * 0.46, len);
+    const off = car.wipe(w.face, along, w.y, b.headW * 0.46, len);
     // What clings is thin, but it still has to go somewhere.
     volume = off * b.clingM;
     if (volume > 0) car.shedAt(lx, lz, volume);
@@ -231,16 +216,16 @@ export function sweep(state: GameState, data: GameData, dt: number): boolean {
   const { mirror } = shape.data;
   for (const side of [0, 1] as const) {
     const mx = (side ? -1 : 1) * (shape.halfW + mirror.outM / 2);
-    if (Math.hypot(lx - mx, at.y - mirror.y - 0.05, lz - mirror.z) > b.headW * 0.6 + 0.06) continue;
+    if (Math.hypot(lx - mx, w.y - mirror.y - 0.05, lz - mirror.z) > b.headW * 0.6 + 0.06) continue;
     const cap = car.knock(side);
     if (cap > 0) car.shedAt(mx, mirror.z, cap);
   }
   if (len > 1e-4) {
     state.events.push({
       type: 'sweep',
-      x: at.x,
-      y: at.y,
-      z: at.z,
+      x: w.x,
+      y: w.y,
+      z: w.z,
       volume,
       speed: w.speed,
       face: w.face,
@@ -254,6 +239,7 @@ export function sweep(state: GameState, data: GameData, dt: number): boolean {
 export function stepCar(state: GameState, data: GameData): void {
   const { car } = state;
   const { shape } = car;
+  if (state.player.act.kind !== 'sweep') car.letGo();
   car.settle();
   if (state.carDone && car.finishing) car.finish();
   const { everyTicks, doneShare } = data.car.snow;
