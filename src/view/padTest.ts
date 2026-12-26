@@ -1,5 +1,5 @@
 import type { Pad } from './input/pad';
-import { ACTIONS, buttonName, type PadAction } from './input/padLayout';
+import { buttonName, type PadAction } from './input/padLayout';
 
 /**
  * The button test in the menu: what the controller is telling the page, live, and a way to give a job
@@ -22,9 +22,12 @@ export class PadTest {
         <div class="sticks"><span class="dish"><i></i></span><span class="dish"><i></i></span></div>
         <div class="lamps"></div>
       </div>
-      <ul class="jobs" hidden>${ACTIONS.map(
-        (a) => `<li><span>${a.name}</span><b></b><button data-job="${a.id}">Change</button></li>`,
-      ).join('')}</ul>
+      <ul class="jobs" hidden>${pad
+        .jobs()
+        .map(
+          (a) => `<li><span>${a.name}</span><b></b><button data-job="${a.id}">Change</button></li>`,
+        )
+        .join('')}</ul>
       <p class="raw"></p>`;
     for (const button of root.querySelectorAll<HTMLElement>('[data-job]')) {
       button.addEventListener('click', () => {
@@ -50,7 +53,8 @@ export class PadTest {
     const r = this.#pad.report();
     const get = (sel: string): HTMLElement => this.#root.querySelector(sel) as HTMLElement;
     const on = r.status === 'on';
-    const job = ACTIONS.find((a) => a.id === this.#learning);
+    const jobs = this.#pad.jobs();
+    const job = jobs.find((a) => a.id === this.#learning);
     const who = {
       blocked: "This page isn't allowed to read controllers here. Open the game in Chrome itself.",
       none: 'Nothing yet. Press any button on your controller.',
@@ -82,10 +86,9 @@ export class PadTest {
       const at = (k: number): string => `${((r.axes[i * 2 + k] ?? 0) * 26).toFixed(1)}px`;
       dot.style.transform = `translate(${at(0)}, ${at(1)})`;
     });
-    const binds = this.#pad.binds();
     this.#root.querySelectorAll<HTMLElement>('.jobs li').forEach((row, i) => {
-      const { id } = ACTIONS[i] as (typeof ACTIONS)[number];
-      const names = binds[id].map((b) => buttonName(r.brand, b)).join(' or ') || 'None';
+      const { id, buttons } = jobs[i] as (typeof jobs)[number];
+      const names = buttons.map((b) => buttonName(r.brand, b)).join(' or ') || 'None';
       const [, name, button] = row.children;
       if (name && name.textContent !== names) name.textContent = names;
       const label = this.#learning === id ? 'Cancel' : 'Change';

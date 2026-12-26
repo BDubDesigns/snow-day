@@ -250,7 +250,31 @@ describe('a game controller', () => {
     const binds = fillBinds({ ...old, menu: [AT.plus] });
     expect(binds).toMatchObject(old);
     expect(binds.tool).toEqual([AT.dpadRight]);
+    expect(binds.source).toEqual([AT.up, AT.down]);
     expect(fillBinds()).toEqual(DEFAULT_BINDS);
+  });
+
+  it('X and Y both change tools, and the button test lists them as one job', () => {
+    for (const b of [AT.top, AT.left]) {
+      const c = onPhone();
+      const s = new Script().put(1.5, 3);
+      c.press(AT.right).frame();
+      c.press(AT.right, 0).press(b);
+      for (let i = 0; i < 20; i++) {
+        const { grab, swap } = c.frame();
+        s.run(DT, { grab, swap });
+      }
+      expect(s.state.player.shovel).toBe('pusher');
+      expect(s.saw('putDown')).toBe(0);
+    }
+    const c = onPhone();
+    c.press(AT.zr).frame();
+    const job = (id: string) => c.pad.jobs().find((j) => j.id === id);
+    expect(job('swap')).toMatchObject({ name: 'Switch tools', buttons: [AT.top, AT.left] });
+    expect(job('grab')).toBeUndefined();
+    // Given another button, that one does it, and neither of the old two.
+    c.pad.bind('swap', AT.bottom);
+    expect(job('swap')?.buttons).toEqual([AT.bottom]);
   });
 
   it('works menus: one step a push, then repeats, with yes and no where the maker puts them', () => {

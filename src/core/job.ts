@@ -6,8 +6,10 @@ import type { GameState } from './state';
 export interface Job {
   /** Which of the data's jobs. */
   index: number;
-  /** How much is clear right now (0 to 1). */
+  /** How far along it is right now (0 to 1): all the snow that's gone from it, not just bare ground. */
   share: number;
+  /** What lay on it to begin with (m³), once it's been measured. */
+  startM3: number | null;
   /** Seconds of work, from the first scoop to the finish. */
   workedS: number;
   started: boolean;
@@ -24,6 +26,7 @@ export function newJob(index = 0): Job {
   return {
     index,
     share: 0,
+    startM3: null,
     workedS: 0,
     started: false,
     done: false,
@@ -65,6 +68,17 @@ function stripOf(areas: Area[], n: number, from: number, to: number, extra: numb
   return { strip, dir: { x: 0, z: -1 }, w: a.w };
 }
 
+/**
+ * How far along a job is, from how much of it is clear and how much of its snow is gone. Every scoop
+ * off it counts, and snow moved from one part of it to another doesn't. It only gets to `done` once
+ * that much of it really is clear, so a thin layer everywhere, nearly all the snow gone, is still short.
+ */
+export function progress(clear: number, gone: number, done: number): number {
+  if (clear >= done) return clear;
+  if (gone <= clear) return Math.max(0, gone);
+  return clear + ((gone - clear) * (done - clear)) / (1 - clear);
+}
+
 /** One tick: measure what's clear, call the finish, and let the wind take what's left. */
 export function stepJob(state: GameState, data: GameData, dt: number): void {
   const { job, snow } = state;
@@ -92,7 +106,9 @@ export function stepJob(state: GameState, data: GameData, dt: number): void {
     });
   }
   if (state.ticks % j.everyTicks !== 0) return;
-  job.share = snow.clearShare(areas, j.clearM);
+  const { clear, left } = snow.measure(areas, j.clearM, j.iceAs);
+  job.startM3 ??= left;
+  job.share = progress(clear, job.startM3 > 0 ? 1 - left / job.startM3 : 1, j.doneShare);
   if (job.done) return;
   const quarter = Math.floor(job.share * 4);
   if (quarter > job.quarters) {

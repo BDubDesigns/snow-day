@@ -9,12 +9,11 @@ export function inHand(state: GameState): ToolId {
   return p.brush ? 'brush' : p.salting ? 'salt' : (p.shovel ?? 'hands');
 }
 
-/** What they carry, in the order switching goes through it. Bare hands count once a shovel's been left somewhere. */
+/** What they carry, in the order switching goes through it. Bare hands are for snowballs. */
 export function belt(state: GameState): ToolId[] {
   const carried = state.shovels.filter((s) => s.held).map((s) => s.id);
-  const all = carried.length > 0 && carried.length === state.shovels.length;
   const salt = state.snow.icy ? (['salt'] as const) : [];
-  return [...carried, ...salt, 'brush', ...(all ? [] : (['hands'] as const))];
+  return [...carried, ...salt, 'hands', 'brush'];
 }
 
 /** The tool that switching would put in their hands, going on or going back. */

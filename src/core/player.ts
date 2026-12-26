@@ -1,6 +1,6 @@
 import type { GameData } from '../data';
 import { aimAtSnow, bladeOf, eyeOf, landingAt, lookDir, releasePoint, tossReach } from './aim';
-import { nextTool } from './belt';
+import { inHand, nextTool } from './belt';
 import { sweep } from './brush';
 import { canChop, chop, iceSpot, spread, takeOn } from './ice';
 import { heave, inTheWay, shove, startShove } from './pusher';
@@ -591,6 +591,7 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
 
 /** The nearest shovel in reach that isn't in hand. */
 export function shovelInReach(state: GameState, data: GameData) {
+  if (!data.tools.putsDown) return null;
   const p = state.player;
   let best = null;
   let near = data.tools.grabM;
@@ -658,6 +659,7 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
   if (!input.second) p.secondSpent = false;
   if (!input.grab) p.grabSpent = false;
   if (!input.swap) p.swapSpent = false;
+  if (!input.source) p.sourceSpent = false;
   if (!input.tool && !input.toolBack) p.toolSpent = false;
   const tip = input.dumpLeft || input.dumpRight;
   if (!tip) p.dumpSpent = false;
@@ -687,10 +689,11 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
     }
   }
 
-  const holding = p.shovel !== null || p.brush || p.salting;
   const change = (input.tool || input.toolBack) && !p.toolSpent;
-  if (free && (change || (holding && input.swap && !p.swapSpent))) {
-    p.toolSpent = p.swapSpent = true;
+  // With nothing to put down, the button for it changes tools as well.
+  const next = (input.swap && !p.swapSpent) || (!tl.putsDown && input.grab && !p.grabSpent);
+  if (free && (change || next)) {
+    p.toolSpent = p.swapSpent = p.grabSpent = true;
     changeTool(state, data, change && input.toolBack ? -1 : 1);
     return;
   }
@@ -711,8 +714,8 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
     begin(p, 'none');
     return;
   }
-  if (free && input.swap && !p.swapSpent) {
-    p.swapSpent = true;
+  if (free && input.source && !p.sourceSpent && inHand(state) === 'hands') {
+    p.sourceSpent = true;
     p.source = p.source === 'near' ? 'carried' : 'near';
   }
 

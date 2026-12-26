@@ -10,6 +10,7 @@ export const jobs = [
     onIce: ['steel'],
     clearM: 0.03,
     insetM: 0.05,
+    iceAs: 4,
     doneShare: 0.95,
     sweepS: 1.5,
     everyTicks: 6,

@@ -7,7 +7,7 @@ import type { GameData, Storm } from '../data';
 import type { ControlParts } from './controls';
 import type { DeviceKind } from './input/moves';
 import type { Nav, Pad, PadChanges } from './input/pad';
-import { ACTIONS, AT, buttonName, noButton, type PadAction, yesButton } from './input/padLayout';
+import { AT, buttonName, noButton, type PadAction, yesButton } from './input/padLayout';
 import { PadTest } from './padTest';
 import { type Hint, HINTS, Hints, type Label, type Learned, Labels, RingTimer } from './quiet';
 import { Ring } from './ring';
@@ -69,6 +69,7 @@ const KEY_NAMES: Record<Exclude<PadAction, 'menu'>, string> = {
   grab: 'E',
   swap: 'Q',
   tool: 'B',
+  source: 'C',
 };
 
 /** The key that waves a hint away. */
@@ -149,11 +150,9 @@ export class Hud {
   /** How long the finish card has been up (s). */
   #openS = 0;
   #shown = '';
-  /** What each button does right now, in the order shovel, second, grab, swap, tool, tip left, tip right. */
+  /** What each button does right now, in the order shovel, second, grab, source, swap, tip left, tip right. */
   #now: (Label | null)[] = [];
   #using: DeviceKind | null = null;
-  /** With a tool in hand, the swap button changes tools. With bare hands, it has its own job. */
-  #swaps = false;
   #pad: Pad | null = null;
   #test: PadTest | null = null;
   /** The control a controller has picked in the open panel. */
@@ -485,7 +484,7 @@ export class Hud {
     const text = typeof say === 'string' ? say : say[this.#using ?? 'touch'];
     return text
       .replace('{main}', this.#using === 'touch' ? 'Shovel' : this.#name('shovel'))
-      .replace('{tool}', this.#name(this.#swaps ? 'swap' : 'tool'))
+      .replace('{tool}', this.#name('swap'))
       .replace('{left}', this.#side('left'))
       .replace('{right}', this.#side('right'));
   }
@@ -493,15 +492,15 @@ export class Hud {
   /** Everything a button does, for the list in Settings. */
   #guide(): [string, string][] {
     const hide: [string, string] = ['Hide a hint', this.#hideWith()];
+    const { putsDown } = this.#data.tools;
     if (this.#using === 'pad' && this.#pad) {
       const { brand } = this.#pad;
-      const binds = this.#pad.binds();
       return [
         ['Walk', 'Left stick'],
         ['Run', 'Left stick, all the way'],
         ['Look', 'Right stick'],
-        ...ACTIONS.map(({ id, name }): [string, string] => {
-          const keys = binds[id].map((b) => buttonName(brand, b)).join(' or ') || 'None';
+        ...this.#pad.jobs().map(({ id, name, buttons }): [string, string] => {
+          const keys = buttons.map((b) => buttonName(brand, b)).join(' or ') || 'None';
           return [name, id === 'shovel' ? `Hold ${keys}` : keys];
         }),
         ['Tip a load left', this.#side('left')],
@@ -516,10 +515,10 @@ export class Hud {
         ['Look', 'Mouse'],
         ['Use what you hold', 'Hold the left button'],
         ['Tip a load left or right', 'Q or E, still holding'],
-        ['Put down or pick up', 'E'],
+        ...(putsDown ? ([['Put down or pick up', 'E']] as [string, string][]) : []),
         ['Scoop by hand, or chop ice', 'F'],
-        ['Switch tools, or snow', 'Q'],
-        ['Switch tools', 'Wheel or B'],
+        ['Switch tools', putsDown ? 'Q, B or the wheel' : 'Q, E, B or the wheel'],
+        ['Snow from near you or pockets', 'C'],
         ['New storm', 'R'],
         ['Free the mouse', 'Esc'],
         hide,
@@ -630,14 +629,11 @@ export class Hud {
     if (!this.#el.test.hidden) this.#test?.update();
     // Any press brings the controller back, and the yard with it.
     if (!this.#el.lost.hidden && this.#pad?.report().status === 'on') this.#open(false);
-    this.#swaps = p.shovel !== null || p.brush;
     const names =
       using === 'touch'
         ? ''
         : [
-            ...(['shovel', 'second', 'grab', 'swap', this.#swaps ? 'swap' : 'tool'] as const).map(
-              (a) => this.#name(a),
-            ),
+            ...(['shovel', 'second', 'grab', 'source', 'swap'] as const).map((a) => this.#name(a)),
             this.#side('left'),
             this.#side('right'),
           ];
@@ -704,8 +700,8 @@ export class Hud {
         input.main,
         input.second,
         input.grab,
-        input.swap,
-        input.tool || input.swap,
+        input.source,
+        input.tool || input.swap || (!this.#data.tools.putsDown && input.grab),
         input.dumpLeft,
         input.dumpRight,
       ],
@@ -747,7 +743,14 @@ export class Hud {
     // One ring for both: it's about the car while the brush is out.
     const onCar = p.brush && !finishing;
     if (onCar) this.#ring.set('Car cleared', state.carDone ? 1 : state.carShare);
-    else this.#ring.set('Front walk cleared', done && share > 0.98 ? 1 : share);
+    else {
+      // It rounds, and mustn't read as finished before it is.
+      const most = this.#data.jobs[0].doneShare - 0.006;
+      this.#ring.set(
+        'Front walk cleared',
+        done ? (share > 0.98 ? 1 : share) : Math.min(share, most),
+      );
+    }
     this.#ring.el.classList.toggle('on', onCar ? car : walk);
     if (this.#finishIn > 0) {
       this.#finishIn -= dt;
