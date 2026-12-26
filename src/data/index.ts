@@ -1,11 +1,16 @@
 // Single source of truth: every number, item, timing and piece of feel tuning lives in src/data.
 // Code reads these; it never repeats them.
 
+import { car } from './car';
+import { houses } from './houses';
+import { ice } from './ice';
 import { jobs } from './jobs';
+import { logs } from './logs';
 import { controls, look } from './look';
 import { player, snowman, throwing, timing, tools } from './play';
 import type { GameData, GameDataInput } from './schema';
 import { snow } from './snow';
+import { storms } from './storms';
 import { parseGameData } from './validate';
 import { yard } from './yard';
 
@@ -14,7 +19,11 @@ export { GameDataError, parseGameData } from './validate';
 
 export const rawGameData: GameDataInput = {
   snow,
+  storms,
   yard,
+  houses,
+  ice,
+  car,
   player,
   tools,
   throwing,
@@ -23,6 +32,7 @@ export const rawGameData: GameDataInput = {
   timing,
   look,
   controls,
+  logs,
 };
 
 /** The validated game data. Throws a GameDataError if anything in src/data is wrong. */

@@ -1,16 +1,22 @@
+import { atHouse, houseOf } from './core/house';
 import { newGame, restart, type GameState } from './core/state';
+import { SnowField } from './core/snowField';
 import { step } from './core/step';
+import { stormOf } from './core/storm';
 import { loadGameData } from './data';
 import { Controls } from './view/controls';
 import { ACTIONS } from './view/input/padLayout';
 import { GameView } from './view/gameView';
 import { Hud, type Saved } from './view/hud';
 import { Install, keepOffline } from './view/install';
+import { Playtest } from './view/playtest';
 import { Sound } from './view/sound';
 import { WideScreen } from './view/wideScreen';
 
 // From the very start, since the browser may only offer once.
 const install = new Install();
+
+let playtest: Playtest | undefined;
 
 const element = (id: string): HTMLElement => {
   const el = document.getElementById(id);
@@ -27,19 +33,25 @@ function settings(start: number, coarse: boolean): Saved {
     pads: {},
     hints: [],
     labels: {},
+    storm: '',
+    icy: true,
+    house: '',
   };
   try {
     const old = JSON.parse(localStorage.getItem('snow-day-settings') ?? '{}') as Partial<Saved>;
     if (typeof old.sensitivity === 'number') saved.sensitivity = old.sensitivity;
     saved.muted = old.muted === true;
     saved.fps = old.fps === true;
+    if (typeof old.storm === 'string') saved.storm = old.storm;
+    saved.icy = old.icy !== false;
+    if (typeof old.house === 'string') saved.house = old.house;
     if (typeof old.full === 'boolean') saved.full = old.full;
     if (Array.isArray(old.hints)) saved.hints = old.hints.filter((h) => typeof h === 'string');
     for (const [id, l] of Object.entries(old.labels ?? {}))
       if (typeof l.uses === 'number' && typeof l.s === 'number')
         saved.labels[id] = { uses: l.uses, s: l.s };
     for (const [id, binds] of Object.entries(old.pads ?? {}))
-      if (ACTIONS.every((a) => binds[a.id]?.every((b) => Number.isInteger(b))))
+      if (ACTIONS.every((a) => (binds[a.id] ?? []).every((b) => Number.isInteger(b))))
         saved.pads[id] = binds;
   } catch {
     // No storage here, or it's garbled. The defaults will do.
@@ -57,10 +69,21 @@ function start(): void {
   const tier = data.look.tiers[coarse ? 'phone' : 'pc'];
   const saved = settings(data.controls.sensitivity.start, coarse);
 
-  const state: GameState = newGame(data, 'snow-day');
-  const view = new GameView(canvas, data, state, tier);
+  // The data as it stands at the house they're at. Only the yard's own numbers differ.
+  let here = atHouse(data, saved.house);
+  const state: GameState = newGame(
+    here,
+    'snow-day',
+    new SnowField(here, stormOf(data, saved.storm)),
+  );
+  const view = new GameView(canvas, here, state, tier);
   const sound = new Sound();
   sound.muted = saved.muted;
+  sound.snow = state.snow.storm.sound;
+
+  const { sensitivity, muted, full } = saved;
+  const notes = new Playtest(data, { sensitivity, muted, full, phone: coarse });
+  playtest = notes;
 
   // The yard waits while a menu is up, or a phone is upright.
   let menu = false;
@@ -77,13 +100,27 @@ function start(): void {
     muted: (v) => {
       sound.setMuted(v);
     },
-    freshSnow: () => {
-      restart(state, data, 'snow-day');
+    freshSnow: ({ storm: id, icy, house }) => {
+      const storm = stormOf(data, id);
+      const next = atHouse(data, house);
+      if (next.yard !== here.yard) {
+        here = next;
+        const snow = new SnowField(here, storm);
+        snow.fall(storm, icy);
+        Object.assign(state, newGame(here, 'snow-day', snow, state.car));
+        state.car.fall(storm);
+        view.move(state, here);
+      }
+      // Nothing to lay down again if they haven't touched the one that's there.
+      const same = storm === state.snow.storm && icy === state.snow.icy;
+      if (!same || state.ticks > 0) restart(state, here, 'snow-day', storm, icy);
+      sound.snow = storm.sound;
       controls.clear();
       controls.face(state.player.yaw, state.player.pitch);
     },
     opened: (open) => {
       menu = open;
+      if (open) notes.ready();
       wait();
       if (open && document.pointerLockElement) document.exitPointerLock();
     },
@@ -93,6 +130,8 @@ function start(): void {
     install: () => {
       void install.ask();
     },
+    saveLog: () => notes.save(),
+    sendLog: () => notes.send(),
     goOn: () => {
       controls.using = coarse ? 'touch' : 'keys';
     },
@@ -114,6 +153,7 @@ function start(): void {
     hud.offers(screen.canFill, install.way);
   };
   install.onChange();
+  hud.askStorm();
   for (const type of ['pointerdown', 'pointerup', 'keydown'] as const) {
     window.addEventListener(type, () => {
       sound.wake();
@@ -135,17 +175,29 @@ function start(): void {
     last = now;
     const { kind } = state.player.act;
     controls.aiming = state.player.load > 0 && kind !== 'dig';
-    controls.busy = kind === 'dig' || kind === 'wind';
+    controls.busy = kind === 'dig' || kind === 'wind' || kind === 'shove' || kind === 'chop';
     // The controller is looked at even while a menu is up, since it can work the menu.
     const input = controls.read(dt);
     hud.nav(controls.pad.navs());
-    if (!controls.paused) step(state, input, dt, data);
+    if (!controls.paused) step(state, input, dt, here);
     const events = state.events.splice(0);
     view.react(events);
     view.render(state, Math.min(dt, data.timing.maxStepS));
     sound.react(events, dt);
     hud.react(events);
     hud.update(state, controls.using, controls.kept, input, controls.paused ? 0 : dt);
+    notes.frame(
+      state,
+      events,
+      {
+        using: controls.using,
+        ...(controls.using === 'pad' && { brand: controls.pad.brand }),
+        screen: menu ? 'menu' : screen.upright ? 'upright' : 'yard',
+        house: houseOf(data, saved.house).id,
+      },
+      controls.paused ? 0 : dt,
+      { ms: dt * 1000, pixelRatio: view.pixelRatio },
+    );
 
     rate.frames++;
     rate.s += dt;
@@ -167,6 +219,7 @@ function start(): void {
 }
 
 function fail(error: unknown): void {
+  playtest?.log('app.startFailed', { error: String(error) });
   element('wait').textContent =
     `The yard didn't load: ${error instanceof Error ? error.message : String(error)}`;
 }

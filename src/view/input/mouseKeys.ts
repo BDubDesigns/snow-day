@@ -8,7 +8,7 @@ export class MouseKeys implements Device {
   readonly #stage: HTMLElement;
   readonly #keys = new Set<string>();
   readonly #held = new Set<'main' | 'second'>();
-  readonly #tapped = { grab: false, swap: false };
+  readonly #tapped = { grab: false, swap: false, tool: false, toolBack: false };
   readonly #turned = { x: 0, y: 0 };
   /** The page wouldn't lock the mouse, so it looks around as it moves, and a drag held at an edge keeps turning. */
   #loose = false;
@@ -48,6 +48,20 @@ export class MouseKeys implements Device {
     stage.addEventListener('pointerleave', () => {
       this.#at = null;
     });
+    // One turn of the wheel is one change, however many steps the browser cuts it into.
+    let wheelAt = -Infinity;
+    stage.addEventListener(
+      'wheel',
+      (e) => {
+        if (paused() || e.ctrlKey || Math.abs(e.deltaY) < 1) return;
+        const fresh = e.timeStamp - wheelAt > data.controls.wheelMs;
+        wheelAt = e.timeStamp;
+        if (!fresh) return;
+        used();
+        this.#tapped[e.deltaY < 0 ? 'toolBack' : 'tool'] = true;
+      },
+      { passive: true },
+    );
     window.addEventListener('contextmenu', (e) => {
       e.preventDefault();
     });
@@ -59,6 +73,7 @@ export class MouseKeys implements Device {
       this.#keys.add(e.code);
       if (e.code === 'KeyE') this.#tapped.grab = true;
       if (e.code === 'KeyQ') this.#tapped.swap = true;
+      if (e.code === 'KeyB') this.#tapped.tool = true;
     });
     window.addEventListener('keyup', (e) => {
       this.#keys.delete(e.code);
@@ -99,7 +114,8 @@ export class MouseKeys implements Device {
       lookX += pastEdge(this.#at.x, w, c.edge.px) * c.edge.radPerS * dt;
       lookY -= pastEdge(this.#at.y, h, c.edge.px) * c.edge.radPerS * dt * 0.6;
     }
-    const { grab, swap } = this.#tapped;
+    const { grab, swap, tool, toolBack } = this.#tapped;
+    this.#tapped.tool = this.#tapped.toolBack = false;
     this.#tapped.grab = this.#tapped.swap = false;
     return {
       moveX: key('KeyD') - key('KeyA'),
@@ -111,6 +127,8 @@ export class MouseKeys implements Device {
       second: this.#held.has('second') || key('KeyF') > 0,
       grab,
       swap,
+      tool,
+      toolBack,
     };
   }
 }

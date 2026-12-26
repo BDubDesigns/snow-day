@@ -1,0 +1,66 @@
+name: CI
+
+# Once per change: pull requests, and main after a merge. Branch pushes without a PR would run
+# everything a second time, alongside the PR's own run.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to a PR replaces its run; every merge to main is checked on its own.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# CI never commits, so `npm ci` skips installing the pre-commit hook (Husky's own advice).
+env:
+  HUSKY: 0
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm test
+      - run: npm run build
+
+  # The browser tests, on one machine while there are only a few. Named for the check branch
+  # protection will ask for, so splitting them later (game-starter's ci.yml has the parts) doesn't
+  # change it.
+  e2e:
+    name: e2e-passed
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      # The image has every library the headless shell needs but ALSA; --with-deps also installs
+      # CJK and X fonts and a full Chrome the tests never launch.
+      - run: sudo apt-get install -y --no-install-recommends libasound2t64
+      - run: npx playwright install --only-shell chromium
+      - run: npm run test:e2e
+      # Kept from every run: the pictures, a playtest log from the test, and a trace of any failure.
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: playwright-report
+          path: |
+            playwright-report
+            test-results
+          retention-days: 7

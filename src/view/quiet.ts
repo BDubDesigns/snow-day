@@ -1,3 +1,4 @@
+import type { ToolId } from '../core/belt';
 import type { GameEvent } from '../core/events';
 import type { GameData } from '../data';
 import type { DeviceKind } from './input/moves';
@@ -32,12 +33,16 @@ export class RingTimer {
 
 export interface Hint {
   id: string;
-  /** `{main}` is what shovels on whatever they're using. */
+  /** `{main}` is what shovels on whatever they're using, and `{tool}` what changes tools. */
   say: string | Record<DeviceKind, string>;
   /** What brings it up, and what shows they've got it. The first is up from the start. */
   when: ((e: GameEvent) => boolean) | null;
   done: (e: GameEvent) => boolean;
+  /** Only makes sense with this in hand, so it waits till it is. */
+  tool?: ToolId;
 }
+
+const BRUSH = 'Press {tool} for the snow brush';
 
 export const HINTS: readonly Hint[] = [
   {
@@ -45,6 +50,7 @@ export const HINTS: readonly Hint[] = [
     say: 'Hold {main} to push in and fill up',
     when: null,
     done: (e) => e.type === 'lift',
+    tool: 'red',
   },
   {
     id: 'throw',
@@ -67,6 +73,47 @@ export const HINTS: readonly Hint[] = [
     say: 'Walk while you hold, to scrape a long strip',
     when: (e) => e.type === 'progress',
     done: () => false,
+    tool: 'red',
+  },
+  {
+    id: 'lane',
+    say: {
+      touch: 'Hold Push and walk it off the edge',
+      keys: 'Hold {main} and walk it off the edge',
+      pad: 'Hold {main} and walk it off the edge',
+    },
+    when: (e) => e.type === 'tool' && e.to === 'pusher',
+    done: () => false,
+    tool: 'pusher',
+  },
+  {
+    id: 'ice',
+    say: 'Ice! Chop it, or shake salt on it',
+    when: (e) => e.type === 'iceSeen',
+    done: (e) => e.type === 'chop' || (e.type === 'salt' && e.share > 0),
+  },
+  {
+    id: 'salted',
+    say: 'Salt takes a minute. Work somewhere else',
+    when: (e) => e.type === 'salt' && e.share > 0.2,
+    done: (e) => e.type === 'slushy',
+  },
+  {
+    id: 'brush',
+    say: { touch: 'Tap Brush to clean off the car', keys: BRUSH, pad: BRUSH },
+    when: (e) => e.type === 'byCar',
+    done: (e) => e.type === 'tool' && e.to === 'brush',
+  },
+  {
+    id: 'sweep',
+    say: {
+      touch: 'Hold Brush and slide to sweep the snow off',
+      keys: 'Hold {main} and look around to sweep',
+      pad: 'Hold {main} and look around to sweep',
+    },
+    when: (e) => e.type === 'tool' && e.to === 'brush',
+    done: () => false,
+    tool: 'brush',
   },
 ];
 
@@ -82,6 +129,7 @@ export class Hints {
   #due: Hint[];
   #up: Hint | null = null;
   #upS = 0;
+  #tool: ToolId = 'red';
   /** The shovel is only up because the button was let go for them. */
   #kept = false;
   #keptS = 0;
@@ -94,6 +142,12 @@ export class Hints {
   }
 
   react(e: GameEvent): void {
+    if (e.type === 'tool') this.#tool = e.to;
+    if (e.type === 'grab') this.#tool = e.shovel;
+    if (this.#up && !this.#fits(this.#up)) {
+      this.#due.unshift(this.#up);
+      this.#up = null;
+    }
     for (const h of HINTS) {
       // Someone who does it unasked has no need of the hint.
       if (h.done(e)) this.#had(h);
@@ -116,11 +170,16 @@ export class Hints {
       return KEPT;
     }
     if (!this.#up) {
-      this.#up = this.#due.shift() ?? null;
+      this.#up = this.#due.find((h) => this.#fits(h)) ?? null;
+      this.#due = this.#due.filter((h) => h !== this.#up);
       this.#upS = 0;
     }
     if (this.#up && awake && (this.#upS += dt) > this.#t.hintS) this.#had(this.#up);
     return this.#up?.say ?? null;
+  }
+
+  #fits(h: Hint): boolean {
+    return !h.tool || h.tool === this.#tool;
   }
 
   dismiss(): void {

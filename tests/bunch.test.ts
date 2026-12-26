@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest';
+import { restart } from '../src/core/state';
+import { stormOf } from '../src/core/storm';
+import type { StormId } from '../src/data';
+import { data, Script } from './play';
+import { brushCar, clearWalk } from './walker';
+
+const morning = (id: StormId, seed = 'test'): Script => {
+  const s = new Script(seed);
+  restart(s.state, data, seed, stormOf(data, id));
+  return s;
+};
+
+/** Pushes the red shovel in for a moment, and says how high the snow stands just ahead of it. */
+const pushIn = (id: StormId): { pile: number; ran: number; s: Script } => {
+  const s = morning(id).put(-3, 7, 0, -0.75);
+  const { snow, player: p } = s.state;
+  const lying = snow.heightAt(-3, 4.5);
+  s.run(0.36, { main: true });
+  let pile = 0;
+  const from = p.scoop.reach;
+  s.run(0.14);
+  for (const on of [0.08, 0.12, 0.16])
+    pile = Math.max(pile, snow.heightAt(p.digAt.x, p.digAt.z - on));
+  return { pile: pile - lying, ran: p.scoop.reach - from, s };
+};
+
+describe('snow that pushes back', () => {
+  it('bunches up ahead of the red shovel, and hardly at all in powder', () => {
+    expect(pushIn('fresh').pile).toBeGreaterThan(0.025);
+    expect(pushIn('deep').pile).toBeGreaterThan(0.025);
+    expect(pushIn('powder').pile).toBeLessThan(pushIn('fresh').pile);
+  });
+
+  it('slows the push more the heavier the snow is', () => {
+    const [powder, fresh, wet] = (['powder', 'fresh', 'wet'] as const).map((id) => pushIn(id).ran);
+    expect(powder).toBeGreaterThan(fresh as number);
+    expect(fresh).toBeGreaterThan((wet as number) * 1.2);
+  });
+
+  it('still fills on one press, and none of the snow goes missing', () => {
+    const s = morning('fresh').put(-3, 7, 0, -0.75);
+    const { snow, player: p } = s.state;
+    const all = (): number =>
+      snow.amount.reduce((sum, h) => sum + h, 0) * snow.cell * snow.cell + p.load;
+    const before = all();
+    s.run(2.2, { main: true });
+    expect(p.load / data.tools.shovels.red.liftM3).toBeGreaterThan(0.9);
+    expect(all()).toBeCloseTo(before, 3);
+  });
+
+  it('the walk takes about as long as it did before', () => {
+    // Without it, the same people took 4:39 and 5:23 on average.
+    const quick = clearWalk(morning('fresh', 'a'), { turnS: 0.4, thinkS: 0.2, slopM: 0.05 });
+    expect(quick.seconds).toBeGreaterThan(190);
+    expect(quick.seconds).toBeLessThan(330);
+  }, 20000);
+
+  it('comes off the car in big slabs when wet, and in puffs when powdery', () => {
+    const lumps = (id: StormId): number => {
+      const s = morning(id).tap('toolBack');
+      const { shape } = s.state.car;
+      s.put(shape.x - shape.halfW - data.car.standoffM - 0.03, shape.z, Math.PI / 2);
+      brushCar(s, 40);
+      const shed = s.state.events.flatMap((e) => (e.type === 'shed' ? [e.volume] : []));
+      return shed.reduce((sum, v) => sum + v, 0) / shed.length;
+    };
+    expect(lumps('wet')).toBeGreaterThan(lumps('powder') * 1.6);
+  }, 20000);
+});

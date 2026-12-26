@@ -1,12 +1,16 @@
 import type { GameData } from '../data';
-import { aimAtSnow, bladeOf, eyeOf, lookDir, releasePoint } from './aim';
+import { aimAtSnow, bladeOf, eyeOf, lookDir, releasePoint, tossReach } from './aim';
+import { nextTool } from './belt';
+import { sweep } from './brush';
+import { canChop, chop, iceSpot, spread, takeOn } from './ice';
+import { heave, inTheWay, shove, startShove } from './pusher';
 import { spawnBody } from './bodies';
 import type { ActKind, GameState, Input, Player } from './state';
 import { pushOut } from './world';
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
-function begin(p: Player, kind: ActKind): void {
+export function begin(p: Player, kind: ActKind): void {
   p.act = { kind, s: 0, done: false };
 }
 
@@ -34,8 +38,14 @@ export function walk(state: GameState, data: GameData, input: Input, dt: number)
   let speed = (running ? d.runMps : d.walkMps) * push;
   speed *= 1 - d.deepSlow * clamp(p.sunkM / d.deepM, 0, 1);
   if (p.act.kind === 'dig') speed *= 0.6 - 0.2 * (p.load / bladeOf(state, data).liftM3);
-  if (p.load > 0) speed *= 0.85;
+  if (p.load > 0 || p.act.kind === 'sweep') speed *= 0.85;
   if (p.act.kind === 'wind') speed *= 0.75;
+  // Behind the pusher, the pile in front sets the pace. Stepping back or aside is free.
+  const { push: pusher } = bladeOf(state, data);
+  // It's still in front of them as the pusher comes up.
+  if (pusher && (p.act.kind === 'shove' || p.act.kind === 'heave'))
+    speed *= 1 - (1 - pusher.walkShare * (1 - p.shove.strain)) * Math.max(0, input.moveZ);
+  else if (pusher && input.moveZ > 0) speed *= 1 - inTheWay(state, data) * input.moveZ;
 
   const here = state.snow.heightAt(p.x, p.z, true);
   if (push > 0) {
@@ -54,7 +64,10 @@ export function walk(state: GameState, data: GameData, input: Input, dt: number)
   // Feet rest on the snow as a boot packs it. The eyes ease to that height.
   const stand = state.snow.heightAt(p.x, p.z, true);
   p.y += (stand - p.y) * (1 - Math.exp(-d.heightPerS * dt));
-  p.sunkM = Math.max(0, state.snow.heightAt(p.x + p.vx * 0.12, p.z + p.vz * 0.12) - stand);
+  const { snow } = state;
+  // On steps, only the snow counts: the next one up isn't something to wade through.
+  const on = snow.stepped ? stand - snow.footing(p.x, p.z, 0, 0) : stand;
+  p.sunkM = Math.max(0, snow.depthAt(p.x + p.vx * 0.12, p.z + p.vz * 0.12) - on);
 
   p.strideM += moved;
   if (p.strideM > (running ? d.step.runStrideM : d.step.strideM)) {
@@ -87,8 +100,8 @@ export function powerLeft(p: Player, data: GameData): number {
 /** Settles where a load is going, from where they look right now. */
 function aimToss(state: GameState, data: GameData): void {
   const p = state.player;
-  const { minM, reachM, gentleM } = data.tools.toss;
-  const at = aimAtSnow(state, data, minM, reachM);
+  const { minM, gentleM } = data.tools.toss;
+  const at = aimAtSnow(state, data, minM, tossReach(state, data), true);
   const far = Math.hypot(at.x - p.x, at.z - p.z);
   p.tossTo = {
     ...at,
@@ -105,7 +118,9 @@ function release(
 ): void {
   const p = state.player;
   const { toss, clump } = data.tools;
-  const n = clamp(Math.round(p.load / clump.m3Each), 1, clump.max);
+  const how = state.snow.storm.toss;
+  const { pieces } = state.snow.storm.air;
+  const n = clamp(Math.round(p.load / (clump.m3Each * how.clump)), 1, clump.max);
   const eye = eyeOf(state, data);
   const ahead = lookDir(p.yaw, 0);
   const right = lookDir(p.yaw + Math.PI / 2, 0);
@@ -121,16 +136,27 @@ function release(
       y: eye.y - drop + state.rng.range(-0.04, 0.08),
       z: p.z + ahead.z * out + right.z * side,
     };
-    const tx = to.x + right.x * side * 0.7 + state.rng.range(-1, 1) * clump.scatterM;
-    const tz = to.z + right.z * side * 0.7 + state.rng.range(-1, 1) * clump.scatterM;
+    // Right up against the car, it starts from this side of the doors.
+    const { shape } = state.car;
+    for (let k = 0; k < 24 && shape.inside(from.x - shape.x, from.y, from.z - shape.z, 0.08); k++) {
+      from.x -= ahead.x * 0.05;
+      from.z -= ahead.z * 0.05;
+    }
+    const tx = to.x + right.x * side * 0.7 + state.rng.range(-1, 1) * clump.scatterM * how.scatter;
+    const tz = to.z + right.z * side * 0.7 + state.rng.range(-1, 1) * clump.scatterM * how.scatter;
     const far = Math.hypot(tx - from.x, tz - from.z);
-    const t = (toss.flightS + toss.flightPerM * far) * (1 - 0.25 * gentle) + i * 0.014;
+    const t = (toss.flightS + toss.flightPerM * far) * how.flight * (1 - 0.25 * gentle) + i * 0.014;
     spawnBody(
       state,
       'clump',
       from,
       { x: (tx - from.x) / t, y: (to.y - from.y) / t + (g * t) / 2, z: (tz - from.z) / t },
-      { r: 0.04 + 0.035 * state.rng.next(), volume: p.load / n },
+      {
+        r: (0.04 + 0.035 * state.rng.next()) * pieces,
+        volume: p.load / n,
+        wet: p.wet,
+        broken: p.broken,
+      },
     );
   }
   state.events.push({ type: 'toss', volume: p.load, gentle });
@@ -154,15 +180,18 @@ function handful(state: GameState, data: GameData): { x: number; z: number } | n
   const need = 0.05;
   const ahead = lookDir(p.yaw, 0);
   const first = { x: p.x + ahead.x * t.nearM, z: p.z + ahead.z * t.nearM };
-  if (state.snow.heightAt(first.x, first.z) > need) return first;
+  // Never from under the car.
+  const { shape } = state.car;
+  const open = (x: number, z: number): boolean => shape.outside(x - shape.x, z - shape.z) > 0.16;
+  if (open(first.x, first.z) && state.snow.depthAt(first.x, first.z) > need) return first;
   let best: { x: number; z: number } | null = null;
   let most = need;
   for (let i = 0; i < 16; i++) {
     const a = (i / 16) * Math.PI * 2;
     const x = p.x + Math.cos(a) * t.nearSearchM;
     const z = p.z + Math.sin(a) * t.nearSearchM;
-    const h = state.snow.heightAt(x, z);
-    if (h > most) {
+    const h = state.snow.depthAt(x, z);
+    if (h > most && open(x, z)) {
       most = h;
       best = { x, z };
     }
@@ -238,13 +267,100 @@ function startScoop(state: GameState, data: GameData): void {
     yaw: p.yaw,
     pitch: p.pitch,
     restS: 0,
+    bumped: false,
   };
+  // Facing the car, it goes in short of it, with a little room left to push.
+  {
+    const least = p.shovel ? SHORT_M : 0.45;
+    const full = p.scoop.reach;
+    let clear = full;
+    const at = (reach: number): boolean =>
+      fitBlade(state, data, spotAhead(p, reach), p.yaw).back < 0.002;
+    while (clear > least && !at(clear)) clear -= 0.03;
+    if (clear < full || !at(full + blade.strokeM * 0.5))
+      p.scoop.reach = clamp(clear - Math.max(0, blade.strokeM) * 0.45, least, full);
+  }
+  // Looking at a step, it goes in at the front of that step, so there's all of it to push across.
+  if (state.snow.stepped && blade.strokeM > 0) {
+    const high = (reach: number): number => {
+      const spot = spotAhead(p, reach);
+      return state.snow.footing(spot.x, spot.z, p.yaw, blade.bladeW);
+    };
+    const on = high(aimed);
+    let edge = aimed;
+    while (edge > SHORT_M && aimed - edge < 0.45 && high(edge - 0.02) === on) edge -= 0.02;
+    if (on > 0) p.scoop.reach = edge;
+  }
   begin(p, 'dig');
   if (p.shovel) state.job.started = true;
   const x = p.x + Math.sin(p.yaw) * p.scoop.reach;
   const z = p.z - Math.cos(p.yaw) * p.scoop.reach;
   p.digAt = { x, y: state.snow.heightAt(x, z), z };
 }
+
+/** How far ahead of a blade's edge the front of a step counts as touching it (m). */
+const RISER_M = 0.05;
+
+/** The nearest a blade ever goes in: just past the boots. */
+const SHORT_M = 0.62;
+
+const spotAhead = (p: Player, reach: number): { x: number; z: number } => ({
+  x: p.x + Math.sin(p.yaw) * reach,
+  z: p.z - Math.cos(p.yaw) * reach,
+});
+
+/**
+ * Where a blade ends up if it's pushed to a spot by the car: it slides along a tyre or a bumper, and
+ * never through one. `back` is how much of its way forward it lost.
+ */
+export function fitBlade(
+  state: GameState,
+  data: GameData,
+  at: { x: number; z: number },
+  yaw: number,
+): { x: number; z: number; back: number } {
+  const { shape } = state.car;
+  const { bladeW, bladeL } = bladeOf(state, data);
+  const sin = Math.sin(yaw);
+  const cos = Math.cos(yaw);
+  let x = at.x - shape.x;
+  let z = at.z - shape.z;
+  if (shape.outsideLow(x, z) < bladeW + bladeL) {
+    for (let turn = 0; turn < 6; turn++) {
+      let deep = 0;
+      let push = { x: 0, z: 0 };
+      for (const [u, v] of RIM) {
+        const side = (u * bladeW) / 2 + Math.sign(u) * 0.006;
+        const px = x + cos * side - sin * v * bladeL;
+        const pz = z + sin * side + cos * v * bladeL;
+        const d = shape.outsideLow(px, pz);
+        if (d >= deep) continue;
+        deep = d;
+        push = shape.awayLow(px, pz);
+      }
+      if (deep > -0.0005) break;
+      x -= push.x * deep;
+      z -= push.z * deep;
+    }
+  }
+  const fit = { x: x + shape.x, z: z + shape.z };
+  return { ...fit, back: Math.max(0, -((fit.x - at.x) * sin - (fit.z - at.z) * cos)) };
+}
+
+/** Points round a blade's rim: across (-1 to 1), and back from its front edge (0 to 1). */
+const RIM: readonly (readonly [number, number])[] = [
+  [-1, 0],
+  [-0.5, 0],
+  [0, 0],
+  [0.5, 0],
+  [1, 0],
+  [-1, 0.33],
+  [1, 0.33],
+  [-1, 0.66],
+  [1, 0.66],
+  [-1, 1],
+  [1, 1],
+];
 
 /** Less snow than this and the ground shows through. */
 const BARE_M = 0.03;
@@ -264,7 +380,7 @@ function rollOff(
     const x = at.x + Math.cos(yaw) * side;
     const z = at.z + Math.sin(yaw) * side;
     // Beside a wall, or ground that's already clear, it stays on the blade: no fresh mess to chase.
-    if (state.snow.blocked(x, z) || state.snow.heightAt(x, z) < BARE_M) kept += volume / 2;
+    if (state.snow.blocked(x, z) || state.snow.depthAt(x, z) < BARE_M) kept += volume / 2;
     else state.snow.add(x, z, spread, volume / 2);
   }
   return kept;
@@ -282,14 +398,20 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
   const { act, scoop: s } = p;
   const tl = data.tools;
   const { snow } = state;
+  const { dig } = snow.storm;
   const blade = bladeOf(state, data);
   const tool = p.shovel ?? 'hands';
   const spot = (reach: number): { x: number; z: number } => ({
     x: p.x + Math.sin(p.yaw) * reach,
     z: p.z - Math.cos(p.yaw) * reach,
   });
-  const goal = (at: { x: number; z: number }): number =>
-    Math.max(0, snow.heightAt(at.x, at.z) - blade.biteM);
+  // Snow bunched up in front of it doesn't lift the blade: it goes by the ground past that.
+  const goal = (at: { x: number; z: number }): number => {
+    const past = { x: at.x + Math.sin(p.yaw) * 0.3, z: at.z - Math.cos(p.yaw) * 0.3 };
+    const h = snow.heightAt(at.x, at.z);
+    const on = p.shovel && act.done ? Math.min(h, snow.heightAt(past.x, past.z)) : h;
+    return Math.max(snow.footing(at.x, at.z, p.yaw, blade.bladeW), on - blade.biteM);
+  };
   if (act.s < blade.plungeS) {
     const at = spot(s.reach);
     p.digAt = { ...at, y: snow.heightAt(at.x, at.z) };
@@ -311,6 +433,7 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
         const b = spot(s.reach - (entryM * (i + 1)) / parts);
         const low = p.digAt.y + blade.biteM * near;
         const took = snow.shave(a, b, p.yaw, blade.bladeW * (1 - 0.6 * near), low, 1);
+        takeOn(state, data, took, snow.took);
         // Half of that rides up onto the blade, and half gets shoved aside.
         p.load += took / 2;
         p.load += rollOff(state, b, p.yaw, blade.bladeW, took / 2, 0.09);
@@ -322,29 +445,85 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
   const whole = Math.abs(blade.strokeM);
   // The arms get going, then slow as the load builds. Past their reach, walking carries the blade on.
   const ease = Math.min(1, 0.35 + (act.s - blade.plungeS) * 7);
-  const ds = Math.min(whole - s.arm, blade.pushMps * ease * (1 - 0.5 * full) * dt);
+  // The pile riding in front of it gets heavier to shove as it grows.
+  const kg = p.shovel
+    ? snow.ahead(p.digAt, p.yaw, blade.bladeW, tl.bunchM * 2).m3 * snow.storm.kgPerM3
+    : 0;
+  const drag = Math.min(0.75, (kg / tl.bunchKg) ** 1.5);
+  const pace = blade.pushMps * ease * (1 - dig.fullSlow * full) * (1 - drag);
+  const ds = Math.min(whole - s.arm, pace * dt);
   s.arm += ds;
   s.reach += ds * way;
-  const to = spot(s.reach);
+  const fit = fitBlade(state, data, spot(s.reach), p.yaw);
+  s.reach -= fit.back;
+  // Square on, it stops dead against the car. At a slant, it slides along.
+  const stopped = fit.back > 0.002 && fit.back > (ds + Math.hypot(p.vx, p.vz) * dt) * 0.55;
+  if (stopped && !s.bumped) {
+    s.bumped = true;
+    state.events.push({ type: 'bump', x: fit.x, y: p.digAt.y + 0.06, z: fit.z });
+  }
+  // The front of the next step stops it too. The load comes up from there.
+  const riser =
+    snow.footing(
+      fit.x + Math.sin(p.yaw) * way * RISER_M,
+      fit.z - Math.cos(p.yaw) * way * RISER_M,
+      p.yaw,
+      blade.bladeW,
+    ) >
+    p.digAt.y + 0.05;
+  if (riser) {
+    s.reach = Math.max(
+      SHORT_M * 0.7,
+      (from.x - p.x) * Math.sin(p.yaw) - (from.z - p.z) * Math.cos(p.yaw),
+    );
+    if (!s.bumped) {
+      s.bumped = true;
+      state.events.push({ type: 'bump', x: from.x, y: p.digAt.y + 0.06, z: from.z });
+    }
+  }
+  // The last of it, right in the corner, comes along too.
+  const to = riser
+    ? { x: from.x + Math.sin(p.yaw) * way * 0.045, z: from.z - Math.cos(p.yaw) * way * 0.045 }
+    : { x: fit.x, z: fit.z };
   const moved = Math.hypot(to.x - from.x, to.z - from.z);
   const on = ((to.x - from.x) * Math.sin(p.yaw) - (to.z - from.z) * Math.cos(p.yaw)) * way;
   s.pushed += Math.max(0, on);
   // It keeps its level, and follows the snow only gently, so a mound ahead fills it faster.
   const ahead = spot(s.reach + way * 0.06);
   const y = clamp(goal(ahead), p.digAt.y - tl.followDown * moved, p.digAt.y + tl.followUp * moved);
-  const wall = snow.blocked(to.x, to.z);
-  const thin = snow.heightAt(ahead.x, ahead.z) < 0.06;
-  const spill = thin ? 0 : tl.spill;
+  const wall = stopped || riser || snow.blocked(to.x, to.z);
+  const thin = snow.depthAt(ahead.x, ahead.z) < 0.06;
+  // With a step just ahead, there's no room in front for a pile.
+  const close =
+    snow.stepped &&
+    snow.footing(to.x + Math.sin(p.yaw) * 0.2, to.z - Math.cos(p.yaw) * 0.2, p.yaw, blade.bladeW) >
+      p.digAt.y + 0.05;
+  const spill = thin ? 0 : tl.spill * dig.spill;
   let cut = 0;
-  if (!wall) {
-    p.digAt = { ...to, y };
+  if (!wall || stopped || riser) {
+    p.digAt = { ...(riser ? from : to), y };
     if (on > 0)
       cut = snow.shave(from, to, p.yaw, blade.bladeW, y, (blade.liftM3 - p.load) / (1 - spill));
   }
   if (cut > 1e-7) {
+    takeOn(state, data, cut, snow.took);
     p.load += cut * (1 - spill);
     s.spill += cut * spill;
-    state.events.push({ type: 'cut', ...p.digAt, volume: cut, full, tool, bare: y < 0.01 });
+    // Some of it rides ahead instead, and less as the blade fills, so the last of it goes on top.
+    if (p.shovel && !thin && !close) {
+      const back = cut * dig.bunch * (1 - full * full);
+      p.load -= back;
+      // What there's no room for, right up against something, stays on the blade.
+      p.load += snow.bunch(p.digAt, p.yaw, blade.bladeW, back, tl.bunchM, () => state.rng.next());
+    }
+    state.events.push({
+      type: 'cut',
+      ...p.digAt,
+      volume: cut,
+      full,
+      tool,
+      bare: y - snow.footing(to.x, to.z, p.yaw, blade.bladeW) < 0.01,
+    });
   } else if (moved > 0.002) state.events.push({ type: 'scrape', ...p.digAt, tool });
   // Swinging the view round slowly steers the blade. Looking up or away means: enough, lift it.
   const back = 1 - Math.exp(-2.5 * dt);
@@ -366,6 +545,19 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
     s.spill = 0;
   }
   if (!done) return;
+  // Lifting, the blade scoops up what it can of the pile in front of it.
+  if (p.shovel && some && !wall && !close) {
+    const more = snow.shave(
+      p.digAt,
+      spot(s.reach + tl.bunchM),
+      p.yaw,
+      blade.bladeW,
+      p.digAt.y,
+      blade.liftM3 - p.load,
+    );
+    takeOn(state, data, more, snow.took);
+    p.load += more;
+  }
   // A scrape off bare ground isn't a load. The last crumbs scatter, so there's no chasing them.
   if (!some) {
     p.load = 0;
@@ -416,6 +608,19 @@ function putDown(state: GameState, data: GameData): void {
   state.events.push({ type: 'putDown', shovel: item.id });
 }
 
+/** Puts away what's in hand and takes out the next thing they carry, or the one before it. */
+function changeTool(state: GameState, data: GameData, way: 1 | -1): void {
+  const p = state.player;
+  dropSnow(state, data);
+  p.sweep.on = false;
+  const to = nextTool(state, way);
+  p.brush = to === 'brush';
+  p.salting = to === 'salt';
+  p.shovel = to === 'brush' || to === 'hands' || to === 'salt' ? null : to;
+  begin(p, 'none');
+  state.events.push({ type: 'tool', to });
+}
+
 /** Hands and tools. One press does one job, and what it does follows from what you hold. */
 export function useHands(state: GameState, data: GameData, input: Input, dt: number): void {
   const p = state.player;
@@ -425,16 +630,29 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
   if (!input.second) p.secondSpent = false;
   if (!input.grab) p.grabSpent = false;
   if (!input.swap) p.swapSpent = false;
+  if (!input.tool && !input.toolBack) p.toolSpent = false;
   const act = p.act;
   act.s += dt;
-  const free = act.kind === 'none' || (act.kind === 'throw' && act.s >= t.recoverS);
-  if (free && act.kind !== 'none') begin(p, 'none');
+  const free =
+    act.kind === 'none' || act.kind === 'sweep' || (act.kind === 'throw' && act.s >= t.recoverS);
+  if (free && act.kind === 'throw') begin(p, 'none');
 
+  const holding = p.shovel !== null || p.brush || p.salting;
+  const change = (input.tool || input.toolBack) && !p.toolSpent;
+  if (free && (change || (holding && input.swap && !p.swapSpent))) {
+    p.toolSpent = p.swapSpent = true;
+    changeTool(state, data, change && input.toolBack ? -1 : 1);
+    return;
+  }
   if (free && input.grab && !p.grabSpent) {
     p.grabSpent = true;
     const near = shovelInReach(state, data);
+    // The brush goes back on the belt if there's a shovel to pick up, and stays put if there isn't.
+    if (!near && (p.brush || p.salting)) return;
     if (near || p.shovel) dropSnow(state, data);
-    if (p.shovel) putDown(state, data);
+    p.brush = p.salting = false;
+    // There's room for another, so picking one up leaves the rest where they are.
+    if (!near && p.shovel) putDown(state, data);
     if (near) {
       near.held = true;
       p.shovel = near.id;
@@ -456,6 +674,27 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
     begin(p, 'toss');
   };
   const secondNew = input.second && !p.secondSpent;
+  if (p.salting) {
+    if (!input.main) begin(p, 'none');
+    else {
+      if (p.act.kind !== 'salt') begin(p, 'salt');
+      if (p.act.s > 0.18) spread(state, data, dt);
+    }
+    return;
+  }
+  if (p.brush) {
+    p.sweep.on &&= input.main;
+    if (!input.main) begin(p, 'none');
+    else if (sweep(state, data, dt)) {
+      if (p.act.kind !== 'sweep') begin(p, 'sweep');
+      p.mainSpent = true;
+    } else {
+      if (!p.mainSpent) state.events.push({ type: 'noCar' });
+      p.mainSpent = true;
+      if (p.act.kind !== 'none') begin(p, 'none');
+    }
+    return;
+  }
   switch (p.act.kind) {
     case 'none':
       if (letGoOfLoad) toss();
@@ -471,7 +710,11 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
       } else if (p.shovel) {
         if (mainNew) {
           p.mainSpent = true;
-          startScoop(state, data);
+          if (bladeOf(state, data).push) startShove(state, data);
+          else startScoop(state, data);
+        } else if (input.second && canChop(state, data)) {
+          p.digAt = iceSpot(state, data);
+          begin(p, 'chop');
         }
       } else if (mainNew) {
         if (p.ball) {
@@ -492,6 +735,26 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
 
     case 'dig':
       scoop(state, data, p.shovel ? input.main : input.second, dt);
+      break;
+
+    case 'chop': {
+      const { hitS, doneS } = data.ice.chop;
+      if (p.act.s < hitS * 0.6) p.digAt = iceSpot(state, data);
+      if (p.act.s >= hitS && !p.act.done) {
+        p.act.done = true;
+        chop(state, data);
+      }
+      // Held down, it keeps chopping.
+      if (p.act.s >= doneS) begin(p, 'none');
+      break;
+    }
+
+    case 'shove':
+      shove(state, data, input.main, input.run && input.moveZ > 0 && p.stamina > 0.02, dt);
+      break;
+
+    case 'heave':
+      heave(state, data);
       break;
 
     case 'lift': {

@@ -11,6 +11,16 @@ const lumps = (x: number, z: number, seed: number): number =>
   Math.sin(x * 9.7 + z * 11.3 + seed) * 0.16 +
   Math.sin(x * 21 + z * 17 + seed * 3.1) * 0.08;
 
+const DRY = new THREE.Color(1, 1, 1);
+const SLUSH = new THREE.Color(0.2, 0.24, 0.29);
+const ICE = new THREE.Color(0.55, 0.74, 0.88);
+
+/** The colour of a lump of snow that's part slush and part broken ice. */
+export const heapColour = (wet: number, broken: number): THREE.Color =>
+  DRY.clone()
+    .lerp(ICE, broken * 0.8)
+    .lerp(SLUSH, wet);
+
 /**
  * Loose snow riding on something flat. It's one sheet pulled up into a mound, and it's reshaped as
  * the load grows, so snow slides on at the front edge and piles up toward the back.
@@ -19,6 +29,7 @@ export class Heap {
   readonly mesh: THREE.Mesh;
   readonly #pos: THREE.BufferAttribute;
   readonly #geo = new THREE.BufferGeometry();
+  readonly #tint = new THREE.Color(1, 1, 1);
 
   constructor(material: THREE.Material) {
     const n = (ACROSS + 1) * (BACK + 1);
@@ -45,6 +56,16 @@ export class Heap {
     this.mesh.receiveShadow = true;
     this.mesh.matrixAutoUpdate = false;
     this.mesh.visible = false;
+  }
+
+  /** What it's a heap of: snow, or as much slush and broken ice as this (0 to 1). */
+  colour(wet: number, broken: number): void {
+    const to = heapColour(wet, broken);
+    if (Math.abs(to.r - this.#tint.r) + Math.abs(to.b - this.#tint.b) < 0.01) return;
+    this.#tint.copy(to);
+    const c = this.#geo.getAttribute('color') as THREE.BufferAttribute;
+    for (let i = 0; i < c.count; i++) c.setXYZ(i, to.r, to.g, to.b);
+    c.needsUpdate = true;
   }
 
   /**

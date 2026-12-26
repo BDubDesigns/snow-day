@@ -137,3 +137,14 @@ describe('button labels', () => {
     expect(labels.known(down)).toBe(true);
   });
 });
+
+describe('hints about one tool', () => {
+  it('wait until that tool is in hand', () => {
+    const hints = new Hints(data.look.screen, [], () => undefined);
+    expect(hints.update(false, true, 0.1)).toBe(say('fill'));
+    hints.react({ type: 'tool', to: 'pusher' });
+    expect(hints.update(false, true, 0.1)).toBe(say('lane'));
+    hints.react({ type: 'tool', to: 'red' });
+    expect(hints.update(false, true, 0.1)).toBe(say('fill'));
+  });
+});

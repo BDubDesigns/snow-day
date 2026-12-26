@@ -1,0 +1,132 @@
+import { MemorySink } from '@qcfailed/kit/logs';
+import { describe, expect, it } from 'vitest';
+import { restart } from '../src/core/state';
+import { stormOf } from '../src/core/storm';
+import { PlayLog, type Scene } from '../src/view/playLog';
+import { data, Script } from './play';
+import { clearWalk } from './walker';
+
+const DT = 1 / 60;
+const touch: Scene = { using: 'touch', screen: 'yard' };
+
+/** A script whose play is logged a tick at a time, as the page does it a frame at a time. */
+class Logged extends Script {
+  readonly lines: { type: string; data: Record<string, unknown> }[] = [];
+  scene = touch;
+  readonly #play = new PlayLog(
+    {
+      log: (type, line = {}) => {
+        this.lines.push({ type, data: { ...line } });
+      },
+    },
+    data,
+  );
+
+  override run(seconds: number, change = {}): this {
+    super.run(0, change);
+    for (let i = 0; i < Math.round(seconds / DT); i++) {
+      super.run(DT);
+      this.#play.frame(this.state, this.state.events.splice(0), this.scene, DT);
+    }
+    return this;
+  }
+
+  of(type: string): Record<string, unknown>[] {
+    return this.lines.filter((l) => l.type === type).map((l) => l.data);
+  }
+}
+
+describe('the playtest log', () => {
+  it('follows a whole walk: every scoop, how it went over time, and the finish', () => {
+    const s = new Logged();
+    const { scoops, seconds } = clearWalk(s, { turnS: 0.35, thinkS: 0.15 });
+    expect(s.of('job.start')).toEqual([
+      { name: data.jobs[0].name, storm: 'fresh', icy: false, using: 'touch' },
+    ]);
+
+    const [end, ...more] = s.of('job.cleared');
+    expect(more).toEqual([]);
+    expect(end?.['percent']).toBeGreaterThanOrEqual(data.jobs[0].doneShare * 100);
+    expect(end?.['workedS']).toBeCloseTo(seconds, 0);
+    // The walk can finish with the blade still down, and that last load comes up after.
+    const before = s.lines.slice(
+      0,
+      s.lines.findIndex((l) => l.type === 'job.cleared'),
+    );
+    expect(end?.['scoops']).toBe(before.filter((l) => l.type === 'snow.scoop').length);
+    expect(end?.['throws']).toBe(before.filter((l) => l.type === 'snow.throw').length);
+    expect(end?.['scoops']).toBeGreaterThan(scoops * 0.8);
+
+    const along = s.of('job.progress').map((l) => Number(l['percent']));
+    expect(along.length).toBe(Math.floor(seconds / data.logs.progressS));
+    expect(along.at(-1)).toBeGreaterThan(along[0] ?? 100);
+  });
+
+  it('says which storm and house, and follows the car being brushed off', () => {
+    const s = new Logged();
+    s.scene = { ...touch, house: 'steps' };
+    s.tap('toolBack');
+    expect(s.of('tool.switch')).toEqual([{ to: 'brush' }]);
+    const { shape } = s.state.car;
+    s.put(shape.x - shape.halfW - 0.5, shape.z, Math.PI / 2, 0.1);
+    s.run(0.3, { main: true });
+    for (let i = 0; i < 24; i++) s.run(0.5, { pitch: i % 2 ? 0.1 : -0.7 });
+    expect(s.of('car.start')).toEqual([{ storm: 'fresh', icy: false, house: 'steps' }]);
+    const [first, ...more] = s.of('car.progress');
+    expect(more).toEqual([]);
+    expect(first?.['percent']).toBeGreaterThan(0);
+    expect(first?.['fellLitres']).toBeGreaterThan(0);
+  });
+
+  it('says how each push of the wide pusher went', () => {
+    const s = new Logged();
+    restart(s.state, data, 'test', stormOf(data, 'wet'));
+    s.tap('tool');
+    s.run(0.4, { yaw: 0, main: true }).run(8, { moveZ: 1, run: true });
+    s.run(0.5, { main: false, moveZ: 0 });
+    const [push, ...more] = s.of('snow.push');
+    expect(more).toEqual([]);
+    expect(push).toMatchObject({ ran: true, stuck: true });
+    expect(push?.['s']).toBeCloseTo(8.2, 0);
+    expect(push?.['maxKg']).toBeGreaterThan(60);
+    expect(push?.['stuckAtM']).toBeGreaterThan(1);
+    expect(push?.['metres']).toBeGreaterThanOrEqual(Number(push?.['stuckAtM']));
+  });
+
+  it('says when they pick up something else, or a menu comes up, and only then', () => {
+    const s = new Logged();
+    s.run(0.5);
+    s.scene = { using: 'pad', brand: 'nintendo', screen: 'yard' };
+    s.run(0.5);
+    s.scene = { ...s.scene, screen: 'menu' };
+    s.run(0.5);
+    expect(s.of('controls.using')).toEqual([
+      { using: 'touch' },
+      { using: 'pad', brand: 'nintendo' },
+    ]);
+    expect(s.of('screen.show')).toEqual([{ screen: 'yard' }, { screen: 'menu' }]);
+  });
+
+  it('says how far a job got when they start over, and counts the next one from nothing', () => {
+    const s = new Logged();
+    const scoop = (): Logged => s.run(1.5, { main: true, pitch: -0.86 }).run(1, { main: false });
+    scoop();
+    scoop();
+    restart(s.state, data, 'again');
+    s.run(DT);
+    expect(s.of('job.left')).toMatchObject([{ scoops: 2, throws: 2 }]);
+    scoop();
+    restart(s.state, data, 'again');
+    s.run(DT);
+    expect(s.of('job.left')[1]).toMatchObject({ scoops: 1, throws: 1 });
+  });
+
+  it('holds only plain values, so every line survives being kept and saved', async () => {
+    const s = new Logged();
+    s.run(1.5, { main: true, pitch: -0.86 }).run(1, { main: false });
+    const sink = new MemorySink();
+    for (const [seq, l] of s.lines.entries()) await sink.append({ seq, t: 0, session: 'x', ...l });
+    const kept = await sink.readAll();
+    expect(JSON.parse(JSON.stringify(kept))).toEqual(kept);
+  });
+});

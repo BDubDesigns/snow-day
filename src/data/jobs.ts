@@ -6,6 +6,8 @@ export const jobs = [
     name: 'Front walk',
     area: 'path',
     shovel: 'red',
+    also: ['pusher'],
+    onIce: ['steel'],
     clearM: 0.03,
     insetM: 0.05,
     doneShare: 0.95,

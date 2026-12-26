@@ -1,3 +1,7 @@
+import type { ShovelId } from '../data';
+import type { ToolId } from './belt';
+import type { Face } from './carSnow';
+
 // What just happened, for the view to show and sound out. The rules never wait on any of it.
 
 export type SnowmanPart = 'base' | 'middle' | 'head' | 'hat';
@@ -14,6 +18,27 @@ export type GameEvent =
   | ({ type: 'stab'; tool: string } & At)
   | ({ type: 'cut'; volume: number; full: number; tool: string; bare: boolean } & At)
   | ({ type: 'scrape'; tool: string } & At)
+  /** The pusher: where letting go left the pile, and running into more than it can move. */
+  /** A push of the pusher is over. `stuckM` is how far it had gone when the pile got too heavy, if it did. */
+  | ({
+      type: 'shoved';
+      volume: number;
+      seconds: number;
+      metres: number;
+      maxKg: number;
+      stuckM: number | null;
+      ran: boolean;
+    } & At)
+  | { type: 'stuck' }
+  /** One short shove at a pile that's nearly too heavy. */
+  | { type: 'heft'; strain: number }
+  /** The icy patch: a chop at it, salt going down (`share` of it on ice), and how it's coming along. */
+  | ({ type: 'chop'; volume: number; steel: boolean } & At)
+  | ({ type: 'salt'; share: number } & At)
+  | ({ type: 'soak'; volume: number } & At)
+  | { type: 'iceSeen' }
+  | { type: 'slushy' }
+  | { type: 'iceGone' }
   | { type: 'lift'; volume: number; tool: string }
   | { type: 'toss'; volume: number; gentle: number }
   | ({ type: 'gather' } & At)
@@ -23,7 +48,7 @@ export type GameEvent =
   | { type: 'tired' }
   | { type: 'draw' }
   | { type: 'throw'; power: number }
-  | { type: 'grab'; shovel: string }
+  | { type: 'grab'; shovel: ShovelId }
   | { type: 'putDown'; shovel: string }
   | ({
       type: 'splat';
@@ -40,7 +65,17 @@ export type GameEvent =
   | ({ type: 'snowmanHit'; part: SnowmanPart; power: number; hard: boolean; dist: number } & At)
   | ({ type: 'headOff' | 'crumble' } & At)
   | { type: 'rebuilt' }
+  /** They changed what's in hand. */
+  | { type: 'tool'; to: ToolId }
+  | { type: 'noCar' }
+  | ({ type: 'sweep'; volume: number; speed: number; face: Face; dir: At } & At)
+  /** Snow went over the car's edge. The car's all clear. A blade knocked into it. */
+  | ({ type: 'shed'; volume: number } & At)
+  | { type: 'carClear' }
+  | ({ type: 'bump' } & At)
+  /** They've walked up to the car. */
+  | { type: 'byCar' }
   /** The job's share crossed another quarter, it's done, or the wind is taking the last scraps. */
   | { type: 'progress'; share: number }
   | { type: 'cleared'; seconds: number }
-  | ({ type: 'swept'; volume: number } & At);
+  | ({ type: 'swept'; volume: number; w: number; dir: { x: number; z: number } } & At);

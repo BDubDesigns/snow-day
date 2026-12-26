@@ -1,8 +1,9 @@
+import { bladeOf } from '../core/aim';
 import { buttonsFor, type ButtonIcon } from '../core/buttons';
 import type { GameEvent } from '../core/events';
 import { powerLeft } from '../core/player';
 import type { GameState, Input } from '../core/state';
-import type { GameData } from '../data';
+import type { GameData, Storm } from '../data';
 import type { ControlParts } from './controls';
 import type { DeviceKind } from './input/moves';
 import type { Nav, Pad, PadChanges } from './input/pad';
@@ -10,11 +11,21 @@ import { ACTIONS, buttonName, noButton, type PadAction, yesButton } from './inpu
 import { PadTest } from './padTest';
 import { type Hint, HINTS, Hints, type Label, type Learned, Labels, RingTimer } from './quiet';
 import { Ring } from './ring';
+import { StormPicker, type Morning } from './stormPicker';
 
 const line = (d: string): string =>
   `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 
 const ICONS: Record<ButtonIcon, string> = {
+  chop: line(
+    '<path d="M30 5L24 20"/><path d="M15 17l17 6-3 9-17-6z" fill="currentColor" fill-opacity=".22"/><path d="M6 41h36M20 41l-3-6M20 41l6-5"/>',
+  ),
+  salt: line(
+    '<path d="M14 7h16l3 17H11z" fill="currentColor" fill-opacity=".22"/><path d="M30 11h7c3 0 4 3 3 6l-2 5"/><path d="M14 32v.1M22 31v.1M30 32v.1M10 39v.1M18 39v.1M26 40v.1M34 39v.1"/>',
+  ),
+  push: line(
+    '<path d="M38 6L24 22"/><path d="M10 19c9-3 19 3 26 14l-4 4C25 28 16 24 8 25z" fill="currentColor" fill-opacity=".22"/><path d="M5 33l7 8M5 41h7v-7"/>',
+  ),
   dig: line(
     '<path d="M31 6l8 8M35 10L22 23"/><path d="M14 21l13 13-5 6c-6 3-12 1-14-1s-4-8-1-14z" fill="currentColor" fill-opacity=".22"/>',
   ),
@@ -33,6 +44,9 @@ const ICONS: Record<ButtonIcon, string> = {
   pack: line(
     '<circle cx="16" cy="30" r="7" fill="currentColor" fill-opacity=".22"/><circle cx="32" cy="30" r="7" fill="currentColor" fill-opacity=".22"/><circle cx="24" cy="17" r="7" fill="currentColor" fill-opacity=".22"/>',
   ),
+  sweep: line(
+    '<path d="M40 8L22 26"/><path d="M14 18l16 16-4 4-16-16z" fill="currentColor" fill-opacity=".22"/><path d="M10 22l-5 7M14 26l-6 7M18 30l-6 7M22 34l-5 7"/>',
+  ),
   cancel: line('<path d="M15 15l18 18M33 15L15 33"/>'),
 };
 
@@ -48,6 +62,7 @@ const KEY_NAMES: Record<Exclude<PadAction, 'menu'>, string> = {
   second: 'F',
   grab: 'E',
   swap: 'Q',
+  tool: 'B',
 };
 
 /** The key that waves a hint away. */
@@ -56,12 +71,17 @@ const HIDE_KEY = 'X';
 export interface MenuHooks {
   sensitivity: (v: number) => void;
   muted: (v: boolean) => void;
-  freshSnow: () => void;
+  /** They've picked what fell overnight: a whole fresh yard of it. */
+  freshSnow: (morning: Morning) => void;
   /** A panel opened or closed: the yard waits while one is up. */
   opened: (open: boolean) => void;
   /** They want full screen, or they've had enough of it. */
   full: (v: boolean) => void;
   install: () => void;
+  /** Saves the playtest log to a file, and says how it went. */
+  saveLog: () => Promise<string>;
+  /** Sends it to the game's own site, and says how that went. */
+  sendLog: () => Promise<string>;
   /** They'd rather carry on without the controller that dropped out. */
   goOn: () => void;
 }
@@ -77,6 +97,12 @@ export interface Saved {
   /** Hints they've had, and button labels they know by now. */
   hints: string[];
   labels: Learned;
+  /** The last storm they picked. */
+  storm: string;
+  /** They want ice under the snow. */
+  icy: boolean;
+  /** The house they picked. */
+  house: string;
 }
 
 /** Everything drawn over the picture: buttons, the aim dot, hints and the small menu. */
@@ -97,11 +123,15 @@ export class Hud {
     | 'tips'
     | 'guide'
     | 'test'
-    | 'lost',
+    | 'lost'
+    | 'storms',
     HTMLElement
   >;
+  readonly #storms: StormPicker;
   readonly #ring = new Ring();
   readonly #ringTimer: RingTimer;
+  /** The same for the car, while the brush is out. */
+  readonly #carTimer: RingTimer;
   readonly #hints: Hints;
   readonly #labels: Labels;
   /** They've touched something, so a hint's clock can run. */
@@ -113,9 +143,11 @@ export class Hud {
   /** How long the finish card has been up (s). */
   #openS = 0;
   #shown = '';
-  /** What each button does right now, in the order shovel, second, grab, swap. */
+  /** What each button does right now, in the order shovel, second, grab, swap, tool. */
   #now: (Label | null)[] = [];
   #using: DeviceKind | null = null;
+  /** With a tool in hand, the swap button changes tools. With bare hands, it has its own job. */
+  #swaps = false;
   #pad: Pad | null = null;
   #test: PadTest | null = null;
   /** The control a controller has picked in the open panel. */
@@ -136,7 +168,7 @@ export class Hud {
       <section class="finish" hidden aria-live="polite">
         <h2></h2>
         <p></p>
-        <div class="acts"><button class="on">Keep playing</button><button class="again">Fresh snow</button></div>
+        <div class="acts"><button class="on">Keep playing</button><button class="again">New storm</button></div>
         <p class="again-key"></p>
       </section>
       <div class="stick"><b></b></div>
@@ -145,6 +177,7 @@ export class Hud {
       <output class="fps" hidden></output>
       <button class="pill source"><small>Snow from</small><span class="name"></span><span class="pips">${'<i></i>'.repeat(data.throwing.pocket)}</span></button>
       <button class="pill grab"></button>
+      <button class="round tool"></button>
       <button class="round second"></button>
       <button class="round main"></button>
       <ul class="tips"></ul>
@@ -157,10 +190,19 @@ export class Hud {
           <label class="row"><input type="checkbox" id="rate" ${saved.fps ? 'checked' : ''} /> Show frame rate</label>
           <p class="share" hidden>To install it, tap your browser's Share button, then Add to Home Screen.</p>
           <div class="acts"><button class="testing">Controller test</button><button class="install" hidden>Install</button></div>
-          <div class="acts"><button class="fresh">Fresh snow</button><button class="back">Back to the yard</button></div>
+          <div class="acts"><button class="fresh">New storm</button><button class="back">Back to the yard</button></div>
         </div>
-        <div class="guide"></div>
+        <div>
+          <div class="guide"></div>
+          <div class="guide log">
+            <h3>Playtest log</h3>
+            <p>Times, scoops, frame rate and what kind of device this is. It stays here unless you send or save it. Sent logs are deleted after ${data.logs.upload.keepDays} days.</p>
+            <div class="acts"><button class="send-log">Send it</button><button class="save-log">Save to a file</button></div>
+            <p class="log-said" role="status"></p>
+          </div>
+        </div>
       </section>
+      <section class="menu storms" hidden aria-label="Pick your storm"></section>
       <section class="menu test" hidden aria-label="Controller test">
         <h2>Controller test</h2>
         <div class="bench"></div>
@@ -182,6 +224,7 @@ export class Hud {
       second: get('.second'),
       grab: get('.grab'),
       source: get('.source'),
+      tool: get('.tool'),
       stick: get('.stick'),
       knob: get('.stick b'),
     };
@@ -199,6 +242,7 @@ export class Hud {
       guide: get('.guide'),
       test: get('.test'),
       lost: get('.lost'),
+      storms: get('.storms'),
     };
     this.#el.fps.hidden = !saved.fps;
     const save = (): void => {
@@ -213,9 +257,10 @@ export class Hud {
     this.#save = save;
     const open = (on: boolean): void => {
       this.#el.menu.hidden = !on;
-      this.#el.test.hidden = this.#el.lost.hidden = true;
+      this.#el.test.hidden = this.#el.lost.hidden = this.#el.storms.hidden = true;
       this.#test?.close();
       this.#pick(null);
+      get('.log-said').textContent = '';
       hooks.opened(on);
     };
     this.#open = open;
@@ -241,16 +286,33 @@ export class Hud {
     root.prepend(this.#ring.el);
     const { screen } = data.look;
     this.#ringTimer = new RingTimer(screen);
+    this.#carTimer = new RingTimer(screen);
     this.#hints = new Hints(screen, saved.hints, save);
     this.#labels = new Labels(screen, saved.labels, save);
     get('.hint').addEventListener('pointerdown', (e) => {
       e.preventDefault();
       this.#hints.dismiss();
     });
+    this.#storms = new StormPicker(
+      this.#el.storms,
+      data.storms,
+      data.houses,
+      data.snow.depthM,
+      saved,
+      (morning) => {
+        Object.assign(saved, morning);
+        save();
+        open(false);
+        this.closeFinish();
+        hooks.freshSnow(morning);
+      },
+    );
     const fresh = (): void => {
-      if (this.#panel()) open(false);
-      this.closeFinish();
-      hooks.freshSnow();
+      open(false);
+      this.#el.storms.hidden = false;
+      hooks.opened(true);
+      // The one they had last is ready to go again.
+      this.#pick(this.#storms.ready(saved.storm));
     };
     this.#fresh = fresh;
     get('.fresh').addEventListener('click', fresh);
@@ -261,6 +323,13 @@ export class Hud {
     window.addEventListener('keydown', (e) => {
       if (e.repeat || e.ctrlKey || e.metaKey) return;
       if (e.code === 'KeyR') fresh();
+      if (this.#el.storms.hidden) return;
+      this.#storms.key(e);
+      // A keyboard moves along the cards the way a controller does.
+      const step = (
+        { ArrowLeft: 'left', ArrowRight: 'right', Enter: 'yes', Escape: 'no' } as const
+      )[e.code];
+      if (step) this.nav([step]);
       if (e.code === `Key${HIDE_KEY}` && !this.#panel()) this.#hints.dismiss();
     });
     get('#speed').addEventListener('input', (e) => {
@@ -285,6 +354,22 @@ export class Hud {
       save();
     });
     get('.install').addEventListener('click', hooks.install);
+    const said = get('.log-said');
+    const send = get('.send-log') as HTMLButtonElement;
+    get('.save-log').addEventListener('click', () => {
+      void hooks.saveLog().then((how) => {
+        said.textContent = how;
+      });
+    });
+    send.addEventListener('click', () => {
+      send.disabled = true;
+      said.textContent = 'Sending\u2026';
+      void hooks.sendLog().then((how) => {
+        send.disabled = false;
+        said.textContent = how;
+        said.scrollIntoView({ block: 'nearest' });
+      });
+    });
   }
 
   /** Shows only what this device can do: go full screen, and be installed (and how). */
@@ -302,8 +387,13 @@ export class Hud {
   }
 
   #panel(): HTMLElement | null {
-    const { menu, test, lost } = this.#el;
-    return [menu, test, lost].find((p) => !p.hidden) ?? null;
+    const { menu, test, lost, storms } = this.#el;
+    return [menu, test, lost, storms].find((p) => !p.hidden) ?? null;
+  }
+
+  /** Asks what fell overnight. */
+  askStorm(): void {
+    this.#fresh();
   }
 
   /** The controller they were playing with has gone. A menu that's already up says enough. */
@@ -374,7 +464,9 @@ export class Hud {
   /** A hint, in the words for whatever they're using. */
   #words(say: Hint['say']): string {
     const text = typeof say === 'string' ? say : say[this.#using ?? 'touch'];
-    return text.replace('{main}', this.#using === 'touch' ? 'Shovel' : this.#name('shovel'));
+    return text
+      .replace('{main}', this.#using === 'touch' ? 'Shovel' : this.#name('shovel'))
+      .replace('{tool}', this.#name(this.#swaps ? 'swap' : 'tool'));
   }
 
   /** Everything a button does, for the list in Settings. */
@@ -399,11 +491,12 @@ export class Hud {
         ['Walk', 'W A S D'],
         ['Run', 'Shift'],
         ['Look', 'Mouse'],
-        ['Shovel', 'Hold the left button'],
+        ['Use what you hold', 'Hold the left button'],
         ['Put down or pick up', 'E'],
-        ['Scoop snow by hand', 'F'],
-        ['Swap snow', 'Q'],
-        ['Fresh snow', 'R'],
+        ['Scoop by hand, or chop ice', 'F'],
+        ['Switch tools, or snow', 'Q'],
+        ['Switch tools', 'Wheel or B'],
+        ['New storm', 'R'],
         ['Free the mouse', 'Esc'],
         hide,
       ];
@@ -411,8 +504,9 @@ export class Hud {
       ['Walk', 'Left thumb, anywhere'],
       ['Run', 'Push it all the way'],
       ['Look', 'Right thumb'],
-      ['Shovel', 'Hold the big button'],
-      ['Scoop snow by hand', 'Small button, no shovel'],
+      ['Use what you hold', 'Hold the big button'],
+      ['Switch tools', 'Small button'],
+      ['Scoop by hand, or chop ice', 'Small button'],
       ['Hide a hint', 'Tap it'],
     ];
   }
@@ -422,9 +516,9 @@ export class Hud {
     const { finish, guide } = this.#el;
     const pad = this.#using === 'pad' && this.#pad;
     (finish.querySelector('.again-key') as HTMLElement).textContent = pad
-      ? `Press ${buttonName(pad.brand, yesButton(pad.brand))} for fresh snow`
+      ? `Press ${buttonName(pad.brand, yesButton(pad.brand))} for a new storm`
       : this.#using === 'keys'
-        ? 'Or press R for fresh snow'
+        ? 'Or press R for a new storm'
         : '';
     const rows = this.#guide()
       .filter(([, press]) => press)
@@ -447,7 +541,7 @@ export class Hud {
     for (const e of events) {
       this.#hints.react(e);
       if (e.type === 'progress' && Math.abs(e.share - 0.5) < 0.1) this.#toast('Halfway there!');
-      if (e.type === 'lift') this.closeFinish();
+      if (e.type === 'lift' || e.type === 'shoved') this.closeFinish();
       if (e.type === 'cleared') {
         this.#finishIn = this.#data.jobs[0].sweepS;
       }
@@ -456,6 +550,11 @@ export class Hud {
       else if (e.type === 'snowmanHit' && e.part === 'hat') this.#toast('Hat trick!');
       else if (e.type === 'snowmanHit' && e.part === 'head' && !e.hard)
         this.#toast('Right in the face!');
+      else if (e.type === 'carClear') this.#toast('Ready to roll!');
+      else if (e.type === 'noCar') this.#toast('Aim at the car to brush it');
+      else if (e.type === 'stuck') this.#toast('Too heavy! Take a narrower bite');
+      else if (e.type === 'slushy') this.#toast("It's gone to slush. Clear it off!");
+      else if (e.type === 'iceGone') this.#toast('No more ice!');
       else if (e.type === 'noSnow') this.#toast('No snow in reach here');
       else if (e.type === 'pocketFull')
         this.#toast(`You can only carry ${this.#data.throwing.pocket}`);
@@ -473,11 +572,11 @@ export class Hud {
     const box = this.#el.finish;
     const m = Math.floor(job.workedS / 60);
     const s = String(Math.floor(job.workedS % 60)).padStart(2, '0');
-    // Fresh snow weighs about 130 kg a cubic metre.
-    const pounds = Math.max(10, Math.round((job.liftedM3 * 130 * 2.2) / 10) * 10);
+    const storm: Storm = state.snow.storm;
+    const pounds = Math.max(10, Math.round((job.liftedM3 * storm.kgPerM3 * 2.2) / 10) * 10);
     (box.querySelector('h2') as HTMLElement).textContent = 'All clear!';
     (box.querySelector('p') as HTMLElement).textContent =
-      `${m}:${s}, and about ${pounds} pounds of snow`;
+      `${m}:${s}, and about ${pounds.toLocaleString('en-US')} pounds of ${storm.snowName}`;
     box.hidden = false;
     this.#openS = 0;
   }
@@ -494,7 +593,7 @@ export class Hud {
   /** `dt` is 0 while the yard waits, so nothing leaves the screen behind a menu. */
   update(state: GameState, using: DeviceKind, kept: boolean, input: Input, dt: number): void {
     const p = state.player;
-    const { main, second, grab, source } = this.parts;
+    const { main, second, grab, source, tool } = this.parts;
     const b = buttonsFor(state, this.#data);
     if (using !== this.#using) {
       this.#using = using;
@@ -504,10 +603,13 @@ export class Hud {
     if (!this.#el.test.hidden) this.#test?.update();
     // Any press brings the controller back, and the yard with it.
     if (!this.#el.lost.hidden && this.#pad?.report().status === 'on') this.#open(false);
+    this.#swaps = p.shovel !== null || p.brush;
     const names =
       using === 'touch'
         ? ''
-        : (['shovel', 'second', 'grab', 'swap'] as const).map((a) => this.#name(a));
+        : (['shovel', 'second', 'grab', 'swap', this.#swaps ? 'swap' : 'tool'] as const).map((a) =>
+            this.#name(a),
+          );
     const key = JSON.stringify([b, p.pocket, p.shovel, using, names, this.#pad?.binds()]);
     if (key !== this.#shown) {
       this.#shown = key;
@@ -517,6 +619,9 @@ export class Hud {
       };
       face(main, b.main);
       face(second, b.second);
+      face(tool, b.tool);
+      // With a tool in hand there's no second button, so this takes its place.
+      tool.classList.toggle('alone', !b.second);
       grab.hidden = !b.grab;
       grab.textContent = b.grab ?? '';
       grab.classList.toggle('near', !!b.grab?.startsWith('Grab'));
@@ -526,7 +631,7 @@ export class Hud {
         pip.classList.toggle('full', i < p.pocket);
       });
       document.body.dataset['main'] = b.main.label;
-      const press = names || ['Big', 'Small', 'Pill', 'Snow'];
+      const press = names || ['Big', 'Small', 'Pill', 'Snow', 'Tool'];
       const label = (i: number, does: string | undefined): Label | null =>
         does ? { press: press[i] ?? '', does } : null;
       this.#now = [
@@ -541,6 +646,7 @@ export class Hud {
               : 'Snow from near me'
             : undefined,
         ),
+        label(4, b.tool?.label),
       ];
       this.#el.tips.replaceChildren(
         ...this.#now.map((l) => {
@@ -556,16 +662,28 @@ export class Hud {
       );
       this.#relabel();
     }
-    this.#labels.update(this.#now, [input.main, input.second, input.grab, input.swap], dt);
+    this.#labels.update(
+      this.#now,
+      [input.main, input.second, input.grab, input.swap, input.tool || input.swap],
+      dt,
+    );
     this.#now.forEach((l, i) => {
       // Standing by a shovel is news every time.
       const known = !!l && !l.does.startsWith('Grab') && this.#labels.known(l);
       this.#el.tips.children[i]?.classList.toggle('known', known);
-      [main, second, grab][i]?.classList.toggle('known', known);
+      [main, second, grab, null, tool][i]?.classList.toggle('known', known);
     });
-    const tool = p.shovel ? this.#data.tools.shovels[p.shovel] : this.#data.tools.hands;
+    const holding = bladeOf(state, this.#data);
     const winding = p.act.kind === 'wind';
-    const fill = winding ? p.power : p.act.kind === 'dig' ? p.load / tool.liftM3 : 0;
+    // The pusher's ring is how hard the pile is pushing back.
+    const { kind } = p.act;
+    const fill = winding
+      ? p.power
+      : kind === 'dig'
+        ? p.load / holding.liftM3
+        : kind === 'shove'
+          ? Math.min(1, p.shove.strain)
+          : 0;
     const digButton = p.act.kind === 'dig' && !p.shovel ? second : main;
     for (const el of [main, second])
       el.style.setProperty('--fill', String(el === digButton ? fill : 0));
@@ -579,9 +697,14 @@ export class Hud {
 
     // Once the wind has been through, a stray flake in a corner shouldn't hold it at 99.
     const { share, done } = state.job;
-    this.#ring.set(done && share > 0.98 ? 1 : share);
     const finishing = this.#finishIn > 0 || !this.#el.finish.hidden;
-    this.#ring.el.classList.toggle('on', this.#ringTimer.update(share, done, finishing, dt));
+    const walk = this.#ringTimer.update(share, done, finishing, dt);
+    const car = this.#carTimer.update(state.carShare, state.carDone, false, dt);
+    // One ring for both: it's about the car while the brush is out.
+    const onCar = p.brush && !finishing;
+    if (onCar) this.#ring.set('Car cleared', state.carDone ? 1 : state.carShare);
+    else this.#ring.set('Front walk cleared', done && share > 0.98 ? 1 : share);
+    this.#ring.el.classList.toggle('on', onCar ? car : walk);
     if (this.#finishIn > 0) {
       this.#finishIn -= dt;
       if (this.#finishIn <= 0) this.#finish(state);

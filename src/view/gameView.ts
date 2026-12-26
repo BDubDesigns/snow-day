@@ -2,12 +2,15 @@ import * as THREE from 'three';
 import { eyeOf, workSpot } from '../core/aim';
 import type { GameEvent } from '../core/events';
 import type { GameState } from '../core/state';
-import type { GameData, ShovelId, Tier } from '../data';
+import { lookUnder } from '../core/storm';
+import type { GameData, ShovelId, Storm, Tier } from '../data';
+import { CarView } from './car/carView';
 import { asGear, gearMaterial, SNOW } from './gear/material';
+import { heapColour } from './gear/heap';
 import { shovelGeometry } from './gear/shovel';
 import { Held } from './held';
 import { noiseTexture } from './noise';
-import { fallingSnow, glowPoints, Particles } from './particles';
+import { type Burst, fallingSnow, glowPoints, Particles } from './particles';
 import { propMaterial } from './propKit';
 import { makeSky } from './sky';
 import { lumpyBall, SnowmanView } from './snowmanView';
@@ -32,25 +35,32 @@ export function fovFor(width: number, height: number, data: GameData): number {
   return Math.min(most, height < 500 ? sidewaysDeg : wideDeg);
 }
 
+/** What stands in a yard, on the screen. */
+interface Yard {
+  solid: THREE.Mesh;
+  lit: THREE.Mesh;
+  glows: THREE.Points;
+  chimney: THREE.Vector3;
+}
+
 /** Draws the game. It reads the state and never changes it. */
 export class GameView {
   readonly #data: GameData;
   readonly #renderer: THREE.WebGLRenderer;
   readonly #scene = new THREE.Scene();
   readonly #camera = new THREE.PerspectiveCamera(70, 1, 0.05, 400);
-  readonly #snow: SnowMesh;
+  #snow: SnowMesh;
+  readonly #car: CarView;
   readonly #snowman: SnowmanView;
   readonly #held: Held;
   readonly #particles = new Particles(520);
   readonly #flakes: THREE.Points;
-  readonly #scaled: THREE.Points[];
   readonly #balls: THREE.InstancedMesh;
   readonly #clumps: THREE.InstancedMesh;
   readonly #splats: THREE.InstancedMesh;
   readonly #splatParts: (string | undefined)[] = [];
   #nextSplat = 0;
   readonly #shovels: { id: ShovelId; mesh: THREE.Mesh }[];
-  readonly #chimney: THREE.Vector3;
   #time = 0;
   #frame = 0;
   #upright = false;
@@ -60,6 +70,18 @@ export class GameView {
   #shadowDue = true;
   #heldKey = '';
   readonly #tier: Tier;
+  readonly #noise: THREE.Texture;
+  readonly #prop: THREE.MeshLambertMaterial;
+  #yard: Yard;
+  readonly #sun: THREE.DirectionalLight;
+  readonly #sky: THREE.HemisphereLight;
+  readonly #fog: THREE.Fog;
+  readonly #gear: readonly THREE.MeshStandardMaterial[];
+  #dome: THREE.Mesh | null = null;
+  #env: THREE.WebGLRenderTarget | null = null;
+  #storm: Storm | null = null;
+  #fall = 1;
+  #drift = 0;
   #ratio = 1;
   #size = { w: 1, h: 1 };
 
@@ -87,10 +109,11 @@ export class GameView {
     // Shadows are redrawn only when something moved. The snow is the biggest thing in them.
     r.shadowMap.autoUpdate = false;
 
-    const noise = noiseTexture();
+    const noise = (this.#noise = noiseTexture());
     const prop = propMaterial(noise);
     const scene = this.#scene;
-    scene.fog = new THREE.Fog(look.fog.colour, look.fog.nearM, look.fog.farM);
+    this.#fog = new THREE.Fog(look.fog.colour, look.fog.nearM, look.fog.farM);
+    scene.fog = this.#fog;
 
     const sun = new THREE.DirectionalLight(look.sun.colour, look.sun.strength);
     const toSun = new THREE.Vector3(look.sun.x, look.sun.y, look.sun.z).normalize();
@@ -108,34 +131,23 @@ export class GameView {
     sun.shadow.bias = -0.0006;
     sun.shadow.normalBias = 0.035;
     sun.shadow.radius = tier.shadowPx > 1500 ? 2 : 1.2;
-    scene.add(
-      sun,
-      new THREE.HemisphereLight(look.ambient.sky, look.ambient.ground, look.ambient.strength),
+    this.#sun = sun;
+    this.#sky = new THREE.HemisphereLight(
+      look.ambient.sky,
+      look.ambient.ground,
+      look.ambient.strength,
     );
-
-    scene.add(makeSky(data, noise));
-    // Close-up things reflect the sky: a tiny picture of it, taken once.
-    const around = new THREE.Scene();
-    around.add(makeSky(data, noise));
-    const taker = new THREE.PMREMGenerator(r);
-    const env = taker.fromScene(around, 0, 0.1, 500).texture;
-    taker.dispose();
-    const gear = gearMaterial(noise, env);
-    const cloth = gearMaterial(noise, env);
+    scene.add(sun, this.#sky);
+    const gear = gearMaterial(noise);
+    const cloth = gearMaterial(noise);
     cloth.defines = { GEAR_REST: '' };
+    this.#gear = [gear, cloth];
+    this.#car = new CarView(state.car, data, r, noise, gear);
+    scene.add(this.#car.group);
+    this.#prop = prop;
     this.#snow = new SnowMesh(state.snow, data, noise, tier.snowStep);
     scene.add(this.#snow.group);
-
-    const yard = buildYard(data);
-    const solid = new THREE.Mesh(yard.solid, prop);
-    solid.castShadow = solid.receiveShadow = true;
-    const lit = new THREE.Mesh(
-      yard.lit,
-      new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
-    );
-    const glows = glowPoints(yard.glows);
-    scene.add(solid, lit, glows);
-    this.#chimney = yard.chimney;
+    this.#yard = this.#build(data);
     const far = buildDistance(data, tier);
     far.pines.material = prop;
     scene.add(far.pines, far.hills);
@@ -160,14 +172,97 @@ export class GameView {
       return m;
     };
     this.#balls = many(lump(1, 2, 0.07, 4), MAX_BALLS);
-    this.#clumps = many(lump(1, 2, 0.34, 6), MAX_CLUMPS);
+    this.#clumps = many(lump(1, 2, 0.46, 6), MAX_CLUMPS);
     this.#splats = many(lump(1, 2, 0.24, 8), MAX_SPLATS);
 
     this.#held = new Held(data, gear, cloth);
     scene.add(this.#held.group);
     this.#flakes = fallingSnow(tier.flakes);
     scene.add(this.#particles.points, this.#flakes);
-    this.#scaled = [this.#flakes, glows];
+    this.#dress(state.snow.storm);
+  }
+
+  /** Puts up the house, the fence and the trees. */
+  #build(data: GameData): Yard {
+    const { solid: shape, lit: shine, glows: lights, chimney } = buildYard(data);
+    const solid = new THREE.Mesh(shape, this.#prop);
+    solid.castShadow = solid.receiveShadow = true;
+    const lit = new THREE.Mesh(
+      shine,
+      new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
+    );
+    const glows = glowPoints(lights);
+    this.#scene.add(solid, lit, glows);
+    return { solid, lit, glows, chimney };
+  }
+
+  /** Moves to another house: its yard, its snow, and all that stands in it. The car stays. */
+  move(state: GameState, data: GameData): void {
+    const { solid, lit, glows } = this.#yard;
+    for (const old of [solid, lit, glows]) {
+      old.removeFromParent();
+      old.geometry.dispose();
+    }
+    (lit.material as THREE.Material).dispose();
+    (glows.material as THREE.Material).dispose();
+    this.#yard = this.#build(data);
+    this.#snow.dispose();
+    this.#snow = new SnowMesh(state.snow, data, this.#noise, this.#tier.snowStep);
+    this.#scene.add(this.#snow.group);
+    // Its colours come with the storm, so put them on again.
+    this.#storm = null;
+    this.#dress(state.snow.storm);
+    this.#shadowDue = true;
+    this.resize(this.#size.w, this.#size.h, this.#ratio);
+  }
+
+  /** Changes the light, the sky and the snow's colours for a storm. Only when a new one falls. */
+  #dress(storm: Storm): void {
+    if (storm === this.#storm) return;
+    this.#storm = storm;
+    const look = lookUnder(this.#data, storm);
+    this.#sun.color.set(look.sun.colour);
+    this.#sun.intensity = look.sun.strength;
+    this.#sky.color.set(look.ambient.sky);
+    this.#sky.groundColor.set(look.ambient.ground);
+    this.#sky.intensity = look.ambient.strength;
+    this.#fog.color.set(look.fog.colour);
+    this.#fog.near = look.fog.nearM;
+    this.#fog.far = look.fog.farM;
+    const clear = (dome: THREE.Mesh): void => {
+      dome.removeFromParent();
+      dome.geometry.dispose();
+      (dome.material as THREE.Material).dispose();
+    };
+    if (this.#dome) clear(this.#dome);
+    this.#dome = makeSky(look, this.#noise);
+    this.#scene.add(this.#dome);
+    // Close-up things reflect the sky: a tiny picture of it, taken once.
+    const around = new THREE.Scene();
+    const inside = makeSky(look, this.#noise);
+    around.add(inside);
+    const taker = new THREE.PMREMGenerator(this.#renderer);
+    this.#env?.dispose();
+    this.#env = taker.fromScene(around, 0, 0.1, 500);
+    taker.dispose();
+    this.#car.setLook(look, inside);
+    clear(inside);
+    for (const m of this.#gear) m.envMap = this.#env.texture;
+    this.#snow.setLook(look, storm.snow.depthM ?? this.#data.snow.depthM);
+    const { share, size, fall } = look.flakes;
+    this.#flakes.geometry.setDrawRange(0, Math.round(this.#tier.flakes * share));
+    const { uniforms } = this.#flakes.material as THREE.ShaderMaterial;
+    (uniforms['uSize'] as THREE.IUniform<number>).value = size;
+    this.#fall = fall;
+    this.#shadowDue = true;
+  }
+
+  /** Snow thrown off by the work, as this storm's snow does it: dry powder hangs, wet snow drops. */
+  #puff(b: Burst): void {
+    const { mist, crumbs, crumbSize } = (this.#storm as Storm).air;
+    const many = b.n * (b.mist ? mist : crumbs);
+    const n = Math.floor(many) + (Math.random() < many % 1 ? 1 : 0);
+    if (n > 0) this.#particles.burst({ ...b, n, size: b.mist ? b.size : b.size * crumbSize });
   }
 
   get pixelRatio(): number {
@@ -194,7 +289,7 @@ export class GameView {
     this.#upright = h >= w;
     const pxPerM = (h * this.#ratio) / 2 / Math.tan((this.#camera.fov * Math.PI) / 360);
     this.#particles.setScale(pxPerM);
-    for (const p of this.#scaled) {
+    for (const p of [this.#flakes, this.#yard.glows]) {
       ((p.material as THREE.ShaderMaterial).uniforms['uScale'] as THREE.IUniform<number>).value =
         pxPerM;
     }
@@ -214,7 +309,7 @@ export class GameView {
       switch (e.type) {
         case 'cut': {
           if (Math.random() < 0.55) {
-            this.#particles.burst({
+            this.#puff({
               at: e,
               n: 1 + Math.round(Math.random() * 2),
               dir: { x: 0, y: 1.3, z: 0 },
@@ -224,7 +319,7 @@ export class GameView {
             });
           }
           if (Math.random() < 0.16)
-            this.#particles.burst({
+            this.#puff({
               at: e,
               n: 1,
               spread: 0.3,
@@ -235,8 +330,61 @@ export class GameView {
             });
           break;
         }
+        case 'sweep': {
+          // Powder kicked up ahead of the bristles, and crumbs off whatever's riding there.
+          const much = Math.min(1, e.volume * 900);
+          if (Math.random() < 0.15 + much * 0.5) {
+            const go = 0.5 + Math.min(1.6, e.speed);
+            const dir = { x: e.dir.x * go, y: 0.55 + e.dir.y * go, z: e.dir.z * go };
+            const at = { x: e.x + e.dir.x * 0.06, y: e.y + 0.05, z: e.z + e.dir.z * 0.06 };
+            this.#puff({
+              at,
+              n: 1 + Math.round(much * 3),
+              dir,
+              spread: 0.45,
+              size: 0.02,
+              life: 0.45,
+            });
+            if (Math.random() < 0.3)
+              this.#puff({
+                at,
+                n: 1,
+                dir,
+                spread: 0.3,
+                size: 0.15,
+                life: 0.7,
+                mist: 1,
+                alpha: 0.16 + 0.2 * much,
+              });
+          }
+          break;
+        }
+        case 'shed': {
+          // A chunk breaking off sends powder up, so you can tell it went on the far side too.
+          const big = Math.min(1, e.volume / 0.008);
+          this.#puff({
+            at: { x: e.x, y: e.y + 0.04, z: e.z },
+            n: 2 + Math.round(big * 7),
+            dir: { x: 0, y: 0.1 + big * 1.1, z: 0 },
+            spread: 0.4,
+            size: 0.022,
+            life: 0.7,
+          });
+          if (big > 0.2)
+            this.#puff({
+              at: { x: e.x, y: e.y + 0.1, z: e.z },
+              n: 1 + Math.round(big),
+              dir: { x: 0, y: 0.35 + big * 0.4, z: 0 },
+              spread: 0.3,
+              size: 0.2 + big * 0.16,
+              life: 0.9,
+              mist: 1,
+              alpha: 0.2 + 0.2 * big,
+            });
+          break;
+        }
         case 'step':
-          this.#particles.burst({
+          this.#puff({
             at: e,
             n: e.deep > 0.06 ? 4 : 1,
             dir: { x: 0, y: 0.9, z: 0 },
@@ -246,7 +394,7 @@ export class GameView {
           });
           break;
         case 'gather':
-          this.#particles.burst({
+          this.#puff({
             at: e,
             n: 7,
             dir: { x: 0, y: 1.2, z: 0 },
@@ -255,8 +403,45 @@ export class GameView {
             life: 0.4,
           });
           break;
-        case 'stab':
+        case 'chop': {
+          // Shards jump off it, more of them when a whole plate goes.
+          const n = e.steel ? 12 : 6;
           this.#particles.burst({
+            at: e,
+            n,
+            dir: { x: 0, y: e.steel ? 1.7 : 1.1, z: 0 },
+            spread: 1.2,
+            size: e.steel ? 0.022 : 0.014,
+            life: 0.45,
+          });
+          break;
+        }
+        case 'salt': {
+          // A spray of grains from the shaker down to the ground.
+          const from = this.#held.spout();
+          const s = 0.34;
+          this.#particles.burst({
+            at: from,
+            n: 3,
+            dir: { x: (e.x - from.x) / s, y: 1.2, z: (e.z - from.z) / s },
+            spread: 0.75,
+            size: 0.013,
+            life: 0.42,
+          });
+          break;
+        }
+        case 'soak':
+          this.#particles.burst({
+            at: e,
+            n: 5,
+            dir: { x: 0, y: 0.9, z: 0 },
+            spread: 0.6,
+            size: 0.022,
+            life: 0.35,
+          });
+          break;
+        case 'stab':
+          this.#puff({
             at: e,
             n: 9,
             dir: { x: 0, y: 1.2, z: 0 },
@@ -267,13 +452,18 @@ export class GameView {
           break;
         case 'swept': {
           // The gust: scraps and powder running up the walk ahead of it.
-          const { w } = this.#data.yard[this.#data.jobs[0].area];
           for (let i = 0; i < 3; i++) {
-            const at = { x: e.x + (Math.random() - 0.5) * w, y: 0.12, z: e.z };
-            const dir = { x: (Math.random() - 0.5) * 1.6, y: 1.1, z: -2.4 };
-            this.#particles.burst({ at, n: 2, dir, spread: 0.7, size: 0.022, life: 0.7 });
+            const off = (Math.random() - 0.5) * e.w;
+            const side = (Math.random() - 0.5) * 1.6;
+            const at = { x: e.x - e.dir.z * off, y: e.y + 0.07, z: e.z + e.dir.x * off };
+            const dir = {
+              x: e.dir.x * 2.4 - e.dir.z * side,
+              y: 1.1,
+              z: e.dir.z * 2.4 + e.dir.x * side,
+            };
+            this.#puff({ at, n: 2, dir, spread: 0.7, size: 0.022, life: 0.7 });
             if (i === 0)
-              this.#particles.burst({
+              this.#puff({
                 at,
                 n: 1,
                 dir,
@@ -293,8 +483,8 @@ export class GameView {
           const go = 1 - e.gentle * 0.8;
           const dir = { x: way.x * 2.6 * go, y: 1.9 * go, z: way.z * 2.6 * go };
           const many = Math.round(10 + e.volume * 500);
-          this.#particles.burst({ at, n: many, dir, spread: 1, size: 0.026, life: 0.6 });
-          this.#particles.burst({
+          this.#puff({ at, n: many, dir, spread: 1, size: 0.026, life: 0.6 });
+          this.#puff({
             at,
             n: 5,
             dir,
@@ -308,11 +498,11 @@ export class GameView {
         }
         case 'throw': {
           const at = this.#held.palm();
-          this.#particles.burst({ at, n: 4, spread: 0.7, size: 0.012, life: 0.35 });
+          this.#puff({ at, n: 4, spread: 0.7, size: 0.012, life: 0.35 });
           break;
         }
         case 'land':
-          this.#particles.burst({
+          this.#puff({
             at: e,
             n: 8,
             dir: { x: 0, y: 1.1, z: 0 },
@@ -320,7 +510,7 @@ export class GameView {
             size: 0.032,
             life: 0.5,
           });
-          this.#particles.burst({
+          this.#puff({
             at: e,
             n: 3,
             dir: { x: 0, y: 0.4, z: 0 },
@@ -334,7 +524,7 @@ export class GameView {
         case 'splat': {
           const n = Math.round(12 + e.power * 16);
           const out = 1 + e.power * 1.6;
-          this.#particles.burst({
+          this.#puff({
             at: e,
             n,
             dir: { x: e.nx * out, y: e.ny * out + 0.8, z: e.nz * out },
@@ -342,7 +532,7 @@ export class GameView {
             size: 0.03,
             life: 0.55,
           });
-          this.#particles.burst({
+          this.#puff({
             at: e,
             n: 5,
             dir: { x: e.nx, y: e.ny + 0.2, z: e.nz },
@@ -352,12 +542,13 @@ export class GameView {
             mist: 1,
             alpha: 0.5,
           });
-          if (e.on !== 'snow') this.#stick(e);
+          // On the car, it joins the snow you can brush off.
+          if (e.on !== 'snow' && e.on !== 'car') this.#stick(e);
           break;
         }
         case 'headOff':
         case 'crumble':
-          this.#particles.burst({
+          this.#puff({
             at: e,
             n: 46,
             dir: { x: 0, y: 1.8, z: 0 },
@@ -365,7 +556,7 @@ export class GameView {
             size: 0.045,
             life: 0.75,
           });
-          this.#particles.burst({
+          this.#puff({
             at: e,
             n: 12,
             dir: { x: 0, y: 0.5, z: 0 },
@@ -434,9 +625,12 @@ export class GameView {
     cam.rotation.set(p.pitch + lean.pitch, -p.yaw, lean.roll, 'YXZ');
     cam.updateMatrixWorld();
 
+    this.#dress(state.snow.storm);
     if (this.#snow.update()) this.#shadowDue = true;
     if (this.#snowman.update(state, dt)) this.#shadowDue = true;
     if (this.#snow.setEye(cam.position)) this.#shadowDue = true;
+    this.#car.setEye(cam.position);
+    if (this.#car.update()) this.#shadowDue = true;
     const spot = workSpot(state, this.#data);
     this.#spotOn += ((spot ? 1 : 0) - this.#spotOn) * (1 - Math.exp(-14 * dt));
     this.#snow.setSpot(spot, this.#spotOn * (p.act.kind === 'dig' ? 0.35 : 0.8));
@@ -446,7 +640,8 @@ export class GameView {
     this.#air(dt, cam);
     this.#particles.update(dt);
     const flakes = (this.#flakes.material as THREE.ShaderMaterial).uniforms;
-    (flakes['uTime'] as THREE.IUniform<number>).value = this.#time;
+    this.#drift += dt * this.#fall;
+    (flakes['uTime'] as THREE.IUniform<number>).value = this.#drift;
     (flakes['uEye'] as THREE.IUniform<THREE.Vector3>).value.copy(cam.position);
 
     this.#frame++;
@@ -491,10 +686,13 @@ export class GameView {
       if (ball) this.#balls.setMatrixAt(balls++, m);
       else {
         // Loose snow breaks up as it flies: a big piece and some smaller ones drifting off it.
-        for (let i = 0; i < PIECES; i++) {
+        // A crumb is just a crumb.
+        const n = b.r < 0.034 ? 2 : PIECES;
+        const tint = heapColour(b.wet, b.broken);
+        for (let i = 0; i < n; i++) {
           const a = b.id * 2.4 + i * 1.9;
           const apart = b.r * (i === 0 ? 0 : 0.9 + b.ageS * 2.6);
-          const size = b.r * (i === 0 ? 0.85 : 0.3 + 0.32 * Math.abs(Math.sin(a * 3.7)));
+          const size = b.r * (i === 0 ? 0.85 : 0.22 + 0.45 * Math.sin(a * 3.7) ** 2);
           m.compose(
             new THREE.Vector3(
               b.x + Math.cos(a) * apart,
@@ -502,8 +700,9 @@ export class GameView {
               b.z + Math.sin(a) * apart,
             ),
             q.setFromEuler(e.set(spin + a, a, b.id)),
-            new THREE.Vector3(size, size * 0.72, size * 0.9),
+            new THREE.Vector3(size * 1.15, size * (0.4 + 0.3 * Math.sin(a) ** 2), size * 0.8),
           );
+          this.#clumps.setColorAt(clumps, tint);
           this.#clumps.setMatrixAt(clumps++, m);
         }
       }
@@ -515,6 +714,7 @@ export class GameView {
     this.#clumps.count = clumps;
     this.#balls.instanceMatrix.needsUpdate = true;
     this.#clumps.instanceMatrix.needsUpdate = true;
+    if (this.#clumps.instanceColor) this.#clumps.instanceColor.needsUpdate = true;
   }
 
   /** Breath in the cold, and smoke from the chimney. */
@@ -539,7 +739,7 @@ export class GameView {
     if (this.#smoke < 0) {
       this.#smoke = 0.42;
       this.#particles.burst({
-        at: this.#chimney,
+        at: this.#yard.chimney,
         n: 1,
         dir: { x: 0.9, y: 2.6, z: 0.2 },
         spread: 0.15,

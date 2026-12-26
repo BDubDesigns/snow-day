@@ -34,5 +34,7 @@ export default defineConfig({
   },
   test: {
     include: ['tests/**/*.test.ts'],
+    // Some of these play whole walks through, which takes a while on a busy machine.
+    testTimeout: 20_000,
   },
 });

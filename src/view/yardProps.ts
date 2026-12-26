@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { Bumps, fallenDepth } from '../core/ground';
+import { Bumps, deepOf, fallenDepth } from '../core/ground';
+import { rails } from '../core/world';
 import { Rng } from '../core/rng';
-import type { Box, GameData, Tier } from '../data';
+import type { Box, GameData, Steps, Tier, Yard } from '../data';
 import { BARK, BRICK, Pieces, PLAIN, PLANKS, SHINGLES, SIDING, softBox } from './propKit';
 
 const WHITE = 0xf2f6ff;
@@ -32,6 +33,8 @@ interface HouseLook {
   seed: string;
   /** Near houses get lights, icicles and a wreath. Far ones don't need them. */
   detail: boolean;
+  /** How high its brick base comes. */
+  baseM?: number;
 }
 
 const BULBS = [0xff5a4d, 0xffc34d, 0x5fd47a, 0x5aa9ff, 0xff8ad1];
@@ -101,7 +104,12 @@ function house(p: Pieces, lit: Pieces, box: Box, look: HouseLook, glows: Glow[])
   const rise = box.h - eave;
   const rng = new Rng(look.seed);
   p.box(w, eave, d, { colour: look.wall, pattern: SIDING, at: [0, eave / 2, 0] });
-  p.box(w + 0.06, 0.35, d + 0.06, { colour: 0x8d8f96, pattern: BRICK, at: [0, 0.17, 0] });
+  const base = look.baseM ?? 0.35;
+  p.box(w + 0.06, base, d + 0.06, {
+    colour: 0x8d8f96,
+    pattern: BRICK,
+    at: [0, base / 2 - 0.005, 0],
+  });
   for (const sx of [-1, 1]) {
     p.box(0.16, eave, 0.16, { colour: TRIM, at: [(sx * w) / 2, eave / 2, d / 2] });
   }
@@ -170,12 +178,25 @@ function garage(p: Pieces, lit: Pieces, box: Box, glows: Glow[]): void {
   }
 }
 
-function porch(p: Pieces, lit: Pieces, box: Box, door: number, glows: Glow[]): void {
+function porch(p: Pieces, lit: Pieces, box: Box, door: number, glows: Glow[], steps?: Steps): void {
   const { w, d, h } = box;
   const back = -d / 2;
   p.box(w, h, d, { colour: 0x9c8f84, pattern: PLANKS, at: [0, h / 2, 0] });
-  p.soft(w * 0.98, 0.1, d * 0.42, 0.05, { colour: WHITE, at: [0, h + 0.03, d * 0.28] }, 6);
-  p.box(1.4, h * 0.5, 0.36, { colour: 0x9c8f84, pattern: PLANKS, at: [0, h * 0.25, d / 2 + 0.18] });
+  if (steps) {
+    // What blew in lies to either side, clear of the steps.
+    const side = (w - steps.w) / 2 - 0.04;
+    for (const s of [-1, 1]) {
+      const x = s * (w / 2 - side / 2);
+      p.soft(side, 0.1, d * 0.42, 0.05, { colour: WHITE, at: [x, h + 0.03, d * 0.28] }, 6);
+    }
+  } else {
+    p.soft(w * 0.98, 0.1, d * 0.42, 0.05, { colour: WHITE, at: [0, h + 0.03, d * 0.28] }, 6);
+    p.box(1.4, h * 0.5, 0.36, {
+      colour: 0x9c8f84,
+      pattern: PLANKS,
+      at: [0, h * 0.25, d / 2 + 0.18],
+    });
+  }
   for (const x of [-w / 2 + 0.12, -w * 0.18, w * 0.18, w / 2 - 0.12]) {
     p.box(0.15, 2.3, 0.15, { colour: TRIM, at: [x, h + 1.15, d / 2 - 0.12] });
   }
@@ -212,39 +233,52 @@ function porch(p: Pieces, lit: Pieces, box: Box, door: number, glows: Glow[]): v
   glows.push({ x: 0.95, y: h + 1.6, z: back + 0.25, colour: 0xffb765, size: 1.7 });
 }
 
-/** A car under a night's snow: mostly quilt, with paint and glass showing at the sides. */
-function car(p: Pieces, box: Box): void {
-  const { w, d } = box;
-  const paint = 0xb53a35;
-  p.soft(w, 0.55, d, 0.2, { colour: paint, at: [0, 0.62, 0] }, 6);
-  p.soft(w * 0.88, 0.62, d * 0.52, 0.2, { colour: 0x24303c, at: [0, 1.06, 0.12] }, 6);
-  for (const s of [-1, 1]) {
-    for (const z of [-d * 0.31, d * 0.31]) {
-      p.add(new THREE.CylinderGeometry(0.33, 0.33, 0.22, 16), {
-        colour: 0x22252a,
-        at: [s * (w / 2 - 0.12), 0.34, z],
-        turn: [0, 0, Math.PI / 2],
-      });
-    }
-    p.box(0.3, 0.13, 0.05, { colour: 0xf6efda, at: [s * w * 0.34, 0.68, d / 2 - 0.02] });
-    p.soft(
-      0.12,
-      0.14,
-      0.2,
-      0.05,
-      { colour: paint, snow: 1, at: [s * (w / 2 + 0.05), 1.0, 0.95] },
-      3,
-    );
+/** Poured concrete steps, each with a worn lip, and an iron rail up one side. */
+function flight(p: Pieces, data: GameData, steps: Steps): void {
+  const { rises, riseM, treadM } = steps;
+  // The snow's squares are cut a little inside the edge, so the stone stands there too.
+  const inM = data.snow.cellM * 0.55;
+  const w = steps.w - inM * 2;
+  const long = deepOf(steps);
+  const stone = data.look.ground.path;
+  const lip = new THREE.Color(stone).multiplyScalar(1.14).getHex();
+  const face = new THREE.Color(stone).multiplyScalar(0.72).getHex();
+  for (let i = 0; i < rises; i++) {
+    const back = -long;
+    const front = -i * treadM - inM;
+    const top = (i + 1) * riseM;
+    p.box(w, riseM + 0.02, front - back, {
+      colour: face,
+      at: [0, top - riseM / 2 - 0.012, (front + back) / 2],
+    });
+    p.box(w + 0.012, 0.036, front - back + 0.012, {
+      colour: lip,
+      at: [0, top - 0.018, (front + back) / 2 + 0.006],
+    });
   }
-  for (const s of [-1, 1]) {
-    for (const z of [-0.72, 0.16, 0.92]) {
-      p.box(0.05, 0.5, 0.09, { colour: paint, at: [s * w * 0.435, 1.06, z] });
-    }
+  const [rail] = rails(data);
+  if (!rail) return;
+  const iron = { colour: 0x23272d };
+  const x = rail.x - steps.x;
+  const high = 0.86;
+  // Posts at the bottom, where the slope ends, and against the porch.
+  const at = [-0.08, -(rises - 1) * treadM - 0.12, -long + 0.06];
+  const up = (z: number): number => Math.min(rises, Math.floor(-z / treadM + 1e-6) + 1) * riseM;
+  for (const z of at) p.post(0.02, 0.02, high, { ...iron, at: [x, up(z) + high / 2, z] }, 8);
+  const span = (a: number, b: number, drop: number): void => {
+    const [ya, yb] = [up(a) + high - drop, up(b) + high - drop];
+    const len = Math.hypot(b - a, yb - ya);
+    const turn: [number, number, number] = [Math.atan2(yb - ya, a - b), 0, 0];
+    const mid: [number, number, number] = [x, (ya + yb) / 2, (a + b) / 2];
+    p.soft(0.045, 0.03, len + 0.03, 0.012, { ...iron, at: mid, turn }, 2);
+    if (drop) return;
+    p.soft(0.05, 0.05, len, 0.022, { colour: WHITE, at: [x, mid[1] + 0.028, mid[2]], turn }, 3);
+  };
+  const [low, bend, top] = at as [number, number, number];
+  for (const drop of [0, 0.42]) {
+    span(low, bend, drop);
+    span(bend, top, drop);
   }
-  p.box(0.55, 0.15, 0.04, { colour: 0xe5e8ea, at: [0, 0.5, d / 2 + 0.01] });
-  p.soft(w * 0.95, 0.42, d * 0.56, 0.2, { colour: WHITE, at: [0, 1.46, 0.1] }, 8);
-  p.soft(w * 0.98, 0.3, d * 0.27, 0.14, { colour: WHITE, at: [0, 0.96, d * 0.36] }, 7);
-  p.soft(w * 0.98, 0.3, d * 0.2, 0.14, { colour: WHITE, at: [0, 0.96, -d * 0.39] }, 7);
 }
 
 function fence(p: Pieces, box: Box, high: boolean): void {
@@ -401,15 +435,23 @@ function mailbox(p: Pieces): void {
 /** The bendy orange markers people push in along an edge, so they can find it again under the snow. */
 function stakes(
   p: Pieces,
-  area: Omit<Box, 'h'>,
+  legs: Omit<Box, 'h'>[],
   how: GameData['jobs'][0]['stakes'],
   rng: Rng,
 ): void {
-  const gaps = Math.max(1, Math.round((area.d - 1) / how.everyM));
-  for (const side of [-1, 1]) {
-    for (let i = 0; i <= gaps; i++) {
-      const x = area.x + side * (area.w / 2 + how.outM);
-      const z = area.z - area.d / 2 + 0.5 + ((area.d - 1) * i) / gaps;
+  for (const area of legs) {
+    const across = area.w > area.d;
+    const [long, wide] = across ? [area.w, area.d] : [area.d, area.w];
+    const gaps = Math.max(1, Math.round((long - 1) / how.everyM));
+    for (let n = 0; n < 2 * (gaps + 1); n++) {
+      const off = (n > gaps ? 1 : -1) * (wide / 2 + how.outM);
+      const along = -long / 2 + 0.5 + ((long - 1) * (n % (gaps + 1))) / gaps;
+      const x = area.x + (across ? along : off);
+      const z = area.z + (across ? off : along);
+      // Not where the walk turns a corner.
+      const on = (l: Omit<Box, 'h'>): boolean =>
+        Math.abs(x - l.x) < l.w / 2 + 0.05 && Math.abs(z - l.z) < l.d / 2 + 0.05;
+      if (legs.some(on)) continue;
       const lean = new THREE.Euler(rng.range(-0.05, 0.05), rng.range(0, 6), rng.range(-0.05, 0.05));
       p.frame = new THREE.Matrix4().makeRotationFromEuler(lean).setPosition(x, 0, z);
       const h = how.highM * rng.range(0.94, 1.06);
@@ -420,9 +462,52 @@ function stakes(
   }
 }
 
+/** How each style of house looks from the front: its colours, its windows, and the bushes under them. */
+const FRONTS: Record<
+  Yard['style'],
+  {
+    look: HouseLook;
+    windows: [x: number, y: number, w: number, h: number][];
+    tree: { x: number; y: number };
+    shrubs: number[];
+  }
+> = {
+  gold: {
+    look: { wall: 0xc9a35f, door: 0xa8322d, roof: 0x4b4a55, seed: 'home', detail: true },
+    windows: [
+      [-5.2, 1.75, 1.9, 1.35],
+      [5.4, 1.75, 1.6, 1.35],
+      [-0.95, 1.9, 0.9, 1.1],
+      [2.45, 1.9, 0.9, 1.1],
+    ],
+    tree: { x: -5.2, y: 1.7 },
+    shrubs: [-10.2, -9.1, -8.2, -7.2, 0.6, 1.6, 2.7],
+  },
+  blue: {
+    look: {
+      wall: 0x5f87a6,
+      door: 0xd9a441,
+      roof: 0x3f434d,
+      seed: 'steps',
+      detail: true,
+      baseM: 0.64,
+    },
+    windows: [
+      [4.3, 1.95, 2.1, 1.35],
+      [1.4, 1.95, 1.2, 1.35],
+      [-5.35, 1.95, 1.1, 1.3],
+      [-3.35, 2.05, 0.8, 1.05],
+      [-0.2, 2.05, 0.8, 1.05],
+    ],
+    tree: { x: 4.3, y: 1.9 },
+    shrubs: [-10.3, -9.4, -2.9, -1.9, -0.8, 0.3, 1.4],
+  },
+};
+
 /** Everything that stands in or around the yard, built from the same floor plan the rules use. */
 export function buildYard(data: GameData): YardModels {
-  const { boxes, posts } = data.yard;
+  const { boxes, posts, steps } = data.yard;
+  const front = FRONTS[data.yard.style];
   const p = new Pieces();
   const lit = new Pieces();
   const glows: Glow[] = [];
@@ -445,51 +530,47 @@ export function buildYard(data: GameData): YardModels {
   let chimney = new THREE.Vector3();
   const { house: home } = boxes;
   at(place(home.x, 0, home.z), (own) => {
-    chimney = house(
-      p,
-      lit,
-      home,
-      { wall: 0xc9a35f, door: 0xa8322d, roof: 0x4b4a55, seed: 'home', detail: true },
-      own,
-    );
+    chimney = house(p, lit, home, front.look, own);
     const f = home.d / 2;
-    windowAt(p, lit, -5.2, 1.75, f, 1.9, 1.35, 0xffd48c);
-    windowAt(p, lit, 5.4, 1.75, f, 1.6, 1.35, 0xffd48c);
-    windowAt(p, lit, -0.95, 1.9, f, 0.9, 1.1, 0xffcf80);
-    windowAt(p, lit, 2.45, 1.9, f, 0.9, 1.1, 0xffcf80);
+    for (const [x, y, w, h] of front.windows)
+      windowAt(p, lit, x, y, f, w, h, w > 1 ? 0xffd48c : 0xffcf80);
     // A Christmas tree standing in the big window.
     for (let i = 0; i < 4; i++) {
       lit.add(new THREE.ConeGeometry(0.42 - i * 0.09, 0.4, 9), {
         colour: 0x2f6b3c,
-        at: [-5.2, 1.35 + i * 0.24, f + 0.02],
+        at: [front.tree.x, front.tree.y - 0.35 + i * 0.24, f + 0.02],
         scale: [1, 1, 0.18],
       });
     }
     for (let i = 0; i < 12; i++) {
       const a = i * 2.4;
-      const y = 1.25 + i * 0.075;
+      const y = front.tree.y - 0.45 + i * 0.075;
       lit.ball(
         0.03,
         {
           colour: BULBS[i % 5] as number,
-          at: [-5.2 + Math.sin(a) * (0.36 - i * 0.027), y, f + 0.1],
+          at: [front.tree.x + Math.sin(a) * (0.36 - i * 0.027), y, f + 0.1],
         },
         5,
       );
     }
-    own.push({ x: -5.2, y: 1.7, z: f + 0.3, colour: 0xffb765, size: 3 });
-    own.push({ x: 5.4, y: 1.7, z: f + 0.3, colour: 0xffb765, size: 2.6 });
+    front.windows
+      .filter(([, , w]) => w > 1.5)
+      .forEach(([x, y], i) => {
+        own.push({ x, y: y - 0.05, z: f + 0.3, colour: 0xffb765, size: i ? 2.6 : 3 });
+      });
   });
   chimney.add(new THREE.Vector3(home.x, 0, home.z));
   at(place(boxes.garage.x, 0, boxes.garage.z), (own) => {
     garage(p, lit, boxes.garage, own);
   });
   at(place(boxes.porch.x, 0, boxes.porch.z), (own) => {
-    porch(p, lit, boxes.porch, 0xa8322d, own);
+    porch(p, lit, boxes.porch, front.look.door, own, steps);
   });
-  at(place(boxes.car.x, 0, boxes.car.z), () => {
-    car(p, boxes.car);
-  });
+  if (steps)
+    at(place(steps.x, 0, steps.z), () => {
+      flight(p, data, steps);
+    });
   const quarter = Math.PI / 2;
   at(place(boxes.fenceWest.x, 0, boxes.fenceWest.z, quarter), () => {
     fence(p, boxes.fenceWest, true);
@@ -513,16 +594,23 @@ export function buildYard(data: GameData): YardModels {
       else mailbox(p);
     });
   });
-  for (const job of data.jobs) stakes(p, data.yard[job.area], job.stakes, new Rng(job.name));
+  for (const { area, stakes: how, name } of data.jobs)
+    stakes(
+      p,
+      area === 'path' ? [data.yard.path, ...data.yard.legs] : [data.yard[area]],
+      how,
+      new Rng(name),
+    );
   // Shrubs under the front windows, buried to their shoulders.
   const rng = new Rng('shrubs');
   p.frame = new THREE.Matrix4();
-  for (const x of [-10.2, -9.1, -8.2, -7.2, 0.6, 1.6, 2.7]) {
+  const by = home.z + home.d / 2 + 0.55;
+  for (const x of front.shrubs) {
     const r = rng.range(0.38, 0.55);
-    p.ball(r, { colour: 0x37553a, snow: 1, at: [x, 0.45, -6.05], scale: [1.1, 0.95, 0.85] }, 12);
+    p.ball(r, { colour: 0x37553a, snow: 1, at: [x, 0.45, by], scale: [1.1, 0.95, 0.85] }, 12);
     p.add(softBox(r * 1.7, r * 0.7, r * 1.4, r * 0.34, 5), {
       colour: WHITE,
-      at: [x, 0.45 + r * 0.72, -6.05],
+      at: [x, 0.45 + r * 0.72, by],
     });
   }
 
@@ -540,7 +628,7 @@ export function buildYard(data: GameData): YardModels {
     [24.5, -10.4, 0, { wall: 0xcbb68e, door: 0x37506e, roof: 0x4f4a48, seed: 'e', detail: false }],
   ];
   for (const [x, z, turn, how] of far) {
-    const y = fallenDepth(data, bumps, x, z) - 0.35;
+    const y = fallenDepth(data.snow, bumps, x, z) - 0.35;
     at(place(x, y, z, turn), (own) => {
       house(p, lit, { x, z, w: 11, d: 7, h: 5.2 }, how, own);
       own.push({ x: 0.5, y: 1.75, z: 3.8, colour: 0xffb765, size: 2.4 });

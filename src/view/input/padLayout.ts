@@ -26,13 +26,14 @@ export const AT = {
 } as const;
 
 /** The things a controller button can do in the yard. */
-export type PadAction = 'shovel' | 'second' | 'grab' | 'swap' | 'menu';
+export type PadAction = 'shovel' | 'second' | 'grab' | 'swap' | 'tool' | 'menu';
 
 export const ACTIONS: readonly { id: PadAction; name: string }[] = [
-  { id: 'shovel', name: 'Shovel' },
+  { id: 'shovel', name: 'Shovel or brush' },
   { id: 'grab', name: 'Put down or pick up' },
-  { id: 'second', name: 'Scoop snow by hand' },
-  { id: 'swap', name: 'Swap snow' },
+  { id: 'second', name: 'Scoop by hand, or chop ice' },
+  { id: 'swap', name: 'Switch tools, or snow' },
+  { id: 'tool', name: 'Switch tools' },
   { id: 'menu', name: 'Settings' },
 ];
 
@@ -47,8 +48,18 @@ export const DEFAULT_BINDS: PadBinds = {
   second: [AT.zl, AT.l],
   grab: [AT.left],
   swap: [AT.top],
+  tool: [AT.dpadLeft, AT.dpadRight],
   menu: [AT.plus],
 };
+
+/** A player's own buttons, with the usual ones for anything they haven't chosen and haven't used up. */
+export function fillBinds(mine: Partial<PadBinds> = {}): PadBinds {
+  const taken = new Set(Object.values(mine).flat());
+  const out = { ...DEFAULT_BINDS };
+  for (const key of Object.keys(out) as PadAction[])
+    out[key] = mine[key] ?? out[key].filter((b) => !taken.has(b));
+  return out;
+}
 
 export type Brand = 'nintendo' | 'xbox' | 'playstation';
 

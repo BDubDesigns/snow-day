@@ -30,13 +30,27 @@ export const snowSchema = z.object({
   churn: z.object({ byCut: share, byShave: share, byAdd: share }),
 });
 
+/** Everything with a blade and a handle. */
+const shovelId = z.enum(['red', 'steel', 'pusher']);
+
 const spot = z.object({ x: z.number(), z: z.number() });
 /** A box standing on the ground: its middle, its size, and its height. */
 export const boxSchema = spot.extend({ w: positive, d: positive, h: positive });
 const patch = spot.extend({ w: positive, d: positive });
 
+/** A flight of steps up to a porch, going north from `z`. The last one is the landing, `topM` deep. */
+const stepsSchema = spot.extend({
+  w: positive,
+  rises: z.number().int().min(1),
+  riseM: positive,
+  treadM: positive,
+  topM: positive,
+});
+
 export const yardSchema = z.object({
   seed: z.string().min(1),
+  /** Which way the view builds the house. */
+  style: z.enum(['gold', 'blue']).default('gold'),
   /** Where the player can walk. */
   walk: z.object({ minX: z.number(), maxX: z.number(), minZ: z.number(), maxZ: z.number() }),
   spawn: spot.extend({ yawDeg: z.number(), pitchDeg: z.number() }),
@@ -55,10 +69,13 @@ export const yardSchema = z.object({
     spot.extend({ kind: z.enum(['pine', 'bare', 'mailbox']), r: positive, h: positive }),
   ),
   driveway: patch.extend({ lessM: z.number().min(0) }),
+  /** The front walk, from the street. It can turn: `legs` are the rest of it, in order, and then `steps`. */
   path: patch,
+  legs: z.array(patch).default([]),
+  steps: stepsSchema.optional(),
   /** The bank the snowplough left across the end of the driveway. */
   plowBank: patch.extend({ extraM: positive }),
-  shovelSpots: z.array(spot.extend({ shovel: z.enum(['red', 'steel']), yawDeg: z.number() })),
+  shovelSpots: z.array(spot.extend({ shovel: shovelId, yawDeg: z.number() })),
   snowman: spot.extend({ yawDeg: z.number() }),
 });
 
@@ -99,6 +116,8 @@ export const playerSchema = z.object({
 /** A digging tool. Quality is how fast it cuts and how much it lifts. */
 export const toolSchema = z.object({
   name: z.string().min(1),
+  /** For a button, where there's no room for all of it. */
+  short: z.string().optional(),
   bladeW: positive,
   bladeL: positive,
   /** How deep under the surface it bites (m). */
@@ -112,13 +131,84 @@ export const toolSchema = z.object({
   liftS: positive,
   /** The most it lifts in one scoop (cubic metres). */
   liftM3: positive,
+  /** A tool that shoves snow along the ground instead of lifting it. */
+  push: z
+    .object({
+      /** How far ahead it goes down, and how much snow behind its edge it sweeps along (m). */
+      nearM: positive,
+      thickM: positive,
+      /** How suddenly the pile that sticks it does so: higher is easy going until near the end. */
+      hardness: positive,
+      /** Swerving sheds snow, but a push stays as heavy as it got. It takes this many metres to ease right off. */
+      easeM: positive,
+      /** How much harder it gets for every metre the blade swings sideways, times how loaded it is. */
+      swingPerM: z.number().min(0),
+      /** Walking speed behind an empty one: a slow, heavy walk. */
+      walkShare: share,
+      /**
+       * Nearly too heavy, it goes in short shoves. From how hard it pushes back (0 to 1), how far the
+       * body walks up behind the blade before the arms shove it on (m), how long a shove takes, the
+       * longest wait for one, and how much the blade still creeps in between.
+       */
+      /** Creeping along slower than this between shoves, it makes no sound and throws up no powder (m/s). */
+      quietMps: positive,
+      heft: z.object({
+        from: share,
+        gapM: positive,
+        shoveS: positive,
+        waitS: positive,
+        creep: share,
+      }),
+      /** How far ahead of the edge the snow it moves comes to rest, and how much a big pile sheds sideways. */
+      leanM: positive,
+      rollM: z.number().min(0),
+      /** How far above what fell the pile stands before the top of it tumbles down the front (m). */
+      crestM: positive,
+      /** How far out its ends press the snow on either side into a wall, and how firm that is. */
+      wall: z.object({ wide: positive, pack: share, churn: share }),
+      /** A pile this much deeper than what fell, all across the blade, has nowhere to go (m): it's up against a wall. */
+      jamM: positive,
+      /** Coming down on snow this much deeper than what fell means landing behind a pile (m). */
+      pileM: positive,
+      /** Letting go: how long the pusher takes to come up (s). */
+      doneS: positive,
+      /** It pats the pile's near face as it leaves, so it stands instead of sliding back. */
+      patM: positive,
+      patPack: share,
+      patChurn: share,
+    })
+    .optional(),
 });
 
 export const toolsSchema = z.object({
   minReachM: positive,
   reachM: positive,
   hands: toolSchema,
-  shovels: z.object({ red: toolSchema, steel: toolSchema }),
+  shovels: z.object({ red: toolSchema, steel: toolSchema, pusher: toolSchema }),
+  /** The car brush. Its head follows where you look while the button's held. */
+  brush: z.object({
+    name: z.string().min(1),
+    /** The head: how wide a swath it clears, and how thick the bristles are front to back. */
+    headW: positive,
+    headM: positive,
+    /** From the head to the end of the handle. */
+    longM: positive,
+    reachM: positive,
+    /** Tilting the view this far up (radians) carries it from the near edge of the roof to the far one. */
+    roofTilt: positive,
+    moveMps: positive,
+    followPerS: positive,
+    /** The snow in front that slows it right down (m³). */
+    heavyM3: positive,
+    /** Held still, it scrubs this far to each side. */
+    scrubM: positive,
+    scrubHz: positive,
+    scrubUnderMps: positive,
+    /** Lifting off one side of the car and coming down on another. */
+    hopS: positive,
+    /** How thick the snow clinging to a window is. */
+    clingM: positive,
+  }),
   /** How soft the edge of a cut is. */
   edgeM: positive,
   /** Hold the button and the blade stays down until it's full, you look away, or you rest this long. */
@@ -132,6 +222,9 @@ export const toolsSchema = z.object({
   /** The share of the snow that rolls off the sides instead of riding the blade. */
   spill: share,
   /** How quickly the blade's level follows the ground, up and down (rise over run). */
+  /** How far ahead of a shovel the snow it bunches up lies (m), and the pile that all but stops one (kg). */
+  bunchM: positive,
+  bunchKg: positive,
   followUp: positive,
   followDown: positive,
   /** Tossing a load: it lands where you aim, up to reachM away. Nearer than gentleM it's tipped out. */
@@ -201,7 +294,11 @@ export const jobSchema = z.object({
   name: z.string().min(1),
   /** Which paved part of the yard, and the shovel you start with. */
   area: z.enum(['path', 'driveway']),
-  shovel: z.enum(['red', 'steel']),
+  shovel: shovelId,
+  /** Others they bring along, to switch to. */
+  also: z.array(shovelId),
+  /** And when there's ice about. */
+  onIce: z.array(shovelId),
   /** A spot counts as clear with less snow than this. The outermost edge isn't counted. */
   clearM: positive,
   insetM: z.number().min(0),
@@ -214,11 +311,127 @@ export const jobSchema = z.object({
   stakes: z.object({ everyM: positive, outM: z.number().min(0), highM: positive }),
 });
 
+/** ice.ts says what each one does. */
+export const iceSchema = z.object({
+  patch: patch.extend({ thickM: positive, ragged: z.number().min(0) }),
+  plateM: positive,
+  chop: z.object({
+    raiseS: positive,
+    hitS: positive,
+    doneS: positive,
+    missM: positive,
+    steel: z.object({ r: positive, takesM: positive }),
+    red: z.object({ r: positive, takesM: positive }),
+  }),
+  salt: z.object({
+    nearM: positive,
+    farM: positive,
+    r: positive,
+    perS: positive,
+    needs: positive,
+  }),
+  melt: z.object({ mPerS: positive, perM: positive, everyTicks: count }),
+  slush: z.object({ pack: share, runs: share, soaksM: positive, eats: share }),
+  clearM: positive,
+});
+
+/** A house to shovel at. Without a `yard` it's the one in yard.ts. */
+export const houseSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  yard: yardSchema.optional(),
+  /** Where its icy patch is. */
+  iceAt: spot.optional(),
+});
+
+const curve = z.array(z.tuple([z.number(), z.number()])).min(2);
+/** The parked car: a shape everything can bump into, and the snow on it. It stands in the yard's `car` box. */
+export const carSchema = z.object({
+  shape: z.object({
+    /** How rounded its corners are, seen from above, and how high its floor is. */
+    cornerM: positive,
+    clearM: positive,
+    /** How softly its top rounds over into its sides. */
+    shoulderM: positive,
+    /** How high the bumpers come, and how far the body stands back behind them at each end. */
+    bumper: z.object({ y: positive, noseM: z.number().min(0), tailM: z.number().min(0) }),
+    /** Heights along the middle, back to front: the body, then the cabin that rises out of it. */
+    deck: curve,
+    cabin: curve,
+    /** Half the width of the roof and the glass, back to front. The middle stands `crownM` higher. */
+    rail: curve,
+    crownM: positive,
+    axles: z.tuple([z.number(), z.number()]),
+    /** A tyre's size, and how far in from the car's side it sits. */
+    tyre: z.object({ r: positive, w: positive, inM: z.number().min(0) }),
+    archM: positive,
+    mirror: z.object({ z: z.number(), y: positive, outM: positive, w: positive, h: positive }),
+  }),
+  /** How close a body gets to it, and how far a blade's edge slips in under it. */
+  standoffM: positive,
+  tuckM: z.number().min(0),
+  under: z.object({ driftM: z.number().min(0), blownM: positive }),
+  snow: z.object({
+    cellM: positive,
+    depthM: positive,
+    /** The deepest it ever lies: past this it would have slid off by itself. */
+    mostM: positive,
+    varyM: z.number().min(0),
+    /** How far in from an edge the snow takes to reach its full depth. */
+    lipM: positive,
+    /** The steepest slope loose snow holds, on paint and on glass. */
+    slopeLoose: positive,
+    slopeGlass: positive,
+    /** Loose snow deeper than this at an edge falls off. */
+    shedM: positive,
+    /** A spot is clear with less snow than this, and with less than this much still clinging. */
+    clearM: positive,
+    clearFilm: share,
+    doneShare: share,
+    /** How often it's measured (ticks). */
+    everyTicks: count,
+    settle: z.object({ passes: count, share: z.number().positive().max(0.25), minM: positive }),
+    /** How it packs, slides and breaks when it's brushed. car.ts says what each one does. */
+    slab: z.object({
+      rises: z.number().min(1),
+      reachM: positive,
+      climbs: z.number().min(0),
+      frays: share,
+      crumbles: share,
+      chunkM3: positive,
+    }),
+    /** The little cap on each mirror. */
+    mirrorM3: positive,
+  }),
+});
+
 export const timingSchema = z.object({
   /** Longest frame step the rules accept (s): a hitch or a backgrounded tab can't jump the game. */
   maxStepS: positive,
   /** The rules always run in steps of this length, so the same input plays out the same way. */
   tickS: positive,
+});
+
+/** The playtest log, kept on the player's device (src/view/playtest.ts). */
+export const logsSchema = z.object({
+  /** The device's database for it, and how many lines it keeps (the oldest go first). */
+  dbName: z.string().min(1),
+  keepEvents: count,
+  /** A saved log is called `<filePrefix>-<time>.json.txt`. */
+  filePrefix: z.string().min(1),
+  /** How often a job says how far along it is (s of work). */
+  progressS: positive,
+  /** Sending one: qc-kit's UploadRules, then how many the site takes a day and how close together. */
+  upload: z.object({
+    maxBytes: count,
+    keepDays: count,
+    codeLength: z.number().int().min(4),
+    branchChars: count,
+    perDay: count.max(1000),
+    waitS: count,
+  }),
+  /** Frame rates (qc-kit's RecorderRules): a line at most every sampleS, skipping gaps over pauseMs. */
+  frames: z.object({ sampleS: positive, minS: positive, slowMs: positive, pauseMs: positive }),
 });
 
 const tier = z.object({
@@ -235,12 +448,16 @@ const tier = z.object({
 
 export const lookSchema = z.object({
   sun: z.object({ x: z.number(), y: positive, z: z.number(), colour, strength: positive }),
-  sky: z.object({ top: colour, middle: colour, low: colour, glow: colour }),
+  /** `clear` is how much of the sun itself shows through (0 is solid cloud). */
+  sky: z.object({ top: colour, middle: colour, low: colour, glow: colour, clear: share }),
   ambient: z.object({ sky: colour, ground: colour, strength: positive }),
   fog: z.object({ colour, nearM: positive, farM: positive }),
   exposure: positive,
   snow: z.object({ fresh: colour, churned: colour, deep: colour, sparkle: z.number().min(0) }),
+  car: z.object({ paint: colour }),
   ground: z.object({ grass: colour, grassDark: colour, drive: colour, path: colour }),
+  /** What's still coming down: the share of a tier's flakes, how big, and how fast. */
+  flakes: z.object({ share, size: positive, fall: positive }),
   /**
    * Up-and-down field of view: a phone upright, a phone on its side, and a PC. The side-to-side view
    * never passes `acrossDeg`.
@@ -277,6 +494,7 @@ export const controlsSchema = z.object({
     reachPx: positive,
   }),
   mouseRadPerPx: positive,
+  wheelMs: positive,
   keyRadPerS: positive,
   /** Turning slows to this share while digging or winding up, for a steadier aim. */
   busySlow: share,
@@ -308,15 +526,88 @@ export const controlsSchema = z.object({
   sensitivity: z.object({ min: positive, max: positive, start: positive }),
 });
 
+/** One night's snow, as what it changes. */
+export const stormSchema = z.object({
+  id: z.enum(['fresh', 'powder', 'deep', 'wet']),
+  name: z.string().min(1),
+  says: z.string().min(1),
+  /** What to call it in a sentence. */
+  snowName: z.string().min(1),
+  /** How heavy it is, for the pounds on the finish card (kg a cubic metre). */
+  kgPerM3: positive,
+  /** How heavy a pile of it gets before the wide pusher sticks (kg). */
+  stickKg: positive,
+  /** Laid over the snow's own numbers. */
+  snow: snowSchema
+    .omit({ cols: true, rows: true, cellM: true, settle: true, churn: true })
+    .partial(),
+  /** On a blade, as multiples: how fast it pushes, how deep it bites, the most it lifts, and how long
+   *  getting it up takes. `fullSlow` is the share of its speed a full blade loses. */
+  dig: z.object({
+    push: positive,
+    fullSlow: share,
+    bite: positive,
+    lift: positive,
+    liftS: positive,
+    spill: z.number().min(0),
+    /** The share of what a shovel cuts that gets shoved along in front instead of riding up onto it. */
+    bunch: share,
+    /** How much a pile being pushed sheds round the ends of the blade, as a multiple. */
+    roll: z.number().min(0),
+  }),
+  /** Under the brush, as multiples of the car snow's own `slab` numbers. */
+  slab: z.object({
+    rises: positive,
+    reachM: positive,
+    frays: z.number().min(0),
+    crumbles: z.number().min(0),
+    chunkM3: positive,
+  }),
+  /** Thrown, as multiples. `lost` is the share that blows away as powder and never
+   *  lands, and `lumps` how knobbly a pile it makes. */
+  toss: z.object({
+    reach: positive,
+    flight: positive,
+    clump: positive,
+    scatter: positive,
+    spread: positive,
+    lost: share,
+    lumps: z.number().min(0),
+  }),
+  /** What flies off it, as multiples: hanging powder, falling crumbs, and the pieces of a thrown load. */
+  air: z.object({
+    mist: z.number().min(0),
+    crumbs: z.number().min(0),
+    crumbSize: positive,
+    pieces: positive,
+  }),
+  /** How it sounds: the pitch and loudness of every crunch, and how much a load thumps down. */
+  sound: z.object({ pitch: positive, loud: positive, thud: z.number().min(0) }),
+  /** Laid over the look. */
+  look: z.object({
+    sun: lookSchema.shape.sun.partial().optional(),
+    sky: lookSchema.shape.sky.optional(),
+    ambient: lookSchema.shape.ambient.optional(),
+    fog: lookSchema.shape.fog.optional(),
+    snow: lookSchema.shape.snow.optional(),
+    flakes: lookSchema.shape.flakes.optional(),
+  }),
+});
+
 export const gameDataShape = z.object({
   snow: snowSchema,
+  storms: z.tuple([stormSchema]).rest(stormSchema),
   yard: yardSchema,
+  houses: z.tuple([houseSchema]).rest(houseSchema),
+  ice: iceSchema,
+  car: carSchema,
   player: playerSchema,
   tools: toolsSchema,
   throwing: throwingSchema,
   snowman: snowmanSchema,
   jobs: z.tuple([jobSchema]).rest(jobSchema),
   timing: timingSchema,
+  logs: logsSchema,
   look: lookSchema,
   controls: controlsSchema,
 });
@@ -327,5 +618,11 @@ export type GameDataInput = z.input<typeof gameDataShape>;
 export type GameData = z.output<typeof gameDataShape>;
 export type Box = z.output<typeof boxSchema>;
 export type Tool = z.output<typeof toolSchema>;
+export type Storm = z.output<typeof stormSchema>;
+export type StormId = Storm['id'];
+export type House = z.output<typeof houseSchema>;
+export type Yard = z.output<typeof yardSchema>;
+export type Steps = NonNullable<Yard['steps']>;
+export type Look = z.output<typeof lookSchema>;
 export type ShovelId = keyof GameData['tools']['shovels'];
 export type Tier = z.output<typeof tier>;

@@ -85,8 +85,9 @@ describe('shoveling with one button', () => {
     let last = { load: 0, pushed: 0 };
     while (s.state.player.act.kind === 'dig') {
       s.run(1 / 60);
-      const { load, scoop } = s.state.player;
-      if (load > last.load) expect(scoop.pushed).toBeGreaterThan(last.pushed);
+      const { load, scoop, act } = s.state.player;
+      // As it starts to lift, it picks up a last bit of the pile it was pushing.
+      if (act.kind === 'dig' && load > last.load) expect(scoop.pushed).toBeGreaterThan(last.pushed);
       last = { load, pushed: scoop.pushed };
     }
     expect(last.pushed).toBeGreaterThan(0.35);

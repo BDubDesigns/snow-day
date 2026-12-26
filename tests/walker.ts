@@ -1,4 +1,5 @@
 import { Rng } from '../src/core/rng';
+import { walkLegs } from '../src/core/ground';
 import { data, type Script } from './play';
 
 /** How quickly a person does things between scoops. */
@@ -94,6 +95,301 @@ export function clearWalk(s: Script, pace: Pace, maxS = 900): { scoops: number; 
       const side = p.x < path.x ? -1 : 1;
       turnTo(side * 1.25, -0.36, pace.turnS);
     }
+    s.run(1 / 60, { main: false });
+    s.run(0.42);
+  }
+  return { scoops, seconds: job.workedS };
+}
+
+/**
+ * Brushes off the whole car the way a person would: round it from spot to spot, roof first at each,
+ * drawing the snow toward them. Returns how long it took.
+ */
+export function brushCar(s: Script, maxS = 400): { seconds: number; share: number } {
+  const { state } = s;
+  const { shape } = state.car;
+  const p = state.player;
+  const from = state.elapsedS;
+  const gap = data.car.standoffM + 0.03;
+  const spent = (): number => state.elapsedS - from;
+  const goTo = (x: number, z: number): void => {
+    for (let i = 0; i < 600; i++) {
+      const dx = x + shape.x - p.x;
+      const dz = z + shape.z - p.z;
+      const far = Math.hypot(dx, dz);
+      if (far < 0.06) break;
+      const { yaw } = s.input;
+      const push = Math.min(1, far * 3);
+      s.run(1 / 60, {
+        moveX: ((dx * Math.cos(yaw) + dz * Math.sin(yaw)) / far) * push,
+        moveZ: ((dx * Math.sin(yaw) - dz * Math.cos(yaw)) / far) * push,
+      });
+    }
+    s.run(1 / 60, { moveX: 0, moveZ: 0 });
+  };
+  /** Sweeps the view from one tilt to another, a little to each side as it goes. */
+  const pull = (yaw: number, top: number, low: number, seconds: number): void => {
+    const n = Math.round(seconds * 60);
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      s.run(1 / 60, { yaw, pitch: top + (low - top) * t, main: true });
+    }
+  };
+  // Along each side first, roof and glass in one pull. Then whatever's left, wherever they see some.
+  for (const [side, yaw] of [
+    [-1, Math.PI / 2],
+    [1, -Math.PI / 2],
+  ] as const) {
+    const x = side * (shape.halfW + gap);
+    for (let i = 0; i <= 15; i++) {
+      const z = side * (-1.9 + (3.8 * i) / 15);
+      s.run(1 / 60, { main: false });
+      goTo(x, z);
+      const cabin = z > -1.4 && z < 0.9;
+      pull(yaw + (i % 2 ? 0.1 : -0.1), cabin ? 0.22 : -0.2, cabin ? -0.75 : -1.0, 1.4);
+    }
+    if (side > 0) break;
+    s.run(1 / 60, { main: false });
+    for (const [cx, cz] of [
+      [-1, 1],
+      [1, 1],
+    ] as const)
+      goTo(cx * (shape.halfW + gap + 0.2), cz * (shape.halfD + gap + 0.2));
+  }
+  const { car } = state;
+  const { clearM, clearFilm, doneShare } = data.car.snow;
+  const left = (x: number, z: number): boolean => {
+    const i = Math.round(x / car.cell) + (car.cols - 1) / 2;
+    const j = Math.round(z / car.cell) + (car.rows - 1) / 2;
+    const k = j * car.cols + i;
+    if (!car.holds[k]) return false;
+    return (
+      (car.amount[k] as number) >= clearM || (car.cling[j * car.wide + i] as number) >= clearFilm
+    );
+  };
+  const tried = new Map<string, number>();
+  while (state.carShare < doneShare && spent() < maxS) {
+    // The worst patch within reach of where they stand, or anywhere if there's none.
+    let best = { x: 0, z: 0, score: 0 };
+    for (let z = -2; z <= 2; z += 0.16) {
+      for (let x = -0.76; x <= 0.77; x += 0.16) {
+        let n = 0;
+        for (let i = -2; i <= 2; i++)
+          for (let j = -2; j <= 2; j++) if (left(x + i * 0.08, z + j * 0.08)) n++;
+        const far =
+          Math.abs(z + shape.z - p.z) + (Math.sign(x) === Math.sign(p.x - shape.x) ? 0 : 5);
+        // A patch that won't come clean from here gets left for the other side.
+        const tries = tried.get(`${Math.sign(p.x - shape.x)},${x.toFixed(1)},${z.toFixed(1)}`) ?? 0;
+        const score = n / (1.5 + far) / 4 ** tries;
+        if (score > best.score) best = { x, z, score };
+      }
+    }
+    if (!best.score) break;
+    const side = Math.sign(best.x) || 1;
+    s.run(1 / 60, { main: false });
+    if (side !== Math.sign(p.x - shape.x)) {
+      goTo(-side * (shape.halfW + gap + 0.2), shape.halfD + gap + 0.2);
+      goTo(side * (shape.halfW + gap + 0.2), shape.halfD + gap + 0.2);
+    }
+    goTo(side * (shape.halfW + gap), best.z);
+    // Aims at it, and pulls it toward them.
+    const patch = `${side},${best.x.toFixed(1)},${best.z.toFixed(1)}`;
+    tried.set(patch, (tried.get(patch) ?? 0) + 1);
+    if (best.z > shape.cabin.from && best.z < shape.cabin.to) {
+      pull(-side * (Math.PI / 2), 0.22, -0.75, 1.4);
+      continue;
+    }
+    const aim = (x: number): number =>
+      Math.atan2(shape.top(x, best.z) - p.y - data.player.eyeM, Math.abs(x + shape.x - p.x));
+    pull(-side * (Math.PI / 2), aim(best.x - side * 0.15), aim(side * 0.8) - 0.25, 1.1);
+  }
+  s.run(1 / 60, { main: false });
+  return { seconds: spent(), share: state.carShare };
+}
+
+/**
+ * Pushes the front walk clear with the wide pusher: across it from lawn to lawn, a lane at a time, and
+ * then back over whatever's left. Returns how long it took and how much of it came clean.
+ */
+export function pushWalk(
+  s: Script,
+  maxS = 400,
+): { seconds: number; share: number; pushes: number } {
+  const { path } = data.yard;
+  const { state } = s;
+  const { job, player: p } = state;
+  const { push, bladeW } = data.tools.shovels.pusher;
+  if (!push) throw new Error('no pusher');
+  while (p.shovel !== 'pusher') s.tap('tool');
+  const under = data.jobs[0].clearM;
+  let pushes = 0;
+  const goTo = (x: number, z: number): void => {
+    for (let i = 0; i < 400; i++) {
+      const dx = x - p.x;
+      const dz = z - p.z;
+      const far = Math.hypot(dx, dz);
+      if (far < 0.06) break;
+      const { yaw } = s.input;
+      const go = Math.min(1, far * 3);
+      s.run(1 / 60, {
+        moveX: ((dx * Math.cos(yaw) + dz * Math.sin(yaw)) / far) * go,
+        moveZ: ((dx * Math.sin(yaw) - dz * Math.cos(yaw)) / far) * go,
+      });
+    }
+    s.run(1 / 60, { moveX: 0, moveZ: 0 });
+  };
+  const left = path.x - path.w / 2;
+  /** How much of a lane still has snow on it. */
+  const dirty = (z: number): number => {
+    let n = 0;
+    for (let i = 0; i <= 16; i++)
+      for (let j = -5; j <= 5; j++)
+        if (state.snow.heightAt(left + (path.w * i) / 16, z + (bladeW * j) / 11) > under) n++;
+    return n / 187;
+  };
+  while (!job.done && state.elapsedS < maxS) {
+    let best = { z: 0, score: 0 };
+    for (let z = path.z - path.d / 2 + 0.35; z <= path.z + path.d / 2 - 0.3; z += 0.08) {
+      const score = dirty(z) - 0.12 * Math.abs(z - p.z);
+      if (dirty(z) > 0.005 && (!best.score || score > best.score)) best = { z, score };
+    }
+    if (!best.score) break;
+    // Always from the left, off onto the lawn, so nothing already piled there gets pushed back.
+    const side = 1;
+    const n = 18;
+    const from = s.input.yaw;
+    for (let i = 1; i <= n; i++)
+      s.run(1 / 60, { yaw: from + ((side * Math.PI) / 2 - from) * (i / n), pitch: -0.7 });
+    goTo(path.x - side * (path.w / 2 + push.nearM + 0.12), best.z);
+    s.run(0.3, { main: true });
+    for (let i = 0; i < 420 && (p.digAt.x - path.x) * side < path.w / 2 + 0.4; i++)
+      s.run(1 / 60, { moveZ: 1 });
+    s.run(0.5, { main: false, moveZ: 0 });
+    pushes++;
+  }
+  return { seconds: job.workedS, share: job.share, pushes };
+}
+
+/**
+ * Clears a walk with corners and steps in it: up each leg from the street, then each step from the one
+ * two below, throwing every load off to the nearer side. Returns when the job's done or time runs out.
+ */
+export function clearLegs(s: Script, maxS = 1200): { scoops: number; seconds: number } {
+  const { state } = s;
+  const { job, player: p, snow } = state;
+  const { yard, jobs } = s.data;
+  const { steps } = yard;
+  const under = jobs[0].clearM;
+  const w = data.tools.shovels[p.shovel ?? 'red'].bladeW;
+  const legs = walkLegs(yard).map((leg, i, all) => {
+    const across = leg.w > leg.d;
+    const west = across && leg.x < (all[i - 1]?.x ?? 0);
+    return { ...leg, yaw: across ? (west ? -1 : 1) * (Math.PI / 2) : 0 };
+  });
+  const flight = steps ? legs.length - 1 : -1;
+  const turnTo = (yaw: number, pitch: number, seconds: number): void => {
+    const n = Math.max(1, Math.round(seconds * 60));
+    const from = { yaw: s.input.yaw, pitch: s.input.pitch };
+    const d = Math.atan2(Math.sin(yaw - from.yaw), Math.cos(yaw - from.yaw));
+    for (let i = 1; i <= n; i++) {
+      const t = (i / n) ** 2 * (3 - (2 * i) / n);
+      s.run(1 / 60, { yaw: from.yaw + d * t, pitch: from.pitch + (pitch - from.pitch) * t });
+    }
+  };
+  const walkTo = (x: number, z: number): void => {
+    for (let i = 0; i < 500; i++) {
+      const dx = x - p.x;
+      const dz = z - p.z;
+      const far = Math.hypot(dx, dz);
+      if (far < 0.08) break;
+      const { yaw } = s.input;
+      const push = Math.min(1, far * 3);
+      s.run(1 / 60, {
+        moveX: ((dx * Math.cos(yaw) + dz * Math.sin(yaw)) / far) * push,
+        moveZ: ((dx * Math.sin(yaw) - dz * Math.cos(yaw)) / far) * push,
+      });
+    }
+    s.run(1 / 60, { moveX: 0, moveZ: 0 });
+  };
+  interface Spot {
+    x: number;
+    z: number;
+    yaw: number;
+    /** Where to stand, how far short of it. */
+    back: number;
+    side: number;
+    key: string;
+  }
+  const tried = new Map<string, number>();
+  /** How much there is to take from a blade's width of ground, going forward from a spot. */
+  const lying = (x: number, z: number, yaw: number, long: number): number => {
+    let sum = 0;
+    for (let u = -2; u <= 2; u++)
+      for (let v = 0.05; v < long; v += 0.1) {
+        const h = snow.depthAt(
+          x + Math.cos(yaw) * (u / 5) * w + Math.sin(yaw) * v,
+          z + Math.sin(yaw) * (u / 5) * w - Math.cos(yaw) * v,
+        );
+        if (h > under * 0.8) sum += Math.min(h, 0.15) + 0.02;
+      }
+    return sum;
+  };
+  const next = (): Spot | null => {
+    let best: Spot | null = null;
+    let most = 0;
+    legs.forEach((leg, n) => {
+      const { yaw } = leg;
+      const f = { x: Math.sin(yaw), z: -Math.cos(yaw) };
+      const r = { x: Math.cos(yaw), z: Math.sin(yaw) };
+      const long = Math.max(leg.w, leg.d);
+      const wide = Math.min(leg.w, leg.d);
+      const rows: { at: number; long: number; back: number }[] = [];
+      if (n === flight && steps)
+        for (let a = 0, i = 0; a < leg.d - 0.3; i++) {
+          rows.push({ at: a + 0.02, long: steps.treadM, back: 0.72 });
+          // The landing is deep enough to take in two goes.
+          a += i < steps.rises - 1 ? steps.treadM : 0.32;
+        }
+      else
+        for (let a = 0.1; a < long - 0.05; a += 0.12) rows.push({ at: a, long: 0.45, back: 0.95 });
+      for (const row of rows)
+        for (let c = -1.5; c <= 1.5; c += n === flight ? 0.5 : 1.5) {
+          const side = (c / 1.5) * (wide / 2 - w / 2 - 0.02);
+          const x = leg.x + f.x * (row.at - long / 2) + r.x * side;
+          const z = leg.z + f.z * (row.at - long / 2) + r.z * side;
+          const sum = lying(x, z, yaw, row.long);
+          const key = `${n},${row.at.toFixed(2)},${c}`;
+          if (sum < 0.05) continue;
+          const stand = { x: x - f.x * row.back, z: z - f.z * row.back };
+          const score =
+            sum -
+            0.35 * Math.hypot(stand.x - p.x, stand.z - p.z) -
+            n * 0.5 -
+            0.5 * (tried.get(key) ?? 0);
+          if (best && score <= most) continue;
+          most = score;
+          best = { x, z, yaw, back: row.back, side, key };
+        }
+    });
+    return best;
+  };
+  let scoops = 0;
+  while (!job.done && state.elapsedS < maxS) {
+    const at = next();
+    if (!at) break;
+    tried.set(at.key, (tried.get(at.key) ?? 0) + 1);
+    s.run(0.2);
+    turnTo(at.yaw, -0.86, 0.2);
+    walkTo(at.x - Math.sin(at.yaw) * at.back, at.z + Math.cos(at.yaw) * at.back);
+    // Looks a little past the near edge of it, and pushes on from there.
+    const into = { x: at.x + Math.sin(at.yaw) * 0.18, z: at.z - Math.cos(at.yaw) * 0.18 };
+    s.face(into.x, snow.heightAt(into.x, into.z), into.z);
+    s.run(1 / 60, { main: true });
+    for (let i = 0; i < 150 && p.act.kind === 'dig'; i++)
+      s.run(1 / 60, { moveZ: p.scoop.arm > 0.55 && at.back > 0.8 ? 0.8 : 0 });
+    s.run(1 / 60, { moveZ: 0 });
+    scoops++;
+    if (p.load > 0) turnTo(at.yaw + (at.side < 0 ? -1.25 : 1.25), -0.36, 0.35);
     s.run(1 / 60, { main: false });
     s.run(0.42);
   }

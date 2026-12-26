@@ -1,4 +1,4 @@
-import type { GameData } from '../data';
+import type { GameData, Tool } from '../data';
 import type { GameState } from './state';
 
 export interface Vec {
@@ -19,11 +19,25 @@ export function lookDir(yaw: number, pitch: number): Vec {
   return { x: Math.sin(yaw) * c, y: Math.sin(pitch), z: -Math.cos(yaw) * c };
 }
 
+/** The height of whatever a throw would land on: the yard's snow, or the car standing on it. */
+export function landingAt(state: GameState, x: number, z: number): number {
+  const { car, snow } = state;
+  return Math.max(snow.heightAt(x, z), car.surface(x - car.shape.x, z - car.shape.z));
+}
+
 /**
  * The spot of snow the player is looking at, kept between `near` and `far` metres from their feet.
  * Look at a spot in reach and that's the spot. Look past it, and it's as far that way as they can reach.
  */
-export function aimAtSnow(state: GameState, data: GameData, near: number, far: number): Vec {
+export function aimAtSnow(
+  state: GameState,
+  data: GameData,
+  near: number,
+  far: number,
+  throwing = false,
+): Vec {
+  const heightAt = (x: number, z: number): number =>
+    throwing ? landingAt(state, x, z) : state.snow.heightAt(x, z);
   const p = state.player;
   const eye = eyeOf(state, data);
   const dir = lookDir(p.yaw, p.pitch);
@@ -33,7 +47,7 @@ export function aimAtSnow(state: GameState, data: GameData, near: number, far: n
     const stride = 0.05;
     for (let t = 0.2; t * flat <= far; t += stride) {
       const y = eye.y + dir.y * t;
-      if (y <= state.snow.heightAt(eye.x + dir.x * t, eye.z + dir.z * t)) {
+      if (y <= heightAt(eye.x + dir.x * t, eye.z + dir.z * t)) {
         reach = t * flat;
         break;
       }
@@ -43,7 +57,7 @@ export function aimAtSnow(state: GameState, data: GameData, near: number, far: n
   reach = Math.min(far, Math.max(near, reach));
   const x = p.x + Math.sin(p.yaw) * reach;
   const z = p.z - Math.cos(p.yaw) * reach;
-  return { x, y: state.snow.heightAt(x, z), z };
+  return { x, y: heightAt(x, z), z };
 }
 
 /** Where the main button would act right now: a scoop, or where a load would land. Null for a throw. */
@@ -51,12 +65,23 @@ export function workSpot(state: GameState, data: GameData): (Vec & { r: number }
   const p = state.player;
   const t = data.tools;
   if (p.act.kind === 'wind' || p.ball) return null;
-  if (p.act.kind === 'dig') return null;
+  if (p.act.kind === 'dig' || p.brush) return null;
   if (p.act.kind === 'toss') return { ...p.tossTo, r: t.clump.spreadM * 1.7 };
   if (p.load > 0) {
-    return { ...aimAtSnow(state, data, t.toss.minM, t.toss.reachM), r: t.clump.spreadM * 1.7 };
+    return {
+      ...aimAtSnow(state, data, t.toss.minM, tossReach(state, data), true),
+      r: t.clump.spreadM * 1.7,
+    };
   }
+  if (p.act.kind === 'shove' || p.act.kind === 'heave') return null;
   if (p.shovel) {
+    const { push, bladeW } = t.shovels[p.shovel];
+    // The pusher always goes down at the same distance, wherever they're looking.
+    if (push) {
+      const x = p.x + Math.sin(p.yaw) * push.nearM;
+      const z = p.z - Math.cos(p.yaw) * push.nearM;
+      return { x, y: state.snow.heightAt(x, z), z, r: bladeW * 0.62 };
+    }
     return {
       ...aimAtSnow(state, data, t.minReachM, t.reachM),
       r: t.shovels[p.shovel].bladeW * 0.75,
@@ -79,8 +104,21 @@ export function releasePoint(state: GameState, data: GameData): Vec {
   };
 }
 
-/** The tool doing the digging: the shovel in hand, or the hands themselves. */
-export function bladeOf(state: GameState, data: GameData): GameData['tools']['hands'] {
+/** The tool doing the digging, in this snow: the shovel in hand, or the hands themselves. */
+export function bladeOf(state: GameState, data: GameData): Tool {
   const { shovel } = state.player;
-  return shovel ? data.tools.shovels[shovel] : data.tools.hands;
+  const tool = shovel ? data.tools.shovels[shovel] : data.tools.hands;
+  const { dig } = state.snow.storm;
+  return {
+    ...tool,
+    biteM: tool.biteM * dig.bite,
+    pushMps: tool.pushMps * dig.push,
+    liftS: tool.liftS * dig.liftS,
+    liftM3: tool.liftM3 * dig.lift,
+  };
+}
+
+/** The farthest a load can be thrown, in this snow (m). */
+export function tossReach(state: GameState, data: GameData): number {
+  return data.tools.toss.reachM * state.snow.storm.toss.reach;
 }

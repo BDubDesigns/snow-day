@@ -1,4 +1,4 @@
-import { loadGameData, type ShovelId } from '../src/data';
+import { loadGameData, type GameData, type ShovelId } from '../src/data';
 import { newGame, type GameState, type Input } from '../src/core/state';
 import { tick } from '../src/core/step';
 
@@ -7,10 +7,13 @@ export const data = loadGameData();
 /** A player with a script: holds buttons for a while, a tick at a time. */
 export class Script {
   readonly state: GameState;
+  /** The game's data, or a copy of it at another house. */
+  readonly data: GameData;
   input: Input;
 
-  constructor(seed = 'test') {
-    this.state = newGame(data, seed);
+  constructor(seed = 'test', at = data) {
+    this.data = at;
+    this.state = newGame(at, seed);
     this.input = { ...this.state.last };
   }
 
@@ -25,11 +28,11 @@ export class Script {
   run(seconds: number, change: Partial<Input> = {}): this {
     this.input = { ...this.input, ...change };
     const ticks = Math.round(seconds / data.timing.tickS);
-    for (let i = 0; i < ticks; i++) tick(this.state, this.input, data);
+    for (let i = 0; i < ticks; i++) tick(this.state, this.input, this.data);
     return this;
   }
 
-  tap(button: 'main' | 'second' | 'grab' | 'swap'): this {
+  tap(button: 'main' | 'second' | 'grab' | 'swap' | 'tool' | 'toolBack'): this {
     return this.run(0.05, { [button]: true }).run(0.05, { [button]: false });
   }
 

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { gameDataShape, type GameData } from './schema';
+import { gameDataShape, type GameData, type Yard } from './schema';
 
 type Path = (string | number)[];
 
@@ -13,20 +13,48 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
   };
   const halfX = ((data.snow.cols - 1) * data.snow.cellM) / 2;
   const halfZ = ((data.snow.rows - 1) * data.snow.cellM) / 2;
-  const { walk, spawn } = data.yard;
-  if (Math.max(-walk.minX, walk.maxX) > halfX || Math.max(-walk.minZ, walk.maxZ) > halfZ) {
-    issue(['yard', 'walk'], 'The player could walk off the snow grid');
-  }
-  const inWalk = (p: { x: number; z: number }): boolean =>
-    p.x > walk.minX && p.x < walk.maxX && p.z > walk.minZ && p.z < walk.maxZ;
-  if (!inWalk(spawn)) issue(['yard', 'spawn'], 'The player starts outside the yard');
-  if (!inWalk(data.yard.snowman)) issue(['yard', 'snowman'], 'The snowman is out of the yard');
-  data.yard.shovelSpots.forEach((s, i) => {
-    if (!inWalk(s)) issue(['yard', 'shovelSpots', i], 'This shovel is out of reach');
+  const check = (yard: Yard, at: Path): void => {
+    const { walk, spawn } = yard;
+    if (Math.max(-walk.minX, walk.maxX) > halfX || Math.max(-walk.minZ, walk.maxZ) > halfZ) {
+      issue([...at, 'walk'], 'The player could walk off the snow grid');
+    }
+    const inWalk = (p: { x: number; z: number }): boolean =>
+      p.x > walk.minX && p.x < walk.maxX && p.z > walk.minZ && p.z < walk.maxZ;
+    if (!inWalk(spawn)) issue([...at, 'spawn'], 'The player starts outside the yard');
+    if (!inWalk(yard.snowman)) issue([...at, 'snowman'], 'The snowman is out of the yard');
+    yard.shovelSpots.forEach((s, i) => {
+      if (!inWalk(s)) issue([...at, 'shovelSpots', i], 'This shovel is out of reach');
+    });
+    if (yard.steps && yard.steps.riseM >= data.player.climbM) {
+      issue([...at, 'steps', 'riseM'], 'The steps are too tall to climb');
+    }
+  };
+  check(data.yard, ['yard']);
+  data.houses.forEach(({ id, yard }, i) => {
+    if (data.houses.findIndex((h) => h.id === id) !== i) {
+      issue(['houses', i, 'id'], 'Two houses share this id');
+    }
+    if (!yard) return;
+    check(yard, ['houses', i, 'yard']);
+    // The car is built once, where it's parked, and stays there from house to house.
+    const { car } = yard.boxes;
+    const same = (Object.keys(car) as (keyof typeof car)[]).every(
+      (k) => car[k] === data.yard.boxes.car[k],
+    );
+    if (!same) issue(['houses', i, 'yard', 'boxes', 'car'], 'The car has to stay where it is');
   });
   if (data.snow.slopeLoose >= data.snow.slopeFresh) {
     issue(['snow', 'slopeLoose'], 'Dug snow must slide more easily than fresh snow');
   }
+  data.storms.forEach((storm, i) => {
+    const { slopeLoose = data.snow.slopeLoose, slopeFresh = data.snow.slopeFresh } = storm.snow;
+    if (slopeLoose >= slopeFresh) {
+      issue(['storms', i, 'snow'], 'Dug snow must slide more easily than fresh snow');
+    }
+    if (data.storms.findIndex((s) => s.id === storm.id) !== i) {
+      issue(['storms', i, 'id'], 'Two storms share this id');
+    }
+  });
   // A blade narrower than two grid squares can miss every one of them.
   for (const [name, tool] of Object.entries({ hands: data.tools.hands, ...data.tools.shovels })) {
     if (Math.min(tool.bladeW, tool.bladeL) < data.snow.cellM * 2) {

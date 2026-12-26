@@ -1,8 +1,9 @@
 import type { GameData } from '../data';
 import type { Surface } from './events';
+import { deepOf } from './ground';
 import type { GameState } from './state';
 
-/** Solid boxes and what they're made of, from the yard's floor plan. */
+/** Solid boxes and what they're made of, from the yard's floor plan. The car has a shape of its own. */
 export function solidBoxes(
   data: GameData,
 ): { x: number; z: number; w: number; d: number; h: number; on: Surface }[] {
@@ -11,13 +12,20 @@ export function solidBoxes(
     { ...b.house, on: 'wall' },
     { ...b.porch, on: 'wood' },
     { ...b.garage, on: 'wall' },
-    { ...b.car, on: 'car' },
     { ...b.fenceWest, on: 'wood' },
     { ...b.fenceEast, on: 'wood' },
     { ...b.fenceSouthWest, on: 'wood' },
     { ...b.fenceSouth, on: 'wood' },
     { ...b.fenceSouthEast, on: 'wood' },
   ];
+}
+
+/** The handrail up the west side of any steps. It stops a person, and lets thrown snow by. */
+export function rails(data: GameData): { x: number; z: number; w: number; d: number }[] {
+  const { steps } = data.yard;
+  if (!steps) return [];
+  const d = deepOf(steps);
+  return [{ x: steps.x - steps.w / 2 + 0.05, z: steps.z - d / 2, w: 0.05, d }];
 }
 
 /** Pushes a round body out of everything solid, and keeps it in the yard. */
@@ -30,7 +38,7 @@ export function pushOut(
 ): { x: number; z: number } {
   let px = x;
   let pz = z;
-  for (const b of solidBoxes(data)) {
+  for (const b of [...solidBoxes(data), ...rails(data)]) {
     const dx = px - b.x;
     const dz = pz - b.z;
     const nx = Math.max(-b.w / 2, Math.min(b.w / 2, dx));
@@ -47,6 +55,16 @@ export function pushOut(
     } else {
       pz = b.z + Math.sign(dz || 1) * (b.d / 2 + r);
     }
+  }
+  // The car: a body keeps arm's length from it, and a thing just stays out of it.
+  const { shape } = state.car;
+  const gapM = r >= data.player.radiusM ? data.car.standoffM : r + 0.05;
+  for (let i = 0; i < 3; i++) {
+    const near = shape.outside(px - shape.x, pz - shape.z);
+    if (near >= gapM - 1e-4) break;
+    const out = shape.away(px - shape.x, pz - shape.z);
+    px += out.x * (gapM - near);
+    pz += out.z * (gapM - near);
   }
   const man = state.snowman;
   const rounds = [
