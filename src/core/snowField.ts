@@ -25,6 +25,10 @@ export interface Blade {
 /** A blade can't get at anything on ground this much higher than its edge (m). */
 const STEP_UP_M = 0.05;
 
+/** Which side of a blade a square is on. No two of the same side add up to one of each. */
+const BEHIND = 1;
+const IN_FRONT = 2;
+
 const smooth = (t: number): number => {
   const c = Math.min(1, Math.max(0, t));
   return c * c * (3 - 2 * c);
@@ -83,6 +87,9 @@ export class SnowField {
   /** What fell last, and the snow's numbers under it. */
   #storm: Storm;
   #snow: GameData['snow'];
+  /** Squares just behind and just in front of a blade that's holding a pile back, for this tick. */
+  readonly #held: Uint8Array;
+  #holding: number[] = [];
   #changed: Patch | null = null;
   #sliding: Patch | null = null;
 
@@ -106,6 +113,7 @@ export class SnowField {
     this.#bumps = new Bumps(data.yard.seed);
     this.roofed = new Uint8Array(cols * rows);
     this.ground = new Float32Array(cols * rows);
+    this.#held = new Uint8Array(cols * rows);
     this.stepped = data.yard.steps !== undefined;
     this.#build();
     const rng = new Rng(data.yard.seed);
@@ -397,8 +405,9 @@ export class SnowField {
 
   /**
    * An upright blade shoves everything just behind its edge out in front of it, where it piles up and
-   * slumps by itself. `lean` is how far ahead it comes to rest, and `roll` how much a tall pile works
-   * its way out to the sides. Returns how much it moved (m³).
+   * slumps by itself, but not back through the blade. `lean` is how far ahead it comes to rest, `roll`
+   * how much a tall pile works its way out to the sides, and `crest` how high it stands before what's
+   * on top tumbles down the front. Returns how much it moved (m³).
    */
   doze(
     at: { x: number; z: number },
@@ -407,30 +416,46 @@ export class SnowField {
     thick: number,
     lean: number,
     roll: number,
+    crest: number,
     wall: { wide: number; pack: number; churn: number },
     next: () => number,
   ): number {
     const sin = Math.sin(yaw);
     const cos = Math.cos(yaw);
     const { byAdd } = this.#snow.churn;
-    const load: [number, number, number, number, number][] = [];
+    const load: [number, number, number, number, number, number][] = [];
     let moved = 0;
     this.#ahead(at, yaw, w, -thick, 0, (k, side) => {
+      this.#hold(k, BEHIND);
       const has = this.amount[k] as number;
       if (has <= 0) return;
       this.amount[k] = 0;
       moved += has;
-      load.push([side, 0.03 + lean * next(), has, this.wet[k] as number, this.broken[k] as number]);
+      let ahead = this.cell + lean * next();
+      const top = crest * (0.85 + 0.3 * next());
+      const { x, z } = at;
+      while (
+        ahead < 1 &&
+        this.depthAt(x + cos * side + sin * ahead, z + sin * side - cos * ahead) > top
+      )
+        ahead += this.cell;
+      load.push([k, side, ahead, has, this.wet[k] as number, this.broken[k] as number]);
+    });
+    this.#ahead(at, yaw, w, 0, this.cell * 1.5, (k) => {
+      this.#hold(k, IN_FRONT);
     });
     if (moved <= 0) return 0;
-    for (const [side, ahead, has, wet, broken] of load) {
+    for (const [k, side, ahead, has, wet, broken] of load) {
       const x = at.x + cos * side + sin * ahead;
       const z = at.z + sin * side - cos * ahead;
       // Against a tall pile, more of it squeezes out toward the ends of the blade.
       const high = Math.min(1, this.depthAt(x, z) / 0.45);
       const out = side + (side / (w / 2)) * roll * high * next();
       const to = { x: at.x + cos * out + sin * ahead, z: at.z + sin * out - cos * ahead };
-      this.#drop(to.x, to.z, has, byAdd, wet, broken);
+      if (this.#drop(to.x, to.z, has, byAdd, wet, broken)) continue;
+      // Nowhere for it to go, up against a wall: it stays where it was.
+      this.amount[k] = (this.amount[k] as number) + has;
+      moved -= has;
     }
     // The ends of the blade smooth the walls on either side as they go by, so the lane stays open.
     this.#ahead(at, yaw, w + wall.wide * 2, -thick - this.cell, this.cell, (k, side) => {
@@ -438,11 +463,19 @@ export class SnowField {
       this.pack[k] = Math.max(this.pack[k] as number, wall.pack);
       this.churn[k] = Math.min(this.churn[k] as number, wall.churn);
     });
-    this.#touch(this.#patch(at.x, at.z, w / 2 + thick + lean + roll + this.cell * 2), true);
+    this.#touch(this.#patch(at.x, at.z, Math.hypot(w / 2 + roll, 1) + this.cell * 2), true);
     return moved * this.cell * this.cell;
   }
 
-  /** Heaps snow (m³) up just in front of a blade, all along it, up to `lean` ahead of the edge. */
+  #hold(k: number, where: number): void {
+    this.#held[k] = where;
+    this.#holding.push(k);
+  }
+
+  /**
+   * Heaps snow (m³) up just in front of a blade, all along it, up to `lean` ahead of the edge. Returns
+   * any there was no room for.
+   */
   bunch(
     at: { x: number; z: number },
     yaw: number,
@@ -450,11 +483,12 @@ export class SnowField {
     volume: number,
     lean: number,
     next: () => number,
-  ): void {
+  ): number {
     const sin = Math.sin(yaw);
     const cos = Math.cos(yaw);
     const n = Math.max(1, Math.round((w * 1.5) / this.cell));
     const each = volume / (this.cell * this.cell) / n;
+    let left = 0;
     for (let i = 0; i < n; i++) {
       // Thickest in the middle, since the ends spill first.
       const side = (((i + next()) / n - 0.5) * 0.7 + (next() - 0.5) * 0.2) * w;
@@ -462,13 +496,15 @@ export class SnowField {
       const x = at.x + cos * side + sin * ahead;
       const z = at.z + sin * side - cos * ahead;
       // Pressed together, it stands steeper than snow that was thrown there.
-      this.#drop(x, z, each, this.#snow.churn.byAdd * 0.4, this.took.wet, this.took.broken);
+      const churn = this.#snow.churn.byAdd * 0.4;
+      if (!this.#drop(x, z, each, churn, this.took.wet, this.took.broken)) left += each;
     }
     this.#touch(this.#patch(at.x, at.z, w / 2 + lean + this.cell * 3), true);
+    return left * this.cell * this.cell;
   }
 
-  /** Lays a square's worth of loose snow (m) down between the squares nearest a spot. */
-  #drop(x: number, z: number, depth: number, churn: number, wet = 0, broken = 0): void {
+  /** Lays a square's worth of loose snow (m) down between the squares nearest a spot, if any are open. */
+  #drop(x: number, z: number, depth: number, churn: number, wet = 0, broken = 0): boolean {
     const fi = Math.min(this.cols - 1.001, Math.max(0, x / this.cell + (this.cols - 1) / 2));
     const fj = Math.min(this.rows - 1.001, Math.max(0, z / this.cell + (this.rows - 1) / 2));
     const i = Math.floor(fi);
@@ -484,8 +520,7 @@ export class SnowField {
     ];
     const open = into.filter(([n]) => !this.solid[n]);
     const all = open.reduce((sum, [, share]) => sum + share, 0);
-    // Against a wall there may be nowhere to go but the nearest open square.
-    if (all < 1e-6) return;
+    if (all < 1e-6) return false;
     for (const [n, share] of open) {
       const add = (depth * share) / all;
       const before = this.amount[n] as number;
@@ -495,6 +530,7 @@ export class SnowField {
       this.churn[n] = Math.max(this.churn[n] as number, churn);
       if (this.icy) this.#stirIn(n, before, add, wet, broken);
     }
+    return true;
   }
 
   /** Some more goes into a square, and what's there is that much wetter, drier or lumpier for it. */
@@ -504,13 +540,22 @@ export class SnowField {
     this.broken[k] = (this.broken[k] as number) * (1 - share) + broken * share;
   }
 
-  /** How much snow lies in the space just ahead of a blade (m³). */
-  volumeAhead(at: { x: number; z: number }, yaw: number, w: number, far: number): number {
+  /** How much snow lies in the space just ahead of a blade (m³), how deep it is where there's room for it (m), and
+   *  how much of that space there is room in (0 to 1). */
+  ahead(
+    at: { x: number; z: number },
+    yaw: number,
+    w: number,
+    far: number,
+  ): { m3: number; deepM: number; room: number } {
     let sum = 0;
+    let open = 0;
     this.#ahead(at, yaw, w, 0, far, (k) => {
       sum += this.amount[k] as number;
+      open++;
     });
-    return sum * this.cell * this.cell;
+    const area = this.cell * this.cell;
+    return { m3: sum * area, deepM: sum / Math.max(1, open), room: (open * area) / (w * far) };
   }
 
   /** Pats down the face of a pile, so it holds where a blade left it. */
@@ -858,8 +903,15 @@ export class SnowField {
 
   /** Lets steep, dug-up snow slide a little way down. Call once a tick. */
   settle(): void {
+    this.#slump();
+    for (const k of this.#holding) this.#held[k] = 0;
+    this.#holding = [];
+  }
+
+  #slump(): void {
     const area = this.#sliding;
     if (!area) return;
+    const held = this.#holding.length ? this.#held : null;
     const { settle, slopeFresh, slopeLoose, slopeCrag, packSquash } = this.#snow;
     const { slush } = this.#data.ice;
     const next: { patch: Patch | null } = { patch: null };
@@ -871,6 +923,8 @@ export class SnowField {
     };
     const slide = (k: number, n: number, i: number, j: number): void => {
       if (this.solid[k] || this.solid[n]) return;
+      // The blade is in the way, and the pile leans on it until it moves off.
+      if (held && (held[k] as number) + (held[n] as number) === BEHIND + IN_FRONT) return;
       const diff = this.surface(k) - this.surface(n);
       const high = diff > 0 ? k : n;
       const low = diff > 0 ? n : k;

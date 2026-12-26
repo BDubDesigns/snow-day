@@ -814,15 +814,9 @@ export class Held {
       to = blend(from, goal, t * t * (3 - 2 * t));
       slip = 0.42;
     } else if (kind === 'heave' && pusher) {
-      // One last shove, then the blade tips back and comes up out of the way.
-      const lifted = shovelPose([edge.x, edge.y + 0.12, edge.z + 0.12], -12, 4, 0);
-      const flat = shovelPose(
-        [edge.x, edge.y + 0.004, edge.z],
-        -1 - 5 * clamp01(s / pusher.shoveS),
-        0,
-      );
-      const t = clamp01((s - pusher.shoveS) / (pusher.doneS - pusher.shoveS));
-      to = blend(flat, lifted, smooth(t));
+      // The blade slides back off the pile, tips and comes up.
+      const lifted = shovelPose([edge.x, edge.y + 0.12, edge.z + 0.16], -12, 4, 0);
+      to = blend(from, lifted, smooth(clamp01(s / pusher.doneS)));
       slip = 0.42;
     } else if (kind === 'chop') {
       // The blade goes up on end, comes straight down on its edge, bites and rocks back out.

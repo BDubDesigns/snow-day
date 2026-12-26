@@ -18,7 +18,7 @@ export type GameEvent =
   | ({ type: 'stab'; tool: string } & At)
   | ({ type: 'cut'; volume: number; full: number; tool: string; bare: boolean } & At)
   | ({ type: 'scrape'; tool: string } & At)
-  /** The pusher: a last shove as they let go, and running into more than it can move. */
+  /** The pusher: where letting go left the pile, and running into more than it can move. */
   | ({ type: 'shoved'; volume: number } & At)
   | { type: 'stuck' }
   /** The icy patch: a chop at it, salt going down (`share` of it on ice), and how it's coming along. */

@@ -43,19 +43,100 @@ function edgeAt(
   }
 }
 
+/** Just past their boots (m). */
+const FEET_M = 0.15;
+
+/** The nearest it comes down (m), and how finely the snow between there and arm's length gets looked over. */
+const CLOSE_M = 0.35;
+const ROW_M = 0.1;
+
+/** A pile this much of the most they can push is one they can't wade through. */
+const WADE = 0.3;
+
+const ahead = (p: { x: number; z: number; yaw: number }, r: number): { x: number; z: number } => ({
+  x: p.x + Math.sin(p.yaw) * r,
+  z: p.z - Math.cos(p.yaw) * r,
+});
+
+/** How far ahead it comes down: at arm's length, or just short of a pile that's nearer than that. */
+function landing(state: GameState, data: GameData): number {
+  const p = state.player;
+  const { tool, push } = pushOf(state, data);
+  const high = piledM(state, data);
+  for (let r = FEET_M; r < push.nearM; r += ROW_M)
+    if (state.snow.ahead(ahead(p, r), p.yaw, tool.bladeW, ROW_M).deepM > high)
+      return Math.max(CLOSE_M, r);
+  return push.nearM;
+}
+
+/** How deep a row of snow is that has been pushed there, and didn't just fall (m). */
+const piledM = (state: GameState, data: GameData): number =>
+  (state.snow.storm.snow.depthM ?? data.snow.depthM) + pushOf(state, data).push.pileM;
+
+/**
+ * Feels how heavy the pile in front is, and so how hard it pushes back (0 to 1). One they've walked
+ * right up to counts too, so nobody gets past it by putting the blade down on the far side.
+ */
+function weigh(state: GameState, data: GameData, at: { x: number; z: number }): number {
+  const p = state.player;
+  const { tool, push } = pushOf(state, data);
+  const { snow } = state;
+  const { m3, deepM, room } = snow.ahead(at, p.yaw, tool.bladeW, 0.6);
+  let near = 0;
+  const high = piledM(state, data);
+  for (let r = FEET_M; r < p.shove.reach - ROW_M / 2; r += ROW_M) {
+    const row = snow.ahead(ahead(p, r), p.yaw, tool.bladeW, ROW_M);
+    if (row.deepM > high) near += row.m3;
+  }
+  p.shove.kg = (m3 + near) * snow.storm.kgPerM3;
+  const heavy = (p.shove.kg / push.stallKg) ** push.hardness;
+  // Against a wall it can't go on or spill, however light it is.
+  const fell = snow.storm.snow.depthM ?? data.snow.depthM;
+  const jammed = room < 0.7 ? (deepM - fell - push.jamM) / 0.1 : 0;
+  return clamp(Math.max(heavy, jammed), 0, 1);
+}
+
+/**
+ * How much a pile right in front of them holds them back with the button up (0 to 1), as heavy as it
+ * would be to push. They go round it or step back, and never walk through it to push on from there.
+ */
+export function inTheWay(state: GameState, data: GameData): number {
+  const p = state.player;
+  const { tool, push } = pushOf(state, data);
+  const high = piledM(state, data);
+  let m3 = 0;
+  let close = false;
+  for (let r = FEET_M; r < FEET_M + 0.9; r += ROW_M) {
+    const row = state.snow.ahead(ahead(p, r), p.yaw, tool.bladeW, ROW_M);
+    if (row.deepM <= high) continue;
+    m3 += row.m3;
+    close ||= r <= CLOSE_M;
+  }
+  if (!close) return 0;
+  const heavy = (m3 * state.snow.storm.kgPerM3) / push.stallKg;
+  return clamp(heavy / WADE, 0, 1);
+}
+
 /** Puts the pusher down in front of them. */
 export function startShove(state: GameState, data: GameData): void {
   const p = state.player;
-  const { push } = pushOf(state, data);
-  const at = edgeAt(state, data, push.nearM);
-  p.shove = { reach: at.reach, kg: 0, strain: 0, stuck: false, moved: 0 };
+  const at = edgeAt(state, data, landing(state, data));
+  p.shove = {
+    reach: at.reach,
+    kg: 0,
+    strain: 0,
+    stuck: false,
+    moved: 0,
+  };
+  // A pile that's right there is in the way from the start.
+  p.shove.strain = weigh(state, data, at);
   p.digAt = { x: at.x, y: state.snow.heightAt(at.x, at.z), z: at.z };
   state.job.started = true;
   begin(p, 'shove');
 }
 
-/** Sweeps along whatever the edge has reached, and feels how heavy the pile in front has got. */
-function plough(state: GameState, data: GameData, reach: number, low: number): void {
+/** Sweeps along whatever the edge has reached. */
+function plough(state: GameState, data: GameData, reach: number): void {
   const p = state.player;
   const { tool, push } = pushOf(state, data);
   const { snow } = state;
@@ -63,7 +144,7 @@ function plough(state: GameState, data: GameData, reach: number, low: number): v
   const went = (at.x - p.digAt.x) * Math.sin(p.yaw) - (at.z - p.digAt.z) * Math.cos(p.yaw);
   const aside = Math.hypot(at.x - p.digAt.x, at.z - p.digAt.z);
   p.shove.reach = at.reach;
-  p.digAt = { x: at.x, y: low + lowAt(state, data, at), z: at.z };
+  p.digAt = { x: at.x, y: lowAt(state, data, at), z: at.z };
   // Dragged back, it slides over the top and moves nothing.
   const moved =
     went > -0.001
@@ -74,22 +155,22 @@ function plough(state: GameState, data: GameData, reach: number, low: number): v
           push.thickM + aside,
           push.leanM,
           push.rollM * snow.storm.dig.roll,
+          push.crestM,
           push.wall,
           () => state.rng.next(),
         )
       : 0;
   p.shove.moved += moved;
-  const m3 = snow.volumeAhead(at, p.yaw, tool.bladeW, 0.6);
-  p.shove.kg = m3 * snow.storm.kgPerM3;
-  const strain = clamp((p.shove.kg / push.stallKg) ** push.hardness, 0, 1);
+  const strain = weigh(state, data, at);
   // Eased, so the pace never stutters over a lump.
   p.shove.strain += (strain - p.shove.strain) * 0.2;
   // Up against a step, they slow to a stop.
   p.shove.strain = Math.max(p.shove.strain, at.step);
   const spot = { ...p.digAt, tool: 'pusher' };
   const full = Math.min(1, p.shove.strain);
+  const bare = p.shove.kg < 0.02 * snow.storm.kgPerM3;
   if (moved > 1e-5) {
-    state.events.push({ type: 'cut', ...spot, volume: moved, full, bare: m3 < 0.02 });
+    state.events.push({ type: 'cut', ...spot, volume: moved, full, bare });
   } else if (aside > 0.003) state.events.push({ type: 'scrape', ...spot });
   if (p.shove.strain > 0.93 && !p.shove.stuck && !at.step) {
     p.shove.stuck = true;
@@ -100,12 +181,14 @@ function plough(state: GameState, data: GameData, reach: number, low: number): v
 /** One tick of pushing: down onto the ground, out to arm's length, then on as far as they walk. */
 export function shove(state: GameState, data: GameData, held: boolean, dt: number): void {
   const p = state.player;
-  const { tool } = pushOf(state, data);
+  const { tool, push } = pushOf(state, data);
   const { act } = p;
-  if (act.s < tool.plungeS) {
+  if (!act.done) {
+    p.shove.reach = landing(state, data);
     const at = edgeAt(state, data, p.shove.reach);
+    p.shove.strain = Math.max(weigh(state, data, at), at.step);
     p.digAt = { x: at.x, y: state.snow.heightAt(at.x, at.z), z: at.z };
-    return;
+    if (act.s < tool.plungeS) return;
   }
   if (!act.done) {
     act.done = true;
@@ -120,23 +203,16 @@ export function shove(state: GameState, data: GameData, held: boolean, dt: numbe
     begin(p, 'heave');
     return;
   }
-  const { push } = pushOf(state, data);
   const out = push.nearM + tool.strokeM;
   const pace = tool.pushMps * (1 - p.shove.strain) * dt;
-  plough(state, data, Math.min(out, p.shove.reach + pace), 0);
+  plough(state, data, Math.min(out, p.shove.reach + pace));
 }
 
-/** Letting go: one last shove that sends the pile on a little, then the pusher comes up. */
-export function heave(state: GameState, data: GameData, dt: number): void {
+/** Letting go: the pile stays right where it is, and the pusher comes up from behind it. */
+export function heave(state: GameState, data: GameData): void {
   const p = state.player;
   const { push, tool } = pushOf(state, data);
   const { act } = p;
-  if (act.s < push.shoveS) {
-    const pace = (push.shoveM / push.shoveS) * (1 - 0.6 * p.shove.strain) * dt;
-    const t = act.s / push.shoveS;
-    plough(state, data, p.shove.reach + pace, 0.05 * t * t);
-    return;
-  }
   if (!act.done) {
     act.done = true;
     const { x, z } = p.digAt;

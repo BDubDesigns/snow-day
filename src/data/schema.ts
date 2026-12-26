@@ -145,11 +145,15 @@ export const toolSchema = z.object({
       /** How far ahead of the edge the snow it moves comes to rest, and how much a big pile sheds sideways. */
       leanM: positive,
       rollM: z.number().min(0),
+      /** How high the pile stands before the top of it tumbles down the front (m). */
+      crestM: positive,
       /** How far out its ends press the snow on either side into a wall, and how firm that is. */
       wall: z.object({ wide: positive, pack: share, churn: share }),
-      /** Letting go: one last shove, how far and how long, and when the arms are back. */
-      shoveM: positive,
-      shoveS: positive,
+      /** A pile this much deeper than what fell, all across the blade, has nowhere to go (m): it's up against a wall. */
+      jamM: positive,
+      /** Coming down on snow this much deeper than what fell means landing behind a pile (m). */
+      pileM: positive,
+      /** Letting go: how long the pusher takes to come up (s). */
       doneS: positive,
       /** It pats the pile's near face as it leaves, so it stands instead of sliding back. */
       patM: positive,

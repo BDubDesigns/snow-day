@@ -267,7 +267,7 @@ export function pushWalk(
       s.run(1 / 60, { yaw: from + ((side * Math.PI) / 2 - from) * (i / n), pitch: -0.7 });
     goTo(path.x - side * (path.w / 2 + push.nearM + 0.12), best.z);
     s.run(0.3, { main: true });
-    for (let i = 0; i < 420 && (p.digAt.x - path.x) * side < path.w / 2 + 0.12; i++)
+    for (let i = 0; i < 420 && (p.digAt.x - path.x) * side < path.w / 2 + 0.4; i++)
       s.run(1 / 60, { moveZ: 1 });
     s.run(0.5, { main: false, moveZ: 0 });
     pushes++;

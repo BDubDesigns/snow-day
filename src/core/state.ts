@@ -135,7 +135,13 @@ export interface Player {
    * The pusher at work: how far ahead its edge is, the pile in front of it (kg), and how hard that is to
    * move (0 to 1, where it stops). `moved` is what it has shoved along so far (m³).
    */
-  shove: { reach: number; kg: number; strain: number; stuck: boolean; moved: number };
+  shove: {
+    reach: number;
+    kg: number;
+    strain: number;
+    stuck: boolean;
+    moved: number;
+  };
   /** Where a toss is going: settled the moment it starts. `gentle` is 1 for tipping it out close by. */
   tossTo: { x: number; y: number; z: number; gentle: number };
   /** A press does one job. These stay set until the button comes up. */

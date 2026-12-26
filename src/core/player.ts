@@ -3,7 +3,7 @@ import { aimAtSnow, bladeOf, eyeOf, lookDir, releasePoint, tossReach } from './a
 import { nextTool } from './belt';
 import { sweep } from './brush';
 import { canChop, chop, iceSpot, spread, takeOn } from './ice';
-import { heave, shove, startShove } from './pusher';
+import { heave, inTheWay, shove, startShove } from './pusher';
 import { spawnBody } from './bodies';
 import type { ActKind, GameState, Input, Player } from './state';
 import { pushOut } from './world';
@@ -42,8 +42,10 @@ export function walk(state: GameState, data: GameData, input: Input, dt: number)
   if (p.act.kind === 'wind') speed *= 0.75;
   // Behind the pusher, the pile in front sets the pace. Stepping back or aside is free.
   const { push: pusher } = bladeOf(state, data);
-  if (pusher && p.act.kind === 'shove')
+  // It's still in front of them as the pusher comes up.
+  if (pusher && (p.act.kind === 'shove' || p.act.kind === 'heave'))
     speed *= pusher.walkShare * (1 - p.shove.strain * Math.max(0, input.moveZ));
+  else if (pusher && input.moveZ > 0) speed *= 1 - inTheWay(state, data) * input.moveZ;
 
   const here = state.snow.heightAt(p.x, p.z, true);
   if (push > 0) {
@@ -445,7 +447,7 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
   const ease = Math.min(1, 0.35 + (act.s - blade.plungeS) * 7);
   // The pile riding in front of it gets heavier to shove as it grows.
   const kg = p.shovel
-    ? snow.volumeAhead(p.digAt, p.yaw, blade.bladeW, tl.bunchM * 2) * snow.storm.kgPerM3
+    ? snow.ahead(p.digAt, p.yaw, blade.bladeW, tl.bunchM * 2).m3 * snow.storm.kgPerM3
     : 0;
   const drag = Math.min(0.75, (kg / tl.bunchKg) ** 1.5);
   const pace = blade.pushMps * ease * (1 - dig.fullSlow * full) * (1 - drag);
@@ -511,7 +513,8 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
     if (p.shovel && !thin && !close) {
       const back = cut * dig.bunch * (1 - full * full);
       p.load -= back;
-      snow.bunch(p.digAt, p.yaw, blade.bladeW, back, tl.bunchM, () => state.rng.next());
+      // What there's no room for, right up against something, stays on the blade.
+      p.load += snow.bunch(p.digAt, p.yaw, blade.bladeW, back, tl.bunchM, () => state.rng.next());
     }
     state.events.push({
       type: 'cut',
@@ -751,7 +754,7 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
       break;
 
     case 'heave':
-      heave(state, data, dt);
+      heave(state, data);
       break;
 
     case 'lift': {
