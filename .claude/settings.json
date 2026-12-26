@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "prompt",
+            "prompt": "You check one thing at the end of a Claude Code turn. Hook input JSON: $ARGUMENTS\n\nRead what this last turn told Brandon: last_assistant_message, plus the text of any report the turn sent him through a reply or message tool. Ignore earlier turns. Does it leave him with something only he can do, that is waiting on him now?\n\nThese count:\n- a build or preview for him to play or try, or a pull request for him to try, review or say merge on\n- a decision only he can make that the work waits on (a design call, a yes or no, a pick between options)\n- a job outside the code: make an account, add a key, token or secret, pay for something, or change a setting in a dashboard (Cloudflare, Coolify, the Play Console, GitHub settings)\n\nThese don't count:\n- optional ideas, suggestions and offers of more work (\"if you like\", \"want me to also\")\n- something already done or merged, or waiting on someone or something else (CI, another session)\n- a question that only clears up what he just asked for\n\nThen:\n- If nothing in it counts: respond {\"ok\": true}.\n- If something counts and every such thing has a line starting with \"Added to your schedule:\", \"Already on your schedule:\" or \"Not added to your schedule:\" (in either place): respond {\"ok\": true}.\n- Otherwise respond {\"ok\": false, \"reason\": \"Something in your reply waits on Brandon and isn't on his list: <name it>. Use the add-action-item skill (it looks for an open row first), then end with \\\"Added to your schedule: <item>, due <date>\\\", or \\\"Already on your schedule: <item>\\\" if its row was there. If you can't reach Notion, end with \\\"Not added to your schedule: <item> (<why>)\\\" instead.\"}\n\nRespond with JSON only.",
+            "timeout": 30,
+            "statusMessage": "Checking for anything waiting on Brandon"
+          }
+        ]
+      }
+    ]
+  }
+}
