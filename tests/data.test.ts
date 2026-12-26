@@ -12,6 +12,16 @@ describe('game data', () => {
     expect(() => parseGameData(bad)).toThrow(/snow\.depthM/);
   });
 
+  it('fails loudly on a career job nobody could do', () => {
+    const job = rawGameData.career.jobs[0];
+    const withJob = (change: object): unknown => ({
+      ...rawGameData,
+      career: { jobs: [{ ...job, ...change }] },
+    });
+    expect(() => parseGameData(withJob({ house: 'gone' }))).toThrow(/no house with this id/);
+    expect(() => parseGameData(withJob({ tools: ['pusher'] }))).toThrow(/a shovel that lifts/);
+  });
+
   it('fails loudly when numbers disagree across files', () => {
     const bad = {
       ...rawGameData,

@@ -1,5 +1,5 @@
 import type { GameData } from '../data';
-import { nextTool, type ToolId } from './belt';
+import { inHand, nextTool, type ToolId } from './belt';
 import { canChop } from './ice';
 import { dumps, shovelInReach } from './player';
 import type { GameState } from './state';
@@ -28,7 +28,7 @@ export function buttonsFor(
   second: { icon: ButtonIcon; label: string } | null;
   grab: string | null;
   source: 'near' | 'carried' | null;
-  /** What changing tools would put in their hands. */
+  /** What changing tools would put in their hands. Null with nothing to change to. */
   tool: { icon: ButtonIcon; label: string } | null;
   /** There's a load up that can be tipped out to either side. */
   tip: boolean;
@@ -47,7 +47,8 @@ export function buttonsFor(
     const { push, name, short } = data.tools.shovels[id];
     return { icon: push ? 'push' : 'dig', label: short ?? name };
   };
-  const next = face(nextTool(state));
+  const to = nextTool(state);
+  const next = to === inHand(state) ? null : face(to);
   if (p.brush || p.salting)
     return {
       main: face(p.brush ? 'brush' : 'salt'),

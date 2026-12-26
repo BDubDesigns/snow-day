@@ -55,6 +55,15 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
       issue(['storms', i, 'id'], 'Two storms share this id');
     }
   });
+  data.career.jobs.forEach(({ house, tools }, i) => {
+    if (!data.houses.some((h) => h.id === house)) {
+      issue(['career', 'jobs', i, 'house'], 'There is no house with this id');
+    }
+    // Only a shovel that lifts gets a walk down to the concrete.
+    if (!tools.some((t) => t === 'red' || t === 'steel')) {
+      issue(['career', 'jobs', i, 'tools'], 'This job needs a shovel that lifts');
+    }
+  });
   // A blade narrower than two grid squares can miss every one of them.
   for (const [name, tool] of Object.entries({ hands: data.tools.hands, ...data.tools.shovels })) {
     if (Math.min(tool.bladeW, tool.bladeL) < data.snow.cellM * 2) {

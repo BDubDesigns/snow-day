@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 
-/** Opens the yard as a fresh player, and waits for its first frame. */
-export async function openYard(page: Page): Promise<void> {
+/** Opens the page as a fresh player, and waits for the main screen. */
+export async function openMain(page: Page): Promise<void> {
   // Without going full screen on the first touch, so the page keeps its size.
   await page.addInitScript(() => {
     if (!localStorage.getItem('snow-day-settings'))
@@ -9,7 +9,13 @@ export async function openYard(page: Page): Promise<void> {
   });
   await page.goto('/');
   await expect(page.locator('body')).toHaveAttribute('data-view', 'ready');
-  // It asks what fell overnight first. The first card is ordinary fresh snow.
+  await expect(page.getByRole('region', { name: 'Main screen' })).toBeVisible();
+}
+
+/** Into Arcade's yard, by the first card: ordinary fresh snow. */
+export async function openYard(page: Page): Promise<void> {
+  await openMain(page);
+  await page.getByRole('button', { name: 'Arcade' }).tap();
   const storms = page.getByRole('region', { name: 'Pick your storm' });
   await storms.locator('.card').first().tap();
   await expect(storms).toBeHidden();
