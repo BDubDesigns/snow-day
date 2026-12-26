@@ -31,10 +31,11 @@ export class PlayLog {
   #job: Job | null = null;
   #started = false;
   #nextS = 0;
-  #count = { scoops: 0, throws: 0, snowballs: 0 };
+  #count = { scoops: 0, throws: 0, snowballs: 0, chops: 0, slabs: 0 };
   /** Brushing the car: how long, and how much has fallen off it since the last line. */
   #brush = { s: 0, nextS: Infinity, shedM3: 0 };
-  #sprinkledS = 0;
+  /** Salt shaken since the last line about it: how long, and how much. */
+  #sprinkled = { s: 0, lb: 0 };
   /** Seconds spent on this job with each way to play, menus left out. */
   #with: Partial<Record<DeviceKind, number>> = {};
 
@@ -109,10 +110,10 @@ export class PlayLog {
     this.#job = job;
     this.#started = false;
     this.#nextS = this.#data.logs.progressS;
-    this.#count = { scoops: 0, throws: 0, snowballs: 0 };
+    this.#count = { scoops: 0, throws: 0, snowballs: 0, chops: 0, slabs: 0 };
     this.#with = {};
     this.#brush = { s: 0, nextS: this.#data.logs.progressS, shedM3: 0 };
-    this.#sprinkledS = 0;
+    this.#sprinkled = { s: 0, lb: 0 };
   }
 
   #sums(job: Job): Record<string, unknown> {
@@ -122,6 +123,7 @@ export class PlayLog {
       workedS: tenth(job.workedS),
       ...this.#count,
       litres: litres(job.liftedM3),
+      saltLb: tenth(job.saltLb),
       controlsS: Object.fromEntries(spent),
     };
   }
@@ -172,14 +174,32 @@ export class PlayLog {
         });
         break;
       case 'chop':
-        log.log('ice.chop', { steel: e.steel, litres: litres(e.volume) });
+        this.#count.chops++;
+        log.log('ice.chop', { steel: e.steel, litres: litres(e.volume), cracked: e.cracked });
+        break;
+      case 'pry':
+        this.#count.slabs++;
+        log.log('ice.pry', {
+          tool: e.tool,
+          s: tenth(e.seconds),
+          litres: litres(e.volume),
+          open: percent(e.open),
+        });
+        break;
+      case 'clunk':
+        log.log('cant.pry');
         break;
       case 'salt':
         // It comes every tick, so one line for each second of shaking.
-        this.#sprinkledS += this.#data.timing.tickS;
-        if (this.#sprinkledS < 1) break;
-        this.#sprinkledS = 0;
-        log.log('ice.salt', { onIce: percent(e.share) });
+        this.#sprinkled.s += this.#data.timing.tickS;
+        this.#sprinkled.lb += e.pounds;
+        if (this.#sprinkled.s < 1) break;
+        log.log('ice.salt', {
+          onIce: percent(e.share),
+          onSnow: percent(e.onSnow),
+          lb: Math.round(this.#sprinkled.lb * 100) / 100,
+        });
+        this.#sprinkled = { s: 0, lb: 0 };
         break;
       case 'iceSeen':
       case 'slushy':

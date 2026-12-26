@@ -16,6 +16,8 @@ export interface Job {
   done: boolean;
   /** All the snow lifted on the shovel (m³). */
   liftedM3: number;
+  /** All the salt shaken out (lb). */
+  saltLb: number;
   /** How far the wind has got with the last scraps (s), once it's done. */
   sweptS: number;
   /** Quarters already called out. */
@@ -31,6 +33,7 @@ export function newJob(index = 0): Job {
     started: false,
     done: false,
     liftedM3: 0,
+    saltLb: 0,
     sweptS: 0,
     quarters: 0,
   };

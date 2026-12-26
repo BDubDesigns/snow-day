@@ -103,6 +103,12 @@ export const HINTS: readonly Hint[] = [
     done: (e) => e.type === 'chop' || (e.type === 'salt' && e.share > 0),
   },
   {
+    id: 'pry',
+    say: 'Hold {main} at the edge of the hole to get under the rest',
+    when: (e) => e.type === 'chop' && e.volume > 0,
+    done: (e) => e.type === 'pry',
+  },
+  {
     id: 'salted',
     say: 'Salt takes a minute. Work somewhere else',
     when: (e) => e.type === 'salt' && e.share > 0.2,

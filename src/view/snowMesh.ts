@@ -40,7 +40,7 @@ float sunk(vec3 p) {
  * lines the ice breaks along: how far the nearest one is, a shade for each plate, and how it tips.
  */
 const ICE_PARTS = /* glsl */ `
-uniform sampler2D uCold, uPlates; uniform vec4 uPlateAt; uniform float uIcy; uniform vec3 uSkyTop, uSkyLow;
+uniform sampler2D uCold, uCracks, uPlates; uniform vec4 uPlateAt; uniform float uIcy; uniform vec3 uSkyTop, uSkyLow;
 float gloss = 0.; float wetGlint = 0.; vec3 iceN = vec3(0., 1., 0.);`;
 
 const ICE_LOOK = /* glsl */ `
@@ -60,6 +60,16 @@ if (cold.r + cold.g + cold.b > .012) {
   vec3 iceCol = mix(floorCol * vec3(.4, .52, .64), vec3(.66, .8, .9), .12 + milk * .5 + bubbles * .4 + cold.r * .12);
   // Chipped or salted, it goes white and pitted.
   iceCol = mix(iceCol, vec3(.88, .93, .97), smoothstep(.35, .75, cold.a * .5 + cold.b * .55 + fleck.b * .4) * .55);
+  // Cracks run along the lines it'll break on, wider and whiter the looser it gets, with fine ones
+  // across each plate.
+  float cracked = texture2D(uCracks, fuv).r;
+  float line = plate.r + (fleck.g - .5) * .05;
+  float split = smoothstep(.02, .06, cracked) * (1. - smoothstep(.03 + cracked * .1, .08 + cracked * .16, line));
+  float hair = abs(fract((vAt.x * (plate.b - .5) + vAt.z * (plate.a - .5)) * 13. + near.r * 2.6 + plate.g) - .5);
+  split = max(split, smoothstep(.3, .75, cracked) * (1. - smoothstep(.02, .07, hair)) * .7);
+  iceCol = mix(iceCol, vec3(.74, .85, .93), cracked * .3);
+  iceCol = mix(iceCol, vec3(.95, .98, 1.), split * .9);
+  iceCol = mix(iceCol, vec3(.1, .16, .22), smoothstep(.5, 1., cracked) * (1. - smoothstep(.0, .05, line)) * .85);
   floorCol = mix(floorCol, iceCol, iceOn);
   // Broken loose: each plate its own shade, with dark gaps between them.
   float brokenOn = smoothstep(.25, .6, cold.b) * smoothstep(.003, .009, field.g) * thin;
@@ -250,6 +260,8 @@ export class SnowMesh {
   readonly #px: Uint16Array;
   readonly #cold: THREE.DataTexture;
   readonly #coldPx: Uint8Array;
+  readonly #cracks: THREE.DataTexture;
+  readonly #cracksPx: Uint8Array;
   /** The ice was there last time, so its picture may need clearing. */
   #wasIcy = false;
   /** The whole picture still has to go to the graphics chip, so a part won't do. */
@@ -270,6 +282,9 @@ export class SnowMesh {
     this.#coldPx = new Uint8Array(cols * rows * 4);
     this.#cold = new THREE.DataTexture(this.#coldPx, cols, rows, THREE.RGBAFormat);
     this.#cold.magFilter = this.#cold.minFilter = THREE.LinearFilter;
+    this.#cracksPx = new Uint8Array(cols * rows);
+    this.#cracks = new THREE.DataTexture(this.#cracksPx, cols, rows, THREE.RedFormat);
+    this.#cracks.magFilter = this.#cracks.minFilter = THREE.LinearFilter;
     this.#tex.onUpdate = () => {
       this.#allDue = false;
     };
@@ -304,6 +319,7 @@ export class SnowMesh {
       uPath: c(look.ground.path),
       uSparkle: { value: look.snow.sparkle },
       uCold: { value: this.#cold },
+      uCracks: { value: this.#cracks },
       uPlates: { value: null },
       uPlateAt: { value: new THREE.Vector4(0, 0, 1, 1) },
       uIcy: { value: 0 },
@@ -462,6 +478,7 @@ export class SnowMesh {
     }
     this.#tex.dispose();
     this.#cold.dispose();
+    this.#cracks.dispose();
     (this.#uniforms['uPlates'] as THREE.IUniform<THREE.Texture | null>).value?.dispose();
   }
 
@@ -610,12 +627,18 @@ export class SnowMesh {
           this.#coldPx[k * 4] = Math.min(255, (f.ice[k] as number) * 255 * 30);
           this.#coldPx[k * 4 + 1] = (f.wet[k] as number) * 255;
           this.#coldPx[k * 4 + 2] = (f.broken[k] as number) * 255;
-          this.#coldPx[k * 4 + 3] = (f.salt[k] as number) * 255;
+          this.#coldPx[k * 4 + 3] = Math.min(1, f.salt[k] as number) * 255;
+          // This one goes across whole, so it only goes when a crack has grown enough to see.
+          const cracked = Math.round(f.cracked(k) * 15) * 17;
+          if (this.#cracksPx[k] !== cracked) {
+            this.#cracksPx[k] = cracked;
+            this.#cracks.needsUpdate = true;
+          }
         }
         // On a step, the last of the snow sinks into the stone, and the stone itself shows.
         const stone = f.stepped && (f.ground[k] as number) > 0;
         const dip = stone ? 0.035 * (1 - Math.min(1, (f.amount[k] as number) / 0.02)) : 0;
-        this.#px[k * 4] = half(h + (f.ice[k] as number) - dip);
+        this.#px[k * 4] = half(h + (f.ice[k] as number) + (f.lift[k] as number) - dip);
         this.#px[k * 4 + 1] = half(f.solid[k] ? 0.4 : (f.amount[k] as number));
         this.#px[k * 4 + 2] = half(f.churn[k] as number);
         this.#px[k * 4 + 3] = half(Math.min(1, sunk));

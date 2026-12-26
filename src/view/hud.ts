@@ -153,6 +153,8 @@ export class Hud {
   /** What each button does right now, in the order shovel, second, grab, source, swap, tip left, tip right. */
   #now: (Label | null)[] = [];
   #using: DeviceKind | null = null;
+  /** The salt they'd used when it last looked (lb). */
+  #saltLb = 0;
   #pad: Pad | null = null;
   #test: PadTest | null = null;
   /** The control a controller has picked in the open panel. */
@@ -578,6 +580,7 @@ export class Hud {
       else if (e.type === 'noCar') this.#toast('Aim at the car to brush it');
       else if (e.type === 'stuck') this.#toast('Stuck! Take it down with a shovel');
       else if (e.type === 'refused') this.#toast('Still too heavy. A shovel can take it down');
+      else if (e.type === 'clunk') this.#toast('Solid ice. Chop a hole to start from');
       else if (e.type === 'unstuck') this.#toast('Light enough to push again');
       else if (e.type === 'slushy') this.#toast("It's gone to slush. Clear it off!");
       else if (e.type === 'iceGone') this.#toast('No more ice!');
@@ -602,9 +605,18 @@ export class Hud {
     const pounds = Math.max(10, Math.round((job.liftedM3 * storm.kgPerM3 * 2.2) / 10) * 10);
     (box.querySelector('h2') as HTMLElement).textContent = 'All clear!';
     (box.querySelector('p') as HTMLElement).textContent =
-      `${m}:${s}, and about ${pounds.toLocaleString('en-US')} pounds of ${storm.snowName}`;
+      `${m}:${s}, and about ${pounds.toLocaleString('en-US')} pounds of ${storm.snowName}${
+        job.saltLb >= 0.5 ? `. Salt used: ${String(Math.ceil(job.saltLb))} lb` : ''
+      }`;
     box.hidden = false;
     this.#openS = 0;
+  }
+
+  /** Every so often, how much salt they've got through. */
+  #salted(before: number, now: number): void {
+    const { tellLb } = this.#data.ice.salt;
+    const n = Math.floor(now / tellLb);
+    if (n > Math.floor(before / tellLb)) this.#toast(`${String(n * tellLb)} pounds of salt so far`);
   }
 
   #toast(text: string): void {
@@ -620,6 +632,8 @@ export class Hud {
   update(state: GameState, using: DeviceKind, kept: boolean, input: Input, dt: number): void {
     const p = state.player;
     const { main, second, grab, source, tool, left, right } = this.parts;
+    this.#salted(this.#saltLb, state.job.saltLb);
+    this.#saltLb = state.job.saltLb;
     const b = buttonsFor(state, this.#data);
     if (using !== this.#using) {
       this.#using = using;
