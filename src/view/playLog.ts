@@ -152,7 +152,15 @@ export class PlayLog {
         log.log('tool.switch', { to: e.to });
         break;
       case 'shoved':
-        log.log('snow.push', { litres: litres(e.volume) });
+        log.log('snow.push', {
+          litres: litres(e.volume),
+          s: tenth(e.seconds),
+          metres: tenth(e.metres),
+          maxKg: tenth(e.maxKg),
+          ran: e.ran,
+          stuck: e.stuckM !== null,
+          ...(e.stuckM !== null && { stuckAtM: tenth(e.stuckM) }),
+        });
         break;
       case 'chop':
         log.log('ice.chop', { steel: e.steel, litres: litres(e.volume) });

@@ -1,6 +1,7 @@
 import { MemorySink } from '@qcfailed/kit/logs';
 import { describe, expect, it } from 'vitest';
 import { restart } from '../src/core/state';
+import { stormOf } from '../src/core/storm';
 import { PlayLog, type Scene } from '../src/view/playLog';
 import { data, Script } from './play';
 import { clearWalk } from './walker';
@@ -75,6 +76,21 @@ describe('the playtest log', () => {
     expect(more).toEqual([]);
     expect(first?.['percent']).toBeGreaterThan(0);
     expect(first?.['fellLitres']).toBeGreaterThan(0);
+  });
+
+  it('says how each push of the wide pusher went', () => {
+    const s = new Logged();
+    restart(s.state, data, 'test', stormOf(data, 'wet'));
+    s.tap('tool');
+    s.run(0.4, { yaw: 0, main: true }).run(8, { moveZ: 1, run: true });
+    s.run(0.5, { main: false, moveZ: 0 });
+    const [push, ...more] = s.of('snow.push');
+    expect(more).toEqual([]);
+    expect(push).toMatchObject({ ran: true, stuck: true });
+    expect(push?.['s']).toBeCloseTo(8.2, 0);
+    expect(push?.['maxKg']).toBeGreaterThan(80);
+    expect(push?.['stuckAtM']).toBeGreaterThan(2);
+    expect(push?.['metres']).toBeGreaterThanOrEqual(Number(push?.['stuckAtM']));
   });
 
   it('says when they pick up something else, or a menu comes up, and only then', () => {

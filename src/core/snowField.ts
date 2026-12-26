@@ -25,6 +25,9 @@ export interface Blade {
 /** A blade can't get at anything on ground this much higher than its edge (m). */
 const STEP_UP_M = 0.05;
 
+/** The furthest a pile's front gets ahead of the blade that pushes it (m). */
+const TUMBLE_M = 2.5;
+
 /** Which side of a blade a square is on. No two of the same side add up to one of each. */
 const BEHIND = 1;
 const IN_FRONT = 2;
@@ -425,6 +428,7 @@ export class SnowField {
     const { byAdd } = this.#snow.churn;
     const load: [number, number, number, number, number, number][] = [];
     let moved = 0;
+    let furthest = lean;
     this.#ahead(at, yaw, w, -thick, 0, (k, side) => {
       this.#hold(k, BEHIND);
       const has = this.amount[k] as number;
@@ -435,10 +439,11 @@ export class SnowField {
       const top = crest * (0.85 + 0.3 * next());
       const { x, z } = at;
       while (
-        ahead < 1 &&
+        ahead < TUMBLE_M &&
         this.depthAt(x + cos * side + sin * ahead, z + sin * side - cos * ahead) > top
       )
         ahead += this.cell;
+      furthest = Math.max(furthest, ahead);
       load.push([k, side, ahead, has, this.wet[k] as number, this.broken[k] as number]);
     });
     this.#ahead(at, yaw, w, 0, this.cell * 1.5, (k) => {
@@ -463,7 +468,13 @@ export class SnowField {
       this.pack[k] = Math.max(this.pack[k] as number, wall.pack);
       this.churn[k] = Math.min(this.churn[k] as number, wall.churn);
     });
-    this.#touch(this.#patch(at.x, at.z, Math.hypot(w / 2 + roll, 1) + this.cell * 2), true);
+    // Only the strip from behind the blade to as far as any of it tumbled needs to settle.
+    const by = w / 2 + roll + this.cell * 2;
+    const tip = { x: at.x + sin * furthest, z: at.z - cos * furthest };
+    this.#touch(
+      join(this.#patch(at.x, at.z, Math.max(by, thick)), this.#patch(tip.x, tip.z, by)),
+      true,
+    );
     return moved * this.cell * this.cell;
   }
 

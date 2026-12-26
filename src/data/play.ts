@@ -78,7 +78,7 @@ export const tools = {
         walkShare: 0.92,
         leanM: 0.17,
         rollM: 0.17,
-        crestM: 0.4,
+        crestM: 0.27,
         wall: { wide: 0.12, pack: 0.15, churn: 0.3 },
         jamM: 0.3,
         pileM: 0.1,

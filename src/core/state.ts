@@ -141,6 +141,12 @@ export interface Player {
     strain: number;
     stuck: boolean;
     moved: number;
+    /** This push so far: seconds, metres, the heaviest it got, how far it had gone when it stuck, and any running. */
+    s: number;
+    wentM: number;
+    maxKg: number;
+    stuckM: number;
+    ran: boolean;
   };
   /** Where a toss is going: settled the moment it starts. `gentle` is 1 for tipping it out close by. */
   tossTo: { x: number; y: number; z: number; gentle: number };
@@ -276,7 +282,18 @@ export function newGame(
         push: 0,
         hopS: 0,
       },
-      shove: { reach: 1, kg: 0, strain: 0, stuck: false, moved: 0 },
+      shove: {
+        reach: 1,
+        kg: 0,
+        strain: 0,
+        stuck: false,
+        moved: 0,
+        s: 0,
+        wentM: 0,
+        maxKg: 0,
+        stuckM: 0,
+        ran: false,
+      },
       tossTo: { x: spawn.x, y: 0, z: spawn.z, gentle: 0 },
       mainSpent: false,
       secondSpent: false,

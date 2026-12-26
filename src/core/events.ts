@@ -19,7 +19,16 @@ export type GameEvent =
   | ({ type: 'cut'; volume: number; full: number; tool: string; bare: boolean } & At)
   | ({ type: 'scrape'; tool: string } & At)
   /** The pusher: where letting go left the pile, and running into more than it can move. */
-  | ({ type: 'shoved'; volume: number } & At)
+  /** A push of the pusher is over. `stuckM` is how far it had gone when the pile got too heavy, if it did. */
+  | ({
+      type: 'shoved';
+      volume: number;
+      seconds: number;
+      metres: number;
+      maxKg: number;
+      stuckM: number | null;
+      ran: boolean;
+    } & At)
   | { type: 'stuck' }
   /** The icy patch: a chop at it, salt going down (`share` of it on ice), and how it's coming along. */
   | ({ type: 'chop'; volume: number; steel: boolean } & At)

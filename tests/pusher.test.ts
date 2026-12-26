@@ -102,15 +102,53 @@ describe('the wide pusher', () => {
     }
   });
 
-  it('goes a few steps in wet snow before it sticks', () => {
-    const s = pushing('wet');
+  /** How far one held push goes before it sticks (m), with a thumb that wavers by `sway` radians. */
+  const until = (id: StormId, run: boolean, sway: number): number => {
+    const s = pushing(id);
     const { player: p } = s.state;
-    s.run(0.4, { yaw: 0, main: true });
-    const { z } = p.digAt;
-    for (let t = 0; t < 20 && !p.shove.stuck; t += 0.05) s.run(0.05, { moveZ: 1 });
-    expect(p.shove.stuck).toBe(true);
-    expect(z - p.digAt.z).toBeGreaterThan(2.5);
-  });
+    // Along the lawn, where there's room for a long one.
+    const yaw = Math.PI / 2;
+    s.put(-9, 6, yaw).run(0.4, { main: true });
+    for (let t = 0; t < 20 && !p.shove.stuck && p.shove.wentM < 13; t += 0.05)
+      s.run(0.05, { moveZ: 1, run, yaw: yaw + sway * Math.sin(1.7 * t) });
+    return p.shove.stuck ? p.shove.stuckM : Infinity;
+  };
+
+  // Nobody pushes dead straight on a phone, and a little sway must not let a push go on for ever.
+  it.each([0, 0.06, 0.12])(
+    'bogs down in wet and deep snow within one push, swaying by %f',
+    (sway) => {
+      for (const id of ['wet', 'deep'] as const)
+        for (const run of [false, true]) {
+          const m = until(id, run, sway);
+          expect(m).toBeGreaterThan(2.2);
+          expect(m).toBeLessThan(6);
+        }
+    },
+    20000,
+  );
+
+  it('goes much further in fresh snow, and never sticks in powder', () => {
+    for (const run of [false, true]) {
+      expect(until('fresh', run, 0.06)).toBeGreaterThan(10);
+      expect(until('powder', run, 0.06)).toBe(Infinity);
+    }
+  }, 20000);
+
+  it.each(['wet', 'deep'] as const)(
+    'gets a stuck pile going again with a narrower bite, in %s snow',
+    (id) => {
+      const s = pushing(id);
+      const { player: p } = s.state;
+      const yaw = Math.PI / 2;
+      s.put(-9, 6, yaw).run(0.4, { main: true }).run(8, { moveZ: 1 });
+      expect(p.shove.stuck).toBe(true);
+      s.run(0.4, { main: false, moveZ: 0 }).run(0.8, { moveZ: -1 });
+      s.put(p.x, p.z + 0.4, yaw).run(0.7, { moveZ: 1 });
+      s.run(0.4, { main: true }).run(4, { moveZ: 1 });
+      expect(p.shove.wentM).toBeGreaterThan(0.7);
+    },
+  );
 
   it.each(storms)('leaves bare ground right behind the blade, pushing hard in %s snow', (id) => {
     const s = pushing(id);

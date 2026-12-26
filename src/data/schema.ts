@@ -145,7 +145,7 @@ export const toolSchema = z.object({
       /** How far ahead of the edge the snow it moves comes to rest, and how much a big pile sheds sideways. */
       leanM: positive,
       rollM: z.number().min(0),
-      /** How high the pile stands before the top of it tumbles down the front (m). */
+      /** How far above what fell the pile stands before the top of it tumbles down the front (m). */
       crestM: positive,
       /** How far out its ends press the snow on either side into a wall, and how firm that is. */
       wall: z.object({ wide: positive, pack: share, churn: share }),

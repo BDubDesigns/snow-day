@@ -750,7 +750,7 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
     }
 
     case 'shove':
-      shove(state, data, input.main, dt);
+      shove(state, data, input.main, input.run && input.moveZ > 0 && p.stamina > 0.02, dt);
       break;
 
     case 'heave':
