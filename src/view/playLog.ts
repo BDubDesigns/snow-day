@@ -1,6 +1,7 @@
 import type { Log } from '@qcfailed/kit/logs';
 import type { GameEvent } from '../core/events';
 import { type Job, jobData } from '../core/job';
+import type { Mode } from '../core/recipe';
 import type { GameState } from '../core/state';
 import type { GameData } from '../data';
 import type { DeviceKind } from './input/moves';
@@ -14,6 +15,8 @@ export interface Scene {
   screen: string;
   /** Which house they're at. */
   house?: string;
+  /** Arcade or Career, once they've picked. */
+  mode?: Mode;
 }
 
 const tenth = (n: number): number => Math.round(n * 10) / 10;
@@ -69,10 +72,15 @@ export class PlayLog {
     }
   }
 
-  /** What fell, and where they are. */
-  #morning(state: GameState, { house }: Scene): Record<string, unknown> {
+  /** What fell, where they are, and which way they're playing. */
+  #morning(state: GameState, { house, mode }: Scene): Record<string, unknown> {
     const { storm, icy } = state.snow;
-    return { storm: storm.id, icy, ...(house !== undefined && { house }) };
+    return {
+      ...(mode && { mode }),
+      storm: storm.id,
+      icy,
+      ...(house !== undefined && { house }),
+    };
   }
 
   /** How the car's coming along, every so often while they brush. */
@@ -100,6 +108,7 @@ export class PlayLog {
       const { using, brand } = scene;
       this.#log.log('controls.using', { using, ...(brand !== undefined && { brand }) });
     }
+    if (scene.mode && scene.mode !== was?.mode) this.#log.log('mode.play', { mode: scene.mode });
     if (scene.screen !== was?.screen) this.#log.log('screen.show', { screen: scene.screen });
   }
 

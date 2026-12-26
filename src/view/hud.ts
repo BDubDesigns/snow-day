@@ -2,14 +2,16 @@ import { bladeOf } from '../core/aim';
 import { buttonsFor, type ButtonIcon } from '../core/buttons';
 import type { GameEvent } from '../core/events';
 import { powerLeft } from '../core/player';
+import type { Mode } from '../core/recipe';
 import type { GameState, Input } from '../core/state';
-import type { GameData, Storm } from '../data';
+import type { GameData, Storm, ToolId } from '../data';
 import type { ControlParts } from './controls';
 import type { DeviceKind } from './input/moves';
 import type { Nav, Pad, PadChanges } from './input/pad';
 import { AT, buttonName, noButton, type PadAction, yesButton } from './input/padLayout';
+import { MainScreen } from './mainScreen';
 import { PadTest } from './padTest';
-import { type Hint, HINTS, Hints, type Label, type Learned, Labels, RingTimer } from './quiet';
+import { type Hint, Hints, hintsWith, type Label, type Learned, Labels, RingTimer } from './quiet';
 import { Ring } from './ring';
 import { StormPicker, type Morning } from './stormPicker';
 
@@ -78,8 +80,10 @@ const HIDE_KEY = 'X';
 export interface MenuHooks {
   sensitivity: (v: number) => void;
   muted: (v: boolean) => void;
-  /** They've picked what fell overnight: a whole fresh yard of it. */
-  freshSnow: (morning: Morning) => void;
+  /** Arcade, and what they've picked for it: a whole fresh yard of it. */
+  arcade: (morning: Morning) => void;
+  /** Career, and whatever job is up. */
+  career: () => void;
   /** A panel opened or closed: the yard waits while one is up. */
   opened: (open: boolean) => void;
   /** They want full screen, or they've had enough of it. */
@@ -104,6 +108,8 @@ export interface Saved {
   /** Hints they've had, and button labels they know by now. */
   hints: string[];
   labels: Learned;
+  /** How they played last. */
+  mode: Mode;
   /** The last storm they picked. */
   storm: string;
   /** They want ice under the snow. */
@@ -131,10 +137,12 @@ export class Hud {
     | 'guide'
     | 'test'
     | 'lost'
-    | 'storms',
+    | 'storms'
+    | 'home',
     HTMLElement
   >;
   readonly #storms: StormPicker;
+  readonly #main: MainScreen;
   readonly #ring = new Ring();
   readonly #ringTimer: RingTimer;
   /** The same for the car, while the brush is out. */
@@ -159,8 +167,14 @@ export class Hud {
   #test: PadTest | null = null;
   /** The control a controller has picked in the open panel. */
   #picked: HTMLElement | null = null;
-  readonly #open: (on: boolean) => void;
-  readonly #fresh: () => void;
+  /** How they're playing. Null until they've picked. */
+  #mode: Mode | null = null;
+  /** The panels were opened from the main screen, so that's where closing one goes. */
+  #atHome = false;
+  /** What they have with them, and whether the job's finished. */
+  #tools: readonly ToolId[] = [];
+  #done = false;
+  readonly #saved: Saved;
   readonly #hooks: MenuHooks;
   readonly #save: () => void;
 
@@ -175,6 +189,7 @@ export class Hud {
       <section class="finish" hidden aria-live="polite">
         <h2></h2>
         <p></p>
+        <p class="more"></p>
         <div class="acts"><button class="on">Keep playing</button><button class="again">New storm</button></div>
         <p class="again-key"></p>
       </section>
@@ -198,7 +213,7 @@ export class Hud {
           <label class="row full-row"><input type="checkbox" id="full" ${saved.full ? 'checked' : ''} /> Full screen</label>
           <label class="row"><input type="checkbox" id="rate" ${saved.fps ? 'checked' : ''} /> Show frame rate</label>
           <p class="share" hidden>To install it, tap your browser's Share button, then Add to Home Screen.</p>
-          <div class="acts"><button class="testing">Controller test</button><button class="install" hidden>Install</button></div>
+          <div class="acts"><button class="testing">Controller test</button><button class="install" hidden>Install</button><button class="to-home">Main screen</button></div>
           <div class="acts"><button class="fresh">New storm</button><button class="back">Back to the yard</button></div>
         </div>
         <div>
@@ -212,6 +227,7 @@ export class Hud {
         </div>
       </section>
       <section class="menu storms" hidden aria-label="Pick your storm"></section>
+      <section class="home" hidden aria-label="Main screen"></section>
       <section class="menu test" hidden aria-label="Controller test">
         <h2>Controller test</h2>
         <div class="bench"></div>
@@ -254,6 +270,7 @@ export class Hud {
       test: get('.test'),
       lost: get('.lost'),
       storms: get('.storms'),
+      home: get('.home'),
     };
     this.#el.fps.hidden = !saved.fps;
     const save = (): void => {
@@ -264,34 +281,26 @@ export class Hud {
         // Private browsing: the settings just last until the page closes.
       }
     };
+    this.#saved = saved;
     this.#hooks = hooks;
     this.#save = save;
-    const open = (on: boolean): void => {
-      this.#el.menu.hidden = !on;
-      this.#el.test.hidden = this.#el.lost.hidden = this.#el.storms.hidden = true;
-      this.#test?.close();
-      this.#pick(null);
-      get('.log-said').textContent = '';
-      hooks.opened(on);
-    };
-    this.#open = open;
+    const { menu, test, home } = this.#el;
     get('.testing').addEventListener('click', () => {
-      this.#el.menu.hidden = true;
-      this.#el.test.hidden = false;
-      this.#pick(null);
+      this.#show(test);
     });
     get('.tested').addEventListener('click', () => {
-      open(true);
+      this.#show(menu);
     });
     get('.go-on').addEventListener('click', () => {
-      open(false);
+      this.#show(null);
       hooks.goOn();
     });
     get('.gear').addEventListener('click', () => {
-      open(this.#el.menu.hidden !== false);
+      if (menu.hidden) this.#show(menu);
+      else this.#leave();
     });
     get('.back').addEventListener('click', () => {
-      open(false);
+      this.#leave();
     });
     // First, so a menu covers it.
     root.prepend(this.#ring.el);
@@ -312,36 +321,63 @@ export class Hud {
       saved,
       (morning) => {
         Object.assign(saved, morning);
-        save();
-        open(false);
-        this.closeFinish();
-        hooks.freshSnow(morning);
+        this.#play('arcade');
+        hooks.arcade(morning);
       },
     );
-    const fresh = (): void => {
-      open(false);
-      this.#el.storms.hidden = false;
-      hooks.opened(true);
-      // The one they had last is ready to go again.
-      this.#pick(this.#storms.ready(saved.storm));
-    };
-    this.#fresh = fresh;
-    get('.fresh').addEventListener('click', fresh);
-    get('.again').addEventListener('click', fresh);
+    const out = document.createElement('button');
+    out.className = 'out';
+    out.textContent = 'Back';
+    out.addEventListener('click', () => {
+      this.#leave();
+    });
+    this.#el.storms.append(out);
+    this.#main = new MainScreen(home, {
+      pick: (mode) => {
+        if (mode === 'arcade') this.#askStorm();
+        else {
+          this.#play('career');
+          hooks.career();
+        }
+      },
+      stay: () => {
+        this.#stay();
+      },
+    });
+    get('.to-home').addEventListener('click', () => {
+      this.goHome();
+    });
+    get('.fresh').addEventListener('click', () => {
+      this.#askStorm();
+    });
+    get('.again').addEventListener('click', () => {
+      this.#again();
+    });
     get('.finish .on').addEventListener('click', () => {
       this.closeFinish();
     });
     window.addEventListener('keydown', (e) => {
       if (e.repeat || e.ctrlKey || e.metaKey) return;
-      if (e.code === 'KeyR') fresh();
-      if (this.#el.storms.hidden) return;
-      this.#storms.key(e);
-      // A keyboard moves along the cards the way a controller does.
+      const panel = this.#panel();
+      if (e.code === 'KeyR' && panel !== home) this.#again();
+      if (e.code === `Key${HIDE_KEY}` && !panel) this.#hints.dismiss();
+      if (!panel || (panel !== home && panel !== this.#el.storms)) return;
+      if (panel === home) this.#main.key(e);
+      else this.#storms.key(e);
+      // A keyboard moves along the choices the way a controller does. A button they've tabbed to
+      // takes Enter by itself.
+      if (e.code === 'Enter' && panel.contains(document.activeElement)) return;
       const step = (
-        { ArrowLeft: 'left', ArrowRight: 'right', Enter: 'yes', Escape: 'no' } as const
+        {
+          ArrowLeft: 'left',
+          ArrowRight: 'right',
+          ArrowUp: 'up',
+          ArrowDown: 'down',
+          Enter: 'yes',
+          Escape: 'no',
+        } as const
       )[e.code];
       if (step) this.nav([step]);
-      if (e.code === `Key${HIDE_KEY}` && !this.#panel()) this.#hints.dismiss();
     });
     get('#speed').addEventListener('input', (e) => {
       const v = Number((e.target as HTMLInputElement).value);
@@ -398,21 +434,74 @@ export class Hud {
   }
 
   #panel(): HTMLElement | null {
-    const { menu, test, lost, storms } = this.#el;
-    return [menu, test, lost, storms].find((p) => !p.hidden) ?? null;
+    const { menu, test, lost, storms, home } = this.#el;
+    return [menu, test, lost, storms, home].find((p) => !p.hidden) ?? null;
+  }
+
+  /** Puts one panel up and the rest away, or all of them away for the yard. */
+  #show(panel: HTMLElement | null): void {
+    const { menu, test, lost, storms, home } = this.#el;
+    for (const p of [menu, test, lost, storms, home]) p.hidden = p !== panel;
+    const only = (sel: string, on: boolean): void => {
+      (menu.querySelector(sel) as HTMLElement).hidden = !on;
+    };
+    only('.to-home', !this.#atHome);
+    only('.fresh', !this.#atHome && this.#mode === 'arcade');
+    (menu.querySelector('.back') as HTMLElement).textContent = this.#atHome
+      ? 'Back'
+      : 'Back to the yard';
+    this.#test?.close();
+    this.#pick(null);
+    (menu.querySelector('.log-said') as HTMLElement).textContent = '';
+    this.#hooks.opened(panel !== null);
+  }
+
+  /** The main screen, where they pick how to play. */
+  goHome(): void {
+    this.#atHome = true;
+    this.#show(this.#el.home);
+    const yard = !this.#mode ? 'none' : this.#done ? 'done' : 'working';
+    this.#pick(this.#main.ready(this.#saved.mode, yard));
+  }
+
+  /** Out of a panel, to wherever it was opened from. */
+  #leave(): void {
+    if (this.#atHome && this.#el.home.hidden) this.goHome();
+    else this.#stay();
+  }
+
+  /** From the main screen back to the job under way, if there is one. */
+  #stay(): void {
+    if (!this.#mode) return;
+    this.#atHome = false;
+    this.#show(null);
+  }
+
+  /** They've picked, so into the yard. */
+  #play(mode: Mode): void {
+    this.#mode = this.#saved.mode = mode;
+    this.#save();
+    this.#shown = '';
+    this.closeFinish();
+    this.#stay();
   }
 
   /** Asks what fell overnight. */
-  askStorm(): void {
-    this.#fresh();
+  #askStorm(): void {
+    this.#show(this.#el.storms);
+    // The one they had last is ready to go again.
+    this.#pick(this.#storms.ready(this.#saved.storm));
+  }
+
+  /** What's next once a job's done: another storm in Arcade. Career has only the one job so far. */
+  #again(): void {
+    if (this.#mode === 'arcade') this.#askStorm();
+    else this.goHome();
   }
 
   /** The controller they were playing with has gone. A menu that's already up says enough. */
   lost(): void {
-    if (this.#panel()) return;
-    this.#open(false);
-    this.#el.lost.hidden = false;
-    this.#hooks.opened(true);
+    if (!this.#panel()) this.#show(this.#el.lost);
   }
 
   #pick(el: HTMLElement | null): void {
@@ -427,8 +516,8 @@ export class Hud {
     for (const step of steps) {
       const panel = this.#panel();
       if (!panel) {
-        if (step === 'menu') this.#open(true);
-        else if (step === 'yes' && !this.#el.finish.hidden) this.#fresh();
+        if (step === 'menu') this.#show(this.#el.menu);
+        else if (step === 'yes' && !this.#el.finish.hidden) this.#again();
         else if (step === 'no' && this.#hideWith()) this.#hints.dismiss();
         continue;
       }
@@ -448,9 +537,10 @@ export class Hud {
           el.value = String(Number(el.value) + (step === 'right' ? 0.1 : -0.1));
           el.dispatchEvent(new Event('input'));
         } else this.#pick(all[at + (step === 'right' ? 1 : -1)] ?? el);
-      } else if (!testing) {
+      } else if (step === 'menu' && panel === this.#el.home) this.#show(this.#el.menu);
+      else if (!testing) {
         // In the test, every button is there to be pressed, so only Done leaves.
-        this.#open(false);
+        this.#leave();
       }
     }
   }
@@ -491,6 +581,11 @@ export class Hud {
       .replace('{right}', this.#side('right'));
   }
 
+  /** What comes after a job, as a button. */
+  #next(): string {
+    return this.#mode === 'arcade' ? 'New storm' : 'Main screen';
+  }
+
   /** Everything a button does, for the list in Settings. */
   #guide(): [string, string][] {
     const hide: [string, string] = ['Hide a hint', this.#hideWith()];
@@ -521,7 +616,7 @@ export class Hud {
         ['Scoop by hand, or chop ice', 'F'],
         ['Switch tools', putsDown ? 'Q, B or the wheel' : 'Q, E, B or the wheel'],
         ['Snow from near you or pockets', 'C'],
-        ['New storm', 'R'],
+        [this.#next(), 'R'],
         ['Free the mouse', 'Esc'],
         hide,
       ];
@@ -541,15 +636,18 @@ export class Hud {
   #relabel(): void {
     const { finish, guide } = this.#el;
     const pad = this.#using === 'pad' && this.#pad;
+    const next = this.#next();
+    const what = this.#mode === 'arcade' ? 'a new storm' : 'the main screen';
+    (finish.querySelector('.again') as HTMLElement).textContent = next;
     (finish.querySelector('.again-key') as HTMLElement).textContent = pad
-      ? `Press ${buttonName(pad.brand, yesButton(pad.brand))} for a new storm`
+      ? `Press ${buttonName(pad.brand, yesButton(pad.brand))} for ${what}`
       : this.#using === 'keys'
-        ? 'Or press R for a new storm'
+        ? `Or press R for ${what}`
         : '';
     const rows = this.#guide()
       .filter(([, press]) => press)
       .map(([does, press]) => `<li><span>${does}</span><b>${press}</b></li>`);
-    const hints = HINTS.map((h) => `<li>${this.#words(h.say)}</li>`);
+    const hints = hintsWith(this.#tools).map((h) => `<li>${this.#words(h.say)}</li>`);
     const more =
       this.#using === 'touch'
         ? '<li>A game controller works too: pair it, then press any button on it</li>'
@@ -599,6 +697,8 @@ export class Hud {
   #finish(state: GameState): void {
     const { job } = state;
     const box = this.#el.finish;
+    (box.querySelector('.more') as HTMLElement).textContent =
+      this.#mode === 'career' ? "That's the only Career job so far." : '';
     const m = Math.floor(job.workedS / 60);
     const s = String(Math.floor(job.workedS % 60)).padStart(2, '0');
     const storm: Storm = state.snow.storm;
@@ -635,6 +735,8 @@ export class Hud {
     this.#salted(this.#saltLb, state.job.saltLb);
     this.#saltLb = state.job.saltLb;
     const b = buttonsFor(state, this.#data);
+    this.#tools = this.#hints.tools = state.tools;
+    this.#done = state.job.done;
     if (using !== this.#using) {
       this.#using = using;
       for (const kind of ['touch', 'keys', 'pad'] as const)
@@ -642,7 +744,7 @@ export class Hud {
     }
     if (!this.#el.test.hidden) this.#test?.update();
     // Any press brings the controller back, and the yard with it.
-    if (!this.#el.lost.hidden && this.#pad?.report().status === 'on') this.#open(false);
+    if (!this.#el.lost.hidden && this.#pad?.report().status === 'on') this.#stay();
     const names =
       using === 'touch'
         ? ''

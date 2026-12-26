@@ -170,6 +170,16 @@ describe('the playtest log', () => {
     expect(s.of('job.left')[1]).toMatchObject({ scoops: 1, throws: 1 });
   });
 
+  it('says which way they are playing, once they have picked', () => {
+    const s = new Logged();
+    s.run(DT);
+    expect(s.of('mode.play')).toEqual([]);
+    s.scene = { ...touch, mode: 'career', house: 'short' };
+    s.run(1.5, { main: true, pitch: -0.86 }).run(1, { main: false });
+    expect(s.of('mode.play')).toEqual([{ mode: 'career' }]);
+    expect(s.of('job.start')).toMatchObject([{ mode: 'career', storm: 'fresh', house: 'short' }]);
+  });
+
   it('holds only plain values, so every line survives being kept and saved', async () => {
     const s = new Logged();
     s.run(1.5, { main: true, pitch: -0.86 }).run(1, { main: false });

@@ -1,7 +1,8 @@
-import type { GameData, ShovelId } from '../data';
+import type { GameData, ShovelId, ToolId } from '../data';
 import { CarSnow, type Face } from './carSnow';
 import type { GameEvent } from './events';
 import { newJob, type Job } from './job';
+import { allTools } from './recipe';
 import { Rng } from './rng';
 import type { StuckPile } from './stuckPiles';
 import { newSnowman, type Snowman } from './snowman';
@@ -241,6 +242,8 @@ export interface GameState {
   /** They're standing close enough to work on it. */
   byCar: boolean;
   player: Player;
+  /** Everything they brought along. The first shovel is the one they start with. */
+  tools: readonly ToolId[];
   shovels: ShovelItem[];
   /** Piles too heavy for the pusher, by number, until a shovel takes them down. */
   stuckPiles: { made: number; list: Map<number, StuckPile> };
@@ -271,8 +274,10 @@ export function newGame(
   seed: number | string,
   snow = new SnowField(data),
   car = new CarSnow(data, snow.storm),
+  tools: readonly ToolId[] = allTools(data, snow.icy),
 ): GameState {
   const { spawn, shovelSpots } = data.yard;
+  const brought = tools.filter((t): t is ShovelId => t in data.tools.shovels);
   const yaw = (spawn.yawDeg * Math.PI) / 180;
   const pitch = (spawn.pitchDeg * Math.PI) / 180;
   return {
@@ -298,7 +303,7 @@ export function newGame(
       leftFoot: false,
       stamina: 1,
       restS: 0,
-      shovel: data.jobs[0].shovel,
+      shovel: brought[0] ?? null,
       brush: false,
       salting: false,
       load: 0,
@@ -362,17 +367,9 @@ export function newGame(
       toolSpent: false,
       dumpSpent: false,
     },
+    tools,
     shovels: [
-      ...[data.jobs[0].shovel, ...data.jobs[0].also, ...(snow.icy ? data.jobs[0].onIce : [])].map(
-        (id) => ({
-          id,
-          x: spawn.x,
-          z: spawn.z,
-          y: 0,
-          yaw,
-          held: true,
-        }),
-      ),
+      ...brought.map((id) => ({ id, x: spawn.x, z: spawn.z, y: 0, yaw, held: true })),
       ...shovelSpots.map((s) => ({
         id: s.shovel,
         x: s.x,
@@ -400,8 +397,9 @@ export function restart(
   seed: number | string,
   storm = state.snow.storm,
   icy = state.snow.icy,
+  tools = allTools(data, icy),
 ): void {
   state.snow.fall(storm, icy);
   state.car.fall(storm);
-  Object.assign(state, newGame(data, seed, state.snow, state.car));
+  Object.assign(state, newGame(data, seed, state.snow, state.car, tools));
 }

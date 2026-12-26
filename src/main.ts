@@ -1,9 +1,11 @@
+import { careerJob } from './core/career';
 import { atHouse, houseOf } from './core/house';
+import { arcadeJob, type Mode } from './core/recipe';
 import { newGame, restart, type GameState } from './core/state';
 import { SnowField } from './core/snowField';
 import { step } from './core/step';
 import { stormOf } from './core/storm';
-import { loadGameData } from './data';
+import { loadGameData, type Recipe } from './data';
 import { Controls } from './view/controls';
 import { ACTIONS } from './view/input/padLayout';
 import { GameView } from './view/gameView';
@@ -33,6 +35,7 @@ function settings(start: number, coarse: boolean): Saved {
     pads: {},
     hints: [],
     labels: {},
+    mode: 'arcade',
     storm: '',
     icy: true,
     house: '',
@@ -42,6 +45,7 @@ function settings(start: number, coarse: boolean): Saved {
     if (typeof old.sensitivity === 'number') saved.sensitivity = old.sensitivity;
     saved.muted = old.muted === true;
     saved.fps = old.fps === true;
+    if (old.mode === 'career') saved.mode = old.mode;
     if (typeof old.storm === 'string') saved.storm = old.storm;
     saved.icy = old.icy !== false;
     if (typeof old.house === 'string') saved.house = old.house;
@@ -93,6 +97,33 @@ function start(): void {
   };
   const screen = new WideScreen(element('turn'), saved.full, coarse);
 
+  /** What's being played, for the log. */
+  let mode: Mode | undefined;
+  let house = houseOf(data, saved.house).id;
+  /** Lays out a job in the yard, whichever way of playing it came from. */
+  const play = (from: Mode, job: Recipe): void => {
+    mode = from;
+    house = job.house;
+    const { icy, tools } = job;
+    const storm = stormOf(data, job.storm);
+    const next = atHouse(data, house);
+    if (next.yard !== here.yard) {
+      here = next;
+      const snow = new SnowField(here, storm);
+      snow.fall(storm, icy);
+      Object.assign(state, newGame(here, 'snow-day', snow, state.car, tools));
+      state.car.fall(storm);
+      view.move(state, here);
+    }
+    // Nothing to lay down again if they haven't touched the one that's there.
+    const same =
+      storm === state.snow.storm && icy === state.snow.icy && tools.join() === state.tools.join();
+    if (!same || state.ticks > 0) restart(state, here, 'snow-day', storm, icy, tools);
+    sound.snow = storm.sound;
+    controls.clear();
+    controls.face(state.player.yaw, state.player.pitch);
+  };
+
   const hud = new Hud(element('hud'), data, saved, {
     sensitivity: (v) => {
       controls.sensitivity = v;
@@ -100,23 +131,11 @@ function start(): void {
     muted: (v) => {
       sound.setMuted(v);
     },
-    freshSnow: ({ storm: id, icy, house }) => {
-      const storm = stormOf(data, id);
-      const next = atHouse(data, house);
-      if (next.yard !== here.yard) {
-        here = next;
-        const snow = new SnowField(here, storm);
-        snow.fall(storm, icy);
-        Object.assign(state, newGame(here, 'snow-day', snow, state.car));
-        state.car.fall(storm);
-        view.move(state, here);
-      }
-      // Nothing to lay down again if they haven't touched the one that's there.
-      const same = storm === state.snow.storm && icy === state.snow.icy;
-      if (!same || state.ticks > 0) restart(state, here, 'snow-day', storm, icy);
-      sound.snow = storm.sound;
-      controls.clear();
-      controls.face(state.player.yaw, state.player.pitch);
+    arcade: (morning) => {
+      play('arcade', arcadeJob(data, morning));
+    },
+    career: () => {
+      play('career', careerJob(data));
     },
     opened: (open) => {
       menu = open;
@@ -153,7 +172,7 @@ function start(): void {
     hud.offers(screen.canFill, install.way);
   };
   install.onChange();
-  hud.askStorm();
+  hud.goHome();
   for (const type of ['pointerdown', 'pointerup', 'keydown'] as const) {
     window.addEventListener(type, () => {
       sound.wake();
@@ -193,7 +212,8 @@ function start(): void {
         using: controls.using,
         ...(controls.using === 'pad' && { brand: controls.pad.brand }),
         screen: menu ? 'menu' : screen.upright ? 'upright' : 'yard',
-        house: houseOf(data, saved.house).id,
+        house,
+        ...(mode && { mode }),
       },
       controls.paused ? 0 : dt,
       { ms: dt * 1000, pixelRatio: view.pixelRatio },

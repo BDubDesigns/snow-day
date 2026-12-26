@@ -32,6 +32,10 @@ export const snowSchema = z.object({
 
 /** Everything with a blade and a handle. */
 const shovelId = z.enum(['red', 'steel', 'pusher']);
+/** Anything they can have in hand. */
+const toolId = z.enum([...shovelId.options, 'salt', 'hands', 'brush']);
+
+const stormId = z.enum(['fresh', 'powder', 'deep', 'wet']);
 
 const spot = z.object({ x: z.number(), z: z.number() });
 /** A box standing on the ground: its middle, its size, and its height. */
@@ -326,6 +330,20 @@ export const jobSchema = z.object({
   stakes: z.object({ everyM: positive, outM: z.number().min(0), highM: positive }),
 });
 
+/**
+ * One go at a job, as either mode hands it to the yard: where, what fell, and what they've got with
+ * them. The first shovel is the one in hand. The yard plays it and never knows which mode wrote it.
+ */
+export const recipeSchema = z.object({
+  house: z.string().min(1),
+  storm: stormId,
+  icy: z.boolean(),
+  tools: z.array(toolId).min(1),
+});
+
+/** Career's jobs, in order. */
+export const careerSchema = z.object({ jobs: z.tuple([recipeSchema]).rest(recipeSchema) });
+
 /** ice.ts says what each one does. */
 export const iceSchema = z.object({
   patch: patch.extend({ thickM: positive, ragged: z.number().min(0) }),
@@ -579,7 +597,7 @@ export const controlsSchema = z.object({
 
 /** One night's snow, as what it changes. */
 export const stormSchema = z.object({
-  id: z.enum(['fresh', 'powder', 'deep', 'wet']),
+  id: stormId,
   name: z.string().min(1),
   says: z.string().min(1),
   /** What to call it in a sentence. */
@@ -657,6 +675,7 @@ export const gameDataShape = z.object({
   throwing: throwingSchema,
   snowman: snowmanSchema,
   jobs: z.tuple([jobSchema]).rest(jobSchema),
+  career: careerSchema,
   timing: timingSchema,
   logs: logsSchema,
   look: lookSchema,
@@ -672,8 +691,10 @@ export type Tool = z.output<typeof toolSchema>;
 export type Storm = z.output<typeof stormSchema>;
 export type StormId = Storm['id'];
 export type House = z.output<typeof houseSchema>;
+export type Recipe = z.output<typeof recipeSchema>;
 export type Yard = z.output<typeof yardSchema>;
 export type Steps = NonNullable<Yard['steps']>;
 export type Look = z.output<typeof lookSchema>;
 export type ShovelId = keyof GameData['tools']['shovels'];
+export type ToolId = z.output<typeof toolId>;
 export type Tier = z.output<typeof tier>;

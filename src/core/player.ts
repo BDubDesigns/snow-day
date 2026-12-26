@@ -672,9 +672,10 @@ function putDown(state: GameState, data: GameData): void {
 /** Puts away what's in hand and takes out the next thing they carry, or the one before it. */
 function changeTool(state: GameState, data: GameData, way: 1 | -1): void {
   const p = state.player;
+  const to = nextTool(state, way);
+  if (to === inHand(state)) return;
   dropSnow(state, data);
   p.sweep.on = false;
-  const to = nextTool(state, way);
   p.brush = to === 'brush';
   p.salting = to === 'salt';
   p.shovel = to === 'brush' || to === 'hands' || to === 'salt' ? null : to;

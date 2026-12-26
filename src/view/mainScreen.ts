@@ -1,0 +1,42 @@
+import type { Mode } from '../core/recipe';
+
+/** The two ways in, in the order they're listed. */
+const MODES: readonly { id: Mode; name: string; says: string }[] = [
+  { id: 'arcade', name: 'Arcade', says: 'Pick your snow and your house' },
+  { id: 'career', name: 'Career', says: 'Start small, with one little red shovel' },
+];
+
+/** The first thing they see: which way to play, over the yard as it lies. */
+export class MainScreen {
+  readonly #modes: { id: Mode; el: HTMLButtonElement }[];
+  readonly #stay: HTMLButtonElement;
+
+  constructor(root: HTMLElement, hooks: { pick: (mode: Mode) => void; stay: () => void }) {
+    root.innerHTML = `<h1>Snow Day</h1>${MODES.map(
+      (m) => `<button class="mode"><b>${m.name}</b><small>${m.says}</small></button>`,
+    ).join('')}<button class="stay" hidden>Keep shoveling</button>`;
+    const all = [...root.querySelectorAll<HTMLButtonElement>('.mode')];
+    this.#modes = MODES.map(({ id }, i) => ({ id, el: all[i] as HTMLButtonElement }));
+    for (const { id, el } of this.#modes)
+      el.addEventListener('click', () => {
+        hooks.pick(id);
+      });
+    this.#stay = root.querySelector('.stay') as HTMLButtonElement;
+    this.#stay.addEventListener('click', hooks.stay);
+  }
+
+  /**
+   * The button to have ready for a keyboard or a controller: the way back with a job under way, so it
+   * isn't lost by a stray press, and otherwise how they played last.
+   */
+  ready(last: Mode, yard: 'none' | 'working' | 'done'): HTMLButtonElement {
+    this.#stay.hidden = yard === 'none';
+    if (yard === 'working') return this.#stay;
+    return this.#modes.find((m) => m.id === last)?.el ?? this.#stay;
+  }
+
+  /** 1 and 2 choose straight off. */
+  key(e: KeyboardEvent): void {
+    if (/^Digit\d$/.test(e.code)) this.#modes[Number(e.code.slice(5)) - 1]?.el.click();
+  }
+}

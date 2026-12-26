@@ -14,6 +14,9 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 - `src/core/pusher.ts` the wide pusher, `src/core/stuckPiles.ts` the piles it got stuck in,
   `src/core/ice.ts` chopping, prying and salting
 - `src/data/jobs.ts` the jobs (one so far) and `src/core/job.ts` how one is measured and finished
+- `src/core/recipe.ts` one go at a job, as a recipe: house, storm, ice and tools. Arcade fills it in from
+  the cards, and Career from `src/data/career.ts` by way of its own rules in `src/core/career.ts`. The
+  yard plays the recipe and never knows which mode wrote it. `src/view/mainScreen.ts` picks the mode
 - `src/view/input/` one file per way to play: touch, mouse and keyboard, game controller. Each turns
   into the same `Moves`, `src/view/controls.ts` adds them up, and the rules never know which it was
 - `src/view/car/` the car, its glass and its snow. `src/view/held.ts` keeps whatever's in hand out of it
@@ -26,8 +29,8 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 - `public/icon.svg` is the icon. `tools/icon.mjs` draws the PNG sizes from it
 - `tests/` Vitest rules tests. `tests/walker.ts` clears the walk and the car like a person would, to time it
 - `tools/shots/` draws the game with no browser (needs the `gl` package, not installed by default)
-- `e2e/` Playwright tests on a phone-sized screen: the yard loads, and the big button scoops and throws,
-  and Settings saves the playtest log
+- `e2e/` Playwright tests on a phone-sized screen: the main screen and both modes, the yard loads, the big
+  button scoops and throws, and Settings saves the playtest log
 
 Everything you see and hear is made in code, except the shape of the hands (see `CREDITS.md`).
 
