@@ -76,6 +76,9 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
   if (data.tools.toss.releaseS >= data.tools.toss.totalS) {
     issue(['tools', 'toss'], 'A toss ends before the snow leaves');
   }
+  if (data.tools.dump.tipS >= data.tools.dump.againS) {
+    issue(['tools', 'dump'], 'A dump ends before the snow leaves');
+  }
   if (data.throwing.slowMps >= data.throwing.fastMps) {
     issue(['throwing', 'slowMps'], 'A soft throw is as fast as a hard one');
   }

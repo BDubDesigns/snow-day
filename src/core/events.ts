@@ -27,9 +27,14 @@ export type GameEvent =
       metres: number;
       maxKg: number;
       stuckM: number | null;
+      /** It ran into a pile that was stuck already. */
+      refused: boolean;
       ran: boolean;
     } & At)
   | { type: 'stuck' }
+  /** A pile that got stuck won't take another push, and one a shovel has made light enough to push again. */
+  | { type: 'refused' }
+  | { type: 'unstuck' }
   /** One short shove at a pile that's nearly too heavy. */
   | { type: 'heft'; strain: number }
   /** The icy patch: a chop at it, salt going down (`share` of it on ice), and how it's coming along. */
@@ -41,6 +46,8 @@ export type GameEvent =
   | { type: 'iceGone' }
   | { type: 'lift'; volume: number; tool: string }
   | { type: 'toss'; volume: number; gentle: number }
+  /** The shovel rolled over and tipped its load out to one side (-1 is left). */
+  | { type: 'dump'; volume: number; tool: string; side: -1 | 1 }
   | ({ type: 'gather' } & At)
   | { type: 'packed'; pocket: number }
   | { type: 'pocketFull' }

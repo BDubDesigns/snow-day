@@ -5,6 +5,7 @@ import { stepIce } from './ice';
 import { stepJob } from './job';
 import { useHands, walk } from './player';
 import type { GameState, Input } from './state';
+import { stepStuck } from './stuckPiles';
 
 /** One tick of the rules. */
 export function tick(state: GameState, input: Input, data: GameData): void {
@@ -16,6 +17,7 @@ export function tick(state: GameState, input: Input, data: GameData): void {
   stepSnowman(state, data, dt);
   stepIce(state, data, dt);
   state.snow.settle();
+  stepStuck(state, data);
   state.ticks++;
   stepJob(state, data, dt);
   state.last = { ...input };

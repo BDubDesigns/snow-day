@@ -227,6 +227,23 @@
       .tool svg {
         width: 32px;
       }
+      /* With a load up, by the walking thumb, since the other one is holding the shovel. Clear of
+         where that thumb rests, so setting off with a load never tips it out. */
+      .tip {
+        bottom: var(--low);
+        width: 72px;
+        height: 72px;
+        font-size: 12px;
+      }
+      .tip.left {
+        left: calc(max(94px, env(safe-area-inset-left) + 84px) + 76px);
+      }
+      .tip.right {
+        left: calc(max(94px, env(safe-area-inset-left) + 84px) + 160px);
+      }
+      .tip svg {
+        width: 32px;
+      }
       .pill {
         min-height: 44px;
         padding: 0 16px;
@@ -298,7 +315,7 @@
         }
       }
       /* With a mouse or a controller in use, the buttons make way for a list of what to press. */
-      #hud:not(.touch) :is(.main, .second, .tool, .grab, .source, .stick),
+      #hud:not(.touch) :is(.main, .second, .tool, .tip, .grab, .source, .stick),
       .touch .tips,
       .pad:not(.no-menu) .gear {
         display: none;

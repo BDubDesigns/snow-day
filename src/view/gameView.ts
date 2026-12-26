@@ -496,6 +496,15 @@ export class GameView {
           });
           break;
         }
+        case 'dump': {
+          // It slides off low and to the side, with only a little powder.
+          const at = this.#held.heapAt();
+          const way = this.#camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
+          const dir = { x: -way.z * e.side * 1.3, y: 0.5, z: way.x * e.side * 1.3 };
+          this.#puff({ at, n: 12, dir, spread: 0.7, size: 0.026, life: 0.5 });
+          this.#puff({ at, n: 3, dir, spread: 0.5, size: 0.17, life: 0.6, mist: 1, alpha: 0.26 });
+          break;
+        }
         case 'throw': {
           const at = this.#held.palm();
           this.#puff({ at, n: 4, spread: 0.7, size: 0.012, life: 0.35 });

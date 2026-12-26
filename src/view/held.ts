@@ -319,6 +319,11 @@ export class Held {
       if (s < releaseS * 0.45) Object.assign(to, { y: -0.035, z: 0.03, roll: -0.014 });
       else if (s < releaseS + 0.08) Object.assign(to, { y: 0.02, z: -0.06, roll: 0.022 });
       rate = 16;
+    } else if (kind === 'dump') {
+      if (s < this.#data.tools.dump.tipS + 0.1)
+        Object.assign(to, { x: 0.03 * p.dumpTo, y: -0.02, roll: -0.012 * p.dumpTo });
+      stoop = 0.2;
+      rate = 9;
     } else if (kind === 'sweep') {
       // Up on their toes for the roof, and leaning in for the far side of it.
       const high = p.sweep.y > eyeOf(state, this.#data).y - 0.3 ? 0.1 : 0;
@@ -876,6 +881,25 @@ export class Held {
         s,
       );
       slip = s < releaseS ? 0.24 : 0.36;
+    } else if (kind === 'dump') {
+      // It swings a little to that side, rolls right over on its handle and lets the load slide off.
+      const { tipS, totalS } = this.#data.tools.dump;
+      const way = p.dumpTo;
+      const over = (x: number, y: number, roll: number): Pose =>
+        carried(
+          shovelPose([-0.07 + x * way, y, -1.2 + back], -9, 8 - 13 * way * (x / 0.2), -roll * way),
+        );
+      to = track(
+        [
+          [0, from],
+          [tipS * 0.45, over(0.07, -0.33, -8)],
+          [tipS, over(0.17, -0.36, 62)],
+          [tipS + 0.12, over(0.2, -0.38, 108)],
+          [totalS, empty],
+        ],
+        s,
+      );
+      slip = 0.3;
     } else if (p.load > 0) {
       to = full;
       // The weight settles, then sways a little with each step.

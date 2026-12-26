@@ -8,7 +8,14 @@ export class MouseKeys implements Device {
   readonly #stage: HTMLElement;
   readonly #keys = new Set<string>();
   readonly #held = new Set<'main' | 'second'>();
-  readonly #tapped = { grab: false, swap: false, tool: false, toolBack: false };
+  readonly #tapped = {
+    grab: false,
+    swap: false,
+    tool: false,
+    toolBack: false,
+    left: false,
+    right: false,
+  };
   readonly #turned = { x: 0, y: 0 };
   /** The page wouldn't lock the mouse, so it looks around as it moves, and a drag held at an edge keeps turning. */
   #loose = false;
@@ -71,8 +78,9 @@ export class MouseKeys implements Device {
       if (paused()) return;
       used();
       this.#keys.add(e.code);
-      if (e.code === 'KeyE') this.#tapped.grab = true;
-      if (e.code === 'KeyQ') this.#tapped.swap = true;
+      // Either side of W, so with a load up they tip it out to that side.
+      if (e.code === 'KeyE') this.#tapped.grab = this.#tapped.right = true;
+      if (e.code === 'KeyQ') this.#tapped.swap = this.#tapped.left = true;
       if (e.code === 'KeyB') this.#tapped.tool = true;
     });
     window.addEventListener('keyup', (e) => {
@@ -114,7 +122,8 @@ export class MouseKeys implements Device {
       lookX += pastEdge(this.#at.x, w, c.edge.px) * c.edge.radPerS * dt;
       lookY -= pastEdge(this.#at.y, h, c.edge.px) * c.edge.radPerS * dt * 0.6;
     }
-    const { grab, swap, tool, toolBack } = this.#tapped;
+    const { grab, swap, tool, toolBack, left, right } = this.#tapped;
+    this.#tapped.left = this.#tapped.right = false;
     this.#tapped.tool = this.#tapped.toolBack = false;
     this.#tapped.grab = this.#tapped.swap = false;
     return {
@@ -129,6 +138,8 @@ export class MouseKeys implements Device {
       swap,
       tool,
       toolBack,
+      dumpLeft: left,
+      dumpRight: right,
     };
   }
 }

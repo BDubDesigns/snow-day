@@ -1,5 +1,5 @@
 import type { GameData } from '../data';
-import { aimAtSnow, bladeOf, eyeOf, lookDir, releasePoint, tossReach } from './aim';
+import { aimAtSnow, bladeOf, eyeOf, landingAt, lookDir, releasePoint, tossReach } from './aim';
 import { nextTool } from './belt';
 import { sweep } from './brush';
 import { canChop, chop, iceSpot, spread, takeOn } from './ice';
@@ -115,6 +115,7 @@ function release(
   data: GameData,
   to: { x: number; y: number; z: number },
   gentle = 0,
+  side: -1 | 0 | 1 = 0,
 ): void {
   const p = state.player;
   const { toss, clump } = data.tools;
@@ -125,25 +126,29 @@ function release(
   const ahead = lookDir(p.yaw, 0);
   const right = lookDir(p.yaw + Math.PI / 2, 0);
   // Tipped out close by, it slides off a low blade. Thrown, it leaves at the top of the heave.
-  const out = p.shovel ? 1.25 - 0.3 * gentle : 0.6;
-  const drop = 0.36 + 0.5 * gentle;
+  const out = side ? data.tools.dump.aheadM : p.shovel ? 1.25 - 0.3 * gentle : 0.6;
+  const drop = side ? 0.62 : 0.36 + 0.5 * gentle;
   const wide = bladeOf(state, data).bladeW * 0.4;
+  // Tipped sideways, it slides off the edge of the blade, all along its length.
+  const spread = side ? { x: ahead.x, z: ahead.z } : { x: right.x, z: right.z };
   const g = data.throwing.gravity;
   for (let i = 0; i < n; i++) {
-    const side = state.rng.range(-wide, wide);
+    const off = state.rng.range(-wide, wide);
     const from = {
-      x: p.x + ahead.x * out + right.x * side,
+      x: p.x + ahead.x * out + right.x * side * 0.4 + spread.x * off,
       y: eye.y - drop + state.rng.range(-0.04, 0.08),
-      z: p.z + ahead.z * out + right.z * side,
+      z: p.z + ahead.z * out + right.z * side * 0.4 + spread.z * off,
     };
+    // Beside a tall pile, it leaves the blade over the top of it.
+    if (side) from.y = Math.max(from.y, landingAt(state, from.x, from.z) + 0.08);
     // Right up against the car, it starts from this side of the doors.
     const { shape } = state.car;
     for (let k = 0; k < 24 && shape.inside(from.x - shape.x, from.y, from.z - shape.z, 0.08); k++) {
       from.x -= ahead.x * 0.05;
       from.z -= ahead.z * 0.05;
     }
-    const tx = to.x + right.x * side * 0.7 + state.rng.range(-1, 1) * clump.scatterM * how.scatter;
-    const tz = to.z + right.z * side * 0.7 + state.rng.range(-1, 1) * clump.scatterM * how.scatter;
+    const tx = to.x + spread.x * off * 0.7 + state.rng.range(-1, 1) * clump.scatterM * how.scatter;
+    const tz = to.z + spread.z * off * 0.7 + state.rng.range(-1, 1) * clump.scatterM * how.scatter;
     const far = Math.hypot(tx - from.x, tz - from.z);
     const t = (toss.flightS + toss.flightPerM * far) * how.flight * (1 - 0.25 * gentle) + i * 0.014;
     spawnBody(
@@ -159,8 +164,23 @@ function release(
       },
     );
   }
-  state.events.push({ type: 'toss', volume: p.load, gentle });
+  state.events.push(
+    side
+      ? { type: 'dump', volume: p.load, tool: p.shovel ?? 'hands', side }
+      : { type: 'toss', volume: p.load, gentle },
+  );
   p.load = 0;
+}
+
+/** Rolls the shovel over, and the load slides off to one side. */
+function tipOut(state: GameState, data: GameData): void {
+  const p = state.player;
+  const { asideM, aheadM } = data.tools.dump;
+  const ahead = lookDir(p.yaw, 0);
+  const right = lookDir(p.yaw + Math.PI / 2, 0);
+  const x = p.x + ahead.x * aheadM + right.x * asideM * p.dumpTo;
+  const z = p.z + ahead.z * aheadM + right.z * asideM * p.dumpTo;
+  release(state, data, { x, y: landingAt(state, x, z), z }, 1, p.dumpTo);
 }
 
 /** Lets go of whatever loose snow is in hand, at the feet. */
@@ -621,6 +641,14 @@ function changeTool(state: GameState, data: GameData, way: 1 | -1): void {
   state.events.push({ type: 'tool', to });
 }
 
+/** Whether the shovel in hand could tip a load out to one side: it's filling, or loaded, with its button held. */
+export function dumps(state: GameState, data: GameData, held: boolean): boolean {
+  const p = state.player;
+  if (!p.shovel || bladeOf(state, data).push || !held) return false;
+  const { kind } = p.act;
+  return kind === 'dig' || (p.load > 0 && (kind === 'none' || kind === 'lift'));
+}
+
 /** Hands and tools. One press does one job, and what it does follows from what you hold. */
 export function useHands(state: GameState, data: GameData, input: Input, dt: number): void {
   const p = state.player;
@@ -631,11 +659,33 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
   if (!input.grab) p.grabSpent = false;
   if (!input.swap) p.swapSpent = false;
   if (!input.tool && !input.toolBack) p.toolSpent = false;
+  const tip = input.dumpLeft || input.dumpRight;
+  if (!tip) p.dumpSpent = false;
   const act = p.act;
   act.s += dt;
   const free =
     act.kind === 'none' || act.kind === 'sweep' || (act.kind === 'throw' && act.s >= t.recoverS);
   if (free && act.kind === 'throw') begin(p, 'none');
+
+  // Tipping a load out comes ahead of everything else those buttons do. Asked for while the blade's
+  // still filling or coming up, it happens as soon as it can.
+  if (tip && !p.dumpSpent) {
+    p.dumpSpent = true;
+    if (dumps(state, data, input.main)) {
+      p.secondSpent = p.toolSpent = p.swapSpent = p.grabSpent = true;
+      p.dumpTo = input.dumpLeft ? -1 : 1;
+      p.dumpDue = true;
+    }
+  }
+  if (p.dumpDue && act.kind !== 'dig') {
+    const up = act.kind !== 'lift' || act.s >= bladeOf(state, data).liftS * tl.toss.afterLift;
+    if (p.load <= 0) p.dumpDue = false;
+    else if (up) {
+      p.dumpDue = false;
+      begin(p, 'dump');
+      return;
+    }
+  }
 
   const holding = p.shovel !== null || p.brush || p.salting;
   const change = (input.tool || input.toolBack) && !p.toolSpent;
@@ -712,7 +762,8 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
           p.mainSpent = true;
           if (bladeOf(state, data).push) startShove(state, data);
           else startScoop(state, data);
-        } else if (input.second && canChop(state, data)) {
+        } else if (input.second && !p.secondSpent && canChop(state, data)) {
+          // The button that tips a load out chops too, but never with the same press.
           p.digAt = iceSpot(state, data);
           begin(p, 'chop');
         }
@@ -734,7 +785,7 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
       break;
 
     case 'dig':
-      scoop(state, data, p.shovel ? input.main : input.second, dt);
+      scoop(state, data, p.shovel ? input.main && !p.dumpDue : input.second, dt);
       break;
 
     case 'chop': {
@@ -759,7 +810,7 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
 
     case 'lift': {
       const { liftS } = bladeOf(state, data);
-      if (letGoOfLoad) {
+      if (letGoOfLoad && !p.dumpDue) {
         if (act.s >= liftS * tl.toss.afterLift) toss();
       } else if (mainNew && !p.shovel && act.s >= liftS * 0.65) {
         // Late in the lift the next press already counts.
@@ -779,6 +830,19 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
         startScoop(state, data);
       } else if (act.s >= tl.toss.totalS) begin(p, 'none');
       break;
+
+    case 'dump': {
+      const { tipS, againS, totalS } = tl.dump;
+      if (!act.done && act.s >= tipS) {
+        act.done = true;
+        tipOut(state, data);
+      }
+      if (mainNew && act.s >= againS) {
+        p.mainSpent = true;
+        startScoop(state, data);
+      } else if (act.s >= totalS) begin(p, 'none');
+      break;
+    }
 
     case 'gather':
       if (!act.done && act.s >= t.scoopS) {

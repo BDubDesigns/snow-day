@@ -18,6 +18,9 @@ import {
 /** A step through a menu, made with a controller. */
 export type Nav = 'up' | 'down' | 'left' | 'right' | 'yes' | 'no' | 'menu';
 
+/** Another shoulder button pressed this soon after the first (s) is the same press. */
+const GRIP_S = 0.12;
+
 /** What the button test shows. */
 export interface PadReport {
   /** `blocked`: this page may not read controllers. `none`: nothing has been pressed yet. */
@@ -60,7 +63,18 @@ export class Pad implements Device {
   #right = { x: 0, y: 0 };
   /** How long the look stick has been hard over (s). */
   #hardS = 0;
-  readonly #tapped = { grab: false, swap: false, tool: false, toolBack: false };
+  readonly #tapped = {
+    grab: false,
+    swap: false,
+    tool: false,
+    toolBack: false,
+    left: false,
+    right: false,
+  };
+  /** The shoulder button they're shovelling with, and how long it's been down (s). */
+  #grip = { button: -1, s: 0 };
+  /** The other one, once it's been pressed to tip a load out: it isn't shovelling until it's let go. */
+  readonly #aside = new Set<number>();
   readonly #down = { main: false, second: false };
   /** After letting go of everything, a button still under the finger counts only once it's pressed again. */
   #deaf = { main: false, second: false };
@@ -174,8 +188,21 @@ export class Pad implements Device {
     // The left arrow goes back through the tools. Anything else goes on.
     for (const b of binds.tool)
       if (this.#went(b)) this.#tapped[b === AT.dpadLeft ? 'toolBack' : 'tool'] = true;
+    const sides = this.sides(binds);
+    if (sides.left.some((b) => this.#went(b))) this.#tapped.left = true;
+    // Both going down as one is a trigger that's reported twice, not two buttons.
+    for (const b of sides.right) {
+      if (this.#grip.s <= GRIP_S || !this.#went(b)) continue;
+      this.#tapped.right = true;
+      this.#aside.add(b);
+    }
+    for (const b of this.#aside) if (!this.#holds([b], true)) this.#aside.delete(b);
+    const shovel = binds.shovel.filter((b) => !this.#aside.has(b));
+    if (!this.#holds([this.#grip.button], true))
+      this.#grip = { button: shovel.find((b) => this.#holds([b], false)) ?? -1, s: 0 };
+    else this.#grip.s += dt;
     for (const [which, job] of [
-      ['main', binds.shovel],
+      ['main', shovel],
       ['second', binds.second],
     ] as const) {
       const held = this.#holds(job, this.#down[which]);
@@ -183,6 +210,28 @@ export class Pad implements Device {
       this.#down[which] = held && !this.#deaf[which];
     }
     this.#navigate(dt, binds);
+  }
+
+  /**
+   * What tips a load out to each side. Phones disagree on which right shoulder button is ZR, so it's
+   * whichever one isn't holding the shovel. The arrows work too, for a phone that never mentions the other.
+   */
+  sides(binds = this.binds()): { left: number[]; right: number[] } {
+    const { grab, menu, shovel, second, swap, tool } = binds;
+    const free = (all: number[], ...taken: number[][]): number[] =>
+      all.filter((b) => b !== this.#grip.button && !taken.some((t) => t.includes(b)));
+    return {
+      left: [
+        ...free([AT.l, AT.zl], grab, menu, shovel, swap, tool),
+        ...free([AT.dpadLeft], grab, menu, shovel, second, swap),
+        // On some phones a Switch Pro's L arrives as the top button.
+        ...(this.brand === 'nintendo' ? free([AT.top], grab, menu, shovel, second, tool) : []),
+      ],
+      right: [
+        ...free([AT.r, AT.zr], grab, menu, second, swap, tool),
+        ...free([AT.dpadRight], grab, menu, shovel, second, swap),
+      ],
+    };
   }
 
   /** Whether a button has just gone down. */
@@ -245,6 +294,9 @@ export class Pad implements Device {
     this.#deaf = { main: true, second: true };
     this.#tapped.tool = this.#tapped.toolBack = false;
     this.#tapped.grab = this.#tapped.swap = false;
+    this.#tapped.left = this.#tapped.right = false;
+    this.#grip = { button: -1, s: 0 };
+    this.#aside.clear();
     this.#hardS = 0;
   }
 
@@ -257,7 +309,8 @@ export class Pad implements Device {
     this.#hardS = push > 0.95 ? this.#hardS + dt : 0;
     const swing = 1 + (c.pad.swing - 1) * Math.min(1, this.#hardS / c.pad.swingS);
     const k = push > 0 ? (push ** c.pad.curve / push) * dt : 0;
-    const { grab, swap, tool, toolBack } = this.#tapped;
+    const { grab, swap, tool, toolBack, left, right } = this.#tapped;
+    this.#tapped.left = this.#tapped.right = false;
     this.#tapped.tool = this.#tapped.toolBack = false;
     this.#tapped.grab = this.#tapped.swap = false;
     return {
@@ -269,6 +322,8 @@ export class Pad implements Device {
       swap,
       tool,
       toolBack,
+      dumpLeft: left,
+      dumpRight: right,
     };
   }
 }

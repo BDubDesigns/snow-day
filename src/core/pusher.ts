@@ -2,6 +2,7 @@ import type { GameData, Tool } from '../data';
 import { bladeOf } from './aim';
 import { begin, fitBlade } from './player';
 import type { GameState } from './state';
+import { atStuck, keepStuck } from './stuckPiles';
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
@@ -155,6 +156,7 @@ export function startShove(state: GameState, data: GameData): void {
     strain: 0,
     worst: 0,
     stuck: false,
+    refused: false,
     moved: 0,
     s: 0,
     wentM: 0,
@@ -164,7 +166,9 @@ export function startShove(state: GameState, data: GameData): void {
     beat: null,
   };
   // A pile that's right there is in the way from the start.
-  p.shove.strain = weigh(state, data, at);
+  p.shove.strain = atStuck(state, data, at, p.yaw, bladeOf(state, data).bladeW)
+    ? 1
+    : weigh(state, data, at);
   p.shove.worst = p.shove.strain;
   p.digAt = { x: at.x, y: state.snow.heightAt(at.x, at.z), z: at.z };
   state.job.started = true;
@@ -177,6 +181,10 @@ function plough(state: GameState, data: GameData, reach: number, dt: number): vo
   const { tool, push } = pushOf(state, data);
   const { snow } = state;
   const at = edgeAt(state, data, reach);
+  if (atStuck(state, data, at, p.yaw, tool.bladeW)) {
+    holdBack(state, data, reach);
+    return;
+  }
   const went = (at.x - p.digAt.x) * Math.sin(p.yaw) - (at.z - p.digAt.z) * Math.cos(p.yaw);
   const aside = Math.hypot(at.x - p.digAt.x, at.z - p.digAt.z);
   p.shove.reach = at.reach;
@@ -214,11 +222,35 @@ function plough(state: GameState, data: GameData, reach: number, dt: number): vo
   if (moved > 1e-5 && aside > push.quietMps * dt) {
     state.events.push({ type: 'cut', ...spot, volume: moved, full, bare });
   } else if (aside > 0.003) state.events.push({ type: 'scrape', ...spot });
-  if (p.shove.strain > STUCK && !p.shove.stuck && !at.step) {
+  // Turned away from a stuck pile, it's an ordinary push again.
+  if (p.shove.strain < 0.6) p.shove.refused = false;
+  if (p.shove.strain > STUCK && !p.shove.stuck && !p.shove.refused && !at.step) {
     p.shove.stuck = true;
     p.shove.stuckM = p.shove.wentM;
     state.events.push({ type: 'stuck' });
+    // Up against a wall it's the wall that stops them, however light the pile is.
+    if (p.shove.kg > snow.storm.stickKg * WADE)
+      keepStuck(state, at, p.yaw, tool.bladeW, FAR_M, piledM(state, data), fellM(state, data));
   }
+}
+
+/** Up against a pile that's stuck, the blade rests on this side of it and they come to a stop. */
+function holdBack(state: GameState, data: GameData, reach: number): void {
+  const p = state.player;
+  const { tool, push } = pushOf(state, data);
+  // Where it got stuck, it stays. Coming down on a stuck pile, it stops at the near side.
+  const was = (p.digAt.x - p.x) * Math.sin(p.yaw) - (p.digAt.z - p.z) * Math.cos(p.yaw);
+  let at = edgeAt(state, data, p.shove.stuck ? clamp(was, CLOSE_M, reach) : reach);
+  while (!p.shove.stuck && at.reach > CLOSE_M && atStuck(state, data, at, p.yaw, tool.bladeW))
+    at = edgeAt(state, data, at.reach - state.snow.cell / 2);
+  state.snow.brace(at, p.yaw, tool.bladeW, push.thickM);
+  p.shove.reach = at.reach;
+  p.digAt = { x: at.x, y: lowAt(state, data, at), z: at.z };
+  p.shove.strain = 1;
+  p.shove.beat = null;
+  if (p.shove.stuck || p.shove.refused) return;
+  p.shove.refused = true;
+  state.events.push({ type: 'refused' });
 }
 
 /** One tick of pushing: down onto the ground, out to arm's length, then on as far as they walk. */
@@ -235,7 +267,9 @@ export function shove(
   if (!act.done) {
     p.shove.reach = landing(state, data);
     const at = edgeAt(state, data, p.shove.reach);
-    p.shove.strain = Math.max(weigh(state, data, at), at.step);
+    p.shove.strain = atStuck(state, data, at, p.yaw, tool.bladeW)
+      ? 1
+      : Math.max(weigh(state, data, at), at.step);
     p.digAt = { x: at.x, y: state.snow.heightAt(at.x, at.z), z: at.z };
     if (act.s < tool.plungeS) return;
   }
@@ -303,7 +337,7 @@ export function heave(state: GameState, data: GameData): void {
     act.done = true;
     const { x, z } = p.digAt;
     state.snow.pat({ x, z }, p.yaw, tool.bladeW, push.patM, push.patPack, push.patChurn);
-    const { moved, s, wentM, maxKg, stuck, stuckM, ran } = p.shove;
+    const { moved, s, wentM, maxKg, stuck, stuckM, refused, ran } = p.shove;
     state.events.push({
       type: 'shoved',
       ...p.digAt,
@@ -312,6 +346,7 @@ export function heave(state: GameState, data: GameData): void {
       metres: wentM,
       maxKg,
       stuckM: stuck ? stuckM : null,
+      refused,
       ran,
     });
     if (!state.job.done) state.job.liftedM3 += p.shove.kg / state.snow.storm.kgPerM3;

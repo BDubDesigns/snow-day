@@ -241,6 +241,18 @@ export const toolsSchema = z.object({
     flightS: positive,
     flightPerM: positive,
   }),
+  /** Tipping a load out to one side: when it leaves, when the
+   * next scoop can start and the arms are back, and how far beside and ahead of them it lands. */
+  dump: z.object({
+    tipS: positive,
+    againS: positive,
+    totalS: positive,
+    asideM: positive,
+    aheadM: positive,
+  }),
+  /** A pile the pusher is stuck in: the share of its weight left when it will push again, and how near
+   * a blade has to be, over how much of its width, to be up against it. */
+  stuckPile: z.object({ lightShare: share, touchM: positive, touch: share }),
   /** A tossed load flies as clumps of about m3Each, and each lands as a mound spreadM wide. */
   clump: z.object({ m3Each: positive, max: count, scatterM: positive, spreadM: positive }),
   grabM: positive,

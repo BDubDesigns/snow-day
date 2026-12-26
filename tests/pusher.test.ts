@@ -146,18 +146,102 @@ describe('the wide pusher', () => {
     expect(p.shove.wentM).toBeGreaterThan(1.1);
   });
 
-  it.each(['wet', 'deep'] as const)(
-    'gets a stuck pile going again with a narrower bite, in %s snow',
-    (id) => {
-      const s = pushing(id);
+  const sticky = ['wet', 'deep', 'fresh'] as const;
+  /** Pushed along the lawn until it sticks, then let go. */
+  const stick = (id: StormId): Script => {
+    const s = pushing(id);
+    const { player: p } = s.state;
+    s.put(-9, 6, Math.PI / 2).run(0.4, { main: true });
+    for (let i = 0; i < 900 && !p.shove.stuck; i++) s.run(1 / 60, { moveZ: 1 });
+    expect(p.shove.stuck).toBe(true);
+    return s.run(0.3, { main: false, moveZ: 0 });
+  };
+  /** Where the snow sits along the way they were pushing (m, by weight), near the pile. */
+  const middle = (f: SnowField, x: number): number => {
+    let sum = 0;
+    let all = 0;
+    for (let at = x - 0.4; at < x + 2.5; at += 0.05)
+      for (let z = 5.5; z < 6.5; z += 0.05) {
+        const h = Math.max(0, f.heightAt(at, z) - f.heightAt(x + 4, z));
+        sum += h * at;
+        all += h;
+      }
+    return sum / all;
+  };
+
+  it.each(sticky)('a stuck pile stays stuck however often they push again, in %s snow', (id) => {
+    const s = stick(id);
+    const { snow, player: p } = s.state;
+    const { x } = p.digAt;
+    const was = middle(snow, x);
+    for (let n = 0; n < 12; n++) {
+      s.run(0.5, { main: false, moveZ: n % 2 ? 1 : 0 });
+      s.run(1, { main: true, moveZ: 1, run: n % 3 === 0 });
+      expect(p.shove.refused).toBe(true);
+      expect(buttonsFor(s.state, data).main.label).toBe('Too heavy');
+    }
+    expect(Math.abs(middle(snow, x) - was)).toBeLessThan(0.06);
+    expect(p.digAt.x - x).toBeLessThan(0.4);
+    expect(s.saw('refused')).toBe(12);
+    // Said once each push, and it's never called stuck all over again.
+    expect(s.saw('stuck')).toBe(1);
+  });
+
+  it.each(sticky)('never traps them behind a stuck pile, in %s snow', (id) => {
+    const away: readonly [number, number][] = [
+      [0, -1],
+      [1, 0],
+      [-1, 0],
+    ];
+    for (const [moveX, moveZ] of away) {
+      const s = stick(id);
       const { player: p } = s.state;
-      const yaw = Math.PI / 2;
-      s.put(-9, 6, yaw).run(0.4, { main: true }).run(8, { moveZ: 1 });
-      expect(p.shove.stuck).toBe(true);
-      s.run(0.4, { main: false, moveZ: 0 }).run(0.8, { moveZ: -1 });
-      s.put(p.x, p.z + 0.4, yaw).run(0.7, { moveZ: 1 });
-      s.run(0.4, { main: true }).run(4, { moveZ: 1 });
-      expect(p.shove.wentM).toBeGreaterThan(0.5);
+      const from = { x: p.x, z: p.z };
+      s.run(4, { moveX, moveZ });
+      expect(Math.hypot(p.x - from.x, p.z - from.z)).toBeGreaterThan(1);
+    }
+    // Even still leaning on it, they can back away or change tools.
+    const s = stick(id).run(1, { main: true, moveZ: 1 });
+    const { x } = s.state.player;
+    s.run(2, { moveZ: -1 });
+    expect(x - s.state.player.x).toBeGreaterThan(0.5);
+    s.run(0.4, { main: false, moveZ: 0 }).tap('tool');
+    expect(s.state.player.shovel).not.toBe('pusher');
+  });
+
+  it.each(sticky)(
+    'red or steel takes a stuck pile down, then it pushes again, in %s snow',
+    (id) => {
+      const scoops = (tool: 'red' | 'steel'): number => {
+        const s = stick(id);
+        const { player: p, stuckPiles } = s.state;
+        const pile = { x: p.digAt.x + 0.25, z: p.digAt.z };
+        const { made } = stuckPiles;
+        expect(stuckPiles.list.size).toBe(1);
+        s.give(tool);
+        let n = 0;
+        while (stuckPiles.list.size && n < 14) {
+          // From where they stood, working across it and a little further in each time.
+          const over = [0, -0.25, 0.25][n % 3] as number;
+          s.put(pile.x - 1.15 + 0.1 * Math.floor(n / 3), pile.z + over, Math.PI / 2, -0.75);
+          s.run(1.2, { main: true, moveZ: 0.5 }).run(0.6, { moveZ: 0 });
+          s.run(0.1, { yaw: Math.PI, pitch: -0.2 }).run(1.2, { main: false });
+          s.run(0.1, { yaw: Math.PI / 2 });
+          n++;
+        }
+        expect(stuckPiles.list.size).toBe(0);
+        expect(s.saw('unstuck')).toBe(1);
+        expect(stuckPiles.made).toBe(made);
+        s.give('pusher').put(pile.x - 1.4, pile.z, Math.PI / 2);
+        s.run(0.4, { main: true, moveZ: 0 }).run(1.5, { moveZ: 1 });
+        expect(p.shove.refused).toBe(false);
+        expect(p.shove.wentM).toBeGreaterThan(0.4);
+        return n;
+      };
+      const red = scoops('red');
+      expect(red).toBeGreaterThan(1);
+      expect(red).toBeLessThan(10);
+      expect(scoops('steel')).toBeLessThanOrEqual(red);
     },
   );
 
@@ -255,9 +339,10 @@ describe('the wide pusher', () => {
     expect(s.state.snow.blocked(digAt.x, digAt.z)).toBe(false);
   });
 
-  it('clears the whole walk in fresh snow, pushed across it from lawn to lawn', () => {
+  it('clears the whole walk in fresh snow, with a red shovel for the piles that stick', () => {
     const s = pushing();
-    const { seconds, share } = pushWalk(s, 440);
+    const { seconds, share, scoops } = pushWalk(s, 440, 'red');
+    expect(scoops).toBeGreaterThan(5);
     expect(s.state.job.done).toBe(true);
     expect(share).toBeGreaterThan(0.95);
     expect(seconds).toBeGreaterThan(110);

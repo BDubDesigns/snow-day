@@ -81,6 +81,9 @@ describe('hints', () => {
     wait(0.5);
     hints.react(lift);
     hints.react(toss);
+    // On to the next thing: tipping one out beside them.
+    expect(wait(0.1)).toBe(say('dump'));
+    hints.react({ type: 'dump', volume: 0.02, tool: 'red', side: -1 });
     expect(wait(0.1)).toBeNull();
   });
 

@@ -137,6 +137,14 @@ export class PlayLog {
         this.#count.throws++;
         log.log('snow.throw', { litres: litres(e.volume), gentle: tenth(e.gentle) });
         break;
+      case 'dump':
+        this.#count.throws++;
+        log.log('snow.dump', {
+          tool: e.tool,
+          litres: litres(e.volume),
+          side: e.side < 0 ? 'left' : 'right',
+        });
+        break;
       case 'throw':
         this.#count.snowballs++;
         log.log('snowball.throw', { power: tenth(e.power) });
@@ -160,6 +168,7 @@ export class PlayLog {
           ran: e.ran,
           stuck: e.stuckM !== null,
           ...(e.stuckM !== null && { stuckAtM: tenth(e.stuckM) }),
+          ...(e.refused && { refused: true }),
         });
         break;
       case 'chop':
@@ -188,6 +197,12 @@ export class PlayLog {
         break;
       case 'stuck':
         log.log('cant.push');
+        break;
+      case 'refused':
+        log.log('cant.pushAgain');
+        break;
+      case 'unstuck':
+        log.log('snow.freed');
         break;
       case 'noSnow':
       case 'tired':

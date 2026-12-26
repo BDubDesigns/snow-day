@@ -9,6 +9,8 @@ export interface ControlParts {
   grab: HTMLElement;
   source: HTMLElement;
   tool: HTMLElement;
+  left: HTMLElement;
+  right: HTMLElement;
   stick: HTMLElement;
   knob: HTMLElement;
 }
@@ -22,7 +24,7 @@ export class Touch implements Device {
   readonly #data: GameData;
   readonly #parts: ControlParts;
   readonly #held = { main: new Set<number>(), second: new Set<number>() };
-  readonly #tapped = { grab: false, swap: false, tool: false };
+  readonly #tapped = { grab: false, swap: false, tool: false, left: false, right: false };
   readonly #turned = { x: 0, y: 0 };
   #stick: { id: number; x: number; y: number; dx: number; dy: number } | null = null;
   readonly #lookers = new Map<number, { x: number; y: number }>();
@@ -32,7 +34,7 @@ export class Touch implements Device {
   constructor(data: GameData, parts: ControlParts, paused: () => boolean, used: () => void) {
     this.#data = data;
     this.#parts = parts;
-    const { stage, main, second, grab, source, tool } = parts;
+    const { stage, main, second, grab, source, tool, left, right } = parts;
     const button = (el: HTMLElement, which: 'main' | 'second'): void => {
       el.addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -61,6 +63,8 @@ export class Touch implements Device {
       [grab, 'grab'],
       [source, 'swap'],
       [tool, 'tool'],
+      [left, 'left'],
+      [right, 'right'],
     ] as const) {
       el.addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -74,8 +78,8 @@ export class Touch implements Device {
       used();
       e.preventDefault();
       stage.setPointerCapture(e.pointerId);
-      const left = e.clientX < stage.clientWidth * 0.45;
-      if (left && !this.#stick) {
+      const walks = e.clientX < stage.clientWidth * 0.45;
+      if (walks && !this.#stick) {
         this.#stick = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0 };
         this.#draw();
       } else this.#lookers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -179,7 +183,8 @@ export class Touch implements Device {
       lookX += pastEdge(at.x, w, c.edge.px) * c.edge.radPerS * dt;
       lookY -= pastEdge(at.y, h, c.edge.px) * c.edge.radPerS * dt * 0.6;
     }
-    const { grab, swap, tool } = this.#tapped;
+    const { grab, swap, tool, left, right } = this.#tapped;
+    this.#tapped.left = this.#tapped.right = false;
     this.#tapped.grab = this.#tapped.swap = this.#tapped.tool = false;
     return {
       ...walk(this.#stick?.dx ?? 0, this.#stick?.dy ?? 0, c),
@@ -191,6 +196,8 @@ export class Touch implements Device {
       swap,
       tool,
       toolBack: false,
+      dumpLeft: left,
+      dumpRight: right,
     };
   }
 }
