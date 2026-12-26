@@ -50,20 +50,21 @@ const stepsSchema = spot.extend({
 export const yardSchema = z.object({
   seed: z.string().min(1),
   /** Which way the view builds the house. */
-  style: z.enum(['gold', 'blue']).default('gold'),
+  style: z.enum(['gold', 'blue', 'single']).default('gold'),
   /** Where the player can walk. */
   walk: z.object({ minX: z.number(), maxX: z.number(), minZ: z.number(), maxZ: z.number() }),
   spawn: spot.extend({ yawDeg: z.number(), pitchDeg: z.number() }),
   boxes: z.object({
     house: boxSchema,
     porch: boxSchema,
-    garage: boxSchema,
+    /** A small lot may have no garage, and be open to the street. */
+    garage: boxSchema.optional(),
     car: boxSchema,
     fenceWest: boxSchema,
     fenceEast: boxSchema,
-    fenceSouthWest: boxSchema,
-    fenceSouth: boxSchema,
-    fenceSouthEast: boxSchema,
+    fenceSouthWest: boxSchema.optional(),
+    fenceSouth: boxSchema.optional(),
+    fenceSouthEast: boxSchema.optional(),
   }),
   posts: z.array(
     spot.extend({ kind: z.enum(['pine', 'bare', 'mailbox']), r: positive, h: positive }),
@@ -73,8 +74,10 @@ export const yardSchema = z.object({
   path: patch,
   legs: z.array(patch).default([]),
   steps: stepsSchema.optional(),
+  /** A public sidewalk along the street, cleared already but for a few scraps this deep. No job counts it. */
+  sidewalk: patch.extend({ leftM: z.number().min(0) }).optional(),
   /** The bank the snowplough left across the end of the driveway. */
-  plowBank: patch.extend({ extraM: positive }),
+  plowBank: patch.extend({ extraM: positive }).optional(),
   shovelSpots: z.array(spot.extend({ shovel: shovelId, yawDeg: z.number() })),
   snowman: spot.extend({ yawDeg: z.number() }),
 });
@@ -379,8 +382,8 @@ export const houseSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   yard: yardSchema.optional(),
-  /** Where its icy patch is. */
-  iceAt: spot.optional(),
+  /** Where its icy patch is, and how big, if it isn't the usual size. */
+  iceAt: patch.partial({ w: true, d: true }).optional(),
 });
 
 const curve = z.array(z.tuple([z.number(), z.number()])).min(2);

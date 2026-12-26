@@ -72,6 +72,7 @@ export class GameView {
   readonly #tier: Tier;
   readonly #noise: THREE.Texture;
   readonly #prop: THREE.MeshLambertMaterial;
+  #grooved: THREE.MeshLambertMaterial | null = null;
   #yard: Yard;
   readonly #sun: THREE.DirectionalLight;
   readonly #sky: THREE.HemisphereLight;
@@ -184,8 +185,10 @@ export class GameView {
 
   /** Puts up the house, the fence and the trees. */
   #build(data: GameData): Yard {
-    const { solid: shape, lit: shine, glows: lights, chimney } = buildYard(data);
-    const solid = new THREE.Mesh(shape, this.#prop);
+    const { solid: shape, lit: shine, glows: lights, chimney, grooved } = buildYard(data);
+    // Only a house with grooved siding pays for it.
+    if (grooved) this.#grooved ??= propMaterial(this.#noise, { grooved });
+    const solid = new THREE.Mesh(shape, (grooved && this.#grooved) || this.#prop);
     solid.castShadow = solid.receiveShadow = true;
     const lit = new THREE.Mesh(
       shine,

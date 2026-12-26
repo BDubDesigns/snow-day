@@ -20,7 +20,7 @@ export interface Pace {
  * nearer lawn, then goes back for whatever's left. Returns when the job's done or time runs out.
  */
 export function clearWalk(s: Script, pace: Pace, maxS = 900): { scoops: number; seconds: number } {
-  const { path } = data.yard;
+  const { path } = s.data.yard;
   const { state } = s;
   const { job, player: p } = state;
   const under = data.jobs[0].clearM;
@@ -225,7 +225,7 @@ export function pushWalk(
   shovel?: 'red' | 'steel',
   dump = true,
 ): { seconds: number; share: number; pushes: number; scoops: number } {
-  const { path } = data.yard;
+  const { path } = s.data.yard;
   const { state } = s;
   const { job, player: p } = state;
   const { push, bladeW } = data.tools.shovels.pusher;

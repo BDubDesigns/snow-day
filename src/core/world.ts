@@ -1,6 +1,6 @@
 import type { GameData } from '../data';
 import type { Surface } from './events';
-import { deepOf } from './ground';
+import { deepOf, fencesOf } from './ground';
 import type { GameState } from './state';
 
 /** Solid boxes and what they're made of, from the yard's floor plan. The car has a shape of its own. */
@@ -11,12 +11,8 @@ export function solidBoxes(
   return [
     { ...b.house, on: 'wall' },
     { ...b.porch, on: 'wood' },
-    { ...b.garage, on: 'wall' },
-    { ...b.fenceWest, on: 'wood' },
-    { ...b.fenceEast, on: 'wood' },
-    { ...b.fenceSouthWest, on: 'wood' },
-    { ...b.fenceSouth, on: 'wood' },
-    { ...b.fenceSouthEast, on: 'wood' },
+    ...(b.garage ? [{ ...b.garage, on: 'wall' as const }] : []),
+    ...fencesOf(data.yard).map((f) => ({ ...f, on: 'wood' as const })),
   ];
 }
 
