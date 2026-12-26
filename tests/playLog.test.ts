@@ -62,6 +62,33 @@ describe('the playtest log', () => {
     expect(along.at(-1)).toBeGreaterThan(along[0] ?? 100);
   });
 
+  it('writes down chops, slabs, salt, and running into solid ice', () => {
+    const s = new Logged();
+    restart(s.state, data, 'test', stormOf(data), true);
+    const { snow } = s.state;
+    const { patch } = data.ice;
+    const ice = snow.ice.slice();
+    snow.wipe({ x: patch.x, z: patch.z, w: 3, d: 6 });
+    snow.ice.set(ice);
+    s.put(patch.x, patch.z + 1.9, 0, -0.95)
+      .run(2, { main: true })
+      .run(0.2, { main: false });
+    expect(s.of('cant.pry')).toHaveLength(1);
+    snow.crack(patch.x, patch.z + 0.6, 0.21);
+    s.put(patch.x, patch.z + 1.5).face(patch.x, 0, patch.z + 0.4);
+    for (let i = 0; i < 500 && !s.of('ice.pry').length; i++)
+      s.run(1 / 60, { main: true, moveZ: 0.6 });
+    s.run(0.8, { main: false, moveZ: 0 }).face(patch.x, 0, patch.z - 0.3);
+    s.run(0.6, { second: true }).run(0.1, { second: false });
+    while (!s.state.player.salting) s.tap('tool');
+    s.run(2.5, { main: true }).run(0.1, { main: false });
+    expect(s.of('ice.pry')[0]).toMatchObject({ tool: 'red' });
+    expect(s.of('ice.chop')).toHaveLength(1);
+    const [salt] = s.of('ice.salt');
+    expect(Number(salt?.['onIce'])).toBeGreaterThan(20);
+    expect(salt?.['lb']).toBeCloseTo(data.ice.salt.lbPerS, 1);
+  });
+
   it('says which storm and house, and follows the car being brushed off', () => {
     const s = new Logged();
     s.scene = { ...touch, house: 'steps' };

@@ -12,7 +12,7 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 - `src/data/storms.ts` what can fall overnight, as what each storm changes. `src/data/houses.ts` the
   houses to pick from, and `src/data/ice.ts` the icy patch. Each can be taken out by itself
 - `src/core/pusher.ts` the wide pusher, `src/core/stuckPiles.ts` the piles it got stuck in,
-  `src/core/ice.ts` chopping and salting
+  `src/core/ice.ts` chopping, prying and salting
 - `src/data/jobs.ts` the jobs (one so far) and `src/core/job.ts` how one is measured and finished
 - `src/view/input/` one file per way to play: touch, mouse and keyboard, game controller. Each turns
   into the same `Moves`, `src/view/controls.ts` adds them up, and the rules never know which it was

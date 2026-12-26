@@ -447,3 +447,148 @@ export function clearLegs(s: Script, maxS = 1200): { scoops: number; seconds: nu
   }
   return { scoops, seconds: job.workedS };
 }
+
+/**
+ * Gets rid of the ice on the walk once the snow's off it, working up from the street with whatever
+ * shovel is in hand. Under `pry` they chop a way in, then keep the shovel going under what's left.
+ * Otherwise they chop all of it up, as they had to once, and shovel off the pieces.
+ */
+export function clearIce(
+  s: Script,
+  how: 'pry' | 'chop',
+  maxS = 600,
+): { seconds: number; chops: number; scoops: number } {
+  const { state } = s;
+  const { job, player: p, snow } = state;
+  const { patch } = s.data.ice;
+  const { path } = s.data.yard;
+  const from = state.elapsedS;
+  const rng = new Rng('ice worker');
+  const off = (m: number): number => rng.range(-1, 1) * m;
+  const w = data.tools.shovels[p.shovel ?? 'red'].bladeW;
+  let chops = 0;
+  let scoops = 0;
+  const goTo = (x: number, z: number): void => {
+    for (let i = 0; i < 400; i++) {
+      const dx = x - p.x;
+      const dz = z - p.z;
+      const far = Math.hypot(dx, dz);
+      if (far < 0.08) break;
+      const { yaw } = s.input;
+      const push = Math.min(1, far * 3);
+      s.run(1 / 60, {
+        moveX: ((dx * Math.cos(yaw) + dz * Math.sin(yaw)) / far) * push,
+        moveZ: ((dx * Math.sin(yaw) - dz * Math.cos(yaw)) / far) * push,
+      });
+    }
+    s.run(1 / 60, { moveX: 0, moveZ: 0 });
+  };
+  const lookAt = (x: number, z: number, seconds: number): void => {
+    const [yaw, pitch] = [s.input.yaw, s.input.pitch];
+    const flat = Math.hypot(x - p.x, z - p.z);
+    const to = { yaw: Math.atan2(x - p.x, p.z - z), pitch: -Math.atan2(p.y + 1.34, flat) };
+    const n = Math.max(1, Math.round(seconds * 60));
+    for (let i = 1; i <= n; i++) {
+      const t = (i / n) ** 2 * (3 - (2 * i) / n);
+      s.run(1 / 60, { yaw: yaw + (to.yaw - yaw) * t, pitch: pitch + (to.pitch - pitch) * t });
+    }
+  };
+  /** The nearest thing to the street in a lane that still has to go, ice or its pieces. */
+  const nearest = (x: number, pieces: boolean): number | null => {
+    for (let z = patch.z + patch.d / 2 + 0.4; z > patch.z - patch.d / 2 - 0.4; z -= 0.05)
+      for (let u = -0.4; u <= 0.4; u += 0.2) {
+        const at = x + u * w;
+        if (snow.iceNear(at, z, 0.04) || (pieces && snow.depthAt(at, z) > 0.012)) return z;
+      }
+    return null;
+  };
+  const scoop = (x: number, z: number): void => {
+    goTo(x + off(0.05), z + 1.1);
+    lookAt(p.x + off(0.03), z - 0.1, 0.3);
+    s.run(1 / 60, { main: true });
+    for (let i = 0; i < 900 && p.act.kind === 'dig'; i++) s.run(1 / 60, { moveZ: 0.6 });
+    s.run(1 / 60, { moveZ: 0 });
+    scoops++;
+    if (p.load > 0) lookAt(p.x + (x < path.x ? -2 : 2), p.z - 0.8, 0.4);
+    s.run(0.5, { main: false });
+  };
+  const chopAt = (x: number, z: number): void => {
+    goTo(x + off(0.05), z + 1.15);
+    lookAt(x + off(0.05), z + off(0.05), 0.25);
+    s.run(data.ice.chop.doneS, { second: true });
+    s.run(0.05, { second: false });
+    chops++;
+  };
+  const lanes = [-1, 0, 1].map((c) => path.x + c * (path.w / 2 - w / 2));
+  if (how === 'chop')
+    for (let n = 0; n < 300 && state.elapsedS - from < maxS && !job.done; n++) {
+      let best: { x: number; z: number } | null = null;
+      for (let z = patch.z + 1.6; z > patch.z - 1.6 && !best; z -= 0.2)
+        for (let x = path.x - 0.55; x <= path.x + 0.56 && !best; x += 0.22)
+          best = snow.iceNear(x, z, 0.13);
+      if (!best) break;
+      chopAt(best.x, best.z);
+    }
+  for (let n = 0; n < 300 && state.elapsedS - from < maxS && !job.done; n++) {
+    const spots = lanes.map((x) => ({ x, z: nearest(x, true) })).filter((l) => l.z !== null);
+    spots.sort((a, b) => (b.z as number) - (a.z as number));
+    const [at] = spots as { x: number; z: number }[];
+    if (!at) break;
+    s.run(0.2);
+    const [had, was] = [state.job.share, state.events.length];
+    scoop(at.x, at.z);
+    const stopped = state.events.slice(was).some((e) => (e.type as string) === 'clunk');
+    if (how === 'pry' && (stopped || state.job.share - had < 0.0005)) {
+      const ice = nearest(at.x, false);
+      if (ice !== null) for (let i = 0; i < 2; i++) chopAt(at.x, ice - 0.22);
+    }
+  }
+  s.run(0.3, { main: false });
+  return { seconds: state.elapsedS - from, chops, scoops };
+}
+
+/** Clears the walk with nothing but salt: shakes it on wherever the most snow is left, near them first. */
+export function saltWalk(s: Script, maxS = 1500): { seconds: number; pounds: number } {
+  const { state } = s;
+  const { job, player: p, snow } = state;
+  const { path } = s.data.yard;
+  while (!p.salting) s.tap('tool').run(0.1);
+  const from = state.elapsedS;
+  while (!job.done && state.elapsedS - from < maxS) {
+    let best = { x: path.x, z: path.z, score: -Infinity };
+    for (let z = path.z - path.d / 2 + 0.2; z < path.z + path.d / 2; z += 0.2)
+      for (const x of [-0.4, 0, 0.4]) {
+        let lies = 0;
+        for (const [u, v] of [
+          [0, 0],
+          [0.15, 0],
+          [-0.15, 0],
+          [0, 0.15],
+          [0, -0.15],
+        ] as const)
+          lies += snow.depthAt(path.x + x + u, z + v);
+        const score = lies - 0.03 * Math.abs(z + 1.3 - p.z);
+        if (lies > 0.01 && score > best.score) best = { x: path.x + x, z, score };
+      }
+    if (best.score === -Infinity) {
+      s.run(0.5, { main: false, moveX: 0, moveZ: 0 });
+      continue;
+    }
+    // Walks after it as they go, an arm's length off, and comes at the street end from the house side.
+    // They keep an arm's length off, and do the street end from the house side.
+    const side = best.z > path.z + path.d / 2 - 1.2 ? -1 : 1;
+    const dx = path.x - p.x;
+    const dz = best.z + side * 1.3 - p.z;
+    const far = Math.max(0.01, Math.hypot(dx, dz));
+    s.face(best.x, 0.05, best.z);
+    const { yaw } = s.input;
+    const go = Math.min(1, far * 2) / far;
+    s.run(0.15, {
+      main: Math.hypot(best.x - p.x, best.z - p.z) < 2.2,
+      moveX: (dx * Math.cos(yaw) + dz * Math.sin(yaw)) * go,
+      moveZ: (dx * Math.sin(yaw) - dz * Math.cos(yaw)) * go,
+    });
+  }
+  s.run(0.1, { main: false, moveX: 0, moveZ: 0 });
+  return { seconds: state.elapsedS - from, pounds: job.saltLb };
+}

@@ -405,7 +405,7 @@ export class GameView {
           break;
         case 'chop': {
           // Shards jump off it, more of them when a whole plate goes.
-          const n = e.steel ? 12 : 6;
+          const n = (e.steel ? 12 : 6) + Math.min(6, e.cracked);
           this.#particles.burst({
             at: e,
             n,
@@ -416,6 +416,36 @@ export class GameView {
           });
           break;
         }
+        case 'wiggle':
+          this.#particles.burst({
+            at: { x: e.x, y: e.y + 0.03, z: e.z },
+            n: 2 + Math.round(e.loose * 2),
+            dir: { x: 0, y: 0.8 + e.loose * 0.5, z: 0 },
+            spread: 0.8,
+            size: 0.012,
+            life: 0.35,
+          });
+          break;
+        case 'pry':
+          this.#particles.burst({
+            at: { x: e.x, y: e.y + 0.05, z: e.z },
+            n: 6 + Math.round(e.w * 22),
+            dir: { x: 0, y: 1.5, z: 0 },
+            spread: 1.1,
+            size: 0.018,
+            life: 0.45,
+          });
+          break;
+        case 'clunk':
+          this.#particles.burst({
+            at: { x: e.x, y: e.y + 0.03, z: e.z },
+            n: 3,
+            dir: { x: 0, y: 0.8, z: 0 },
+            spread: 0.6,
+            size: 0.012,
+            life: 0.3,
+          });
+          break;
         case 'salt': {
           // A spray of grains from the shaker down to the ground.
           const from = this.#held.spout();

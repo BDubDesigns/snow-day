@@ -117,6 +117,21 @@ export interface Player {
     restS: number;
     /** It has run into the car. */
     bumped: boolean;
+    /** The spot it's going in at, when that's the edge of a hole in the ice. */
+    under: { x: number; z: number } | null;
+    /**
+     * Wiggling in under some plates of ice: for how long (s), how many half wiggles, how loose it is by now (0 to
+     * 1), and how open its sides were. `sinceS` is how long ago the last slab came up.
+     */
+    work: {
+      on: boolean;
+      plates: readonly number[];
+      s: number;
+      wiggle: number;
+      loose: number;
+      open: number;
+      sinceS: number;
+    };
   };
   /**
    * The brush on the car: `x, y, z` is where the head has got to, and the rest which way the skin faces there and which way the head is going. `push` is the snow
@@ -240,6 +255,16 @@ export interface GameState {
   last: Input;
 }
 
+export const noWork = (): Player['scoop']['work'] => ({
+  on: false,
+  plates: [],
+  s: 0,
+  wiggle: 0,
+  loose: 0,
+  open: 0,
+  sinceS: Infinity,
+});
+
 /** A fresh yard. The same seed and the same input always play out the same way. */
 export function newGame(
   data: GameData,
@@ -285,7 +310,18 @@ export function newGame(
       act: { kind: 'none', s: 0, done: false },
       power: 0,
       digAt: { x: spawn.x, y: 0, z: spawn.z },
-      scoop: { reach: 1, arm: 0, pushed: 0, spill: 0, yaw, pitch, restS: 0, bumped: false },
+      scoop: {
+        reach: 1,
+        arm: 0,
+        pushed: 0,
+        spill: 0,
+        yaw,
+        pitch,
+        restS: 0,
+        bumped: false,
+        under: null,
+        work: noWork(),
+      },
       sweep: {
         on: false,
         face: 'top',
