@@ -648,8 +648,21 @@ export class SnowField {
 
   /** How much of some boxes is clear: less snow than `under` metres on them (0 to 1). */
   clearShare(boxes: readonly Omit<Box, 'h'>[], under: number): number {
+    return this.measure(boxes, under).clear;
+  }
+
+  /**
+   * How much of some boxes is clear (0 to 1), and all the snow on the rest of them (m³), piles
+   * included. Ice counts as `iceAs` times as much snow.
+   */
+  measure(
+    boxes: readonly Omit<Box, 'h'>[],
+    under: number,
+    iceAs = 0,
+  ): { clear: number; left: number } {
     let all = 0;
     let clear = 0;
+    let left = 0;
     boxes.forEach((box, n) => {
       const before = boxes.slice(0, n);
       this.#within(box, (k) => {
@@ -662,9 +675,10 @@ export class SnowField {
         all++;
         if (this.depth(k) < (this.#cool(k) ? this.#data.ice.clearM : under) && !this.ice[k])
           clear++;
+        else left += (this.amount[k] as number) + (this.ice[k] as number) * iceAs;
       });
     });
-    return all ? clear / all : 1;
+    return { clear: all ? clear / all : 1, left: left * this.cell ** 2 };
   }
 
   /** Slush or broken ice, which shows up on concrete however thin it lies. */

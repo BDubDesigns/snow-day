@@ -32,8 +32,8 @@ describe('the wide pusher', () => {
     expect(s.state.player.shovel).toBe('pusher');
     expect(buttonsFor(s.state, data)).toMatchObject({
       main: { label: 'Push' },
-      grab: 'Put pusher down',
-      tool: { label: 'Brush' },
+      grab: null,
+      tool: { label: 'Hands' },
     });
   });
 

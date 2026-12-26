@@ -29,7 +29,7 @@ export class Controls {
   /** What they used last, so the screen can talk about that. */
   using: DeviceKind;
   /** Seconds a tap stays pressed, so one made mid-swing still counts when the hands are free. */
-  readonly #taps = { grab: 0, swap: 0, tool: 0, toolBack: 0, dumpLeft: 0, dumpRight: 0 };
+  readonly #taps = { grab: 0, swap: 0, source: 0, tool: 0, toolBack: 0, dumpLeft: 0, dumpRight: 0 };
   /**
    * Set when the button was let go for them: a menu opened, the page lost focus, or the controller
    * dropped out. The shovel stays up until they press again, so nothing gets thrown by accident.
@@ -122,6 +122,7 @@ export class Controls {
       input.second ||= m.second;
       if (m.grab) this.#taps.grab = c.tapS;
       if (m.swap) this.#taps.swap = c.tapS;
+      if (m.source) this.#taps.source = c.tapS;
       if (m.tool) this.#taps.tool = c.tapS;
       if (m.toolBack) this.#taps.toolBack = c.tapS;
       if (m.dumpLeft) this.#taps.dumpLeft = c.tapS;
@@ -136,12 +137,14 @@ export class Controls {
     input.pitch = this.#pitch;
     input.grab = this.#taps.grab > 0;
     input.swap = this.#taps.swap > 0;
+    input.source = this.#taps.source > 0;
     input.tool = this.#taps.tool > 0;
     input.toolBack = this.#taps.toolBack > 0;
     input.dumpLeft = this.#taps.dumpLeft > 0;
     input.dumpRight = this.#taps.dumpRight > 0;
     this.#taps.grab -= dt;
     this.#taps.swap -= dt;
+    this.#taps.source -= dt;
     this.#taps.tool -= dt;
     this.#taps.toolBack -= dt;
     this.#taps.dumpLeft -= dt;

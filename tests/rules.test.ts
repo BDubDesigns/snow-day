@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { inHand } from '../src/core/belt';
 import { buttonsFor } from '../src/core/buttons';
+import type { Box } from '../src/data';
+import { jobAreas, progress } from '../src/core/job';
+import { restart } from '../src/core/state';
+import { stormOf } from '../src/core/storm';
 import { data, Script } from './play';
 import { clearWalk } from './walker';
 
@@ -128,11 +133,13 @@ describe('shoveling with one button', () => {
     expect(steel.load / steel.s).toBeGreaterThan((red.load / red.s) * 1.3);
   });
 
-  it('nobody throws snowballs while holding a shovel, and putting it down frees the hands', () => {
+  it('nobody throws snowballs while holding a shovel, and bare hands are a few presses away', () => {
     const s = shoveller('red');
     for (let i = 0; i < 6; i++) s.run(0.9, { main: true }).run(0.5, { main: false });
     expect(s.saw('throw')).toBe(0);
-    s.run(1).tap('grab').run(1.6, { main: true }).run(0.5, { main: false });
+    s.run(1);
+    while (inHand(s.state) !== 'hands') s.tap('grab');
+    s.run(1.6, { main: true }).run(0.5, { main: false });
     expect(s.saw('throw')).toBe(1);
   });
 });
@@ -140,7 +147,65 @@ describe('shoveling with one button', () => {
 describe('the front walk', () => {
   const area = data.yard.path;
 
-  it('starts all covered, and the share climbs only as concrete shows', () => {
+  it('counts all the snow that has gone, layer by layer, and not just bare concrete', () => {
+    const s = new Script();
+    restart(s.state, data, 'test', stormOf(data, 'deep'));
+    s.run(0.2);
+    const { snow, job } = s.state;
+    const [walk] = jobAreas(s.state, data) as [Box];
+    const down = (to: number): number => {
+      snow.amount.forEach((v, k) => {
+        const x = snow.xOf(k % snow.cols);
+        const z = snow.zOf(Math.floor(k / snow.cols));
+        const on = Math.abs(x - walk.x) < walk.w / 2 + 0.1 && Math.abs(z - walk.z) < walk.d / 2;
+        if (on) snow.amount[k] = Math.min(v, to);
+      });
+      s.run(0.1);
+      return job.share;
+    };
+    const half = down(0.2);
+    expect(half).toBeGreaterThan(0.35);
+    expect(snow.clearShare([walk], data.jobs[0].clearM)).toBeLessThan(0.05);
+    expect(down(0.1)).toBeGreaterThan(half + 0.15);
+    // A thin layer over all of it is nearly there, and not finished.
+    const thin = down(0.05);
+    expect(thin).toBeGreaterThan(0.75);
+    expect(thin).toBeLessThan(data.jobs[0].doneShare);
+    expect(job.done).toBe(false);
+    down(0);
+    expect(job.done).toBe(true);
+  });
+
+  it('snow moved along the walk is still on it, and only counts once it is off', () => {
+    const s = new Script().run(0.2);
+    const { snow, job } = s.state;
+    const x = area.x;
+    const took = snow.wipe({ x, z: area.z + 2, w: 0.8, d: 1 });
+    s.run(0.1);
+    const off = job.share;
+    expect(off).toBeGreaterThan(0.03);
+    snow.add(x, area.z - 2, took, 0.3);
+    s.run(0.1);
+    expect(job.share).toBeLessThan(off * 0.4);
+  });
+
+  it('never reads as finished before it is, however the snow lies', () => {
+    const done = 0.95;
+    for (let clear = 0; clear <= 1; clear += 0.01)
+      for (let gone = -0.5; gone < 1; gone += 0.01) {
+        const at = progress(clear, gone, done);
+        expect(at).toBeGreaterThanOrEqual(0);
+        expect(at >= done).toBe(clear >= done);
+        // More gone, or more of it clear, never sends it back.
+        expect(progress(clear, gone + 0.01, done)).toBeGreaterThanOrEqual(at - 1e-9);
+        if (gone > clear)
+          expect(progress(Math.min(gone, clear + 0.005), gone, done)).toBeGreaterThanOrEqual(
+            at - 1e-9,
+          );
+      }
+  });
+
+  it('starts all covered, and the share climbs as the snow goes', () => {
     const s = new Script().run(0.2);
     expect(s.state.job.share).toBeLessThan(0.02);
     s.state.snow.wipe({ ...area, d: area.d / 2, z: area.z - area.d / 4 });
@@ -205,7 +270,7 @@ describe('bare hands', () => {
     s.state.player.pocket = 2;
     s.run(1.6, { main: true }).run(0.5, { main: false });
     expect(s.state.player.pocket).toBe(2);
-    s.tap('swap').run(1, { main: true }).run(0.5, { main: false });
+    s.tap('source').run(1, { main: true }).run(0.5, { main: false });
     expect(s.state.player.pocket).toBe(1);
     expect(s.saw('throw')).toBe(2);
   });

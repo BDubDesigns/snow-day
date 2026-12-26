@@ -1,6 +1,7 @@
 import type { GameData } from '../../data';
 import { type Device, type Moves, STILL, walk } from './moves';
 import {
+  ACTIONS,
   AT,
   type Brand,
   brandOf,
@@ -66,6 +67,7 @@ export class Pad implements Device {
   readonly #tapped = {
     grab: false,
     swap: false,
+    source: false,
     tool: false,
     toolBack: false,
     left: false,
@@ -116,7 +118,22 @@ export class Pad implements Device {
     for (const key of Object.keys(next) as PadAction[])
       next[key] = next[key].filter((b) => b !== button);
     next[action] = [button];
+    if (action === 'swap' && !this.#data.tools.putsDown) next.grab = [];
     this.changes[id] = next;
+  }
+
+  /**
+   * Every job and the buttons that do it, for showing. With no putting tools down, the button for it
+   * changes tools too, so it's listed there.
+   */
+  jobs(): { id: PadAction; name: string; buttons: number[] }[] {
+    const binds = this.binds();
+    const { putsDown } = this.#data.tools;
+    return ACTIONS.filter((a) => putsDown || a.id !== 'grab').map(({ id, name }) => ({
+      id,
+      name,
+      buttons: id === 'swap' && !putsDown ? [...binds.swap, ...binds.grab] : binds[id],
+    }));
   }
 
   report(): PadReport {
@@ -185,6 +202,7 @@ export class Pad implements Device {
     const binds = this.binds();
     if (binds.grab.some((b) => this.#went(b))) this.#tapped.grab = true;
     if (binds.swap.some((b) => this.#went(b))) this.#tapped.swap = true;
+    if (binds.source.some((b) => this.#went(b))) this.#tapped.source = true;
     // The left arrow goes back through the tools. Anything else goes on.
     for (const b of binds.tool)
       if (this.#went(b)) this.#tapped[b === AT.dpadLeft ? 'toolBack' : 'tool'] = true;
@@ -293,7 +311,7 @@ export class Pad implements Device {
     this.#down.main = this.#down.second = false;
     this.#deaf = { main: true, second: true };
     this.#tapped.tool = this.#tapped.toolBack = false;
-    this.#tapped.grab = this.#tapped.swap = false;
+    this.#tapped.grab = this.#tapped.swap = this.#tapped.source = false;
     this.#tapped.left = this.#tapped.right = false;
     this.#grip = { button: -1, s: 0 };
     this.#aside.clear();
@@ -309,10 +327,10 @@ export class Pad implements Device {
     this.#hardS = push > 0.95 ? this.#hardS + dt : 0;
     const swing = 1 + (c.pad.swing - 1) * Math.min(1, this.#hardS / c.pad.swingS);
     const k = push > 0 ? (push ** c.pad.curve / push) * dt : 0;
-    const { grab, swap, tool, toolBack, left, right } = this.#tapped;
+    const { grab, swap, source, tool, toolBack, left, right } = this.#tapped;
     this.#tapped.left = this.#tapped.right = false;
     this.#tapped.tool = this.#tapped.toolBack = false;
-    this.#tapped.grab = this.#tapped.swap = false;
+    this.#tapped.grab = this.#tapped.swap = this.#tapped.source = false;
     return {
       ...walk(this.#left.x, this.#left.y, { ...c, stick: { ...c.stick, dead: 0 } }),
       lookX: x * k * c.pad.turnRadPerS * swing,
@@ -320,6 +338,7 @@ export class Pad implements Device {
       ...this.#down,
       grab,
       swap,
+      source,
       tool,
       toolBack,
       dumpLeft: left,

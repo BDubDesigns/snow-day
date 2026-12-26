@@ -15,6 +15,8 @@ export interface Moves {
   /** Tapped since last frame. */
   grab: boolean;
   swap: boolean;
+  /** Snowballs from near them, or from their pockets. */
+  source: boolean;
   /** On to the next tool, or back to the one before. */
   tool: boolean;
   toolBack: boolean;
@@ -33,6 +35,7 @@ export const STILL: Moves = {
   second: false,
   grab: false,
   swap: false,
+  source: false,
   tool: false,
   toolBack: false,
   dumpLeft: false,

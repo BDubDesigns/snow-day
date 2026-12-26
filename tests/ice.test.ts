@@ -45,10 +45,10 @@ const chopAway = (s: Script, stepM: number, maxS = 400): number => {
 describe('the icy patch', () => {
   it('is only there when they ask for it, and brings its own tools', () => {
     expect(sum(new Script().state.snow.ice)).toBe(0);
-    expect(belt(new Script().state)).toEqual(['red', 'pusher', 'brush']);
+    expect(belt(new Script().state)).toEqual(['red', 'pusher', 'hands', 'brush']);
     const s = icy(false);
     expect(sum(s.state.snow.ice)).toBeGreaterThan(10);
-    expect(belt(s.state)).toEqual(['red', 'pusher', 'steel', 'salt', 'brush']);
+    expect(belt(s.state)).toEqual(['red', 'pusher', 'steel', 'salt', 'hands', 'brush']);
     restart(s.state, data, 'test', s.state.snow.storm, false);
     expect(sum(s.state.snow.ice)).toBe(0);
   });
@@ -62,6 +62,25 @@ describe('the icy patch', () => {
     expect(s.state.job.share).toBeGreaterThan(0.7);
     expect(s.saw('iceSeen')).toBe(1);
   }, 20000);
+
+  it('counts toward the walk: bare ice is not done, and breaking it up and clearing it is', () => {
+    const s = icy(false).run(0.2);
+    const { snow, job } = s.state;
+    const ice = snow.ice.slice();
+    snow.wipe({ x: patch.x, z: patch.z, w: 3, d: 30 });
+    snow.ice.set(ice);
+    s.run(0.1);
+    const bare = job.share;
+    expect(job.done).toBe(false);
+    expect(bare).toBeGreaterThan(0.6);
+    expect(bare).toBeLessThan(data.jobs[0].doneShare);
+    snow.ice.set(ice.map((v, k) => (k % 2 ? 0 : v)));
+    s.run(0.1);
+    expect(job.share).toBeGreaterThan(bare + 0.02);
+    snow.ice.fill(0);
+    s.run(0.1);
+    expect(job.done).toBe(true);
+  });
 
   it('offers a chop only with a shovel in hand and bare ice in front', () => {
     const s = icy();

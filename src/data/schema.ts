@@ -257,6 +257,8 @@ export const toolsSchema = z.object({
   clump: z.object({ m3Each: positive, max: count, scatterM: positive, spreadM: positive }),
   grabM: positive,
   putDownM: positive,
+  /** Whether a shovel can be put down and picked up again. If not, that button changes tools. */
+  putsDown: z.boolean(),
 });
 
 export const throwingSchema = z.object({
@@ -314,6 +316,8 @@ export const jobSchema = z.object({
   /** A spot counts as clear with less snow than this. The outermost edge isn't counted. */
   clearM: positive,
   insetM: z.number().min(0),
+  /** Ice still on it counts like this many times as much snow. */
+  iceAs: positive,
   /** The share that finishes it, and how long the last scraps take to blow away. */
   doneShare: share,
   sweepS: positive,

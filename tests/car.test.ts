@@ -132,10 +132,12 @@ describe('what you see while brushing', () => {
 });
 
 describe('changing tools', () => {
-  it('swaps the shovel for the brush and back, with either button, and the shovel is never lost', () => {
+  it('swaps the shovel for the brush and back, with any of the buttons, and the shovel is never lost', () => {
     const s = new Script();
     const mine = s.state.player.shovel;
-    s.tap('swap').tap('tool');
+    s.tap('swap').tap('grab');
+    expect(inHand(s.state)).toBe('hands');
+    s.tap('tool');
     expect(s.state.player).toMatchObject({ brush: true, shovel: null });
     expect(buttonsFor(s.state, data)).toMatchObject({
       main: { label: 'Brush' },
@@ -159,22 +161,48 @@ describe('changing tools', () => {
     expect(s.state.player.load).toBe(0);
   });
 
-  it('picking up another shovel adds it to what they carry', () => {
+  it('never puts a tool down, whatever they press', () => {
     const s = new Script();
+    const { x, z } = s.state.player;
+    const seen = new Set<string>();
+    for (let i = 0; i < 12; i++) {
+      s.tap(i % 3 ? 'grab' : 'swap');
+      seen.add(inHand(s.state));
+    }
+    expect([...seen].sort()).toEqual(['brush', 'hands', 'pusher', 'red']);
+    expect(s.state.shovels.every((v) => v.held)).toBe(true);
+    expect([s.saw('putDown'), s.saw('grab')]).toEqual([0, 0]);
+    // Even beside one that's lying there.
+    s.state.shovels.push({ id: 'steel', x, z: z - 0.6, y: 0, yaw: 0, held: false });
+    expect(buttonsFor(s.state, data).grab).toBeNull();
+    s.tap('grab');
+    expect(s.saw('grab')).toBe(0);
+  });
+
+  // For when there's a truck to load: the one switch in the data that brings it back.
+  const loading = { ...data, tools: { ...data.tools, putsDown: true } };
+
+  it('with putting down switched back on, picking up another shovel adds it to what they carry', () => {
+    const s = new Script('test', loading);
     const p = s.state.player;
     const first = p.shovel;
     s.state.shovels.push({ id: 'steel', x: p.x, z: p.z - 0.6, y: 0, yaw: 0, held: false });
     s.tap('toolBack').tap('grab');
     expect(p).toMatchObject({ brush: false, shovel: 'steel' });
     expect(s.state.shovels.find((x) => x.id === first)?.held).toBe(true);
-    expect(belt(s.state)).toEqual(['red', 'pusher', 'steel', 'brush']);
+    expect(belt(s.state)).toEqual(['red', 'pusher', 'steel', 'hands', 'brush']);
     // Putting one down leaves their hands empty, and it's not in the round any more.
-    s.tap('grab').tap('grab');
+    expect(buttonsFor(s.state, loading).grab).toBe('Put shovel down');
+    s.tap('grab');
+    expect(inHand(s.state)).toBe('hands');
+    expect(belt(s.state)).toEqual(['red', 'pusher', 'hands', 'brush']);
   });
 
-  it('with bare hands, the swap button still picks where snow comes from', () => {
+  it('with bare hands, its own button picks where snow comes from, and only then', () => {
     const s = new Script();
-    s.give(null).tap('swap');
+    s.tap('source');
+    expect(s.state.player.source).toBe('near');
+    s.give(null).tap('source');
     expect(s.state.player).toMatchObject({ brush: false, source: 'carried' });
     s.tap('toolBack');
     expect(s.state.player.brush).toBe(true);

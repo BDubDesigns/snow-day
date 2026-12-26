@@ -37,7 +37,7 @@ export function buttonsFor(
   const near = shovelInReach(state, data);
   const grab = near
     ? `Grab ${data.tools.shovels[near.id].name.toLowerCase()}`
-    : p.shovel
+    : p.shovel && data.tools.putsDown
       ? `Put ${data.tools.shovels[p.shovel].push ? 'pusher' : 'shovel'} down`
       : null;
   const face = (id: ToolId): { icon: ButtonIcon; label: string } => {
@@ -74,8 +74,7 @@ export function buttonsFor(
     return { main, second, grab, source: null, tool: next, tip };
   }
   const source = p.source;
-  // With bare hands there's plenty on the screen already, so it waits until there's a car to brush.
-  const tool = next.label !== 'Brush' || (state.byCar && !near && !state.carDone) ? next : null;
+  const tool = next;
   if (p.act.kind === 'wind') {
     return {
       main: { icon: 'throw', label: 'Let go' },

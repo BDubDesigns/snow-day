@@ -106,7 +106,8 @@ describe('what you see your arms do', () => {
   });
 
   it('never jumps: every move starts where the last one left off', () => {
-    const s = new Script();
+    // With putting down on, so the shovel and the bare hands both get a long turn.
+    const s = new Script('test', { ...data, tools: { ...data.tools, putsDown: true } });
     const arms = held();
     const rng = new Rng('arms');
     s.put(1, 4);
