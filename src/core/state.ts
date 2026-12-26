@@ -149,6 +149,11 @@ export interface Player {
     maxKg: number;
     stuckM: number;
     ran: boolean;
+    /**
+     * Seconds into a short shove of the arms, or into the lull before the next, and where the arms were.
+     * Null until they've stretched all the way out once.
+     */
+    beat: { shoving: boolean; s: number; from: number } | null;
   };
   /** Where a toss is going: settled the moment it starts. `gentle` is 1 for tipping it out close by. */
   tossTo: { x: number; y: number; z: number; gentle: number };
@@ -296,6 +301,7 @@ export function newGame(
         maxKg: 0,
         stuckM: 0,
         ran: false,
+        beat: null,
       },
       tossTo: { x: spawn.x, y: 0, z: spawn.z, gentle: 0 },
       mainSpent: false,

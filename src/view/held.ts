@@ -298,7 +298,16 @@ export class Held {
       // Shoulders behind it, and more so the harder it pushes back.
       const push = p.shove.strain;
       const jolt = Math.sin(this.#time * 17) * 0.004 * push;
-      Object.assign(to, { y: -0.05 - 0.05 * push + jolt, z: -0.05 - 0.09 * push, pitch: -0.012 });
+      // Into each short shove they put a little of their weight, straight ahead so the view stays level.
+      const { beat } = p.shove;
+      const heft = this.#data.tools.shovels.pusher.push?.heft;
+      const shoved = kind === 'shove' && beat?.shoving && heft ? beat.s / heft.shoveS : 0;
+      const into = 0.05 * Math.sin(Math.PI * clamp01(shoved));
+      Object.assign(to, {
+        y: -0.05 - 0.05 * push + jolt,
+        z: -0.05 - 0.09 * push - into,
+        pitch: -0.012,
+      });
       stoop = 0.35 + 0.35 * push;
       rate = 7;
     } else if (kind === 'lift') {

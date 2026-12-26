@@ -43,6 +43,9 @@ function edgeAt(
   }
 }
 
+/** Pushing back this hard (0 to 1), it's stuck. */
+const STUCK = 0.93;
+
 /** Just past their boots (m). */
 const FEET_M = 0.15;
 
@@ -158,6 +161,7 @@ export function startShove(state: GameState, data: GameData): void {
     maxKg: 0,
     stuckM: 0,
     ran: false,
+    beat: null,
   };
   // A pile that's right there is in the way from the start.
   p.shove.strain = weigh(state, data, at);
@@ -168,7 +172,7 @@ export function startShove(state: GameState, data: GameData): void {
 }
 
 /** Sweeps along whatever the edge has reached. */
-function plough(state: GameState, data: GameData, reach: number): void {
+function plough(state: GameState, data: GameData, reach: number, dt: number): void {
   const p = state.player;
   const { tool, push } = pushOf(state, data);
   const { snow } = state;
@@ -207,10 +211,10 @@ function plough(state: GameState, data: GameData, reach: number): void {
   const spot = { ...p.digAt, tool: 'pusher' };
   const full = Math.min(1, p.shove.strain);
   const bare = p.shove.kg < 0.02 * snow.storm.kgPerM3;
-  if (moved > 1e-5) {
+  if (moved > 1e-5 && aside > push.quietMps * dt) {
     state.events.push({ type: 'cut', ...spot, volume: moved, full, bare });
   } else if (aside > 0.003) state.events.push({ type: 'scrape', ...spot });
-  if (p.shove.strain > 0.93 && !p.shove.stuck && !at.step) {
+  if (p.shove.strain > STUCK && !p.shove.stuck && !at.step) {
     p.shove.stuck = true;
     p.shove.stuckM = p.shove.wentM;
     state.events.push({ type: 'stuck' });
@@ -226,7 +230,7 @@ export function shove(
   dt: number,
 ): void {
   const p = state.player;
-  const { tool, push } = pushOf(state, data);
+  const { tool } = pushOf(state, data);
   const { act } = p;
   if (!act.done) {
     p.shove.reach = landing(state, data);
@@ -237,6 +241,9 @@ export function shove(
   }
   if (!act.done) {
     act.done = true;
+    // Put down behind a pile that's already heavy, the arms have to stretch out before they can shove.
+    if (p.shove.strain < pushOf(state, data).push.heft.from)
+      p.shove.beat = { shoving: false, s: 0, from: p.shove.reach };
     state.events.push({
       type: 'stab',
       ...p.digAt,
@@ -250,9 +257,41 @@ export function shove(
   }
   p.shove.s += dt;
   p.shove.ran ||= running;
+  plough(state, data, reachNext(state, data, dt), dt);
+}
+
+/**
+ * How far out the arms go next. Easy going, they stretch out and stay there. Once the pile is nearly too
+ * heavy, the blade all but stops while they walk up behind it, and then the arms shove it on. The body
+ * never lurches: it walks at the pace the pile allows, and only the arms, blade and snow go in shoves.
+ */
+function reachNext(state: GameState, data: GameData, dt: number): number {
+  const p = state.player;
+  const { tool, push } = pushOf(state, data);
+  const { heft } = push;
+  const { beat, reach, strain, stuck } = p.shove;
   const out = push.nearM + tool.strokeM;
-  const pace = tool.pushMps * (1 - p.shove.strain) * dt;
-  plough(state, data, Math.min(out, p.shove.reach + pace));
+  // Too heavy is too heavy: a shove already under way stops there, and the arms only creep.
+  const tooHeavy = stuck || strain > STUCK;
+  if (!beat || tooHeavy || (!beat.shoving && strain < heft.from)) {
+    // Stretching out on a new press is no free shove: the heavier the pile, the slower it goes.
+    const next = Math.min(out, reach + tool.pushMps * (1 - strain) * dt);
+    if (next === out || beat?.shoving) p.shove.beat = { shoving: false, s: 0, from: next };
+    return next;
+  }
+  beat.s += dt;
+  if (beat.shoving) {
+    const t = Math.min(1, beat.s / heft.shoveS);
+    if (t === 1) p.shove.beat = { shoving: false, s: 0, from: out };
+    return Math.max(reach, beat.from + (out - beat.from) * t * t * (3 - 2 * t));
+  }
+  const walked = Math.max(0, p.vx * Math.sin(p.yaw) - p.vz * Math.cos(p.yaw)) * dt;
+  const next = Math.max(push.nearM, reach - walked * (1 - heft.creep));
+  if (out - next > (beat.s > heft.waitS ? 0.04 : heft.gapM)) {
+    p.shove.beat = { shoving: true, s: 0, from: next };
+    state.events.push({ type: 'heft', strain });
+  }
+  return next;
 }
 
 /** Letting go: the pile stays right where it is, and the pusher comes up from behind it. */

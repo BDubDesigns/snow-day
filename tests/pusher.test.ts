@@ -42,7 +42,7 @@ describe('the wide pusher', () => {
     const { state } = s;
     const before = all(state.snow);
     const z = state.player.z;
-    upTheWalk(s, 2).run(0.6, { main: false, moveZ: 0 });
+    upTheWalk(s, 3).run(0.6, { main: false, moveZ: 0 });
     expect(state.player.act.kind).toBe('none');
     expect(state.player.load).toBe(0);
     expect(z - state.player.z).toBeGreaterThan(1.5);
@@ -172,6 +172,70 @@ describe('the wide pusher', () => {
           expect(snow.heightAt(p.digAt.x + dx, p.digAt.z + back)).toBeLessThan(0.03);
     }
   });
+
+  it('is a slow, heavy walk from the first step, but only forward and only with the blade down', () => {
+    const pace = (main: boolean, moveZ: number, run: boolean): number => {
+      const s = pushing('powder').run(0.4, { yaw: 0, main });
+      s.run(1, { moveZ, run });
+      return Math.abs(s.state.player.vz);
+    };
+    expect(pace(true, 1, false)).toBeGreaterThan(1.1);
+    expect(pace(true, 1, false)).toBeLessThan(1.5);
+    expect(pace(true, 1, true)).toBeGreaterThan(1.8);
+    expect(pace(true, 1, true)).toBeLessThan(2.4);
+    // Backing off with it is no slower than with it up.
+    expect(pace(true, -1, false)).toBeGreaterThan(pace(false, -1, false) * 0.95);
+  });
+
+  it.each(['wet', 'deep', 'fresh'] as const)(
+    'goes in short shoves before it sticks in %s snow, while the body keeps walking smoothly',
+    (id) => {
+      for (const run of [false, true]) {
+        const s = pushing(id);
+        s.put(-9, 6);
+        s.run(0.4, { yaw: Math.PI / 2, main: true });
+        const { player } = s.state;
+        let [vx, blade, still, quick, jerk] = [player.vx, player.digAt.x, 0, 0, 0];
+        for (let i = 0; i < 700 && !player.shove.stuck; i++) {
+          s.run(1 / 60, { moveZ: 1, run });
+          const heavy = player.shove.strain > 0.55;
+          const mps = (player.digAt.x - blade) * 60;
+          if (heavy && mps < player.vx * 0.3) still++;
+          if (heavy && mps > player.vx * 1.6) quick++;
+          if (i > 30) jerk = Math.max(jerk, Math.abs(player.vx - vx) * 60);
+          vx = player.vx;
+          blade = player.digAt.x;
+        }
+        expect(player.shove.stuck).toBe(true);
+        expect(s.saw('heft')).toBeGreaterThanOrEqual(2);
+        expect(still).toBeGreaterThan(20);
+        expect(quick).toBeGreaterThan(15);
+        // Nobody's view lurches (m/s²).
+        expect(jerk).toBeLessThan(3);
+      }
+    },
+    20000,
+  );
+
+  it('never goes in shoves behind light powder', () => {
+    const s = upTheWalk(pushing('powder'), 5);
+    expect(s.saw('heft')).toBe(0);
+  });
+
+  it('gives no free shove to somebody tapping the button at a pile that sticks', () => {
+    for (const id of ['wet', 'deep', 'fresh'] as const) {
+      const s = pushing(id);
+      s.put(-9, 6);
+      s.run(0.4, { yaw: Math.PI / 2, main: true });
+      const { player } = s.state;
+      for (let i = 0; i < 700 && !player.shove.stuck; i++) s.run(1 / 60, { moveZ: 1 });
+      const from = player.digAt.x;
+      for (let n = 0; n < 12; n++)
+        s.run(0.5, { main: false, moveZ: 1 }).run(1, { main: true, moveZ: 1 });
+      // A metre of leaning on it at the very most, over 18 seconds.
+      expect(player.digAt.x - from).toBeLessThan(1);
+    }
+  }, 20000);
 
   it('loses no snow up against the house', () => {
     const s = pushing('wet');

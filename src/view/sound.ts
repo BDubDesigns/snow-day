@@ -288,6 +288,10 @@ export class Sound {
         case 'shoved':
           this.#flump(520, 0.6, 0.12 + Math.min(0.16, e.volume), 0.03, 0.16, 260);
           break;
+        case 'heft':
+          // A dull thump as their weight goes into it, quieter than the one when it sticks.
+          this.#puff(380, 0.8, 0.07 + 0.06 * e.strain, 0.03, 0.2, 0, 170);
+          break;
         case 'stuck':
           this.#tone(130, 72, 0.22, 0.16, 'triangle');
           this.#puff(480, 1, 0.18, 0.01, 0.14, 0, 200);

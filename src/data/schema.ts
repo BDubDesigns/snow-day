@@ -143,8 +143,22 @@ export const toolSchema = z.object({
       easeM: positive,
       /** How much harder it gets for every metre the blade swings sideways, times how loaded it is. */
       swingPerM: z.number().min(0),
-      /** Walking speed behind an empty one. */
+      /** Walking speed behind an empty one: a slow, heavy walk. */
       walkShare: share,
+      /**
+       * Nearly too heavy, it goes in short shoves. From how hard it pushes back (0 to 1), how far the
+       * body walks up behind the blade before the arms shove it on (m), how long a shove takes, the
+       * longest wait for one, and how much the blade still creeps in between.
+       */
+      /** Creeping along slower than this between shoves, it makes no sound and throws up no powder (m/s). */
+      quietMps: positive,
+      heft: z.object({
+        from: share,
+        gapM: positive,
+        shoveS: positive,
+        waitS: positive,
+        creep: share,
+      }),
       /** How far ahead of the edge the snow it moves comes to rest, and how much a big pile sheds sideways. */
       leanM: positive,
       rollM: z.number().min(0),

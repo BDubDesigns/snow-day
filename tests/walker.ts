@@ -254,13 +254,8 @@ export function pushWalk(
       if (dirty(z) > 0.005 && (!best.score || score > best.score)) best = { z, score };
     }
     if (!best.score) break;
-    // From whichever side they're on, facing the other.
-    let side = p.x < path.x ? 1 : -1;
-    // The snowman stands in the way on the right, so those lanes go from the left.
-    if (side < 0 && Math.abs(best.z - data.yard.snowman.z) < 1.1) {
-      goTo(path.x - path.w, p.z);
-      side = 1;
-    }
+    // Always from the left, off onto the lawn, so nothing already piled there gets pushed back.
+    const side = 1;
     const n = 18;
     const from = s.input.yaw;
     for (let i = 1; i <= n; i++)

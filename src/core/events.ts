@@ -30,6 +30,8 @@ export type GameEvent =
       ran: boolean;
     } & At)
   | { type: 'stuck' }
+  /** One short shove at a pile that's nearly too heavy. */
+  | { type: 'heft'; strain: number }
   /** The icy patch: a chop at it, salt going down (`share` of it on ice), and how it's coming along. */
   | ({ type: 'chop'; volume: number; steel: boolean } & At)
   | ({ type: 'salt'; share: number } & At)
