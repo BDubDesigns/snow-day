@@ -7,6 +7,22 @@ export const PLANKS = 2;
 export const BRICK = 3;
 export const SHINGLES = 4;
 export const BARK = 5;
+/** Vinyl siding and ribbed skirting with real grooves in them, for the grooved material only. */
+export const LAPS = 6;
+export const RIBS = 7;
+
+export const WHITE = 0xf2f6ff;
+export const TRIM = 0xe9edf2;
+export const BULBS = [0xff5a4d, 0xffc34d, 0x5fd47a, 0x5aa9ff, 0xff8ad1];
+
+/** A light to put a soft halo round. */
+export interface Glow {
+  x: number;
+  y: number;
+  z: number;
+  colour: number;
+  size: number;
+}
 
 export interface PieceOptions {
   colour: number;
@@ -127,15 +143,70 @@ export function softBox(
 }
 
 /**
+ * Siding and skirting you can see the shape of. Each works out which way its surface leans at every
+ * spot, so the light catches the edges, and how much the course above shades it. Far off, where the
+ * grooves are finer than the screen can show, both ease into their average.
+ */
+const GROOVES = /* glsl */ `
+  bool sideways = flat3.x > flat3.z;
+  float along = sideways ? vWorld.z : vWorld.x;
+  if (kind > 5.5 && flat3.y < .5) {
+    float upLean = 0.; float sideLean = 0.; float shade = 1.; float mean = 1.;
+    float run, seen;
+    if (kind < 6.5) {
+      // Two laps to a sheet. Each lap's bottom edge stands out over the top of the one below.
+      run = (vWorld.y - .74) * 8.4;
+      seen = 1. - smoothstep(.22, .7, fwidth(run));
+      float lap = fract(run);
+      float lip = 1. - smoothstep(.03, .11, lap);
+      float tucked = smoothstep(.8, .94, lap);
+      upLean = .1 - 1.5 * lip + .5 * smoothstep(.07, .13, lap) * (1. - smoothstep(.13, .24, lap));
+      shade = 1. - .58 * tucked - .22 * lip;
+      mean = .89;
+      // Sheets overlap end to end, somewhere different on each row, and none is quite flat.
+      float sheet = floor(run * .5);
+      float end = along / 3.66 + fract(sin(sheet * 12.9898) * 43758.5);
+      float gap = (fract(end) - .5) * 3.66;
+      float px = max(fwidth(along) * 1.5, .003);
+      shade *= 1. - .5 * (1. - smoothstep(px * .5, px, abs(gap))) * smoothstep(.02, .004, fwidth(along));
+      float tone = fract(sin(dot(vec2(floor(end), sheet), vec2(12.98, 78.2))) * 43758.5);
+      diffuseColor.rgb *= .975 + .05 * tone;
+      vec4 wave = texture2D(uNoise, vec2(along * .16 + tone * 7., vWorld.y * .5 + tone));
+      sideLean = (wave.r - .5) * .16; upLean += (wave.g - .5) * .14;
+      // Pressed-in wood grain, only near enough to see.
+      upLean += (texture2D(uNoise, vec2(along * .7 + tone, vWorld.y * 13.)).r - .5) * .34 * smoothstep(.006, .001, fwidth(along));
+    } else {
+      // A narrow rib, then a flat, over and over.
+      run = along * 7.4;
+      seen = 1. - smoothstep(.22, .7, fwidth(run));
+      float rib = fract(run);
+      float into = smoothstep(0., .07, rib) * (1. - smoothstep(.1, .17, rib));
+      float out_ = smoothstep(.33, .4, rib) * (1. - smoothstep(.43, .5, rib));
+      sideLean = (out_ - into) * .95;
+      shade = 1. - .3 * smoothstep(.47, .53, rib) * (1. - smoothstep(.56, .66, rib)) - .22 * into;
+      mean = .95;
+      vec4 wave = texture2D(uNoise, vec2(along * .3, vWorld.y * .7));
+      sideLean += (wave.r - .5) * .12;
+    }
+    diffuseColor.rgb *= mix(mean, shade, seen);
+    // Splashed and stained low down, and shaded right under the eave.
+    float low = 1. - smoothstep(.0, .62, kind < 6.5 ? vWorld.y - .74 : vWorld.y);
+    diffuseColor.rgb *= 1. - low * (.1 + .22 * smoothstep(.35, .75, texture2D(uNoise, vec2(along * .9, vWorld.y * .16)).a));
+    diffuseColor.rgb *= 1. - .3 * smoothstep(2.62, 2.96, vWorld.y) * step(kind, 6.5);
+    lean = (sideways ? vec3(0., upLean, sideLean) : vec3(sideLean, upLean, 0.)) * seen;
+  }`;
+
+/**
  * The one material every solid thing shares. It draws siding, planks, brick and bark from numbers,
  * and lays snow on whatever faces the sky.
  */
 export function propMaterial(
   noise: THREE.Texture,
-  extra: { snowy?: boolean } = {},
+  extra: { snowy?: boolean; grooved?: boolean } = {},
 ): THREE.MeshLambertMaterial {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
   const snowy = extra.snowy ?? true;
+  const grooved = extra.grooved ?? false;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms['uNoise'] = { value: noise };
     shader.vertexShader = shader.vertexShader
@@ -184,10 +255,11 @@ export function propMaterial(
           vec2 e = abs(fract(b) - .5);
           float mortar = max(smoothstep(.44, .5, e.x), smoothstep(.38, .5, e.y));
           diffuseColor.rgb = mix(diffuseColor.rgb * (.8 + .5 * fract(sin(dot(floor(b), vec2(12.98, 78.2))) * 43758.5)), vec3(.55, .54, .54), mortar);
-        } else if (kind > 4.5) {
+        } else if (kind > 4.5 && kind < 5.5) {
           diffuseColor.rgb *= .65 + .8 * texture2D(uNoise, vLocal.xy * vec2(3., .6) + vLocal.z).a;
         }
         diffuseColor.rgb *= .93 + .14 * nz.a;
+        ${grooved ? `vec3 lean = vec3(0.);${GROOVES}` : ''}
         ${
           snowy
             ? `float sit = wn.y + (nz.a - .5) * .55 + (fine.b - .5) * .3;
@@ -198,7 +270,13 @@ export function propMaterial(
             : ''
         }`,
       );
+    if (grooved)
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        normal = normalize(normal + mat3(viewMatrix) * lean);`,
+      );
   };
-  mat.customProgramCacheKey = () => `prop-${snowy ? 'snowy' : 'bare'}`;
+  mat.customProgramCacheKey = () => `prop-${snowy ? 'snowy' : 'bare'}${grooved ? '-grooved' : ''}`;
   return mat;
 }

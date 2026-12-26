@@ -1,22 +1,26 @@
 import * as THREE from 'three';
-import { Bumps, deepOf, fallenDepth } from '../core/ground';
+import { Bumps, deepOf, fallenDepth, fencesOf } from '../core/ground';
 import { rails } from '../core/world';
 import { Rng } from '../core/rng';
 import type { Box, GameData, Steps, Tier, Yard } from '../data';
-import { BARK, BRICK, Pieces, PLAIN, PLANKS, SHINGLES, SIDING, softBox } from './propKit';
+import {
+  BARK,
+  BRICK,
+  BULBS,
+  type Glow,
+  Pieces,
+  PLAIN,
+  PLANKS,
+  SHINGLES,
+  SIDING,
+  softBox,
+  TRIM,
+  WHITE,
+} from './propKit';
+import { singleWide } from './singleWide';
 
-const WHITE = 0xf2f6ff;
-const TRIM = 0xe9edf2;
 const PINE = 0x2c5240;
 const BARK_BROWN = 0x5a4638;
-
-export interface Glow {
-  x: number;
-  y: number;
-  z: number;
-  colour: number;
-  size: number;
-}
 
 export interface YardModels {
   solid: THREE.BufferGeometry;
@@ -24,6 +28,8 @@ export interface YardModels {
   lit: THREE.BufferGeometry;
   glows: Glow[];
   chimney: THREE.Vector3;
+  /** It has siding with real grooves, which needs the grooved material. */
+  grooved: boolean;
 }
 
 interface HouseLook {
@@ -36,8 +42,6 @@ interface HouseLook {
   /** How high its brick base comes. */
   baseM?: number;
 }
-
-const BULBS = [0xff5a4d, 0xffc34d, 0x5fd47a, 0x5aa9ff, 0xff8ad1];
 
 /** A gable roof running left to right, with a thick quilt of snow on it. */
 function gable(p: Pieces, w: number, d: number, eave: number, rise: number, colour: number): void {
@@ -464,7 +468,7 @@ function stakes(
 
 /** How each style of house looks from the front: its colours, its windows, and the bushes under them. */
 const FRONTS: Record<
-  Yard['style'],
+  Exclude<Yard['style'], 'single'>,
   {
     look: HouseLook;
     windows: [x: number, y: number, w: number, h: number][];
@@ -504,10 +508,13 @@ const FRONTS: Record<
   },
 };
 
+const SINGLE_SHRUBS = [-9.3, -7.4, -6.6, -5.1];
+
 /** Everything that stands in or around the yard, built from the same floor plan the rules use. */
 export function buildYard(data: GameData): YardModels {
   const { boxes, posts, steps } = data.yard;
-  const front = FRONTS[data.yard.style];
+  const { style } = data.yard;
+  const front = style === 'single' ? null : FRONTS[style];
   const p = new Pieces();
   const lit = new Pieces();
   const glows: Glow[] = [];
@@ -530,6 +537,10 @@ export function buildYard(data: GameData): YardModels {
   let chimney = new THREE.Vector3();
   const { house: home } = boxes;
   at(place(home.x, 0, home.z), (own) => {
+    if (!front) {
+      chimney = singleWide(p, lit, home, boxes.porch, own);
+      return;
+    }
     chimney = house(p, lit, home, front.look, own);
     const f = home.d / 2;
     for (const [x, y, w, h] of front.windows)
@@ -561,32 +572,26 @@ export function buildYard(data: GameData): YardModels {
       });
   });
   chimney.add(new THREE.Vector3(home.x, 0, home.z));
-  at(place(boxes.garage.x, 0, boxes.garage.z), (own) => {
-    garage(p, lit, boxes.garage, own);
-  });
-  at(place(boxes.porch.x, 0, boxes.porch.z), (own) => {
-    porch(p, lit, boxes.porch, front.look.door, own, steps);
-  });
+  const { garage: shed } = boxes;
+  if (shed)
+    at(place(shed.x, 0, shed.z), (own) => {
+      garage(p, lit, shed, own);
+    });
+  if (front)
+    at(place(boxes.porch.x, 0, boxes.porch.z), (own) => {
+      porch(p, lit, boxes.porch, front.look.door, own, steps);
+    });
   if (steps)
     at(place(steps.x, 0, steps.z), () => {
       flight(p, data, steps);
     });
-  const quarter = Math.PI / 2;
-  at(place(boxes.fenceWest.x, 0, boxes.fenceWest.z, quarter), () => {
-    fence(p, boxes.fenceWest, true);
-  });
-  at(place(boxes.fenceEast.x, 0, boxes.fenceEast.z, quarter), () => {
-    fence(p, boxes.fenceEast, true);
-  });
-  at(place(boxes.fenceSouthWest.x, 0, boxes.fenceSouthWest.z), () => {
-    fence(p, boxes.fenceSouthWest, false);
-  });
-  at(place(boxes.fenceSouth.x, 0, boxes.fenceSouth.z), () => {
-    fence(p, boxes.fenceSouth, false);
-  });
-  at(place(boxes.fenceSouthEast.x, 0, boxes.fenceSouthEast.z), () => {
-    fence(p, boxes.fenceSouthEast, false);
-  });
+  // The ones up the sides are high.
+  for (const f of fencesOf(data.yard)) {
+    const high = f.d > f.w;
+    at(place(f.x, 0, f.z, high ? Math.PI / 2 : 0), () => {
+      fence(p, f, high);
+    });
+  }
   posts.forEach((t, i) => {
     at(place(t.x, 0, t.z, i * 1.7), () => {
       if (t.kind === 'pine') pine(p, t.h, `pine${i}`, 8, 11);
@@ -605,7 +610,7 @@ export function buildYard(data: GameData): YardModels {
   const rng = new Rng('shrubs');
   p.frame = new THREE.Matrix4();
   const by = home.z + home.d / 2 + 0.55;
-  for (const x of front.shrubs) {
+  for (const x of front?.shrubs ?? SINGLE_SHRUBS) {
     const r = rng.range(0.38, 0.55);
     p.ball(r, { colour: 0x37553a, snow: 1, at: [x, 0.45, by], scale: [1.1, 0.95, 0.85] }, 12);
     p.add(softBox(r * 1.7, r * 0.7, r * 1.4, r * 0.34, 5), {
@@ -634,7 +639,7 @@ export function buildYard(data: GameData): YardModels {
       own.push({ x: 0.5, y: 1.75, z: 3.8, colour: 0xffb765, size: 2.4 });
     });
   }
-  return { solid: p.geometry(), lit: lit.geometry(), glows, chimney };
+  return { solid: p.geometry(), lit: lit.geometry(), glows, chimney, grooved: !front };
 }
 
 /** The tree line and the mountains behind it. */

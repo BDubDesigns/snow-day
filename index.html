@@ -846,6 +846,16 @@
         font-size: 16px;
         font-weight: 600;
       }
+      /* A small phone still gets them all, and the switch, in one row. */
+      @media (max-width: 720px) {
+        .extras {
+          column-gap: 8px;
+        }
+        .which button {
+          padding: 0 10px;
+          font-size: 15px;
+        }
+      }
       .which [aria-pressed='true'] {
         background: #fff;
         box-shadow: 0 1px 3px rgb(20 38 66 / 25%);

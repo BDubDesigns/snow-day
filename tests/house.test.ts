@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { walkLegs } from '../src/core/ground';
 import { atHouse } from '../src/core/house';
 import { data, Script } from './play';
-import { clearLegs } from './walker';
+import { stormOf } from '../src/core/storm';
+import { restart } from '../src/core/state';
+import { clearLegs, clearWalk } from './walker';
 
 const next = atHouse(data, 'steps');
 const { steps } = next.yard;
@@ -85,5 +87,67 @@ describe('porch steps', () => {
     expect(seconds).toBeLessThan(900);
     s.run(2);
     expect(s.state.job.share).toBeGreaterThan(0.98);
+  });
+});
+
+describe('the single wide', () => {
+  const single = atHouse(data, 'single');
+  const { path, sidewalk, boxes } = single.yard;
+  if (!sidewalk) throw new Error('no sidewalk');
+
+  it('has one small walk, from the steps to the sidewalk', () => {
+    expect(walkLegs(single.yard)).toEqual([path]);
+    expect(path.w * path.d).toBeLessThan((data.yard.path.w * data.yard.path.d) / 2);
+    expect(path.z - path.d / 2).toBeCloseTo(boxes.porch.z + boxes.porch.d / 2, 5);
+    expect(path.z + path.d / 2).toBeCloseTo(sidewalk.z - sidewalk.d / 2, 5);
+  });
+
+  it('starts you on a sidewalk that is clear already, whatever fell, at 0 percent', () => {
+    for (const storm of data.storms) {
+      const s = new Script('single', single);
+      restart(s.state, single, 'single', stormOf(single, storm.id));
+      const { snow, player } = s.state;
+      expect(Math.abs(player.z - sidewalk.z)).toBeLessThan(sidewalk.d / 2);
+      for (let x = -12; x <= 12; x += 0.5) {
+        expect(snow.heightAt(x, sidewalk.z)).toBeLessThan(0.03);
+        // The plough's bank isn't here, so the driveway's end is no deeper than the lawn.
+        expect(snow.heightAt(x, sidewalk.z - 1.2)).toBeGreaterThan(0.05);
+      }
+      s.run(0.5);
+      expect(s.state.job.share).toBeLessThan(0.01);
+    }
+  });
+
+  it('keeps you out of the house and the steps', () => {
+    const s = new Script('single', single).put(path.x, 3);
+    s.run(4, { moveZ: 1 });
+    expect(s.state.player.z).toBeGreaterThan(boxes.porch.z + boxes.porch.d / 2);
+    s.put(-5, 3).run(4, { moveZ: 1 });
+    expect(s.state.player.z).toBeGreaterThan(boxes.house.z + boxes.house.d / 2);
+  });
+
+  it.each(data.storms.map((s) => s.id))('is a quick job with the red shovel after %s', (id) => {
+    const s = new Script('single', single);
+    restart(s.state, single, 'single', stormOf(single, id));
+    expect(s.state.player.shovel).toBe('red');
+    const { seconds } = clearWalk(s, { turnS: 0.55, thinkS: 0.5, slopM: 0.12, early: 0.15 }, 400);
+    expect(s.state.job.done).toBe(true);
+    expect(seconds).toBeGreaterThan(60);
+    expect(seconds).toBeLessThan(id === 'deep' ? 300 : 180);
+  });
+
+  it('can have a small icy patch of its own, all on the walk', () => {
+    const { snow } = new Script('single', single).state;
+    snow.fall(undefined, true);
+    let icy = 0;
+    snow.ice.forEach((m, k) => {
+      if (!m) return;
+      icy++;
+      expect(Math.abs(snow.xOf(k % snow.cols) - path.x)).toBeLessThan(path.w / 2 + 0.02);
+    });
+    const usual = new Script().state.snow;
+    usual.fall(undefined, true);
+    expect(icy).toBeGreaterThan(100);
+    expect(icy).toBeLessThan(usual.ice.filter((m) => m > 0).length * 0.7);
   });
 });

@@ -1,7 +1,7 @@
 import type { GameData } from '../data';
 import type { Box, Storm } from '../data/schema';
 import { CarShape } from './carShape';
-import { Bumps, fallenDepth, stepAt } from './ground';
+import { Bumps, fallenDepth, fencesOf, stepAt } from './ground';
 import { Rng } from './rng';
 import { snowUnder, stormOf } from './storm';
 
@@ -30,6 +30,9 @@ const TUMBLE_M = 2.5;
 
 /** Snow looser than this has been dug, pushed or thrown there, and didn't just fall or drift. */
 const DUG = 0.1;
+
+/** How far out the snow beside a cleared sidewalk takes to reach its full depth (m). */
+const SWEPT_EDGE_M = 0.2;
 
 /** Which side of a blade a square is on. No two of the same side add up to one of each. */
 const BEHIND = 1;
@@ -159,20 +162,12 @@ export class SnowField {
     const { yard } = this.#data;
     const snow = this.#snow;
     const bumps = this.#bumps;
-    const {
-      house,
-      porch,
-      garage,
-      fenceWest,
-      fenceEast,
-      fenceSouthWest,
-      fenceSouth,
-      fenceSouthEast,
-    } = yard.boxes;
-    const solids = [house, porch, garage];
+    const { house, porch, garage } = yard.boxes;
+    const { plowBank, sidewalk } = yard;
+    const solids = garage ? [house, porch, garage] : [house, porch];
     const car = new CarShape(this.#data);
     const { under } = this.#data.car;
-    const walls = [...solids, fenceWest, fenceEast, fenceSouthWest, fenceSouth, fenceSouthEast];
+    const walls = [...solids, ...fencesOf(yard)];
     const inside = (p: { x: number; z: number; w: number; d: number }, x: number, z: number) =>
       smooth((p.w / 2 - Math.abs(x - p.x)) / 0.5) * smooth((p.d / 2 - Math.abs(z - p.z)) / 0.5);
     for (let j = 0; j < this.rows; j++) {
@@ -192,8 +187,14 @@ export class SnowField {
         depth += snow.drift.extraM * Math.exp(-near / snow.drift.reachM) * 0.8;
         depth += under.driftM * Math.exp(-Math.max(0, byCar) / snow.drift.reachM);
         depth -= yard.driveway.lessM * inside(yard.driveway, x, z);
-        const bank = inside(yard.plowBank, x, z);
-        depth += yard.plowBank.extraM * bank * (0.85 + 0.3 * bumps.at(x * 1.9, z * 1.9));
+        const bank = plowBank ? inside(plowBank, x, z) : 0;
+        if (plowBank) depth += plowBank.extraM * bank * (0.85 + 0.3 * bumps.at(x * 1.9, z * 1.9));
+        // Somebody's been along the sidewalk already, and left a clean edge and a few scraps.
+        const swept = sidewalk ? 1 - smooth(distToBox(sidewalk, x, z) / SWEPT_EDGE_M) : 0;
+        if (sidewalk && swept > 0) {
+          const scraps = sidewalk.leftM * Math.max(0, bumps.at(x * 2.3, z * 2.3));
+          depth += (scraps - depth) * swept;
+        }
         // The car was here before the snow, so the ground under it is bare but for what blew in at the
         // edges, further in some places than others.
         if (byCar < 0) {
@@ -203,7 +204,7 @@ export class SnowField {
           if (car.under(x - car.x, z - car.z) < 0.02) this.solid[k] = 1;
         }
         this.amount[k] = this.solid[k] ? 0 : Math.max(0, depth);
-        this.churn[k] = bank * 0.8;
+        this.churn[k] = Math.max(bank * 0.8, swept * 0.7);
       }
     }
     this.#freeze();
