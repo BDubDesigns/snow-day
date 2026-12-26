@@ -11,6 +11,8 @@ export interface Pace {
   /** How far off each scoop is (m; nobody is spot on), and how often they let go too soon (0 to 1). */
   slopM?: number;
   early?: number;
+  /** Tips each load out beside them, instead of turning to throw it. */
+  dump?: boolean;
 }
 
 /**
@@ -93,7 +95,12 @@ export function clearWalk(s: Script, pace: Pace, maxS = 900): { scoops: number; 
     scoops++;
     if (p.load > 0) {
       const side = p.x < path.x ? -1 : 1;
-      turnTo(side * 1.25, -0.36, pace.turnS);
+      if (pace.dump) {
+        // A moment to find the button, then the load slides off.
+        s.run(pace.turnS * 0.3);
+        s.run(0.1, side < 0 ? { dumpLeft: true } : { dumpRight: true });
+        s.run(0.3, { dumpLeft: false, dumpRight: false });
+      } else turnTo(side * 1.25, -0.36, pace.turnS);
     }
     s.run(1 / 60, { main: false });
     s.run(0.42);
@@ -209,12 +216,15 @@ export function brushCar(s: Script, maxS = 400): { seconds: number; share: numbe
 
 /**
  * Pushes the front walk clear with the wide pusher: across it from lawn to lawn, a lane at a time, and
- * then back over whatever's left. Returns how long it took and how much of it came clean.
+ * then back over whatever's left. With a `shovel` to switch to, they take down each pile it gets stuck
+ * in, and pick up what's left with that. Returns how long it took and how much of it came clean.
  */
 export function pushWalk(
   s: Script,
   maxS = 400,
-): { seconds: number; share: number; pushes: number } {
+  shovel?: 'red' | 'steel',
+  dump = true,
+): { seconds: number; share: number; pushes: number; scoops: number } {
   const { path } = data.yard;
   const { state } = s;
   const { job, player: p } = state;
@@ -223,6 +233,7 @@ export function pushWalk(
   while (p.shovel !== 'pusher') s.tap('tool');
   const under = data.jobs[0].clearM;
   let pushes = 0;
+  let scoops = 0;
   const goTo = (x: number, z: number): void => {
     for (let i = 0; i < 400; i++) {
       const dx = x - p.x;
@@ -247,6 +258,34 @@ export function pushWalk(
         if (state.snow.heightAt(left + (path.w * i) / 16, z + (bladeW * j) / 11) > under) n++;
     return n / 187;
   };
+  const take = (id: string): void => {
+    for (let i = 0; i < 9 && p.shovel !== id; i++) s.tap('tool').run(0.25);
+  };
+  /** Digs away whatever's highest in the piles that are stuck, till they'll push again. */
+  const digDown = (id: string): void => {
+    const { snow, stuckPiles } = state;
+    take(id);
+    for (let n = 0; n < 40 && stuckPiles.list.size > 0; n++) {
+      let [m, x, z] = [0, 0, 0];
+      for (const { cells, overM } of stuckPiles.list.values())
+        for (const k of cells) {
+          const h = Math.max(0, (snow.amount[k] as number) - overM);
+          m += h;
+          x += h * snow.xOf(k % snow.cols);
+          z += h * snow.zOf(Math.floor(k / snow.cols));
+        }
+      [x, z] = [x / m, z / m];
+      const far = Math.hypot(x - p.x, z - p.z);
+      if (far > 1.2) goTo(x - ((x - p.x) / far) * 1.15, z - ((z - p.z) / far) * 1.15);
+      s.face(x, snow.heightAt(x, z) * 0.5, z).run(0.2);
+      s.run(1 / 60, { main: true });
+      for (let i = 0; i < 200 && p.act.kind !== 'none'; i++) s.run(1 / 60);
+      scoops++;
+      // On over the pile, further out onto the lawn.
+      s.run(0.3, { yaw: Math.PI / 2, pitch: -0.25 }).run(0.5, { main: false });
+    }
+    take('pusher');
+  };
   while (!job.done && state.elapsedS < maxS) {
     let best = { z: 0, score: 0 };
     for (let z = path.z - path.d / 2 + 0.35; z <= path.z + path.d / 2 - 0.3; z += 0.08) {
@@ -254,6 +293,11 @@ export function pushWalk(
       if (dirty(z) > 0.005 && (!best.score || score > best.score)) best = { z, score };
     }
     if (!best.score) break;
+    if (shovel && dirty(best.z) < 0.5) {
+      take(shovel);
+      scoops += clearWalk(s, { turnS: 0.55, thinkS: 0.5, slopM: 0.12, dump }, maxS).scoops;
+      break;
+    }
     // Always from the left, off onto the lawn, so nothing already piled there gets pushed back.
     const side = 1;
     const n = 18;
@@ -262,12 +306,20 @@ export function pushWalk(
       s.run(1 / 60, { yaw: from + ((side * Math.PI) / 2 - from) * (i / n), pitch: -0.7 });
     goTo(path.x - side * (path.w / 2 + push.nearM + 0.12), best.z);
     s.run(0.3, { main: true });
-    for (let i = 0; i < 420 && (p.digAt.x - path.x) * side < path.w / 2 + 0.4; i++)
+    for (
+      let i = 0;
+      i < 420 &&
+      !p.shove.stuck &&
+      !p.shove.refused &&
+      (p.digAt.x - path.x) * side < path.w / 2 + 0.4;
+      i++
+    )
       s.run(1 / 60, { moveZ: 1 });
     s.run(0.5, { main: false, moveZ: 0 });
     pushes++;
+    if (shovel && state.stuckPiles.list.size > 0) digDown(shovel);
   }
-  return { seconds: job.workedS, share: job.share, pushes };
+  return { seconds: job.workedS, share: job.share, pushes, scoops };
 }
 
 /**

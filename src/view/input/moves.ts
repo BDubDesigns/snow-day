@@ -18,6 +18,9 @@ export interface Moves {
   /** On to the next tool, or back to the one before. */
   tool: boolean;
   toolBack: boolean;
+  /** Tip a load out to that side. The same press may do another job when there's no load to tip. */
+  dumpLeft: boolean;
+  dumpRight: boolean;
 }
 
 export const STILL: Moves = {
@@ -32,6 +35,8 @@ export const STILL: Moves = {
   swap: false,
   tool: false,
   toolBack: false,
+  dumpLeft: false,
+  dumpRight: false,
 };
 
 export type DeviceKind = 'touch' | 'keys' | 'pad';

@@ -93,6 +93,28 @@ describe('the playtest log', () => {
     expect(push?.['metres']).toBeGreaterThanOrEqual(Number(push?.['stuckAtM']));
   });
 
+  it('says when a load is tipped out to a side, and when a stuck pile is pushed again', () => {
+    const s = new Logged();
+    s.put(1.5, 3, 0, -0.8).run(2, { main: true }).run(0.1, { dumpLeft: true });
+    s.run(1, { dumpLeft: false }).run(0.3, { main: false });
+    const [tip] = s.of('snow.dump');
+    expect(tip).toMatchObject({ tool: 'red', side: 'left' });
+    expect(tip?.['litres']).toBeGreaterThan(5);
+
+    restart(s.state, data, 'test', stormOf(data, 'wet'));
+    s.tap('tool');
+    s.put(-9, 6)
+      .run(0.4, { yaw: Math.PI / 2, main: true })
+      .run(8, { moveZ: 1 });
+    s.run(0.5, { main: false, moveZ: 0 }).run(1, { main: true, moveZ: 1 });
+    s.run(0.5, { main: false, moveZ: 0 });
+    expect(s.of('cant.push')).toHaveLength(1);
+    expect(s.of('cant.pushAgain')).toHaveLength(1);
+    const [first, again] = s.of('snow.push');
+    expect(first?.['refused']).toBeUndefined();
+    expect(again).toMatchObject({ refused: true });
+  });
+
   it('says when they pick up something else, or a menu comes up, and only then', () => {
     const s = new Logged();
     s.run(0.5);

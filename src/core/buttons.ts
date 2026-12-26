@@ -1,7 +1,7 @@
 import type { GameData } from '../data';
 import { nextTool, type ToolId } from './belt';
 import { canChop } from './ice';
-import { shovelInReach } from './player';
+import { dumps, shovelInReach } from './player';
 import type { GameState } from './state';
 
 export type ButtonIcon =
@@ -9,6 +9,8 @@ export type ButtonIcon =
   | 'chop'
   | 'salt'
   | 'dig'
+  | 'tipLeft'
+  | 'tipRight'
   | 'toss'
   | 'ball'
   | 'throw'
@@ -28,6 +30,8 @@ export function buttonsFor(
   source: 'near' | 'carried' | null;
   /** What changing tools would put in their hands. */
   tool: { icon: ButtonIcon; label: string } | null;
+  /** There's a load up that can be tipped out to either side. */
+  tip: boolean;
 } {
   const p = state.player;
   const near = shovelInReach(state, data);
@@ -51,6 +55,7 @@ export function buttonsFor(
       grab: near ? grab : null,
       source: null,
       tool: next,
+      tip: false,
     };
   if (p.shovel) {
     // Filling, the ring round the button shows how full. Up off the ground, letting go throws it.
@@ -58,11 +63,15 @@ export function buttonsFor(
     const main = loaded
       ? { icon: 'toss' as const, label: 'Let go' }
       : data.tools.shovels[p.shovel].push
-        ? { icon: 'push' as const, label: 'Push' }
+        ? {
+            icon: 'push' as const,
+            label: p.act.kind === 'shove' && p.shove.refused ? 'Too heavy' : 'Push',
+          }
         : { icon: 'dig' as const, label: 'Shovel' };
     // Only while there's bare ice in front of them.
     const second = canChop(state, data) ? { icon: 'chop' as const, label: 'Chop' } : null;
-    return { main, second, grab, source: null, tool: next };
+    const tip = loaded && dumps(state, data, true);
+    return { main, second, grab, source: null, tool: next, tip };
   }
   const source = p.source;
   // With bare hands there's plenty on the screen already, so it waits until there's a car to brush.
@@ -74,6 +83,7 @@ export function buttonsFor(
       grab,
       source,
       tool,
+      tip: false,
     };
   }
   if (p.load > 0 && p.act.kind !== 'dig') {
@@ -83,6 +93,7 @@ export function buttonsFor(
       grab,
       source,
       tool,
+      tip: false,
     };
   }
   if (p.ball) {
@@ -92,6 +103,7 @@ export function buttonsFor(
       grab,
       source,
       tool,
+      tip: false,
     };
   }
   return {
@@ -100,5 +112,6 @@ export function buttonsFor(
     grab,
     source,
     tool,
+    tip: false,
   };
 }

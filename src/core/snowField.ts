@@ -96,6 +96,8 @@ export class SnowField {
   /** Squares just behind and just in front of a blade that's holding a pile back, for this tick. */
   readonly #held: Uint8Array;
   #holding: number[] = [];
+  /** Which stuck pile each square belongs to, or 0. */
+  readonly #claim: Uint16Array;
   #changed: Patch | null = null;
   #sliding: Patch | null = null;
 
@@ -120,6 +122,7 @@ export class SnowField {
     this.roofed = new Uint8Array(cols * rows);
     this.ground = new Float32Array(cols * rows);
     this.#held = new Uint8Array(cols * rows);
+    this.#claim = new Uint16Array(cols * rows);
     this.stepped = data.yard.steps !== undefined;
     this.#build();
     const rng = new Rng(data.yard.seed);
@@ -151,6 +154,7 @@ export class SnowField {
   fall(storm = this.#storm, icy = this.icy): void {
     this.#storm = storm;
     this.icy = icy;
+    this.#claim.fill(0);
     this.#snow = snowUnder(this.#data, storm);
     const { yard } = this.#data;
     const snow = this.#snow;
@@ -580,6 +584,50 @@ export class SnowField {
       dugM: dug / Math.max(1, open),
       room: (open * area) / (w * far),
     };
+  }
+
+  /** A blade standing still holds back what's in front of it. */
+  brace(at: { x: number; z: number }, yaw: number, w: number, thick: number): void {
+    this.#ahead(at, yaw, w, -thick, 0, (k) => {
+      this.#hold(k, BEHIND);
+    });
+    this.#ahead(at, yaw, w, 0, this.cell * 1.5, (k) => {
+      this.#hold(k, IN_FRONT);
+    });
+  }
+
+  /** Marks the pile ahead of a blade, wherever moved snow stands over `overM` deep, and returns its squares. */
+  claim(
+    at: { x: number; z: number },
+    yaw: number,
+    w: number,
+    far: number,
+    overM: number,
+    id: number,
+  ): number[] {
+    const cells: number[] = [];
+    this.#ahead(at, yaw, w, 0, far, (k) => {
+      if ((this.churn[k] as number) <= DUG || this.depth(k) < overM) return;
+      this.#claim[k] = id;
+      cells.push(k);
+    });
+    return cells;
+  }
+
+  /** How much of the strip just ahead of a blade belongs to a marked pile (0 to 1). */
+  claimed(at: { x: number; z: number }, yaw: number, w: number, far: number): number {
+    let all = 0;
+    let mine = 0;
+    this.#ahead(at, yaw, w, -this.cell, far, (k) => {
+      all++;
+      if (this.#claim[k]) mine++;
+    });
+    return all ? mine / all : 0;
+  }
+
+  /** Takes a pile's marks off again. */
+  unclaim(cells: readonly number[], id: number): void {
+    for (const k of cells) if (this.#claim[k] === id) this.#claim[k] = 0;
   }
 
   /** Pats down the face of a pile, so it holds where a blade left it. */

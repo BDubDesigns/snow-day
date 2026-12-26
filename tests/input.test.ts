@@ -123,6 +123,71 @@ describe('a game controller', () => {
     for (const e of lands) expect(e.x).toBeGreaterThan(-3 + data.yard.path.w / 2);
   });
 
+  // Which button each of these arrives as differs from phone to phone, so either way round has to work.
+  it.each([
+    ['ZR held, R pressed', AT.zr, AT.r],
+    ['R held, ZR pressed', AT.r, AT.zr],
+  ])('tips a load right with the other right shoulder button: %s', (_, held, other) => {
+    for (const make of [onPhone, onPc]) {
+      const c = make().press(held);
+      for (let i = 0; i < 30; i++)
+        expect(c.frame()).toMatchObject({ main: true, dumpRight: false });
+      c.press(other);
+      expect(c.frame()).toMatchObject({ main: true, dumpRight: true, dumpLeft: false });
+      expect(c.frame()).toMatchObject({ main: true, dumpRight: false });
+      // The other one still down isn't a shovel button, so letting go of the first is letting go.
+      c.press(held, 0);
+      expect(c.frame().main).toBe(false);
+      c.frame();
+      c.press(other, 0).frame();
+      expect(c.press(other).frame()).toMatchObject({ main: true, dumpRight: false });
+    }
+  });
+
+  it('tips a load left with L or ZL, or whatever button a phone says L is', () => {
+    for (const left of [AT.l, AT.zl, AT.top, AT.dpadLeft]) {
+      const c = onPhone().press(AT.zr);
+      for (let i = 0; i < 30; i++) c.frame();
+      expect(c.press(left).frame()).toMatchObject({ main: true, dumpLeft: true, dumpRight: false });
+      expect(c.frame().dumpLeft).toBe(false);
+    }
+    // For a phone that never mentions the second shoulder button.
+    const c = onPhone().press(AT.zr);
+    for (let i = 0; i < 30; i++) c.frame();
+    expect(c.press(AT.dpadRight).frame()).toMatchObject({ dumpRight: true, dumpLeft: false });
+  });
+
+  it('takes a trigger that shows up as two buttons at once for one press', () => {
+    const c = onPhone().press(AT.r).press(AT.zr);
+    for (let i = 0; i < 30; i++) expect(c.frame()).toMatchObject({ main: true, dumpRight: false });
+  });
+
+  it('tips a load whichever way round the phone has them, all the way into the snow', () => {
+    for (const [held, other] of [
+      [AT.zr, AT.r],
+      [AT.r, AT.zr],
+    ] as const) {
+      const c = onPhone().press(held);
+      const s = new Script().put(-3, 6, 0, -0.8);
+      const play = (seconds: number): void => {
+        for (let i = 0; i < seconds * 60; i++) {
+          const m = c.frame();
+          s.run(DT, { main: m.main, dumpLeft: m.dumpLeft, dumpRight: m.dumpRight });
+        }
+      };
+      play(2);
+      c.press(other);
+      play(0.1);
+      c.press(other, 0);
+      play(1.5);
+      expect([s.saw('dump'), s.saw('toss'), s.state.player.load]).toEqual([1, 0, 0]);
+      expect(s.state.events.find((e) => e.type === 'dump')).toMatchObject({ side: 1 });
+      c.press(held, 0);
+      play(1);
+      expect(s.saw('toss')).toBe(0);
+    }
+  });
+
   it('says so when it drops out, with no button left stuck down', () => {
     const c = onPc().press(AT.zr);
     c.axes[1] = -1;

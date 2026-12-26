@@ -299,6 +299,11 @@ export class Sound {
         case 'lift':
           this.#flump(900, 0.7, 0.14, 0.03, 0.12, 1700);
           break;
+        case 'dump':
+          // It slides off the plastic, then drops.
+          this.#puff(1900, 1.4, 0.12, 0.05, 0.16, 0, 700);
+          this.#flump(430, 0.7, 0.16, 0.05, 0.14, 240);
+          break;
         case 'toss':
           this.#flump(500, 0.8, 0.22, 0.05, 0.16, 1500);
           break;

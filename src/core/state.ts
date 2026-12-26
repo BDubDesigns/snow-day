@@ -3,6 +3,7 @@ import { CarSnow, type Face } from './carSnow';
 import type { GameEvent } from './events';
 import { newJob, type Job } from './job';
 import { Rng } from './rng';
+import type { StuckPile } from './stuckPiles';
 import { newSnowman, type Snowman } from './snowman';
 import { SnowField } from './snowField';
 
@@ -26,6 +27,9 @@ export interface Input {
   tool: boolean;
   /** The same, the other way round. */
   toolBack: boolean;
+  /** With a load up on a shovel, roll it over and tip the snow out to that side. */
+  dumpLeft: boolean;
+  dumpRight: boolean;
 }
 
 export const IDLE: Input = {
@@ -40,6 +44,8 @@ export const IDLE: Input = {
   swap: false,
   tool: false,
   toolBack: false,
+  dumpLeft: false,
+  dumpRight: false,
 };
 
 export type ActKind =
@@ -47,6 +53,7 @@ export type ActKind =
   | 'dig'
   | 'lift'
   | 'toss'
+  | 'dump'
   | 'gather'
   | 'draw'
   | 'wind'
@@ -142,6 +149,8 @@ export interface Player {
     /** The hardest it has pushed back in this push, easing off with every step. */
     worst: number;
     stuck: boolean;
+    /** It's up against a pile that got too heavy before, and hasn't been dug down since. */
+    refused: boolean;
     moved: number;
     /** This push so far: seconds, metres, the heaviest it got, how far it had gone when it stuck, and any running. */
     s: number;
@@ -157,12 +166,16 @@ export interface Player {
   };
   /** Where a toss is going: settled the moment it starts. `gentle` is 1 for tipping it out close by. */
   tossTo: { x: number; y: number; z: number; gentle: number };
+  /** Which way they're tipping a load out (-1 is left), and whether they've asked for it and it's still coming up. */
+  dumpTo: -1 | 1;
+  dumpDue: boolean;
   /** A press does one job. These stay set until the button comes up. */
   mainSpent: boolean;
   secondSpent: boolean;
   grabSpent: boolean;
   swapSpent: boolean;
   toolSpent: boolean;
+  dumpSpent: boolean;
 }
 
 export interface ShovelItem {
@@ -215,6 +228,8 @@ export interface GameState {
   byCar: boolean;
   player: Player;
   shovels: ShovelItem[];
+  /** Piles too heavy for the pusher, by number, until a shovel takes them down. */
+  stuckPiles: { made: number; list: Map<number, StuckPile> };
   bodies: Body[];
   nextBody: number;
   snowman: Snowman;
@@ -295,6 +310,7 @@ export function newGame(
         strain: 0,
         worst: 0,
         stuck: false,
+        refused: false,
         moved: 0,
         s: 0,
         wentM: 0,
@@ -304,11 +320,14 @@ export function newGame(
         beat: null,
       },
       tossTo: { x: spawn.x, y: 0, z: spawn.z, gentle: 0 },
+      dumpTo: -1,
+      dumpDue: false,
       mainSpent: false,
       secondSpent: false,
       grabSpent: false,
       swapSpent: false,
       toolSpent: false,
+      dumpSpent: false,
     },
     shovels: [
       ...[data.jobs[0].shovel, ...data.jobs[0].also, ...(snow.icy ? data.jobs[0].onIce : [])].map(
@@ -330,6 +349,7 @@ export function newGame(
         held: false,
       })),
     ],
+    stuckPiles: { made: 0, list: new Map() },
     bodies: [],
     nextBody: 1,
     snowman: newSnowman(data),

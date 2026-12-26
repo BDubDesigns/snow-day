@@ -63,6 +63,16 @@ export const HINTS: readonly Hint[] = [
     done: (e) => e.type === 'toss',
   },
   {
+    id: 'dump',
+    say: {
+      touch: 'With a load up, tap Tip left or Tip right to dump it beside you',
+      keys: 'With a load up, press {left} or {right} to dump it to that side',
+      pad: 'With a load up, press {left} for left, {right} for right to dump it',
+    },
+    when: (e) => e.type === 'toss',
+    done: (e) => e.type === 'dump',
+  },
+  {
     id: 'stakes',
     say: 'Clear between the orange stakes, down to the concrete',
     when: (e) => e.type === 'land',
