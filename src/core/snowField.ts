@@ -28,6 +28,9 @@ const STEP_UP_M = 0.05;
 /** The furthest a pile's front gets ahead of the blade that pushes it (m). */
 const TUMBLE_M = 2.5;
 
+/** Snow looser than this has been dug, pushed or thrown there, and didn't just fall or drift. */
+const DUG = 0.1;
+
 /** Which side of a blade a square is on. No two of the same side add up to one of each. */
 const BEHIND = 1;
 const IN_FRONT = 2;
@@ -551,22 +554,32 @@ export class SnowField {
     this.broken[k] = (this.broken[k] as number) * (1 - share) + broken * share;
   }
 
-  /** How much snow lies in the space just ahead of a blade (m³), how deep it is where there's room for it (m), and
-   *  how much of that space there is room in (0 to 1). */
+  /**
+   * How much snow lies in the space just ahead of a blade (m³), how deep it is where there's room for
+   * it, how deep if only what's been moved there counts (m), and how much of that space there is room
+   * in (0 to 1).
+   */
   ahead(
     at: { x: number; z: number },
     yaw: number,
     w: number,
     far: number,
-  ): { m3: number; deepM: number; room: number } {
+  ): { m3: number; deepM: number; dugM: number; room: number } {
     let sum = 0;
+    let dug = 0;
     let open = 0;
     this.#ahead(at, yaw, w, 0, far, (k) => {
       sum += this.amount[k] as number;
+      if ((this.churn[k] as number) > DUG) dug += this.amount[k] as number;
       open++;
     });
     const area = this.cell * this.cell;
-    return { m3: sum * area, deepM: sum / Math.max(1, open), room: (open * area) / (w * far) };
+    return {
+      m3: sum * area,
+      deepM: sum / Math.max(1, open),
+      dugM: dug / Math.max(1, open),
+      room: (open * area) / (w * far),
+    };
   }
 
   /** Pats down the face of a pile, so it holds where a blade left it. */

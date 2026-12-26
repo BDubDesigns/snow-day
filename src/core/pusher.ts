@@ -55,7 +55,7 @@ const NEAR_M = 0.6;
 const FAR_M = 3;
 
 /** A pile this much of the most they can push is one they can't wade through. */
-const WADE = 0.3;
+const WADE = 0.45;
 
 const ahead = (p: { x: number; z: number; yaw: number }, r: number): { x: number; z: number } => ({
   x: p.x + Math.sin(p.yaw) * r,
@@ -68,7 +68,7 @@ function landing(state: GameState, data: GameData): number {
   const { tool, push } = pushOf(state, data);
   const high = piledM(state, data);
   for (let r = FEET_M; r < push.nearM; r += ROW_M)
-    if (state.snow.ahead(ahead(p, r), p.yaw, tool.bladeW, ROW_M).deepM > high)
+    if (state.snow.ahead(ahead(p, r), p.yaw, tool.bladeW, ROW_M).dugM > high)
       return Math.max(CLOSE_M, r);
   return push.nearM;
 }
@@ -91,7 +91,10 @@ function weigh(state: GameState, data: GameData, at: { x: number; z: number }): 
   const { snow } = state;
   const { m3, deepM, room } = snow.ahead(at, p.yaw, tool.bladeW, NEAR_M);
   const high = piledM(state, data);
-  const row = (from: { x: number; z: number }, r: number): { m3: number; deepM: number } =>
+  const row = (
+    from: { x: number; z: number },
+    r: number,
+  ): { m3: number; deepM: number; dugM: number } =>
     snow.ahead(
       { x: from.x + Math.sin(p.yaw) * r, z: from.z - Math.cos(p.yaw) * r },
       p.yaw,
@@ -100,18 +103,18 @@ function weigh(state: GameState, data: GameData, at: { x: number; z: number }): 
     );
   let more = 0;
   for (let r = FEET_M; r < p.shove.reach - ROW_M / 2; r += ROW_M) {
-    const { m3, deepM } = row(p, r);
-    if (deepM > high) more += m3;
+    const { m3, dugM } = row(p, r);
+    if (dugM > high) more += m3;
   }
   // All of it weighs, however far ahead it has tumbled.
   for (let r = NEAR_M; r < FAR_M; r += ROW_M) {
-    const { m3, deepM } = row(at, r);
-    if (deepM < high - push.pileM / 2) break;
+    const { m3, deepM, dugM } = row(at, r);
+    if (dugM < high - push.pileM / 2) break;
     // The snow it's rolling over hasn't moved yet.
     more += m3 * (1 - fellM(state, data) / deepM);
   }
   p.shove.kg = (m3 + more) * snow.storm.kgPerM3;
-  const heavy = (p.shove.kg / push.stallKg) ** push.hardness;
+  const heavy = (p.shove.kg / snow.storm.stickKg) ** push.hardness;
   // Against a wall it can't go on or spill, however light it is.
   const fell = fellM(state, data);
   const jammed = room < 0.7 ? (deepM - fell - push.jamM) / 0.1 : 0;
@@ -124,18 +127,18 @@ function weigh(state: GameState, data: GameData, at: { x: number; z: number }): 
  */
 export function inTheWay(state: GameState, data: GameData): number {
   const p = state.player;
-  const { tool, push } = pushOf(state, data);
+  const { tool } = pushOf(state, data);
   const high = piledM(state, data);
   let m3 = 0;
   let close = false;
   for (let r = FEET_M; r < FEET_M + 0.9; r += ROW_M) {
     const row = state.snow.ahead(ahead(p, r), p.yaw, tool.bladeW, ROW_M);
-    if (row.deepM <= high) continue;
+    if (row.dugM <= high) continue;
     m3 += row.m3;
     close ||= r <= CLOSE_M;
   }
   if (!close) return 0;
-  const heavy = (m3 * state.snow.storm.kgPerM3) / push.stallKg;
+  const heavy = (m3 * state.snow.storm.kgPerM3) / state.snow.storm.stickKg;
   return clamp(heavy / WADE, 0, 1);
 }
 
@@ -147,6 +150,7 @@ export function startShove(state: GameState, data: GameData): void {
     reach: at.reach,
     kg: 0,
     strain: 0,
+    worst: 0,
     stuck: false,
     moved: 0,
     s: 0,
@@ -157,6 +161,7 @@ export function startShove(state: GameState, data: GameData): void {
   };
   // A pile that's right there is in the way from the start.
   p.shove.strain = weigh(state, data, at);
+  p.shove.worst = p.shove.strain;
   p.digAt = { x: at.x, y: state.snow.heightAt(at.x, at.z), z: at.z };
   state.job.started = true;
   begin(p, 'shove');
@@ -189,7 +194,11 @@ function plough(state: GameState, data: GameData, reach: number): void {
       : 0;
   p.shove.moved += moved;
   p.shove.wentM += aside;
-  const strain = weigh(state, data, at);
+  const now = weigh(state, data, at);
+  // Swinging a loaded blade round is hard work, so shedding the pile by zigzagging gains nothing.
+  const swung = Math.sqrt(Math.max(0, aside ** 2 - went ** 2)) * now * push.swingPerM;
+  p.shove.worst = clamp(Math.max(now, p.shove.worst + swung - aside / push.easeM), 0, 1);
+  const strain = p.shove.worst;
   p.shove.maxKg = Math.max(p.shove.maxKg, p.shove.kg);
   // Eased, so the pace never stutters over a lump.
   p.shove.strain += (strain - p.shove.strain) * 0.2;

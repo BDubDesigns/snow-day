@@ -137,9 +137,12 @@ export const toolSchema = z.object({
       /** How far ahead it goes down, and how much snow behind its edge it sweeps along (m). */
       nearM: positive,
       thickM: positive,
-      /** The pile that stops it dead (kg), and how suddenly: higher is easy going until near the end. */
-      stallKg: positive,
+      /** How suddenly the pile that sticks it does so: higher is easy going until near the end. */
       hardness: positive,
+      /** Swerving sheds snow, but a push stays as heavy as it got. It takes this many metres to ease right off. */
+      easeM: positive,
+      /** How much harder it gets for every metre the blade swings sideways, times how loaded it is. */
+      swingPerM: z.number().min(0),
       /** Walking speed behind an empty one. */
       walkShare: share,
       /** How far ahead of the edge the snow it moves comes to rest, and how much a big pile sheds sideways. */
@@ -518,6 +521,8 @@ export const stormSchema = z.object({
   snowName: z.string().min(1),
   /** How heavy it is, for the pounds on the finish card (kg a cubic metre). */
   kgPerM3: positive,
+  /** How heavy a pile of it gets before the wide pusher sticks (kg). */
+  stickKg: positive,
   /** Laid over the snow's own numbers. */
   snow: snowSchema
     .omit({ cols: true, rows: true, cellM: true, settle: true, churn: true })

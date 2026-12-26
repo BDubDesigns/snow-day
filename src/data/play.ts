@@ -73,8 +73,9 @@ export const tools = {
       push: {
         nearM: 0.95,
         thickM: 0.3,
-        stallKg: 100,
         hardness: 1.5,
+        easeM: 8,
+        swingPerM: 1,
         walkShare: 0.92,
         leanM: 0.17,
         rollM: 0.17,

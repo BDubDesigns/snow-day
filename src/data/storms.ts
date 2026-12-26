@@ -10,6 +10,7 @@ export const storms = [
     says: 'Six easy inches',
     snowName: 'fresh snow',
     kgPerM3: 130,
+    stickKg: 40,
     snow: {},
     dig: { push: 1, fullSlow: 0.5, bite: 1, lift: 1, liftS: 1, spill: 1, bunch: 0.45, roll: 1 },
     slab: { rises: 1, reachM: 1, frays: 1, crumbles: 1, chunkM3: 1 },
@@ -24,6 +25,7 @@ export const storms = [
     says: 'Slides fast, flies far',
     snowName: 'powder',
     kgPerM3: 60,
+    stickKg: 150,
     // Too dry to stick: it won't hold a wall, and a pile runs out wide and low.
     snow: {
       depthM: 0.13,
@@ -70,6 +72,7 @@ export const storms = [
     says: 'Over a foot. Dig in layers',
     snowName: 'deep snow',
     kgPerM3: 120,
+    stickKg: 80,
     snow: { depthM: 0.34, varyM: 0.04, drift: { extraM: 0.3, reachM: 0.8 } },
     dig: {
       push: 0.95,
@@ -100,6 +103,7 @@ export const storms = [
     says: 'Small loads, solid chunks',
     snowName: 'wet, heavy snow',
     kgPerM3: 380,
+    stickKg: 78,
     // It sticks to itself: cuts stand up straight, and what's thrown lands in lumps that stay put.
     snow: {
       depthM: 0.12,

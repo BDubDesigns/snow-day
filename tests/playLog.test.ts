@@ -88,8 +88,8 @@ describe('the playtest log', () => {
     expect(more).toEqual([]);
     expect(push).toMatchObject({ ran: true, stuck: true });
     expect(push?.['s']).toBeCloseTo(8.2, 0);
-    expect(push?.['maxKg']).toBeGreaterThan(80);
-    expect(push?.['stuckAtM']).toBeGreaterThan(2);
+    expect(push?.['maxKg']).toBeGreaterThan(60);
+    expect(push?.['stuckAtM']).toBeGreaterThan(1);
     expect(push?.['metres']).toBeGreaterThanOrEqual(Number(push?.['stuckAtM']));
   });
 

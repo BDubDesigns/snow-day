@@ -109,31 +109,42 @@ describe('the wide pusher', () => {
     // Along the lawn, where there's room for a long one.
     const yaw = Math.PI / 2;
     s.put(-9, 6, yaw).run(0.4, { main: true });
-    for (let t = 0; t < 20 && !p.shove.stuck && p.shove.wentM < 13; t += 0.05)
+    const { x } = p.digAt;
+    for (let t = 0; t < 20 && !p.shove.stuck && p.digAt.x - x < 13; t += 0.05)
       s.run(0.05, { moveZ: 1, run, yaw: yaw + sway * Math.sin(1.7 * t) });
-    return p.shove.stuck ? p.shove.stuckM : Infinity;
+    return p.shove.stuck ? p.digAt.x - x : Infinity;
   };
 
-  // Nobody pushes dead straight on a phone, and a little sway must not let a push go on for ever.
-  it.each([0, 0.06, 0.12])(
-    'bogs down in wet and deep snow within one push, swaying by %f',
+  // Nobody pushes dead straight on a phone, and zigzagging to shed the pile must not go any further.
+  it.each([0, 0.06, 0.12, 0.3, 0.5])(
+    'sticks about as soon however much they sway (%f), so the red shovel has work to do',
     (sway) => {
-      for (const id of ['wet', 'deep'] as const)
+      const metres: readonly [StormId, number, number][] = [
+        ['wet', 1.2, 2.4],
+        ['deep', 1.6, 3],
+        ['fresh', 2.6, 5],
+      ];
+      for (const [id, least, most] of metres)
         for (const run of [false, true]) {
           const m = until(id, run, sway);
-          expect(m).toBeGreaterThan(2.2);
-          expect(m).toBeLessThan(6);
+          expect(m).toBeGreaterThan(least);
+          expect(m).toBeLessThan(most);
         }
+      expect(until('powder', true, sway)).toBe(Infinity);
     },
     20000,
   );
 
-  it('goes much further in fresh snow, and never sticks in powder', () => {
-    for (const run of [false, true]) {
-      expect(until('fresh', run, 0.06)).toBeGreaterThan(10);
-      expect(until('powder', run, 0.06)).toBe(Infinity);
-    }
-  }, 20000);
+  it('takes a drift for snow that fell, and not for a pile', () => {
+    // The wind has laid it deeper along the front of the house.
+    const s = pushing('fresh');
+    const { player: p } = s.state;
+    const { path } = data.yard;
+    s.put(path.x - 2.2, path.z - path.d / 2 + 0.5, Math.PI / 2);
+    s.run(0.4, { main: true }).run(4, { moveZ: 1 });
+    // Deeper snow is heavier, but none of it counts until the blade gets there.
+    expect(p.shove.wentM).toBeGreaterThan(1.1);
+  });
 
   it.each(['wet', 'deep'] as const)(
     'gets a stuck pile going again with a narrower bite, in %s snow',
@@ -146,7 +157,7 @@ describe('the wide pusher', () => {
       s.run(0.4, { main: false, moveZ: 0 }).run(0.8, { moveZ: -1 });
       s.put(p.x, p.z + 0.4, yaw).run(0.7, { moveZ: 1 });
       s.run(0.4, { main: true }).run(4, { moveZ: 1 });
-      expect(p.shove.wentM).toBeGreaterThan(0.7);
+      expect(p.shove.wentM).toBeGreaterThan(0.5);
     },
   );
 
@@ -180,13 +191,13 @@ describe('the wide pusher', () => {
     expect(s.state.snow.blocked(digAt.x, digAt.z)).toBe(false);
   });
 
-  it('clears the whole walk, lawn to lawn, faster than the red shovel does', () => {
+  it('clears the whole walk in fresh snow, pushed across it from lawn to lawn', () => {
     const s = pushing();
-    const { seconds, share } = pushWalk(s);
+    const { seconds, share } = pushWalk(s, 440);
     expect(s.state.job.done).toBe(true);
     expect(share).toBeGreaterThan(0.95);
     expect(seconds).toBeGreaterThan(110);
-    expect(seconds).toBeLessThan(260);
+    expect(seconds).toBeLessThan(420);
     expect(s.state.job.liftedM3).toBeGreaterThan(1);
   }, 20000);
 });

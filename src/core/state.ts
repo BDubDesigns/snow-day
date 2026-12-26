@@ -139,6 +139,8 @@ export interface Player {
     reach: number;
     kg: number;
     strain: number;
+    /** The hardest it has pushed back in this push, easing off with every step. */
+    worst: number;
     stuck: boolean;
     moved: number;
     /** This push so far: seconds, metres, the heaviest it got, how far it had gone when it stuck, and any running. */
@@ -286,6 +288,7 @@ export function newGame(
         reach: 1,
         kg: 0,
         strain: 0,
+        worst: 0,
         stuck: false,
         moved: 0,
         s: 0,
