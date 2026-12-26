@@ -22,7 +22,8 @@ export const yard = {
     { kind: 'pine', x: 10.3, z: 4.6, r: 0.25, h: 5.2 },
     { kind: 'pine', x: -10.1, z: 6.6, r: 0.22, h: 4.3 },
     { kind: 'bare', x: -5.9, z: 4.4, r: 0.2, h: 5.4 },
-    { kind: 'mailbox', x: 3.9, z: 7.9, r: 0.12, h: 1.2 },
+    // Outside the fence, by the street.
+    { kind: 'mailbox', x: 4.2, z: 9.4, r: 0.12, h: 1.2 },
   ],
   driveway: { x: 7.25, z: 1.8, w: 5, d: 15.6, lessM: 0.02 },
   path: { x: -3, z: 1.5, w: 1.3, d: 12.8 },

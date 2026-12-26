@@ -133,6 +133,8 @@ export const toolSchema = z.object({
   strokeM: z.number(),
   /** How fast it pushes when empty (m/s). A full blade goes at about half that. */
   pushMps: positive,
+  /** The share of walking speed they keep while it's in the snow and empty. Full, it's a third less. */
+  digWalk: share.default(0.6),
   /** Getting it into the snow, and getting the load up. */
   plungeS: positive,
   liftS: positive,
@@ -222,6 +224,8 @@ export const toolsSchema = z.object({
   leastStroke: share,
   /** A shovel goes in at a slant, and cuts a ramp this long behind its edge. */
   entryM: positive,
+  /** What it cut on the way in rides up onto it over this much of the push (m). */
+  slideOnM: positive,
   /** The share of the snow that rolls off the sides instead of riding the blade. */
   spill: share,
   /** How quickly the blade's level follows the ground, up and down (rise over run). */

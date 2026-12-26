@@ -7,15 +7,23 @@ type Uniforms = Record<string, THREE.IUniform>;
 
 export const SPARKLE = /* glsl */ `
 float hash13(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
-/** Tiny crystals: each square of a fine grid is a mirror facing its own way, and a few catch the sun. */
+/**
+ * Tiny crystals. Each square of a fine grid is one, with facets that take turns: as you move, the angle
+ * between the sun, the crystal and your eye changes, and it flashes each time that angle suits one of
+ * them. Stand still and the lit ones stay lit. The flashes are quick, but never less than a few frames.
+ */
 float sparkle(vec3 at, vec3 view, float away) {
   float fine = exp2(floor(log2(max(away, .8)) + .5));
   vec3 cell = floor(at * 170. / fine);
-  float a = hash13(cell) * 6.2832;
-  float up = hash13(cell + 7.7);
-  vec3 face = normalize(vec3(cos(a) * (1. - up * .6), up * 1.4 + .15, sin(a) * (1. - up * .6)));
-  float glint = max(dot(face, normalize(uSun + view)), 0.);
-  return smoothstep(.975, .998, glint) * step(.3, hash13(cell + 3.1));
+  float a = hash13(cell);
+  float b = hash13(cell + 7.7);
+  float c = hash13(cell + 3.1);
+  vec3 way = normalize(vec3(a, b, c) - .5 + 1e-4);
+  vec3 halfway = normalize(uSun + view);
+  float turn = abs(fract(dot(halfway, way) * 4.2 + a * 9.) - .5);
+  float flash = smoothstep(.062, .02, turn) * (.45 + .55 * b);
+  // More of them suit you looking toward the sun, but some do whichever way you look.
+  return flash * step(mix(.88, .74, smoothstep(.45, .95, halfway.y)), c);
 }`;
 
 /**

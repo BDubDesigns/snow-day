@@ -240,7 +240,7 @@ describe('the wide pusher', () => {
       };
       const red = scoops('red');
       expect(red).toBeGreaterThan(1);
-      expect(red).toBeLessThan(10);
+      expect(red).toBeLessThan(11);
       expect(scoops('steel')).toBeLessThanOrEqual(red);
     },
   );

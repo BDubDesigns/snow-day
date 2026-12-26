@@ -113,6 +113,10 @@ export class Held {
   #since = 0;
   #shovel: ShovelId | null = null;
   #fill = 0;
+  /** How far above where it should be the blade was, the moment it was in (m). */
+  #landed: number | null = null;
+  /** The height the blade is heading for as it goes in, from the eye (m). */
+  #heading: number | null = null;
   #slide = 0;
   #slip = 0.4;
   /** How high the ice under the blade holds it (m). */
@@ -820,10 +824,14 @@ export class Held {
       if (s < blade.plungeS) {
         // Up a touch, then down and in, picking up speed.
         const t = clamp01(s / blade.plungeS);
+        // Walking over lumps, it heads for the snow's general level.
         const low = Math.max(-eye.y, edge.y - blade.biteM);
-        const goal = shovelPose([edge.x, low, edge.z], steep, 5, 0);
+        if (s <= dt || this.#heading === null) this.#heading = low;
+        this.#heading += (low - this.#heading) * (1 - Math.exp(-14 * dt));
+        const goal = shovelPose([edge.x, this.#heading, edge.z], steep, 5, 0);
         to = blend(from, goal, t * t * (1.6 - 0.6 * t));
         to.p.y += Math.sin(Math.PI * clamp01(t * 1.25)) * 0.05;
+        this.#landed = null;
       } else {
         // Then it levels out and drives forward under the snow.
         const { work } = p.scoop;
@@ -857,6 +865,9 @@ export class Held {
           5 + judder * 0.5 + rock * 6.5,
           judder * 0.7 + rock * 4,
         );
+        // Coming down on the side of a pile, it can end up lower than it looked. It gets there smoothly.
+        this.#landed ??= this.#now.s.p.y - to.p.y;
+        to.p.y += this.#landed * (1 - smooth((s - blade.plungeS) / 0.12));
       }
       slip = 0.4;
     } else if (kind === 'shove' && pusher) {
@@ -985,18 +996,20 @@ export class Held {
     const f = this.#fill;
     const v = Math.sqrt(f);
     const digging = kind === 'dig';
-    const backTo = digging ? mix(0.35, 0.92, smooth(f * 1.5)) : mix(0.62, 0.92, v);
+    // A little is a small patch, and it spreads as it grows, so a tenth of a load looks like a tenth.
+    const wide = mix(0.26, 0.95, f ** 0.45);
+    const backTo = (digging ? 0 : mix(0.16, 0.02, v)) + mix(0.14, 0.9, v);
     const front = digging ? 0 : mix(0.16, 0.02, v);
     // Ice lies there in plates, with only the crumbs of it heaped up underneath.
     const ice = p.load > 0 ? p.broken : 0;
     this.#heap.shape(
-      shape.w * mix(0.8, 0.95, v),
+      shape.w * wide,
       shape.l,
       front,
       backTo,
       f > 0 ? mix(0.035, id === 'steel' ? 0.2 : 0.15, f ** 0.8) * (1 - 0.8 * ice) : 0,
       this.#slide,
-      { floor: shape.floor },
+      { floor: (x, y) => shape.floor(x * wide, y), coat: 1 - f },
     );
     this.#slabs.show(f * ice, shape.w, shape.l, shape.floor, dt);
     this.#slabs.mesh.matrix.copy(mesh.matrix);

@@ -112,6 +112,8 @@ export interface Player {
     reach: number;
     arm: number;
     pushed: number;
+    /** What the blade cut on its way in and has yet to ride up onto it (m³). */
+    entry?: number;
     spill: number;
     yaw: number;
     pitch: number;

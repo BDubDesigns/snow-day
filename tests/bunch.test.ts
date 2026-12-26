@@ -68,3 +68,41 @@ describe('snow that pushes back', () => {
     expect(lumps('wet')).toBeGreaterThan(lumps('powder') * 1.6);
   }, 20000);
 });
+
+describe('filling the red shovel', () => {
+  const full = data.tools.shovels.red.liftM3;
+
+  it('starts from next to nothing and grows, with no sudden half load', () => {
+    const s = morning('fresh', 'fill').give('red').put(-3, 4, 0, -0.86);
+    const p = s.state.player;
+    s.input.main = true;
+    let last = 0;
+    let most = 0;
+    let first = 0;
+    for (let i = 0; i < 90 && p.act.kind !== 'lift'; i++) {
+      s.run(1 / 60);
+      if (!first) first = p.load;
+      if (p.act.kind === 'dig') most = Math.max(most, p.load - last);
+      last = p.load;
+    }
+    expect(first).toBeLessThan(full * 0.03);
+    expect(most).toBeLessThan(full * 0.08);
+    expect(last).toBeGreaterThan(full * 0.9);
+  });
+
+  it('a quick tap picks up a little, and none of the snow goes missing', () => {
+    const s = morning('fresh', 'tap').give('red').put(-3, 4, 0, -0.86);
+    const { snow, player: p } = s.state;
+    const all = snow.total();
+    s.run(0.1, { main: true });
+    let most = 0;
+    for (let i = 0; i < 120; i++) {
+      s.run(1 / 60, { main: false });
+      most = Math.max(most, p.load);
+    }
+    s.run(2);
+    expect(most).toBeGreaterThan(full * 0.05);
+    expect(most).toBeLessThan(full * 0.3);
+    expect(snow.total()).toBeCloseTo(all, 3);
+  });
+});

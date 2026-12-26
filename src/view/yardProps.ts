@@ -21,6 +21,8 @@ import { singleWide } from './singleWide';
 
 const PINE = 0x2c5240;
 const BARK_BROWN = 0x5a4638;
+const FLAG = 0xc4322b;
+const STEEL_TAB = 0xa7aeb5;
 
 export interface YardModels {
   solid: THREE.BufferGeometry;
@@ -429,11 +431,75 @@ function bareTree(p: Pieces, h: number, seed: string): void {
   limb(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.04, 1, 0.02).normalize(), h * 0.36, 0.17, 4);
 }
 
-function mailbox(p: Pieces): void {
-  p.box(0.1, 1.1, 0.1, { colour: 0x7d6a58, pattern: PLANKS, at: [0, 0.55, 0] });
-  p.soft(0.24, 0.26, 0.46, 0.11, { colour: 0x35506f, at: [0, 1.16, 0] }, 5);
-  p.soft(0.27, 0.13, 0.48, 0.06, { colour: WHITE, at: [0, 1.31, 0] }, 5);
-  p.box(0.02, 0.16, 0.1, { colour: 0xd23c33, at: [0.14, 1.24, 0.05] });
+/**
+ * Snow on a round-topped box: a loaf that's deepest along the middle and thins to nothing before the
+ * sides get steep, so none of it hangs over.
+ */
+function loaf(r: number, long: number, deep: number): THREE.BufferGeometry {
+  const bumps = new Bumps('mailbox');
+  const [across, along] = [14, 18];
+  const pos: number[] = [];
+  const index: number[] = [];
+  for (let j = 0; j <= along; j++) {
+    const v = (j / along) * 2 - 1;
+    const t = Math.sign(v) * (1 - (1 - Math.abs(v)) ** 1.7);
+    const z = (t * long) / 2;
+    const end = Math.sqrt(1 - Math.abs(t) ** 5);
+    for (let i = 0; i <= across; i++) {
+      const u = (i / across) * 2 - 1;
+      // It holds to about 60 degrees round from the top.
+      const a = u * 1.05;
+      const thick = deep * (1 - Math.abs(u) ** 2.6) * end * (1 + 0.22 * bumps.at(u * 1.3, z * 7));
+      pos.push(Math.sin(a) * r, Math.cos(a) * r + Math.max(0, thick) + 0.002, z);
+    }
+  }
+  const w = across + 1;
+  for (let j = 0; j < along; j++)
+    for (let i = 0; i < across; i++) {
+      const k = j * w + i;
+      index.push(k, k + w, k + 1, k + 1, k + w, k + w + 1);
+    }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** A regular steel mailbox on a wooden post, with its door toward the street (+z). */
+function mailbox(p: Pieces, snowM: number): void {
+  const wood = { colour: 0x86725e, pattern: PLANKS };
+  const [r, side, long] = [0.085, 0.12, 0.48];
+  const floor = 1.08;
+  // The post, an arm for the box to sit on, and a brace under it.
+  p.box(0.09, floor - 0.04, 0.09, { ...wood, at: [0, (floor - 0.04) / 2, -0.06] });
+  p.box(0.09, 0.05, 0.42, { ...wood, at: [0, floor - 0.025, 0] });
+  p.box(0.05, 0.3, 0.05, { ...wood, at: [0, floor - 0.15, 0.07], turn: [0.78, 0, 0] });
+  /** A length of it: straight sides and a round top. */
+  const shell = (l: number, z: number, colour: number, fat = 0): void => {
+    const top = new THREE.CylinderGeometry(r + fat, r + fat, l, 20, 1, false, Math.PI / 2, Math.PI);
+    top.rotateX(Math.PI / 2);
+    p.add(top, { colour, at: [0, floor + side, z] });
+    p.box((r + fat) * 2, side + fat, l, { colour, at: [0, floor + (side - fat) / 2, z] });
+  };
+  const steel = 0x3a5570;
+  shell(long, 0, steel);
+  shell(0.014, -long / 2 + 0.012, 0x334d67, 0.004);
+  // The door, its lip, and the tab you pull.
+  shell(0.02, long / 2, 0x334d67, 0.006);
+  p.box(0.035, 0.022, 0.022, { colour: STEEL_TAB, at: [0, floor + side + 0.052, long / 2 + 0.02] });
+  // The flag is down: a slim red arm along the side, with a small tab at the end.
+  const x = r + 0.009;
+  p.box(0.005, 0.014, 0.125, { colour: FLAG, at: [x, floor + 0.1, 0.1] });
+  p.box(0.005, 0.036, 0.045, { colour: FLAG, at: [x, floor + 0.111, 0.035] });
+  p.post(0.008, 0.008, 0.012, {
+    colour: STEEL_TAB,
+    at: [x, floor + 0.1, 0.158],
+    turn: [0, 0, Math.PI / 2],
+  });
+  p.add(loaf(r, long - 0.03, 0.085), { colour: WHITE, at: [0, floor + side, -0.004] });
+  // A little drift against the foot of the post.
+  p.ball(0.21, { colour: WHITE, at: [0.01, snowM - 0.03, -0.06], scale: [1, 0.36, 1.1] }, 18);
 }
 
 /** The bendy orange markers people push in along an edge, so they can find it again under the snow. */
@@ -593,10 +659,11 @@ export function buildYard(data: GameData): YardModels {
     });
   }
   posts.forEach((t, i) => {
-    at(place(t.x, 0, t.z, i * 1.7), () => {
+    // Trees stand any way round. A mailbox faces the street.
+    at(place(t.x, 0, t.z, t.kind === 'mailbox' ? 0 : i * 1.7), () => {
       if (t.kind === 'pine') pine(p, t.h, `pine${i}`, 8, 11);
       else if (t.kind === 'bare') bareTree(p, t.h, `bare${i}`);
-      else mailbox(p);
+      else mailbox(p, fallenDepth(data.snow, bumps, t.x, t.z));
     });
   });
   for (const { area, stakes: how, name } of data.jobs)
