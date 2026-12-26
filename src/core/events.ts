@@ -37,9 +37,22 @@ export type GameEvent =
   | { type: 'unstuck' }
   /** One short shove at a pile that's nearly too heavy. */
   | { type: 'heft'; strain: number }
-  /** The icy patch: a chop at it, salt going down (`share` of it on ice), and how it's coming along. */
-  | ({ type: 'chop'; volume: number; steel: boolean } & At)
-  | ({ type: 'salt'; share: number } & At)
+  /** The icy patch: a chop at it, and how many plates it cracked if there was nothing left to break. */
+  | ({ type: 'chop'; volume: number; steel: boolean; cracked: number } & At)
+  /** A shovel wiggling in under ice, half a wiggle at a time, and the slab coming up (`w` across, m). */
+  | ({ type: 'wiggle'; tool: 'steel' | 'red'; loose: number } & At)
+  | ({
+      type: 'pry';
+      tool: 'steel' | 'red';
+      volume: number;
+      seconds: number;
+      open: number;
+      w: number;
+    } & At)
+  /** A shovel run into ice with no hole to get in by. */
+  | ({ type: 'clunk' } & At)
+  /** Salt going down, the shares of it that landed on ice and on snow, and how the ice is coming along. */
+  | ({ type: 'salt'; share: number; onSnow: number; pounds: number } & At)
   | ({ type: 'soak'; volume: number } & At)
   | { type: 'iceSeen' }
   | { type: 'slushy' }

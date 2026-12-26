@@ -9,5 +9,7 @@ export function houseOf(data: GameData, id?: string): House {
 export function atHouse(data: GameData, id?: string): GameData {
   const { yard = data.yard, iceAt } = houseOf(data, id);
   if (yard === data.yard) return data;
-  return { ...data, yard, ice: { ...data.ice, patch: { ...data.ice.patch, ...iceAt } } };
+  const { patch } = data.ice;
+  const { x, z, w = patch.w, d = patch.d } = iceAt ?? patch;
+  return { ...data, yard, ice: { ...data.ice, patch: { ...patch, x, z, w, d } } };
 }

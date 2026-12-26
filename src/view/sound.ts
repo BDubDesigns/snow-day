@@ -262,6 +262,12 @@ export class Sound {
             this.#tone(f, f * 1.005, 0.14, 0.5, 'triangle', 0.9 + i * 0.09);
           break;
         case 'chop':
+          // Cracks running off through the ice: a quick zip, up and away.
+          if (e.cracked > 0) {
+            this.#tone(700, 2400, 0.05, 0.09, 'triangle', 0.03);
+            for (let i = 0; i < 6; i++)
+              this.#puff(2200 + i * 420, 7, 0.13 - i * 0.012, 0.002, 0.03, 0.02 + i * 0.024);
+          }
           if (e.volume <= 0) this.#tone(1900, 1500, 0.06, 0.05, 'triangle');
           else if (e.steel) {
             // Steel on ice: a ring, a crack, and the pieces settling.
@@ -273,6 +279,37 @@ export class Sound {
             this.#tone(520, 400, 0.1, 0.06, 'triangle');
             this.#puff(2100, 2, 0.2, 0.002, 0.05);
           }
+          break;
+        case 'wiggle': {
+          // It creaks, and crackles more the nearer it is to letting go.
+          const { loose } = e;
+          this.#tone(190 + loose * 130, 150 + loose * 170, 0.05 + 0.03 * loose, 0.09, 'triangle');
+          for (let i = 0; i < 2 + Math.round(loose * 4); i++)
+            this.#puff(
+              2300 + Math.random() * 2600,
+              8,
+              0.07 + 0.09 * loose,
+              0.002,
+              0.022,
+              Math.random() * 0.11,
+            );
+          break;
+        }
+        case 'pry': {
+          // A sharp crack, then the slab knocks down on the blade.
+          const big = Math.min(1, e.w / 0.4);
+          this.#puff(1900 - 500 * big, 1.4, 0.26 + 0.2 * big, 0.002, 0.07, 0, 900);
+          this.#tone(900 - 260 * big, 330, 0.12, 0.08, 'triangle');
+          const ring = e.tool === 'steel' ? 1250 : 420;
+          this.#tone(ring, ring * 0.82, 0.09, e.tool === 'steel' ? 0.16 : 0.07, 'triangle', 0.1);
+          this.#puff(3400, 5, 0.12, 0.002, 0.05, 0.1);
+          this.#puff(2700, 6, 0.08, 0.002, 0.05, 0.15);
+          break;
+        }
+        case 'clunk':
+          this.#tone(240, 130, 0.2, 0.09, 'triangle');
+          this.#tone(1500, 1250, 0.05, 0.1, 'triangle');
+          this.#puff(900, 1.5, 0.16, 0.002, 0.05);
           break;
         case 'salt':
           if (Math.random() < 0.4) this.#puff(5200 + Math.random() * 1800, 4, 0.05, 0.003, 0.03);

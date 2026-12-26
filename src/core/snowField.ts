@@ -1,7 +1,7 @@
 import type { GameData } from '../data';
 import type { Box, Storm } from '../data/schema';
 import { CarShape } from './carShape';
-import { Bumps, fallenDepth, stepAt } from './ground';
+import { Bumps, fallenDepth, fencesOf, stepAt } from './ground';
 import { Rng } from './rng';
 import { snowUnder, stormOf } from './storm';
 
@@ -30,6 +30,9 @@ const TUMBLE_M = 2.5;
 
 /** Snow looser than this has been dug, pushed or thrown there, and didn't just fall or drift. */
 const DUG = 0.1;
+
+/** How far out the snow beside a cleared sidewalk takes to reach its full depth (m). */
+const SWEPT_EDGE_M = 0.2;
 
 /** Which side of a blade a square is on. No two of the same side add up to one of each. */
 const BEHIND = 1;
@@ -82,8 +85,17 @@ export class SnowField {
   /** Which plate of ice each square belongs to, and the middle of every plate. */
   readonly #plate: Int16Array;
   readonly plates: { x: number; z: number }[] = [];
-  /** The squares that ice, salt or slush could be in. */
+  /** The squares of each plate that had ice, and how loose it has come (0 to 1, where it breaks free). */
+  #cells: number[][] = [];
+  loose = new Float32Array(0);
+  /** Squares that had ice to begin with, and how far a blade has lifted any that's there now (m). */
+  readonly iced: Uint8Array;
+  readonly lift: Float32Array;
+  #lifted: number[] = [];
+  /** The squares round the icy patch, and every square with salt on it. */
   #cold: number[] = [];
+  #salted: number[] = [];
+  readonly #isSalted: Uint8Array;
   /** How many of them had ice to begin with. */
   #began = 0;
   /** How well each square holds its slope (-1 to 1), so piles come out craggy. */
@@ -118,6 +130,9 @@ export class SnowField {
     this.wet = new Float32Array(cols * rows);
     this.broken = new Float32Array(cols * rows);
     this.#plate = new Int16Array(cols * rows).fill(-1);
+    this.iced = new Uint8Array(cols * rows);
+    this.lift = new Float32Array(cols * rows);
+    this.#isSalted = new Uint8Array(cols * rows);
     this.#bumps = new Bumps(data.yard.seed);
     this.roofed = new Uint8Array(cols * rows);
     this.ground = new Float32Array(cols * rows);
@@ -159,20 +174,12 @@ export class SnowField {
     const { yard } = this.#data;
     const snow = this.#snow;
     const bumps = this.#bumps;
-    const {
-      house,
-      porch,
-      garage,
-      fenceWest,
-      fenceEast,
-      fenceSouthWest,
-      fenceSouth,
-      fenceSouthEast,
-    } = yard.boxes;
-    const solids = [house, porch, garage];
+    const { house, porch, garage } = yard.boxes;
+    const { plowBank, sidewalk } = yard;
+    const solids = garage ? [house, porch, garage] : [house, porch];
     const car = new CarShape(this.#data);
     const { under } = this.#data.car;
-    const walls = [...solids, fenceWest, fenceEast, fenceSouthWest, fenceSouth, fenceSouthEast];
+    const walls = [...solids, ...fencesOf(yard)];
     const inside = (p: { x: number; z: number; w: number; d: number }, x: number, z: number) =>
       smooth((p.w / 2 - Math.abs(x - p.x)) / 0.5) * smooth((p.d / 2 - Math.abs(z - p.z)) / 0.5);
     for (let j = 0; j < this.rows; j++) {
@@ -192,8 +199,14 @@ export class SnowField {
         depth += snow.drift.extraM * Math.exp(-near / snow.drift.reachM) * 0.8;
         depth += under.driftM * Math.exp(-Math.max(0, byCar) / snow.drift.reachM);
         depth -= yard.driveway.lessM * inside(yard.driveway, x, z);
-        const bank = inside(yard.plowBank, x, z);
-        depth += yard.plowBank.extraM * bank * (0.85 + 0.3 * bumps.at(x * 1.9, z * 1.9));
+        const bank = plowBank ? inside(plowBank, x, z) : 0;
+        if (plowBank) depth += plowBank.extraM * bank * (0.85 + 0.3 * bumps.at(x * 1.9, z * 1.9));
+        // Somebody's been along the sidewalk already, and left a clean edge and a few scraps.
+        const swept = sidewalk ? 1 - smooth(distToBox(sidewalk, x, z) / SWEPT_EDGE_M) : 0;
+        if (sidewalk && swept > 0) {
+          const scraps = sidewalk.leftM * Math.max(0, bumps.at(x * 2.3, z * 2.3));
+          depth += (scraps - depth) * swept;
+        }
         // The car was here before the snow, so the ground under it is bare but for what blew in at the
         // edges, further in some places than others.
         if (byCar < 0) {
@@ -203,7 +216,7 @@ export class SnowField {
           if (car.under(x - car.x, z - car.z) < 0.02) this.solid[k] = 1;
         }
         this.amount[k] = this.solid[k] ? 0 : Math.max(0, depth);
-        this.churn[k] = bank * 0.8;
+        this.churn[k] = Math.max(bank * 0.8, swept * 0.7);
       }
     }
     this.#freeze();
@@ -213,8 +226,14 @@ export class SnowField {
 
   /** Lays the ice down, or takes it all away. */
   #freeze(): void {
-    for (const a of [this.ice, this.salt, this.wet, this.broken]) a.fill(0);
+    for (const a of [this.ice, this.salt, this.wet, this.broken, this.lift]) a.fill(0);
+    this.iced.fill(0);
+    this.#isSalted.fill(0);
     this.#cold = [];
+    this.#salted = [];
+    this.#lifted = [];
+    this.#cells = [];
+    this.loose = new Float32Array(0);
     this.#began = 0;
     this.plates.length = 0;
     if (!this.icy) return;
@@ -230,6 +249,8 @@ export class SnowField {
           x: patch.x + (i - (across - 1) / 2 + rng.range(-0.42, 0.42)) * plateM,
           z: patch.z + (j - (down - 1) / 2 + rng.range(-0.42, 0.42)) * plateM,
         });
+    this.#cells = this.plates.map(() => []);
+    this.loose = new Float32Array(this.plates.length);
     const box = { ...patch, w: patch.w + 1.2, d: patch.d + 1.2 };
     this.#within(box, (k) => {
       this.#cold.push(k);
@@ -241,7 +262,6 @@ export class SnowField {
       // It froze on the concrete. On the lawn it would have soaked away.
       const onWalk = Math.abs(x - path.x) < path.w / 2 + 0.01;
       this.ice[k] = on > 0.12 && onWalk ? patch.thickM * (0.45 + 0.55 * on) : 0;
-      if (this.ice[k]) this.#began++;
       let near = Infinity;
       this.plates.forEach((p, n) => {
         const d = Math.hypot(p.x - x, p.z - z);
@@ -249,6 +269,10 @@ export class SnowField {
         near = d;
         this.#plate[k] = n;
       });
+      if (!this.ice[k]) return;
+      this.#began++;
+      this.iced[k] = 1;
+      this.#cells[this.#plate[k] as number]?.push(k);
     });
   }
 
@@ -829,25 +853,221 @@ export class SnowField {
     return best;
   }
 
-  /** Breaks loose every plate of ice with its middle in reach. Returns how much ice that was (m³). */
+  /**
+   * Breaks up every plate of ice with its middle in reach, and any that are cracked a little further
+   * out. Returns how much ice that was (m³).
+   */
   crack(x: number, z: number, r: number): number {
-    let sum = 0;
-    const hit = this.plates.map((p) => Math.hypot(p.x - x, p.z - z) < r);
+    const { givesAt, moreM } = this.#data.ice.cracks;
+    const hit = new Set<number>();
+    this.plates.forEach((p, n) => {
+      const reach = (this.loose[n] as number) >= givesAt ? r + moreM : r;
+      if (Math.hypot(p.x - x, p.z - z) < reach) hit.add(n);
+    });
     // Always the one right under the edge.
     const under = this.#plate[this.#at(x, z)] ?? -1;
-    if (under >= 0) hit[under] = true;
-    for (const k of this.#cold) {
-      const has = this.ice[k] as number;
-      if (has <= 0 || !hit[this.#plate[k] as number]) continue;
-      this.#stirIn(k, this.amount[k] as number, has, 0, 1);
-      this.amount[k] = (this.amount[k] as number) + has;
-      this.ice[k] = 0;
-      this.pack[k] = 0;
-      this.churn[k] = 0.4;
-      sum += has;
+    if (under >= 0) hit.add(under);
+    return this.#breakUp(hit);
+  }
+
+  /** Whole plates come loose and lie there in pieces. Returns how much ice that was (m³). */
+  #breakUp(plates: Iterable<number>): number {
+    let sum = 0;
+    for (const n of plates) {
+      const cells = this.#cells[n] ?? [];
+      for (const k of cells) {
+        const has = this.ice[k] as number;
+        if (has <= 0) continue;
+        this.#stirIn(k, this.amount[k] as number, has, 0, 1);
+        this.amount[k] = (this.amount[k] as number) + has;
+        this.ice[k] = 0;
+        this.pack[k] = 0;
+        this.churn[k] = 0.4;
+        sum += has;
+      }
+      this.#show(cells);
     }
-    if (sum > 0) this.#touch(this.#patch(x, z, r + this.#data.ice.plateM * 1.5), false);
     return sum * this.cell * this.cell;
+  }
+
+  /**
+   * Cracks run out from a spot into the ice round it, `by` as much looser right beside it (0 to 1).
+   * Whatever that shakes right off comes loose. Returns how many plates it got to, and the ice it broke
+   * up (m³).
+   */
+  jar(x: number, z: number, by: number): { plates: number; volume: number } {
+    const { reachM } = this.#data.ice.cracks;
+    const off = new Set<number>();
+    let plates = 0;
+    this.#cells.forEach((cells, n) => {
+      let near = Infinity;
+      for (const k of cells) {
+        if ((this.ice[k] as number) <= 0) continue;
+        const [px, pz] = [this.xOf(k % this.cols), this.zOf(Math.floor(k / this.cols))];
+        near = Math.min(near, Math.hypot(px - x, pz - z));
+      }
+      if (near > reachM) return;
+      plates++;
+      const now = (this.loose[n] as number) + by * (1 - (0.5 * near) / reachM);
+      this.loose[n] = Math.min(1, now);
+      if (now >= 1) off.add(n);
+      this.#show(cells);
+    });
+    return { plates, volume: this.#breakUp(off) };
+  }
+
+  /** How cracked the ice in a square is (0 to 1). */
+  cracked(k: number): number {
+    return (this.ice[k] as number) > 0 ? (this.loose[this.#plate[k] as number] as number) : 0;
+  }
+
+  /** The plates of a slab that would come up together: some of them, and what's behind those. */
+  slab(
+    front: readonly number[],
+    at: { x: number; z: number },
+    yaw: number,
+    w: number,
+    deepM: number,
+  ): number[] {
+    const { needs } = this.#data.ice.salt;
+    const all = new Set(front);
+    this.#ahead(at, yaw, w * 0.8, 0, deepM - this.cell * 2, (k) => {
+      if ((this.ice[k] as number) > 0 && (this.amount[k] as number) <= needs)
+        all.add(this.#plate[k] as number);
+    });
+    return [...all];
+  }
+
+  /** The plates of bare ice a blade's front edge is up against, with none of it under the blade. */
+  against(at: { x: number; z: number }, yaw: number, w: number): number[] {
+    const { needs } = this.#data.ice.salt;
+    const back = this.cell * 1.1;
+    const found = new Set<number>();
+    this.#ahead(at, yaw, w, -this.cell * 0.5, this.cell * 1.3, (k) => {
+      if ((this.ice[k] as number) <= 0 || (this.amount[k] as number) > needs) return;
+      const x = this.xOf(k % this.cols) - Math.sin(yaw) * back;
+      const z = this.zOf(Math.floor(k / this.cols)) + Math.cos(yaw) * back;
+      const behind = this.#at(x, z);
+      if (behind >= 0 && (this.ice[behind] as number) > 0) return;
+      found.add(this.#plate[k] as number);
+    });
+    return [...found];
+  }
+
+  /**
+   * How some plates are held, taken together: the share of their sides with nothing there any more (0
+   * to 1; where the ice ran out by itself doesn't count), how much ground they cover (m²), how thick
+   * they are (m), and how loose already (0 to 1).
+   */
+  holding(plates: readonly number[]): { open: number; m2: number; thickM: number; loose: number } {
+    const mine = new Set(plates);
+    let [open, stuck, n, ice, loose] = [0, 0, 0, 0, 0];
+    for (const id of plates) {
+      loose += (this.loose[id] as number) / plates.length;
+      for (const k of this.#cells[id] ?? []) {
+        if ((this.ice[k] as number) <= 0) continue;
+        n++;
+        ice += this.ice[k] as number;
+        for (const by of [k - 1, k + 1, k - this.cols, k + this.cols]) {
+          if ((this.ice[by] as number) > 0) {
+            if (!mine.has(this.#plate[by] as number)) stuck++;
+          } else if (this.iced[by]) open++;
+        }
+      }
+    }
+    return {
+      open: open + stuck ? open / (open + stuck) : 0,
+      m2: n * this.cell ** 2,
+      thickM: ice / Math.max(1, n),
+      loose,
+    };
+  }
+
+  /** Works some plates looser, by this much (0 to 1), and lifts the edge of them nearest a blade. */
+  workLoose(
+    plates: readonly number[],
+    by: number,
+    at: { x: number; z: number },
+    yaw: number,
+    liftM: number,
+  ): void {
+    this.lower();
+    for (const id of plates) {
+      const now = Math.min(1, (this.loose[id] as number) + by);
+      this.loose[id] = now;
+      for (const k of this.#cells[id] ?? []) {
+        if ((this.ice[k] as number) <= 0) continue;
+        const dx = this.xOf(k % this.cols) - at.x;
+        const dz = this.zOf(Math.floor(k / this.cols)) - at.z;
+        const ahead = Math.max(0, dx * Math.sin(yaw) - dz * Math.cos(yaw));
+        this.lift[k] = liftM * now * Math.max(0.1, 1 - ahead / (this.#data.ice.pry.slabM * 1.2));
+        this.#lifted.push(k);
+      }
+    }
+    this.#show(this.#lifted);
+  }
+
+  /** Lets go of ice a blade was lifting. */
+  lower(): void {
+    for (const k of this.#lifted) this.lift[k] = 0;
+    this.#show(this.#lifted);
+    this.#lifted = [];
+  }
+
+  /** Takes some plates off the ground altogether, with whatever lay on them. Returns both (m³). */
+  takeUp(plates: readonly number[]): { ice: number; snow: number } {
+    let ice = 0;
+    let snow = 0;
+    this.lower();
+    for (const id of plates) {
+      const cells = this.#cells[id] ?? [];
+      for (const k of cells) {
+        if ((this.ice[k] as number) <= 0) continue;
+        ice += this.ice[k] as number;
+        snow += this.amount[k] as number;
+        this.ice[k] = this.amount[k] = this.salt[k] = 0;
+      }
+      this.#show(cells);
+    }
+    const area = this.cell * this.cell;
+    return { ice: ice * area, snow: snow * area };
+  }
+
+  /** Whether there's ice right under a spot. */
+  onIce(x: number, z: number): boolean {
+    return this.iceAt(x, z) > 0;
+  }
+
+  /** How thick the ice is at a spot (m). */
+  iceAt(x: number, z: number): number {
+    const k = this.#at(x, z);
+    return k < 0 ? 0 : (this.ice[k] as number);
+  }
+
+  /** Whether a blade sliding over ice has a hole, or something to scoop up, within `far` ahead of it. */
+  worthIt(at: { x: number; z: number }, yaw: number, w: number, far: number): boolean {
+    let holes = 0;
+    let crumbs = 0;
+    this.#ahead(at, yaw, w, 0, far, (k) => {
+      if ((this.amount[k] as number) > 0.01) crumbs++;
+      if (this.iced[k] && (this.ice[k] as number) <= 0) holes++;
+    });
+    return holes > 4 || crumbs > 2;
+  }
+
+  /** Has the squares in a list drawn again, and lets what's on them slide if it should. */
+  #show(squares: readonly number[], slides = false): void {
+    if (!squares.length) return;
+    const p = { i0: this.cols, i1: 0, j0: this.rows, j1: 0 };
+    for (const k of squares) {
+      const i = k % this.cols;
+      const j = (k - i) / this.cols;
+      p.i0 = Math.min(p.i0, i - 1);
+      p.i1 = Math.max(p.i1, i + 1);
+      p.j0 = Math.min(p.j0, j - 1);
+      p.j1 = Math.max(p.j1, j + 1);
+    }
+    this.#touch(clampPatch(p, this.cols, this.rows), slides);
   }
 
   /** Chips a little off the top of the ice, and leaves the chips there. Returns how much (m³). */
@@ -871,11 +1091,22 @@ export class SnowField {
     return sum * this.cell * this.cell;
   }
 
-  /** Shakes salt over a spot. Returns the share of it that landed on something it can melt. */
-  scatter(x: number, z: number, r: number, much: number, needs: number): number {
-    if (!this.icy) return 0;
+  /**
+   * Shakes salt over a spot. It gets through to ice under no more than `needs` of snow (m), and works on
+   * the snow itself anywhere else. Returns the shares of it that landed on each.
+   */
+  scatter(
+    x: number,
+    z: number,
+    r: number,
+    much: number,
+    needs: number,
+  ): { ice: number; snow: number } {
+    if (!this.icy) return { ice: 0, snow: 0 };
+    const { most } = this.#data.ice.onSnow;
     let all = 0;
-    let good = 0;
+    let ice = 0;
+    let snow = 0;
     const p = this.#patch(x, z, r);
     for (let j = p.j0; j <= p.j1; j++) {
       for (let i = p.i0; i <= p.i1; i++) {
@@ -883,57 +1114,91 @@ export class SnowField {
         const d = Math.hypot(this.xOf(i) - x, this.zOf(j) - z);
         if (d > r) continue;
         all++;
-        const melts = (this.ice[k] as number) > 0 || this.#cool(k);
-        if (!melts || (this.amount[k] as number) > needs) continue;
-        good++;
+        const lies = this.amount[k] as number;
+        const through = lies <= needs && ((this.ice[k] as number) > 0 || this.#cool(k));
+        if (this.solid[k] || (!through && lies < 0.002)) continue;
+        if (through) ice++;
+        else snow++;
+        // Ice only holds so much. In snow it sinks in, and there's room for more.
+        const cap = (this.ice[k] as number) > 0 && through ? 1 : most;
         const on = this.salt[k] as number;
-        this.salt[k] = Math.min(1, on + much * (1 - (d / r) ** 2));
+        this.salt[k] = Math.max(on, Math.min(cap, on + much * (1 - (d / r) ** 2)));
+        if (this.#isSalted[k]) continue;
+        this.#isSalted[k] = 1;
+        this.#salted.push(k);
       }
     }
-    if (good) this.#touch(p, false);
-    return all ? good / all : 0;
+    if (ice + snow) this.#touch(p, false);
+    return { ice: all ? ice / all : 0, snow: all ? snow / all : 0 };
   }
 
   /**
-   * A moment of salt at work. Ice turns to slush where it's salted, and so does broken ice. Returns how
-   * the patch stands: ice left, ice you can see, and slush, each as a share of the squares it began with.
+   * A moment of salt at work. Ice turns to slush where it's salted, and so does broken ice. Snow goes
+   * grey and sinks. Returns how the patch stands: ice left, ice you can see, and slush, each as a share
+   * of the squares it began with.
    */
-  melt(dt: number): { left: number; shown: number; slush: number; seen: boolean; told: boolean } {
-    const { melt, slush, patch } = this.#data.ice;
+  melt(dt: number): { left: number; shown: number; slush: number } {
+    const { melt, slush, salt } = this.#data.ice;
+    // Slush lies flat, but a wall of snow that's going soft can slide.
+    this.#show(this.#salted, true);
+    this.#salted = this.#salted.filter((k) => {
+      const on = this.salt[k] as number;
+      const ice = this.ice[k] as number;
+      const lies = this.amount[k] as number;
+      if (on <= 0.01 || (ice <= 0 && lies <= 0)) {
+        this.salt[k] = this.#isSalted[k] = 0;
+        return false;
+      }
+      if (ice > 0 && lies <= salt.needs) {
+        const off = Math.min(ice, melt.mPerS * dt * Math.min(1, 0.25 + on));
+        this.#stirIn(k, lies, off, 1, 0);
+        this.amount[k] = lies + off;
+        this.ice[k] = ice - off < 0.0008 ? 0 : ice - off;
+        this.pack[k] = slush.pack;
+        this.salt[k] = Math.max(0, on - off * melt.perM);
+      } else if ((this.broken[k] as number) > 0.05 && lies < 0.08) {
+        // Broken ice goes to slush first.
+        const by = (melt.mPerS * dt * Math.min(1, 0.25 + on)) / 0.02;
+        const wetter = Math.min(1, (this.wet[k] as number) + by);
+        this.wet[k] = wetter;
+        this.broken[k] = wetter >= 1 ? 0 : (this.broken[k] as number) * (1 - by);
+        this.pack[k] = Math.max(this.pack[k] as number, slush.pack * wetter);
+        this.salt[k] = Math.max(0, on - by * 0.02 * 0.6 * melt.perM);
+      } else this.#meltSnow(k, on, lies, dt);
+      return true;
+    });
     let left = 0;
     let shown = 0;
     let wetN = 0;
-    let moved = false;
     for (const k of this.#cold) {
-      const salt = this.salt[k] as number;
-      const ice = this.ice[k] as number;
-      if (salt > 0.01) {
-        const pace = melt.mPerS * dt * Math.min(1, 0.25 + salt);
-        const off = Math.min(ice, pace);
-        const lies = this.amount[k] as number;
-        if (off > 0) {
-          this.#stirIn(k, lies, off, 1, 0);
-          this.amount[k] = lies + off;
-          this.ice[k] = ice - off < 0.0008 ? 0 : ice - off;
-          this.pack[k] = slush.pack;
-        } else if (lies > 0 && lies < 0.08) {
-          const wetter = Math.min(1, (this.wet[k] as number) + pace / 0.02);
-          this.wet[k] = wetter;
-          this.broken[k] = (this.broken[k] as number) * (1 - pace / 0.02);
-          this.pack[k] = Math.max(this.pack[k] as number, slush.pack * wetter);
-        }
-        this.salt[k] = Math.max(0, salt - (off > 0 ? off : pace * 0.6) * melt.perM);
-        moved = true;
-      }
-      if (ice > 0) {
+      if ((this.ice[k] as number) > 0) {
         left++;
         if ((this.amount[k] as number) < 0.02) shown++;
-      }
-      if ((this.wet[k] as number) > 0.5 && (this.amount[k] as number) > 0.004) wetN++;
+      } else if (
+        this.iced[k] &&
+        (this.wet[k] as number) > 0.5 &&
+        (this.amount[k] as number) > 0.004
+      )
+        wetN++;
     }
-    if (moved) this.#touch(this.#patch(patch.x, patch.z, Math.max(patch.w, patch.d) * 0.7), false);
     const n = Math.max(1, this.#began);
-    return { left: left / n, shown: shown / n, slush: wetN / n, seen: false, told: false };
+    return { left: left / n, shown: shown / n, slush: wetN / n };
+  }
+
+  /** Salt in snow: it sinks, goes grey, and runs off. What's left of the ice is heavier going. */
+  #meltSnow(k: number, on: number, lies: number, dt: number): void {
+    const { onSnow, slush } = this.#data.ice;
+    const wet = this.wet[k] as number;
+    const kgPerM3 = this.iced[k] && wet > 0.9 && lies < 0.04 ? onSnow.slushKg : this.#storm.kgPerM3;
+    const kg = lies * kgPerM3;
+    const off = Math.min(kg, on / onSnow.perKg, onSnow.kgPerS * on * dt);
+    const now = lies - off / kgPerM3;
+    this.amount[k] = now < 0.0015 ? 0 : now;
+    this.salt[k] = on - off * onSnow.perKg;
+    const greyer = Math.min(1, wet + off * onSnow.greys);
+    this.wet[k] = greyer;
+    this.pack[k] = Math.max(this.pack[k] as number, slush.pack * greyer);
+    this.churn[k] = Math.max(this.churn[k] as number, 0.5 * greyer);
   }
 
   /**

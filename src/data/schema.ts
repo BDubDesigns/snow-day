@@ -32,6 +32,10 @@ export const snowSchema = z.object({
 
 /** Everything with a blade and a handle. */
 const shovelId = z.enum(['red', 'steel', 'pusher']);
+/** Anything they can have in hand. */
+const toolId = z.enum([...shovelId.options, 'salt', 'hands', 'brush']);
+
+const stormId = z.enum(['fresh', 'powder', 'deep', 'wet']);
 
 const spot = z.object({ x: z.number(), z: z.number() });
 /** A box standing on the ground: its middle, its size, and its height. */
@@ -50,20 +54,21 @@ const stepsSchema = spot.extend({
 export const yardSchema = z.object({
   seed: z.string().min(1),
   /** Which way the view builds the house. */
-  style: z.enum(['gold', 'blue']).default('gold'),
+  style: z.enum(['gold', 'blue', 'single']).default('gold'),
   /** Where the player can walk. */
   walk: z.object({ minX: z.number(), maxX: z.number(), minZ: z.number(), maxZ: z.number() }),
   spawn: spot.extend({ yawDeg: z.number(), pitchDeg: z.number() }),
   boxes: z.object({
     house: boxSchema,
     porch: boxSchema,
-    garage: boxSchema,
+    /** A small lot may have no garage, and be open to the street. */
+    garage: boxSchema.optional(),
     car: boxSchema,
     fenceWest: boxSchema,
     fenceEast: boxSchema,
-    fenceSouthWest: boxSchema,
-    fenceSouth: boxSchema,
-    fenceSouthEast: boxSchema,
+    fenceSouthWest: boxSchema.optional(),
+    fenceSouth: boxSchema.optional(),
+    fenceSouthEast: boxSchema.optional(),
   }),
   posts: z.array(
     spot.extend({ kind: z.enum(['pine', 'bare', 'mailbox']), r: positive, h: positive }),
@@ -73,8 +78,10 @@ export const yardSchema = z.object({
   path: patch,
   legs: z.array(patch).default([]),
   steps: stepsSchema.optional(),
+  /** A public sidewalk along the street, cleared already but for a few scraps this deep. No job counts it. */
+  sidewalk: patch.extend({ leftM: z.number().min(0) }).optional(),
   /** The bank the snowplough left across the end of the driveway. */
-  plowBank: patch.extend({ extraM: positive }),
+  plowBank: patch.extend({ extraM: positive }).optional(),
   shovelSpots: z.array(spot.extend({ shovel: shovelId, yawDeg: z.number() })),
   snowman: spot.extend({ yawDeg: z.number() }),
 });
@@ -200,10 +207,6 @@ export const toolsSchema = z.object({
     followPerS: positive,
     /** The snow in front that slows it right down (m³). */
     heavyM3: positive,
-    /** Held still, it scrubs this far to each side. */
-    scrubM: positive,
-    scrubHz: positive,
-    scrubUnderMps: positive,
     /** Lifting off one side of the car and coming down on another. */
     hopS: positive,
     /** How thick the snow clinging to a window is. */
@@ -327,6 +330,20 @@ export const jobSchema = z.object({
   stakes: z.object({ everyM: positive, outM: z.number().min(0), highM: positive }),
 });
 
+/**
+ * One go at a job, as either mode hands it to the yard: where, what fell, and what they've got with
+ * them. The first shovel is the one in hand. The yard plays it and never knows which mode wrote it.
+ */
+export const recipeSchema = z.object({
+  house: z.string().min(1),
+  storm: stormId,
+  icy: z.boolean(),
+  tools: z.array(toolId).min(1),
+});
+
+/** Career's jobs, in order. */
+export const careerSchema = z.object({ jobs: z.tuple([recipeSchema]).rest(recipeSchema) });
+
 /** ice.ts says what each one does. */
 export const iceSchema = z.object({
   patch: patch.extend({ thickM: positive, ragged: z.number().min(0) }),
@@ -339,12 +356,39 @@ export const iceSchema = z.object({
     steel: z.object({ r: positive, takesM: positive }),
     red: z.object({ r: positive, takesM: positive }),
   }),
+  cracks: z.object({
+    reachM: positive,
+    by: z.object({ steel: share, red: share }),
+    givesAt: share,
+    moreM: positive,
+  }),
+  pry: z.object({
+    slabM: positive,
+    s: z.object({ steel: positive, red: positive }),
+    openSaves: share,
+    least: share,
+    hz: z.object({ steel: positive, red: positive }),
+    liftM: positive,
+    walkShare: share,
+    nearM: positive,
+    seesM: positive,
+    bulk: positive,
+  }),
   salt: z.object({
     nearM: positive,
     farM: positive,
     r: positive,
     perS: positive,
     needs: positive,
+    lbPerS: positive,
+    tellLb: count,
+  }),
+  onSnow: z.object({
+    perKg: positive,
+    most: positive,
+    kgPerS: positive,
+    greys: positive,
+    slushKg: positive,
   }),
   melt: z.object({ mPerS: positive, perM: positive, everyTicks: count }),
   slush: z.object({ pack: share, runs: share, soaksM: positive, eats: share }),
@@ -356,8 +400,8 @@ export const houseSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   yard: yardSchema.optional(),
-  /** Where its icy patch is. */
-  iceAt: spot.optional(),
+  /** Where its icy patch is, and how big, if it isn't the usual size. */
+  iceAt: patch.partial({ w: true, d: true }).optional(),
 });
 
 const curve = z.array(z.tuple([z.number(), z.number()])).min(2);
@@ -415,6 +459,15 @@ export const carSchema = z.object({
       frays: share,
       crumbles: share,
       chunkM3: positive,
+    }),
+    /** The little that rides along in front of the brush, and the scraps it catches. car.ts says more. */
+    ride: z.object({
+      deepM: positive,
+      squares: count,
+      bankM: positive,
+      crumbM: positive,
+      tidyM: positive,
+      flickM: positive,
     }),
     /** The little cap on each mirror. */
     mirrorM3: positive,
@@ -544,7 +597,7 @@ export const controlsSchema = z.object({
 
 /** One night's snow, as what it changes. */
 export const stormSchema = z.object({
-  id: z.enum(['fresh', 'powder', 'deep', 'wet']),
+  id: stormId,
   name: z.string().min(1),
   says: z.string().min(1),
   /** What to call it in a sentence. */
@@ -622,6 +675,7 @@ export const gameDataShape = z.object({
   throwing: throwingSchema,
   snowman: snowmanSchema,
   jobs: z.tuple([jobSchema]).rest(jobSchema),
+  career: careerSchema,
   timing: timingSchema,
   logs: logsSchema,
   look: lookSchema,
@@ -637,8 +691,10 @@ export type Tool = z.output<typeof toolSchema>;
 export type Storm = z.output<typeof stormSchema>;
 export type StormId = Storm['id'];
 export type House = z.output<typeof houseSchema>;
+export type Recipe = z.output<typeof recipeSchema>;
 export type Yard = z.output<typeof yardSchema>;
 export type Steps = NonNullable<Yard['steps']>;
 export type Look = z.output<typeof lookSchema>;
 export type ShovelId = keyof GameData['tools']['shovels'];
+export type ToolId = z.output<typeof toolId>;
 export type Tier = z.output<typeof tier>;

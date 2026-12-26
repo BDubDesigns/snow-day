@@ -45,4 +45,36 @@ export const houses = [
     // The frozen puddle is on the way in from the gate here too.
     iceAt: { x: -0.6, z: 4.9 },
   },
+  {
+    id: 'single',
+    name: 'Single wide',
+    // A quick first job: one narrow walk, from the sidewalk to the steps of a little mobile home.
+    yard: {
+      seed: 'snow-day-yard',
+      style: 'single',
+      walk: { minX: -11.35, maxX: 11.35, minZ: -7.2, maxZ: 9 },
+      spawn: { x: -1.4, z: 8.7, yawDeg: 0, pitchDeg: -20 },
+      boxes: {
+        house: { x: -3, z: -2.4, w: 14.2, d: 4.3, h: 3.5 },
+        // Wooden steps up to the door, landing and all.
+        porch: { x: -1.4, z: 0.625, w: 1.5, d: 1.75, h: 0.62 },
+        car: { x: 7.3, z: -2.5, w: 1.72, d: 4.3, h: 1.37 },
+        fenceWest: { x: -11.9, z: -1, w: 0.12, d: 17.2, h: 1.35 },
+        fenceEast: { x: 11.9, z: -1, w: 0.12, d: 17.2, h: 1.35 },
+      },
+      posts: [
+        { kind: 'pine', x: -10.3, z: 4.9, r: 0.28, h: 6.1 },
+        { kind: 'pine', x: 10.5, z: 5.3, r: 0.24, h: 4.8 },
+        { kind: 'bare', x: -6.1, z: 5.4, r: 0.2, h: 5.4 },
+        { kind: 'mailbox', x: 0.5, z: 7.6, r: 0.12, h: 1.2 },
+      ],
+      driveway: { x: 7.3, z: 1.6, w: 3.2, d: 12.7, lessM: 0.02 },
+      path: { x: -1.4, z: 4.725, w: 1, d: 6.45 },
+      sidewalk: { x: 0, z: 8.6, w: 190, d: 1.3, leftM: 0.02 },
+      shovelSpots: [],
+      snowman: { x: 2.7, z: 4.5, yawDeg: 24 },
+    },
+    // A small puddle, to suit a small walk.
+    iceAt: { x: -1.4, z: 5.6, w: 1.3, d: 1.3 },
+  },
 ] satisfies GameDataInput['houses'];

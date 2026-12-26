@@ -1,6 +1,7 @@
 import type { Log } from '@qcfailed/kit/logs';
 import type { GameEvent } from '../core/events';
 import { type Job, jobData } from '../core/job';
+import type { Mode } from '../core/recipe';
 import type { GameState } from '../core/state';
 import type { GameData } from '../data';
 import type { DeviceKind } from './input/moves';
@@ -14,6 +15,8 @@ export interface Scene {
   screen: string;
   /** Which house they're at. */
   house?: string;
+  /** Arcade or Career, once they've picked. */
+  mode?: Mode;
 }
 
 const tenth = (n: number): number => Math.round(n * 10) / 10;
@@ -31,10 +34,11 @@ export class PlayLog {
   #job: Job | null = null;
   #started = false;
   #nextS = 0;
-  #count = { scoops: 0, throws: 0, snowballs: 0 };
+  #count = { scoops: 0, throws: 0, snowballs: 0, chops: 0, slabs: 0 };
   /** Brushing the car: how long, and how much has fallen off it since the last line. */
   #brush = { s: 0, nextS: Infinity, shedM3: 0 };
-  #sprinkledS = 0;
+  /** Salt shaken since the last line about it: how long, and how much. */
+  #sprinkled = { s: 0, lb: 0 };
   /** Seconds spent on this job with each way to play, menus left out. */
   #with: Partial<Record<DeviceKind, number>> = {};
 
@@ -68,10 +72,15 @@ export class PlayLog {
     }
   }
 
-  /** What fell, and where they are. */
-  #morning(state: GameState, { house }: Scene): Record<string, unknown> {
+  /** What fell, where they are, and which way they're playing. */
+  #morning(state: GameState, { house, mode }: Scene): Record<string, unknown> {
     const { storm, icy } = state.snow;
-    return { storm: storm.id, icy, ...(house !== undefined && { house }) };
+    return {
+      ...(mode && { mode }),
+      storm: storm.id,
+      icy,
+      ...(house !== undefined && { house }),
+    };
   }
 
   /** How the car's coming along, every so often while they brush. */
@@ -99,6 +108,7 @@ export class PlayLog {
       const { using, brand } = scene;
       this.#log.log('controls.using', { using, ...(brand !== undefined && { brand }) });
     }
+    if (scene.mode && scene.mode !== was?.mode) this.#log.log('mode.play', { mode: scene.mode });
     if (scene.screen !== was?.screen) this.#log.log('screen.show', { screen: scene.screen });
   }
 
@@ -109,10 +119,10 @@ export class PlayLog {
     this.#job = job;
     this.#started = false;
     this.#nextS = this.#data.logs.progressS;
-    this.#count = { scoops: 0, throws: 0, snowballs: 0 };
+    this.#count = { scoops: 0, throws: 0, snowballs: 0, chops: 0, slabs: 0 };
     this.#with = {};
     this.#brush = { s: 0, nextS: this.#data.logs.progressS, shedM3: 0 };
-    this.#sprinkledS = 0;
+    this.#sprinkled = { s: 0, lb: 0 };
   }
 
   #sums(job: Job): Record<string, unknown> {
@@ -122,6 +132,7 @@ export class PlayLog {
       workedS: tenth(job.workedS),
       ...this.#count,
       litres: litres(job.liftedM3),
+      saltLb: tenth(job.saltLb),
       controlsS: Object.fromEntries(spent),
     };
   }
@@ -172,14 +183,32 @@ export class PlayLog {
         });
         break;
       case 'chop':
-        log.log('ice.chop', { steel: e.steel, litres: litres(e.volume) });
+        this.#count.chops++;
+        log.log('ice.chop', { steel: e.steel, litres: litres(e.volume), cracked: e.cracked });
+        break;
+      case 'pry':
+        this.#count.slabs++;
+        log.log('ice.pry', {
+          tool: e.tool,
+          s: tenth(e.seconds),
+          litres: litres(e.volume),
+          open: percent(e.open),
+        });
+        break;
+      case 'clunk':
+        log.log('cant.pry');
         break;
       case 'salt':
         // It comes every tick, so one line for each second of shaking.
-        this.#sprinkledS += this.#data.timing.tickS;
-        if (this.#sprinkledS < 1) break;
-        this.#sprinkledS = 0;
-        log.log('ice.salt', { onIce: percent(e.share) });
+        this.#sprinkled.s += this.#data.timing.tickS;
+        this.#sprinkled.lb += e.pounds;
+        if (this.#sprinkled.s < 1) break;
+        log.log('ice.salt', {
+          onIce: percent(e.share),
+          onSnow: percent(e.onSnow),
+          lb: Math.round(this.#sprinkled.lb * 100) / 100,
+        });
+        this.#sprinkled = { s: 0, lb: 0 };
         break;
       case 'iceSeen':
       case 'slushy':

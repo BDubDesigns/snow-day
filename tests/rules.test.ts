@@ -355,7 +355,7 @@ describe('walking', () => {
       const { x, z } = s.state.player;
       expect(x).toBeGreaterThanOrEqual(walk.minX);
       expect(z).toBeLessThanOrEqual(walk.maxZ);
-      for (const b of Object.values(boxes)) {
+      for (const b of Object.values(boxes).filter((o) => o !== undefined)) {
         expect(Math.abs(x - b.x) < b.w / 2 && Math.abs(z - b.z) < b.d / 2).toBe(false);
       }
     }

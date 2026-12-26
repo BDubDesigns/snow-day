@@ -331,7 +331,8 @@
       .hint > small,
       .tips li,
       .toast,
-      .fps {
+      .fps,
+      .home :is(h1, button) {
         color: var(--ink);
         font-weight: 600;
         background: linear-gradient(var(--snow-top), var(--snow-low));
@@ -346,11 +347,13 @@
       /* Lumps along the top, like the ring's rim: two rows of low mounds with
          different spacing, so they never line up into a scallop. */
       .hint > span,
-      .tips li {
+      .tips li,
+      .home :is(h1, .mode) {
         position: relative;
       }
       .hint > span::before,
-      .tips li::before {
+      .tips li::before,
+      .home :is(h1, .mode)::before {
         content: '';
         position: absolute;
         left: 9px;
@@ -779,10 +782,80 @@
         padding: 16px 18px 18px;
         text-align: center;
       }
+      .storms .out {
+        position: absolute;
+        left: 16px;
+        top: 12px;
+        min-height: 36px;
+        padding: 0 16px;
+        border-radius: 18px;
+        background: #dbe7f7;
+        font-weight: 600;
+      }
+      @media (max-width: 560px) {
+        .storms .out {
+          position: static;
+          margin-top: 12px;
+        }
+      }
       /* Nothing peeks out from behind it. */
-      #hud:has(.storms:not([hidden]))
-        :is(.hint, .tips, .round, .grab, .source, .stick, .aim, .toast, .finish) {
+      #hud:has(:is(.storms, .home):not([hidden]))
+        :is(.hint, .tips, .round, .grab, .source, .stick, .aim, .toast, .finish, .ring) {
         visibility: hidden;
+      }
+      #hud:has(.home:not([hidden])) .gear {
+        visibility: visible;
+      }
+      /* The main screen: a few strips of packed snow down the left, and the yard in plain sight. */
+      .home {
+        position: absolute;
+        left: max(34px, calc(env(safe-area-inset-left) + 18px));
+        top: 0;
+        bottom: 0;
+        width: min(310px, calc(100% - 68px));
+        display: grid;
+        align-content: center;
+        justify-items: start;
+        gap: 14px;
+      }
+      .home h1 {
+        margin: 0 0 4px;
+        padding: 2px 20px 6px;
+        font-size: 44px;
+        line-height: 1.1;
+      }
+      .home .mode {
+        display: grid;
+        gap: 1px;
+        width: 100%;
+        padding: 9px 18px 11px;
+        text-align: left;
+        transition: transform 0.12s cubic-bezier(0.3, 1.8, 0.5, 1);
+      }
+      .home .mode:active {
+        transform: scale(0.97);
+      }
+      .home .mode b {
+        font-size: 22px;
+        font-weight: 600;
+        line-height: 1.15;
+      }
+      .home .mode small {
+        font-size: 14px;
+        font-weight: 500;
+        line-height: 1.25;
+      }
+      .home .stay {
+        min-height: 44px;
+        padding: 0 18px;
+      }
+      /* The shovel's red shows under what can be pressed, as it does on a key cap. */
+      .home button {
+        box-shadow:
+          0 0 0 1px rgb(23 51 92 / 22%),
+          0 3.5px 0 var(--red),
+          0 5px 0 rgb(23 51 92 / 26%),
+          0 7px 14px rgb(23 51 92 / 22%);
       }
       .cards {
         display: grid;
@@ -845,6 +918,16 @@
         border-radius: 999px;
         font-size: 16px;
         font-weight: 600;
+      }
+      /* A small phone still gets them all, and the switch, in one row. */
+      @media (max-width: 720px) {
+        .extras {
+          column-gap: 8px;
+        }
+        .which button {
+          padding: 0 10px;
+          font-size: 15px;
+        }
       }
       .which [aria-pressed='true'] {
         background: #fff;

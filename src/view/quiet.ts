@@ -40,6 +40,8 @@ export interface Hint {
   done: (e: GameEvent) => boolean;
   /** Only makes sense with this in hand, so it waits till it is. */
   tool?: ToolId;
+  /** No use to someone who hasn't got this with them. */
+  has?: ToolId;
 }
 
 const BRUSH = 'Press {tool} for the snow brush';
@@ -98,18 +100,27 @@ export const HINTS: readonly Hint[] = [
   },
   {
     id: 'ice',
+    has: 'salt',
     say: 'Ice! Chop it, or shake salt on it',
     when: (e) => e.type === 'iceSeen',
     done: (e) => e.type === 'chop' || (e.type === 'salt' && e.share > 0),
   },
   {
+    id: 'pry',
+    say: 'Hold {main} at the edge of the hole to get under the rest',
+    when: (e) => e.type === 'chop' && e.volume > 0,
+    done: (e) => e.type === 'pry',
+  },
+  {
     id: 'salted',
+    has: 'salt',
     say: 'Salt takes a minute. Work somewhere else',
     when: (e) => e.type === 'salt' && e.share > 0.2,
     done: (e) => e.type === 'slushy',
   },
   {
     id: 'brush',
+    has: 'brush',
     say: { touch: 'Tap Brush to clean off the car', keys: BRUSH, pad: BRUSH },
     when: (e) => e.type === 'byCar',
     done: (e) => e.type === 'tool' && e.to === 'brush',
@@ -127,6 +138,14 @@ export const HINTS: readonly Hint[] = [
   },
 ];
 
+/** The hints that make sense with these tools along. */
+export function hintsWith(tools: readonly ToolId[]): Hint[] {
+  return HINTS.filter(({ tool, has }) => {
+    const needs = has ?? tool;
+    return !needs || tools.includes(needs);
+  });
+}
+
 /** Said again whenever it applies, since it's about right now. */
 export const KEPT = 'Press {main} again, then let go to throw';
 
@@ -136,6 +155,8 @@ export class Hints {
   /** The ones they've had, by id. Kept between visits. */
   readonly #seen: string[];
   readonly #save: () => void;
+  /** What they have with them, so nothing's said about the rest. Null is everything. */
+  tools: readonly ToolId[] | null = null;
   #due: Hint[];
   #up: Hint | null = null;
   #upS = 0;
@@ -163,6 +184,7 @@ export class Hints {
       if (h.done(e)) this.#had(h);
       else if (
         h.when?.(e) &&
+        (!this.tools || hintsWith(this.tools).includes(h)) &&
         !this.#seen.includes(h.id) &&
         this.#up !== h &&
         !this.#due.includes(h)

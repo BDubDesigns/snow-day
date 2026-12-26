@@ -23,6 +23,7 @@ import {
 } from './gear/pose';
 import { bristleGeometry, BRISTLE_M, handleGeometry, headGeometry, JOINT_M } from './gear/brush';
 import { SALT_GRIP_M, saltGeometry } from './gear/salt';
+import { Slabs } from './gear/slabs';
 import { shovelGeometry, shovelShape, type ShovelShape } from './gear/shovel';
 import { lumpyBall } from './snowmanView';
 
@@ -102,6 +103,7 @@ export class Held {
   readonly #right: Arm;
   readonly #left: Arm;
   readonly #heap: Heap;
+  readonly #slabs: Slabs;
   readonly #ball: THREE.Mesh;
 
   // Where everything is now, and where it was when the current move began.
@@ -113,6 +115,8 @@ export class Held {
   #fill = 0;
   #slide = 0;
   #slip = 0.4;
+  /** How high the ice under the blade holds it (m). */
+  #onIce = 0;
   #bob = 0;
   #time = 0;
   #stoop = 0;
@@ -171,10 +175,17 @@ export class Held {
     this.#left = new Arm(-1, gear, cloth, COAT);
     this.#heap = new Heap(gear);
     this.#heap.mesh.name = 'load';
+    this.#slabs = new Slabs(gear);
     this.#ball = new THREE.Mesh(asGear(lumpyBall(BALL_R, 3, 0.05, 9), SNOW, 0xffffff), gear);
     this.#ball.frustumCulled = false;
     this.#ball.name = 'snowball';
-    this.group.add(this.#right.group, this.#left.group, this.#heap.mesh, this.#ball);
+    this.group.add(
+      this.#right.group,
+      this.#left.group,
+      this.#heap.mesh,
+      this.#slabs.mesh,
+      this.#ball,
+    );
     this.#right.hand.shape(SHAPES.relaxed, 1e6, 1);
     this.#left.hand.shape(SHAPES.relaxed, 1e6, 1);
   }
@@ -265,6 +276,7 @@ export class Held {
     if (!p.brush) this.#brushOut = 0;
     if (!p.brush && !p.salting) this.#touch = 0;
     this.#salt.visible = p.salting;
+    if (!p.shovel) this.#slabs.mesh.visible = false;
     this.#heap.colour(p.load > 0 ? p.wet : 0, p.load > 0 ? p.broken : 0);
     if (p.brush) this.#withBrush(state, carried, dt);
     else if (p.salting) this.#withSalt(carried, kind === 'salt', dt);
@@ -284,6 +296,16 @@ export class Held {
       const bend = Math.min(BEND_M, Math.max(0.07, this.#strain));
       Object.assign(to, { y: -0.1, z: -bend, pitch: -0.02, roll: 0.012 });
       stoop = 1;
+      const { work } = p.scoop;
+      const popped = Math.exp(-9 * work.sinceS);
+      if (work.on || popped > 0.05) {
+        // They rock their weight from side to side to work it under, and give a little as it lets go.
+        const rock = work.on ? Math.sin(Math.PI * work.wiggle) : 0;
+        to.x = 0.016 * rock;
+        to.roll += 0.012 * rock;
+        to.y += 0.03 * popped - 0.015 * (work.on ? work.loose : 0);
+        rate = 16;
+      }
     } else if (kind === 'chop') {
       const { hitS } = this.#data.ice.chop;
       const down = s >= hitS && s < hitS + 0.12;
@@ -542,7 +564,7 @@ export class Held {
     const now = this.#sweep;
     if (this.#touch > 0.002 && (down || this.#touch < 1)) {
       const n = mine({ x: sweep.nx, y: sweep.ny, z: sweep.nz });
-      const at = mine({ x: sweep.at.x - eye.x, y: sweep.at.y - eye.y, z: sweep.at.z - eye.z });
+      const at = mine({ x: sweep.x - eye.x, y: sweep.y - eye.y, z: sweep.z - eye.z });
       // It comes down through whatever snow is lying there.
       const { shape } = state.car;
       const deep =
@@ -804,13 +826,36 @@ export class Held {
         to.p.y += Math.sin(Math.PI * clamp01(t * 1.25)) * 0.05;
       } else {
         // Then it levels out and drives forward under the snow.
-        const run = smooth(p.scoop.pushed / 0.24);
+        const { work } = p.scoop;
+        const run = work.on ? 1 : smooth(p.scoop.pushed / 0.24);
         const judder = Math.sin(this.#time * 61) * Math.sin(this.#time * 23);
+        // Ice holds it up, until it finds a way under. There it wiggles, the handle going down to lift
+        // the edge, and kicks up as the slab lets go.
+        let ice = 0;
+        for (const u of [-0.42, 0, 0.42])
+          for (const back of [0.05, 0.2]) {
+            const { x, z } = p.digAt;
+            const side = u * blade.bladeW;
+            const [sin, cos] = [Math.sin(p.yaw), Math.cos(p.yaw)];
+            ice = Math.max(
+              ice,
+              state.snow.iceAt(x + cos * side - sin * back, z + sin * side + cos * back),
+            );
+          }
+        this.#onIce += (ice - this.#onIce) * (1 - Math.exp(-30 * dt));
+        const rock = work.on ? Math.sin(Math.PI * work.wiggle) * (0.55 + 0.45 * work.loose) : 0;
+        const pop = Math.exp(-10 * work.sinceS);
+        const under = work.on ? 0.03 + 0.1 * work.loose : 0;
+        const lifts = this.#data.ice.pry.liftM * (work.on ? work.loose : 0);
         to = shovelPose(
-          [edge.x, edge.y + 0.006 + judder * 0.0025, edge.z],
-          mix(steep, flat, run),
-          5 + judder * 0.5,
-          judder * 0.7,
+          [
+            edge.x + rock * 0.018,
+            edge.y + 0.006 + this.#onIce + lifts * 0.8 + 0.06 * pop + judder * 0.0025,
+            edge.z - under,
+          ],
+          mix(steep, flat, run) - 7 * (work.on ? work.loose : 0) - 9 * pop,
+          5 + judder * 0.5 + rock * 6.5,
+          judder * 0.7 + rock * 4,
         );
       }
       slip = 0.4;
@@ -942,15 +987,20 @@ export class Held {
     const digging = kind === 'dig';
     const backTo = digging ? mix(0.35, 0.92, smooth(f * 1.5)) : mix(0.62, 0.92, v);
     const front = digging ? 0 : mix(0.16, 0.02, v);
+    // Ice lies there in plates, with only the crumbs of it heaped up underneath.
+    const ice = p.load > 0 ? p.broken : 0;
     this.#heap.shape(
       shape.w * mix(0.8, 0.95, v),
       shape.l,
       front,
       backTo,
-      f > 0 ? mix(0.035, id === 'steel' ? 0.2 : 0.15, f ** 0.8) : 0,
+      f > 0 ? mix(0.035, id === 'steel' ? 0.2 : 0.15, f ** 0.8) * (1 - 0.8 * ice) : 0,
       this.#slide,
       { floor: shape.floor },
     );
+    this.#slabs.show(f * ice, shape.w, shape.l, shape.floor, dt);
+    this.#slabs.mesh.matrix.copy(mesh.matrix);
+    this.#slabs.mesh.matrixWorldNeedsUpdate = true;
     this.#heap.mesh.matrix.copy(mesh.matrix);
     this.#heap.mesh.matrixWorldNeedsUpdate = true;
     this.#ball.visible = false;

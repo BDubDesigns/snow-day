@@ -40,7 +40,7 @@ float sunk(vec3 p) {
  * lines the ice breaks along: how far the nearest one is, a shade for each plate, and how it tips.
  */
 const ICE_PARTS = /* glsl */ `
-uniform sampler2D uCold, uPlates; uniform vec4 uPlateAt; uniform float uIcy; uniform vec3 uSkyTop, uSkyLow;
+uniform sampler2D uCold, uCracks, uPlates; uniform vec4 uPlateAt; uniform float uIcy; uniform vec3 uSkyTop, uSkyLow;
 float gloss = 0.; float wetGlint = 0.; vec3 iceN = vec3(0., 1., 0.);`;
 
 const ICE_LOOK = /* glsl */ `
@@ -60,6 +60,16 @@ if (cold.r + cold.g + cold.b > .012) {
   vec3 iceCol = mix(floorCol * vec3(.4, .52, .64), vec3(.66, .8, .9), .12 + milk * .5 + bubbles * .4 + cold.r * .12);
   // Chipped or salted, it goes white and pitted.
   iceCol = mix(iceCol, vec3(.88, .93, .97), smoothstep(.35, .75, cold.a * .5 + cold.b * .55 + fleck.b * .4) * .55);
+  // Cracks run along the lines it'll break on, wider and whiter the looser it gets, with fine ones
+  // across each plate.
+  float cracked = texture2D(uCracks, fuv).r;
+  float line = plate.r + (fleck.g - .5) * .05;
+  float split = smoothstep(.02, .06, cracked) * (1. - smoothstep(.03 + cracked * .1, .08 + cracked * .16, line));
+  float hair = abs(fract((vAt.x * (plate.b - .5) + vAt.z * (plate.a - .5)) * 13. + near.r * 2.6 + plate.g) - .5);
+  split = max(split, smoothstep(.3, .75, cracked) * (1. - smoothstep(.02, .07, hair)) * .7);
+  iceCol = mix(iceCol, vec3(.74, .85, .93), cracked * .3);
+  iceCol = mix(iceCol, vec3(.95, .98, 1.), split * .9);
+  iceCol = mix(iceCol, vec3(.1, .16, .22), smoothstep(.5, 1., cracked) * (1. - smoothstep(.0, .05, line)) * .85);
   floorCol = mix(floorCol, iceCol, iceOn);
   // Broken loose: each plate its own shade, with dark gaps between them.
   float brokenOn = smoothstep(.25, .6, cold.b) * smoothstep(.003, .009, field.g) * thin;
@@ -102,7 +112,12 @@ if (gloss > .001) {
 }`;
 
 /** What the yard's snow and the snow beyond the fence share: colour, soft bumps, and sparkle. */
-function snowMaterial(uniforms: Uniforms, yard: boolean, legs: number): THREE.MeshLambertMaterial {
+function snowMaterial(
+  uniforms: Uniforms,
+  yard: boolean,
+  legs: number,
+  sidewalk: boolean,
+): THREE.MeshLambertMaterial {
   const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -112,6 +127,7 @@ function snowMaterial(uniforms: Uniforms, yard: boolean, legs: number): THREE.Me
         `#include <common>
         varying vec3 vAt;
         varying vec4 vSnow;
+        ${!yard && sidewalk ? 'uniform vec2 uWalk; uniform float uLift;' : ''}
                 ${yard ? `uniform sampler2D uField; uniform vec2 uTexel; uniform float uCell; uniform vec2 uHalf; uniform vec4 uFine; ${PLACE}` : ''}`,
       )
       .replace(
@@ -131,7 +147,8 @@ function snowMaterial(uniforms: Uniforms, yard: boolean, legs: number): THREE.Me
           ? `vSnow = texture2D(uField, fuv0);
              vec3 transformed = vec3(fieldAt.x, vSnow.r - sunk(position), fieldAt.y);
              vAt = vec3(fieldAt.x, vSnow.r, fieldAt.y);`
-          : `vec3 transformed = position; vSnow = vec4(position.y, .4, 0., 0.); vAt = position;`,
+          : `vec3 transformed = position; vSnow = vec4(position.y, .4, 0., 0.); vAt = position;
+             ${sidewalk ? 'float dug = step(abs(position.z - uWalk.x), uWalk.y); transformed.y -= uLift * dug;' : ''}`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -148,6 +165,7 @@ function snowMaterial(uniforms: Uniforms, yard: boolean, legs: number): THREE.Me
         uniform vec4 uCarAt;
         ${yard ? 'uniform sampler2D uField; uniform vec2 uTexel; uniform float uCell; uniform vec2 uHalf;' : ''}
         ${yard ? ICE_PARTS : ''}
+        ${!yard && sidewalk ? 'uniform vec2 uWalk;' : ''}
         ${SPARKLE}`,
       )
       .replace(
@@ -166,6 +184,7 @@ function snowMaterial(uniforms: Uniforms, yard: boolean, legs: number): THREE.Me
                vec3 upW = normalize(vec3(fL - fR, 2. * uCell, fN - fS));`
             : `vec4 field = vSnow; vec3 upW = normalize(cross(dFdy(vAt), dFdx(vAt))); if (upW.y < 0.) upW = -upW;`
         }
+        ${!yard && sidewalk ? 'if (abs(vAt.z - uWalk.x) < uWalk.y) field.g = .012 + .03 * near.a;' : ''}
         float away = distance(uEye, vAt);
         float close = 1. - smoothstep(3., 16., away);
         float loose = field.b;
@@ -233,7 +252,8 @@ function snowMaterial(uniforms: Uniforms, yard: boolean, legs: number): THREE.Me
         totalEmissiveRadiance += vec3(.25, .75, 1.) * max(glow, 0.) * .55;`,
       );
   };
-  mat.customProgramCacheKey = () => `${yard ? 'snow-yard' : 'snow-far'}-${legs}`;
+  mat.customProgramCacheKey = () =>
+    `${yard ? 'snow-yard' : 'snow-far'}-${legs}${sidewalk ? '-sidewalk' : ''}`;
   return mat;
 }
 
@@ -250,6 +270,8 @@ export class SnowMesh {
   readonly #px: Uint16Array;
   readonly #cold: THREE.DataTexture;
   readonly #coldPx: Uint8Array;
+  readonly #cracks: THREE.DataTexture;
+  readonly #cracksPx: Uint8Array;
   /** The ice was there last time, so its picture may need clearing. */
   #wasIcy = false;
   /** The whole picture still has to go to the graphics chip, so a part won't do. */
@@ -270,14 +292,18 @@ export class SnowMesh {
     this.#coldPx = new Uint8Array(cols * rows * 4);
     this.#cold = new THREE.DataTexture(this.#coldPx, cols, rows, THREE.RGBAFormat);
     this.#cold.magFilter = this.#cold.minFilter = THREE.LinearFilter;
+    this.#cracksPx = new Uint8Array(cols * rows);
+    this.#cracks = new THREE.DataTexture(this.#cracksPx, cols, rows, THREE.RedFormat);
+    this.#cracks.magFilter = this.#cracks.minFilter = THREE.LinearFilter;
     this.#tex.onUpdate = () => {
       this.#allDue = false;
     };
     this.#tex.magFilter = this.#tex.minFilter = THREE.LinearFilter;
     const c = (hex: number): THREE.IUniform => ({ value: new THREE.Color(hex) });
     const { look } = data;
-    const { driveway } = data.yard;
-    const legs = walkLegs(data.yard);
+    const { driveway, sidewalk } = data.yard;
+    // Everything paved in concrete: the walk, and any sidewalk it comes in from.
+    const legs = [...walkLegs(data.yard), ...(sidewalk ? [sidewalk] : [])];
     this.#legs = legs.length;
     const { car } = data.yard.boxes;
     this.#uniforms = {
@@ -290,6 +316,8 @@ export class SnowMesh {
         value: new THREE.Vector4(driveway.x, driveway.z, driveway.w / 2, driveway.d / 2),
       },
       uPathAt: { value: legs.map((l) => new THREE.Vector4(l.x, l.z, l.w / 2, l.d / 2)) },
+      uWalk: { value: new THREE.Vector2(sidewalk?.z ?? 0, (sidewalk?.d ?? 0) / 2) },
+      uLift: { value: 0 },
       uSteps: { value: new THREE.Vector4(0, 0, -1, -1) },
       uCarAt: { value: new THREE.Vector4(car.x, car.z, car.w / 2, car.d / 2) },
       uNoise: { value: noise },
@@ -304,6 +332,7 @@ export class SnowMesh {
       uPath: c(look.ground.path),
       uSparkle: { value: look.snow.sparkle },
       uCold: { value: this.#cold },
+      uCracks: { value: this.#cracks },
       uPlates: { value: null },
       uPlateAt: { value: new THREE.Vector4(0, 0, 1, 1) },
       uIcy: { value: 0 },
@@ -373,7 +402,7 @@ export class SnowMesh {
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(pos.length).fill(1), 3));
     geo.setIndex(index);
-    const mesh = new THREE.Mesh(geo, snowMaterial(this.#uniforms, true, this.#legs));
+    const mesh = new THREE.Mesh(geo, snowMaterial(this.#uniforms, true, this.#legs, false));
     // three.js reads the geometry's own flat shape for these, so tell it the real one.
     mesh.frustumCulled = false;
     mesh.receiveShadow = true;
@@ -404,6 +433,7 @@ export class SnowMesh {
     const hx = ((this.#field.cols - 1) * this.#field.cell) / 2 - 0.15;
     const hz = ((this.#field.rows - 1) * this.#field.cell) / 2 - 0.15;
     const far = 95;
+    const { sidewalk: walk } = data.yard;
     const pos: number[] = [];
     const index: number[] = [];
     const spread = (a: number, b: number, n: number, bias: number): number[] =>
@@ -418,6 +448,7 @@ export class SnowMesh {
           const street = Math.abs(z - 14.5);
           y -= 0.25 * Math.max(0, 1 - Math.max(0, street - 2.6) / 0.6);
           y += 0.45 * Math.exp(-(((street - 3.7) / 0.55) ** 2)) * (0.8 + 0.4 * bumps.at(x, z));
+          if (walk && Math.abs(z - walk.z) < walk.d / 2 + 0.01) y = 0.01;
           y += Math.max(0, out - 30) ** 1.4 * 0.012;
           pos.push(x, y, z);
         }
@@ -441,13 +472,19 @@ export class SnowMesh {
     ];
     sheet(wide, spread(hz, far, 46, 1.9));
     sheet(wide, spread(-hz, -far, 26, 1.8));
-    sheet(spread(hx, far, 24, 1.8), spread(-hz, hz, 20, 1));
-    sheet(spread(-hx, -far, 24, 1.8), spread(-hz, hz, 20, 1));
+    // A sidewalk that's been cleared carries on past the yard, both ways, with an edge cut in the snow.
+    const edges = walk ? [-0.2, 0, walk.d, walk.d + 0.2].map((e) => walk.z - walk.d / 2 + e) : [];
+    const beside = [...spread(-hz, hz, 20, 1), ...edges].sort((a, b) => a - b);
+    sheet(spread(hx, far, 24, 1.8), beside);
+    sheet(spread(-hx, -far, 24, 1.8), beside);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setIndex(index);
     geo.computeVertexNormals();
-    const mesh = new THREE.Mesh(geo, snowMaterial(this.#uniforms, false, this.#legs));
+    const mesh = new THREE.Mesh(
+      geo,
+      snowMaterial(this.#uniforms, false, this.#legs, data.yard.sidewalk !== undefined),
+    );
     mesh.receiveShadow = true;
     return mesh;
   }
@@ -462,6 +499,7 @@ export class SnowMesh {
     }
     this.#tex.dispose();
     this.#cold.dispose();
+    this.#cracks.dispose();
     (this.#uniforms['uPlates'] as THREE.IUniform<THREE.Texture | null>).value?.dispose();
   }
 
@@ -476,7 +514,9 @@ export class SnowMesh {
     set('uSkyTop', sky.middle);
     set('uSkyLow', sky.low);
     (this.#uniforms['uSparkle'] as THREE.IUniform<number>).value = snow.sparkle;
-    this.#far.position.y = depthM - this.#builtM;
+    const lift = depthM - this.#builtM;
+    this.#far.position.y = lift;
+    (this.#uniforms['uLift'] as THREE.IUniform<number>).value = lift;
   }
 
   /** The soft ring on the snow where the next scoop or toss goes, or null for none. */
@@ -610,12 +650,18 @@ export class SnowMesh {
           this.#coldPx[k * 4] = Math.min(255, (f.ice[k] as number) * 255 * 30);
           this.#coldPx[k * 4 + 1] = (f.wet[k] as number) * 255;
           this.#coldPx[k * 4 + 2] = (f.broken[k] as number) * 255;
-          this.#coldPx[k * 4 + 3] = (f.salt[k] as number) * 255;
+          this.#coldPx[k * 4 + 3] = Math.min(1, f.salt[k] as number) * 255;
+          // This one goes across whole, so it only goes when a crack has grown enough to see.
+          const cracked = Math.round(f.cracked(k) * 15) * 17;
+          if (this.#cracksPx[k] !== cracked) {
+            this.#cracksPx[k] = cracked;
+            this.#cracks.needsUpdate = true;
+          }
         }
         // On a step, the last of the snow sinks into the stone, and the stone itself shows.
         const stone = f.stepped && (f.ground[k] as number) > 0;
         const dip = stone ? 0.035 * (1 - Math.min(1, (f.amount[k] as number) / 0.02)) : 0;
-        this.#px[k * 4] = half(h + (f.ice[k] as number) - dip);
+        this.#px[k * 4] = half(h + (f.ice[k] as number) + (f.lift[k] as number) - dip);
         this.#px[k * 4 + 1] = half(f.solid[k] ? 0.4 : (f.amount[k] as number));
         this.#px[k * 4 + 2] = half(f.churn[k] as number);
         this.#px[k * 4 + 3] = half(Math.min(1, sunk));

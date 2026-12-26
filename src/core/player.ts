@@ -2,10 +2,10 @@ import type { GameData } from '../data';
 import { aimAtSnow, bladeOf, eyeOf, landingAt, lookDir, releasePoint, tossReach } from './aim';
 import { inHand, nextTool } from './belt';
 import { sweep } from './brush';
-import { canChop, chop, iceSpot, spread, takeOn } from './ice';
+import { canChop, chop, edgeAhead, iceSpot, pry, spread, stopPrying, takeOn } from './ice';
 import { heave, inTheWay, shove, startShove } from './pusher';
 import { spawnBody } from './bodies';
-import type { ActKind, GameState, Input, Player } from './state';
+import { noWork, type ActKind, type GameState, type Input, type Player } from './state';
 import { pushOut } from './world';
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
@@ -39,6 +39,13 @@ export function walk(state: GameState, data: GameData, input: Input, dt: number)
   speed *= 1 - d.deepSlow * clamp(p.sunkM / d.deepM, 0, 1);
   if (p.act.kind === 'dig') speed *= 0.6 - 0.2 * (p.load / bladeOf(state, data).liftM3);
   if (p.load > 0 || p.act.kind === 'sweep') speed *= 0.85;
+  // With the blade caught under ice, walking on only leans on it. They don't walk up over it either, so
+  // it stays out where they can see it work.
+  if (p.act.kind === 'dig' && input.moveZ > 0 && (p.scoop.work.on || p.scoop.under)) {
+    const { walkShare, nearM } = data.ice.pry;
+    if (p.scoop.work.on) speed *= walkShare;
+    if (p.scoop.work.on || !p.act.done) speed *= clamp((p.scoop.reach - nearM) / 0.3, 0, 1);
+  }
   if (p.act.kind === 'wind') speed *= 0.75;
   // Behind the pusher, the pile in front sets the pace. Stepping back or aside is free.
   const { push: pusher } = bladeOf(state, data);
@@ -288,6 +295,8 @@ function startScoop(state: GameState, data: GameData): void {
     pitch: p.pitch,
     restS: 0,
     bumped: false,
+    under: null,
+    work: noWork(),
   };
   // Facing the car, it goes in short of it, with a little room left to push.
   {
@@ -310,6 +319,12 @@ function startScoop(state: GameState, data: GameData): void {
     let edge = aimed;
     while (edge > SHORT_M && aimed - edge < 0.45 && high(edge - 0.02) === on) edge -= 0.02;
     if (on > 0) p.scoop.reach = edge;
+  }
+  // Looking at the edge of a hole in the ice, it goes in there.
+  const under = edgeAhead(state, data, aimed);
+  if (under !== null) {
+    p.scoop.reach = under;
+    p.scoop.under = spotAhead(p, under);
   }
   begin(p, 'dig');
   if (p.shovel) state.job.started = true;
@@ -433,6 +448,11 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
     return Math.max(snow.footing(at.x, at.z, p.yaw, blade.bladeW), on - blade.biteM);
   };
   if (act.s < blade.plungeS) {
+    // Walking up to a hole in the ice, it still goes in where they were looking.
+    if (s.under) {
+      const far = (s.under.x - p.x) * Math.sin(p.yaw) - (s.under.z - p.z) * Math.cos(p.yaw);
+      s.reach = Math.max(SHORT_M * 0.7, far);
+    }
     const at = spot(s.reach);
     p.digAt = { ...at, y: snow.heightAt(at.x, at.z) };
     return;
@@ -459,6 +479,26 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
         p.load += rollOff(state, b, p.yaw, blade.bladeW, took / 2, 0.09);
       }
     }
+  }
+  // Swinging the view round slowly steers the blade. Looking up or away means: enough, lift it.
+  const back = 1 - Math.exp(-2.5 * dt);
+  s.yaw += angleTo(s.yaw, p.yaw) * back;
+  const away =
+    p.pitch - s.pitch > (tl.lookUpDeg * Math.PI) / 180 ||
+    Math.abs(angleTo(s.yaw, p.yaw)) > (tl.turnDeg * Math.PI) / 180;
+  const ice = pry(state, data, dt);
+  if (ice !== 'free') {
+    // The blade stays where it is while the body leans in.
+    s.reach = Math.max(
+      SHORT_M * 0.7,
+      (from.x - p.x) * Math.sin(p.yaw) - (from.z - p.z) * Math.cos(p.yaw),
+    );
+    s.restS = 0;
+    if (ice === 'stopped' || !held || away || p.load >= blade.liftM3 * 0.999) {
+      stopPrying(state);
+      finishScoop(state, data);
+    }
+    return;
   }
   const full = p.load / blade.liftM3;
   const way = Math.sign(blade.strokeM);
@@ -545,12 +585,6 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
       bare: y - snow.footing(to.x, to.z, p.yaw, blade.bladeW) < 0.01,
     });
   } else if (moved > 0.002) state.events.push({ type: 'scrape', ...p.digAt, tool });
-  // Swinging the view round slowly steers the blade. Looking up or away means: enough, lift it.
-  const back = 1 - Math.exp(-2.5 * dt);
-  s.yaw += angleTo(s.yaw, p.yaw) * back;
-  const away =
-    p.pitch - s.pitch > (tl.lookUpDeg * Math.PI) / 180 ||
-    Math.abs(angleTo(s.yaw, p.yaw)) > (tl.turnDeg * Math.PI) / 180;
   s.restS = on > 0.001 ? 0 : s.restS + dt;
   const some = p.load >= blade.liftM3 * 0.05;
   const least = s.arm >= whole * tl.leastStroke;
@@ -578,15 +612,21 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
     takeOn(state, data, more, snow.took);
     p.load += more;
   }
+  finishScoop(state, data);
+}
+
+/** Up it comes, with whatever's on it. */
+function finishScoop(state: GameState, data: GameData): void {
+  const p = state.player;
   // A scrape off bare ground isn't a load. The last crumbs scatter, so there's no chasing them.
-  if (!some) {
+  if (p.load < bladeOf(state, data).liftM3 * 0.05) {
     p.load = 0;
     begin(p, 'none');
-  } else {
-    if (p.shovel && !state.job.done) state.job.liftedM3 += p.load;
-    state.events.push({ type: 'lift', volume: p.load, tool });
-    begin(p, 'lift');
+    return;
   }
+  if (p.shovel && !state.job.done) state.job.liftedM3 += p.load;
+  state.events.push({ type: 'lift', volume: p.load, tool: p.shovel ?? 'hands' });
+  begin(p, 'lift');
 }
 
 /** The nearest shovel in reach that isn't in hand. */
@@ -632,9 +672,10 @@ function putDown(state: GameState, data: GameData): void {
 /** Puts away what's in hand and takes out the next thing they carry, or the one before it. */
 function changeTool(state: GameState, data: GameData, way: 1 | -1): void {
   const p = state.player;
+  const to = nextTool(state, way);
+  if (to === inHand(state)) return;
   dropSnow(state, data);
   p.sweep.on = false;
-  const to = nextTool(state, way);
   p.brush = to === 'brush';
   p.salting = to === 'salt';
   p.shovel = to === 'brush' || to === 'hands' || to === 'salt' ? null : to;

@@ -1,4 +1,4 @@
-import type { GameData, Steps, Yard } from '../data';
+import type { Box, GameData, Steps, Yard } from '../data';
 import { Rng } from './rng';
 
 /** Smooth, repeatable bumps: the same seed and spot always give the same height. */
@@ -44,6 +44,13 @@ export function fallenDepth(
   z: number,
 ): number {
   return depthM + varyM * bumps.rolling(x * varyPerM, z * varyPerM);
+}
+
+/** The fences a yard has. */
+export function fencesOf({ boxes: b }: Yard): Box[] {
+  return [b.fenceWest, b.fenceEast, b.fenceSouthWest, b.fenceSouth, b.fenceSouthEast].filter(
+    (f) => f !== undefined,
+  );
 }
 
 /** The part of a yard's front walk that's paved: every leg of it from the street, then any steps. */
