@@ -1,0 +1,10 @@
+# Reminds whoever pushes that Brandon's list needs a row for what this push leaves waiting on him.
+# It never blocks a push. The Stop hook (.claude/settings.json) can't do this in a cloud thread or a
+# session with several repos, which never load a repo's Claude Code hooks; Git runs this one anywhere.
+cat >&2 <<'MSG'
+
+[action items] Does this leave Brandon something to play, try, merge or decide?
+Before you report it, put it on his Action items list in Notion with the add-action-item skill
+(.claude/skills/add-action-item/SKILL.md): one row each, and update the open row if there is one.
+
+MSG
