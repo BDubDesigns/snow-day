@@ -94,6 +94,8 @@ export class CarSnow {
   #clock = 0;
   /** Snow under the brush this tick, by how far across the bristles it is. */
   readonly #lanes = new Float32Array(2 * LANES + 1);
+  /** What rides along in front of the brush: which squares it's on, and how deep on each (m). */
+  readonly #ride = new Map<number, number>();
   /** How thick it lay when it fell (m). */
   readonly #fell: Float32Array;
   /** The patch that may still be moving: columns from, to, then rows. Empty when it's all at rest. */
@@ -286,6 +288,7 @@ export class CarSnow {
     }
     this.caps[0] = this.caps[1] = true;
     this.#falling.clear();
+    this.#ride.clear();
     this.finishing = false;
     this.#moving = [1e9, -1, 1e9, -1];
     this.changed = { top: true, cling: true };
@@ -376,7 +379,8 @@ export class CarSnow {
 
   /**
    * One short stretch of a stroke over the top: bristles `w` wide and `thick` deep, moving from one
-   * spot to the next. The snow there pushes on the snow ahead of it. Returns how much there was (m³).
+   * spot to the next. A little snow rides along in front of them, whichever way they go, till it's off
+   * an edge. The rest pushes on the snow ahead of it. Returns how much there was (m³).
    */
   sweep(
     from: { x: number; z: number },
@@ -393,11 +397,30 @@ export class CarSnow {
     const uz = dz / len;
     const { cell, cols, rows } = this;
     const slab = this.#slab;
-    const reach = Math.hypot(w, thick + len) / 2 + cell;
+    const { crumbM, tidyM } = this.#data.car.snow.ride;
+    const reach = Math.hypot(w, thick + len) / 2 + tidyM * 2 + cell;
     const mx = (from.x + to.x) / 2;
     const mz = (from.z + to.z) / 2;
     const front = (thick + len) / 2;
+    const lane = (px: number, pz: number): number =>
+      clamp(Math.round((-px * uz + pz * ux) / cell) + LANES, 0, 2 * LANES);
     let moved = 0;
+    // What rode along last time comes too, even when they've turned round and left it behind them.
+    for (const [k, depth] of this.#ride) {
+      const i = k % cols;
+      const px = this.xOf(i) - mx;
+      const pz = this.zOf((k - i) / cols) - mz;
+      if (Math.hypot(px, pz) > reach + 0.1) {
+        this.#rest(k);
+        continue;
+      }
+      const took = Math.min(depth, this.amount[k] as number);
+      this.amount[k] = (this.amount[k] as number) - took;
+      moved += took;
+      const row = lane(px, pz);
+      this.#lanes[row] = (this.#lanes[row] as number) + took;
+    }
+    this.#ride.clear();
     for (
       let j = Math.max(0, Math.floor((mz - reach) / cell) + J0);
       j <= Math.min(rows - 1, Math.ceil((mz + reach) / cell) + J0);
@@ -412,8 +435,15 @@ export class CarSnow {
         const pz = this.zOf(j) - mz;
         const ahead = px * ux + pz * uz;
         const side = -px * uz + pz * ux;
-        if (Math.abs(ahead) > front || Math.abs(side) > w / 2) continue;
         const k = j * cols + i;
+        const under = Math.abs(ahead) <= front && Math.abs(side) <= w / 2;
+        if (!under) {
+          // Scraps just beyond the bristles get caught up too, so nobody has to hit them just right.
+          const by = Math.max(Math.abs(ahead) - front, Math.abs(side) - w / 2);
+          const alone = by > tidyM && this.#alone(k);
+          if (by > tidyM * (alone ? 2 : 1)) continue;
+          if (!alone && (this.amount[k] as number) > crumbM) continue;
+        }
         const c = j * this.wide + i;
         this.cling[c] = (this.cling[c] as number) * Math.exp(-len * (this.#glass[k] ? 13 : 21));
         const lying = this.amount[k] as number;
@@ -423,17 +453,18 @@ export class CarSnow {
         this.#stir(i, j);
         moved += lying;
         // Everything in line with the same bristles pushes as one.
-        const row = clamp(Math.round(side / cell) + LANES, 0, 2 * LANES);
+        const row = lane(px, pz);
         this.#lanes[row] = (this.#lanes[row] as number) + lying;
       }
     }
+    this.#share(Math.floor(w / 2 / cell));
     for (let row = 0; row <= 2 * LANES; row++) {
-      const depth = this.#lanes[row] as number;
-      if (depth <= 0) continue;
-      this.#lanes[row] = 0;
       const side = (row - LANES) * cell;
       const x = mx + ux * front - uz * side;
       const z = mz + uz * front + ux * side;
+      const depth = this.#carry(x, z, ux, uz, this.#lanes[row] as number);
+      this.#lanes[row] = 0;
+      if (depth <= 0) continue;
       this.#push(x, z, ux, uz, depth, (side * 2) / w, slab.reachM, jitter);
     }
     this.changed.cling = true;
@@ -443,6 +474,107 @@ export class CarSnow {
 
   #height(k: number): number {
     return (this.amount[k] ?? 0) + (this.base[k] ?? 0);
+  }
+
+  /** Whether a square's snow has nothing beside it but bare car. */
+  #alone(k: number): boolean {
+    const { clearM } = this.#data.car.snow;
+    return (
+      (this.amount[k] as number) > 0 &&
+      [1, -1, this.cols, -this.cols].every((d) => (this.amount[k + d] ?? 0) < clearM)
+    );
+  }
+
+  /** Evens out the load: what's too much for one lane to carry goes to the lanes with room for it. */
+  #share(half: number): void {
+    const { deepM, squares, bankM } = this.#data.car.snow.ride;
+    let most = 0;
+    for (let n = 0; n < squares; n++) most += Math.max(0, deepM - bankM * n);
+    const lanes = this.#lanes;
+    let last = 0;
+    for (let row = LANES - half; row <= LANES + half; row++) {
+      const has = lanes[row] as number;
+      const next = row < LANES + half ? (lanes[row + 1] as number) : has;
+      lanes[row] = has + ((row > LANES - half ? last : has) + next - 2 * has) * 0.25;
+      last = has;
+    }
+    let over = 0;
+    let room = 0;
+    for (let row = 0; row <= 2 * LANES; row++) {
+      const has = lanes[row] as number;
+      const fits = Math.abs(row - LANES) > half ? 0 : most;
+      if (has > fits) over += has - fits;
+      else room += fits - has;
+    }
+    if (over <= 0 || room <= 0) return;
+    const share = Math.min(1, room / over);
+    const given = over * share;
+    for (let row = 0; row <= 2 * LANES; row++) {
+      const has = lanes[row] as number;
+      const fits = Math.abs(row - LANES) > half ? 0 : most;
+      lanes[row] = has > fits ? has - (has - fits) * share : has + ((fits - has) / room) * given;
+    }
+  }
+
+  /**
+   * Lets a little of a lane's snow ride along just ahead of the bristles, and flicks it off an edge
+   * that's close. Returns whatever's too much to ride, or has thicker snow in its way.
+   */
+  #carry(x: number, z: number, ux: number, uz: number, depth: number): number {
+    const { cell, cols, rows, amount } = this;
+    const { deepM, squares, bankM, crumbM, flickM } = this.#data.car.snow.ride;
+    const at = (n: number): number => {
+      const i = Math.round((x + ux * (n + 0.5) * cell) / cell) + I0;
+      const j = Math.round((z + uz * (n + 0.5) * cell) / cell) + J0;
+      const k = j * cols + i;
+      return i < 0 || j < 0 || i >= cols || j >= rows || !this.holds[k] ? -1 : k;
+    };
+    if (depth <= 0) return 0;
+    let scraps = 0;
+    for (let n = 0; n * cell < flickM; n++) {
+      const k = at(n);
+      if (k < 0) {
+        for (let m = 0; m < n; m++) {
+          const kk = at(m);
+          this.#ride.delete(kk);
+          amount[kk] = 0;
+        }
+        const on = (n + 0.5) * cell;
+        this.shedAt(x + ux * on, z + uz * on, (depth + scraps) * cell * cell);
+        return 0;
+      }
+      if ((amount[k] as number) > crumbM + (this.#ride.get(k) ?? 0)) break;
+      scraps += amount[k] as number;
+    }
+    // It banks up against the bristles, and runs out ahead of them. What won't fit that fills it out.
+    let high = depth;
+    for (let n = 2; n <= squares && high > bankM * (n - 1); n++)
+      high = (depth + (bankM * n * (n - 1)) / 2) / n;
+    high = Math.min(deepM, high);
+    for (let n = 0; n < squares * 2 && depth > 1e-6; n++) {
+      const k = at(n % squares);
+      if (k < 0) continue;
+      const to = n < squares ? high - bankM * n : deepM;
+      const put = Math.min(depth, to - (amount[k] as number));
+      if (put <= 0) continue;
+      amount[k] = (amount[k] as number) + put;
+      this.#ride.set(k, (this.#ride.get(k) ?? 0) + put);
+      depth -= put;
+    }
+    return depth;
+  }
+
+  /** Snow that was riding on a square lies there loose from now on. */
+  #rest(k: number): void {
+    this.loose[k] = 1;
+    this.#stir(k % this.cols, Math.floor(k / this.cols));
+  }
+
+  /** The brush comes away, and leaves what it was pushing. */
+  letGo(): void {
+    if (!this.#ride.size) return;
+    for (const k of this.#ride.keys()) this.#rest(k);
+    this.#ride.clear();
   }
 
   /**
@@ -644,6 +776,7 @@ export class CarSnow {
     const { settle, slopeLoose, slopeGlass, shedM } = this.#data.car.snow;
     const { slopeFresh } = this.#data.snow;
     const { cols, rows, cell, amount, base, loose, holds } = this;
+    const ride = this.#ride;
     // Only the patch that's moving, with room around it for a tick's worth of sliding.
     const room = settle.passes + 1;
     const iFrom = Math.max(0, this.#moving[0] - room);
@@ -658,7 +791,8 @@ export class CarSnow {
       const high = diff > 0 ? k : n;
       const low = diff > 0 ? n : k;
       const has = amount[high] as number;
-      if (has <= 0) return;
+      // The bristles hold up what rides in front of them, so it doesn't slump till they let go.
+      if (has <= 0 || ride.has(high)) return;
       const l = loose[high] as number;
       const holdsAt = slopeFresh + ((this.#glass[high] ? slopeGlass : slopeLoose) - slopeFresh) * l;
       const over = Math.abs(diff) - holdsAt * cell;

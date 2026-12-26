@@ -537,7 +537,7 @@ export class Held {
     const now = this.#sweep;
     if (this.#touch > 0.002 && (down || this.#touch < 1)) {
       const n = mine({ x: sweep.nx, y: sweep.ny, z: sweep.nz });
-      const at = mine({ x: sweep.at.x - eye.x, y: sweep.at.y - eye.y, z: sweep.at.z - eye.z });
+      const at = mine({ x: sweep.x - eye.x, y: sweep.y - eye.y, z: sweep.z - eye.z });
       // It comes down through whatever snow is lying there.
       const { shape } = state.car;
       const deep =

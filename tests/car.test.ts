@@ -187,7 +187,10 @@ describe('brushing the car off', () => {
     const { car } = s.state;
     const near = (z: number): number => car.clingAt('right', z, 1.08);
     const [here, far] = [near(-0.5), near(0.4)];
-    s.face(car.shape.x - 0.7, 1.08, car.shape.z - 0.5).run(1.2, { main: true });
+    for (let i = 0; i < 72; i++) {
+      const z = car.shape.z - 0.5 + 0.08 * Math.sin(i / 6);
+      s.face(car.shape.x - 0.7, 1.08, z).run(1 / 60, { main: true });
+    }
     expect(here).toBeGreaterThan(0.4);
     expect(near(-0.5)).toBeLessThan(0.08);
     expect(near(0.4)).toBeCloseTo(far, 1);
@@ -208,6 +211,99 @@ describe('brushing the car off', () => {
     expect(s.saw('shed')).toBeGreaterThan(5);
     expect(beside()).toBeGreaterThan(was + 0.03);
     expect(Math.abs(allSnow(s) - all)).toBeLessThan(0.004);
+  });
+
+  it('rests where it is while they hold it still', () => {
+    const s = brushOut(1.5);
+    const { car, events, player } = s.state;
+    s.face(car.shape.x - 0.4, car.shape.top(-0.4, 1.5), car.shape.z + 1.5).run(1, { main: true });
+    const { x, y, z } = player.sweep;
+    const [snow, before] = [car.total(), events.length];
+    s.run(2);
+    expect(player.sweep).toMatchObject({ on: true, x, y, z });
+    expect(player.sweep.speed).toBeLessThan(0.001);
+    expect(car.total()).toBe(snow);
+    expect(events.slice(before).filter((e) => e.type === 'sweep')).toEqual([]);
+  });
+
+  it.each(data.storms.map((storm) => storm.id))(
+    'strokes that turn round on the hood leave no streaks behind (%s)',
+    (id) => {
+      const { state } = new Script();
+      const { car } = state;
+      car.fall(data.storms.find((storm) => storm.id === id));
+      const all = car.total();
+      let shed = 0;
+      let last = { x: -0.8, z: 1.3 };
+      const go = (x: number, z: number): void => {
+        car.sweep(last, { x, z }, data.tools.brush.headW, data.tools.brush.headM, () =>
+          state.rng.range(-1, 1),
+        );
+        last = { x, z };
+        car.settle();
+        for (const lump of car.takeShed()) shed += lump.volume;
+      };
+      // Back and forth from the near edge, turning short of the far one, and drifting along the car.
+      const turns = 14;
+      for (let i = 0; i <= turns * 32; i++) {
+        const out = 0.5 - 0.5 * Math.cos((i / 32) * Math.PI);
+        const wobble = 0.03 * Math.sin(i / 9);
+        go(
+          -0.84 + out * (0.95 + wobble),
+          1.55 - 0.3 * Math.cos((i / 32 / 7) * Math.PI * 2) + wobble,
+        );
+      }
+      let dirty = 0;
+      let squares = 0;
+      for (let z = 1.3; z <= 1.8; z += car.cell)
+        for (let x = -0.76; x <= 0; x += car.cell) {
+          squares++;
+          if (car.depthAt(x, z) >= data.car.snow.clearM) dirty++;
+        }
+      expect(dirty / squares).toBeLessThan(0.02);
+      expect(Math.abs(car.total() + shed - all)).toBeLessThan(1e-3);
+    },
+  );
+
+  /** A cup or two of snow on a bare hood, and a brush to push it across with. */
+  const scraps = (storm?: string) => {
+    const { car } = new Script().state;
+    car.fall(data.storms.find(({ id }) => id === storm));
+    car.amount.fill(0);
+    car.add(0, 1.5, 0.06, 0.0012);
+    const push = (from: number, to: number): void => {
+      const n = Math.ceil(Math.abs(to - from) / 0.02);
+      const x = (i: number): number => from + ((to - from) * i) / n;
+      for (let i = 0; i < n; i++) {
+        car.sweep({ x: x(i), z: 1.5 }, { x: x(i + 1), z: 1.5 }, 0.36, 0.075, () => 0);
+        car.settle();
+        car.takeShed();
+      }
+    };
+    return { car, push };
+  };
+
+  it.each(data.storms.map(({ id }) => id))(
+    'the last of it comes along when the brush turns round, and goes off the edge (%s)',
+    (storm) => {
+      const { car, push } = scraps(storm);
+      push(-0.3, 0.2);
+      expect(car.total()).toBeCloseTo(0.0012, 5);
+      push(0.2, -0.95);
+      for (let i = 0; i < 60; i++) car.takeShed();
+      expect(car.total()).toBeLessThan(0.00005);
+    },
+  );
+
+  it('sets down what it was pushing when they let go, and picks it up again', () => {
+    const { car, push } = scraps();
+    push(-0.3, 0.2);
+    car.letGo();
+    for (let i = 0; i < 60; i++) car.settle();
+    expect(car.total()).toBeCloseTo(0.0012, 5);
+    push(0.45, -0.95);
+    for (let i = 0; i < 60; i++) car.takeShed();
+    expect(car.total()).toBeLessThan(0.00005);
   });
 
   /** Pushes the brush straight across, and says how far along the first snow went over the far edge. */

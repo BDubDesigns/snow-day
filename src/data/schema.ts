@@ -200,10 +200,6 @@ export const toolsSchema = z.object({
     followPerS: positive,
     /** The snow in front that slows it right down (m³). */
     heavyM3: positive,
-    /** Held still, it scrubs this far to each side. */
-    scrubM: positive,
-    scrubHz: positive,
-    scrubUnderMps: positive,
     /** Lifting off one side of the car and coming down on another. */
     hopS: positive,
     /** How thick the snow clinging to a window is. */
@@ -399,6 +395,15 @@ export const carSchema = z.object({
       frays: share,
       crumbles: share,
       chunkM3: positive,
+    }),
+    /** The little that rides along in front of the brush, and the scraps it catches. car.ts says more. */
+    ride: z.object({
+      deepM: positive,
+      squares: count,
+      bankM: positive,
+      crumbM: positive,
+      tidyM: positive,
+      flickM: positive,
     }),
     /** The little cap on each mirror. */
     mirrorM3: positive,
