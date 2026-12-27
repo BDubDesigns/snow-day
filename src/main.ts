@@ -31,6 +31,7 @@ function settings(start: number, coarse: boolean): Saved {
     sensitivity: start,
     muted: false,
     fps: false,
+    mini: true,
     full: coarse,
     pads: {},
     hints: [],
@@ -45,6 +46,7 @@ function settings(start: number, coarse: boolean): Saved {
     if (typeof old.sensitivity === 'number') saved.sensitivity = old.sensitivity;
     saved.muted = old.muted === true;
     saved.fps = old.fps === true;
+    saved.mini = old.mini !== false;
     if (old.mode === 'career') saved.mode = old.mode;
     if (typeof old.storm === 'string') saved.storm = old.storm;
     saved.icy = old.icy !== false;
@@ -123,6 +125,12 @@ function start(): void {
     sound.snow = storm.sound;
     controls.clear();
     controls.face(state.player.yaw, state.player.pitch);
+    // The clipboard says whose job it is, whichever way of playing it came from.
+    const who = data.career.neighbors.find((n) => n.house === house)?.name;
+    view.title({
+      who: who ?? houseOf(data, house).name,
+      what: `Overnight: ${storm.name.toLowerCase()}`,
+    });
   };
 
   const hud = new Hud(element('hud'), data, saved, new Desk(data, notes), {
@@ -161,6 +169,12 @@ function start(): void {
     goOn: () => {
       controls.using = coarse ? 'touch' : 'keys';
     },
+    sign: () => {
+      controls.sign();
+    },
+    scrawl: (strokes) => {
+      view.scrawl(strokes);
+    },
   });
   const controls = new Controls(data, hud.parts, {
     yaw: state.player.yaw,
@@ -194,6 +208,8 @@ function start(): void {
 
   let last = performance.now();
   let ready = false;
+  /** How much of the name was written last frame. */
+  let wrote = 0;
   const rate = { frames: 0, s: 0, settled: 0 };
 
   function frame(now: number): void {
@@ -210,7 +226,11 @@ function start(): void {
     view.react(events);
     view.render(state, Math.min(dt, data.timing.maxStepS));
     sound.react(events, dt);
+    const { ready: due, done, signed } = state.job;
+    sound.write(signed > wrote && signed < 1 && !controls.paused ? signed : null);
+    wrote = signed;
     hud.react(events);
+    hud.signAt(due && !done && state.player.board ? view.signAt() : null, dt);
     hud.update(state, controls.using, controls.kept, input, controls.paused ? 0 : dt);
     notes.frame(
       state,

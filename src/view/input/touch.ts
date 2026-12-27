@@ -11,6 +11,7 @@ export interface ControlParts {
   tool: HTMLElement;
   left: HTMLElement;
   right: HTMLElement;
+  board: HTMLElement;
   stick: HTMLElement;
   knob: HTMLElement;
 }
@@ -24,7 +25,14 @@ export class Touch implements Device {
   readonly #data: GameData;
   readonly #parts: ControlParts;
   readonly #held = { main: new Set<number>(), second: new Set<number>() };
-  readonly #tapped = { grab: false, source: false, tool: false, left: false, right: false };
+  readonly #tapped = {
+    grab: false,
+    source: false,
+    tool: false,
+    left: false,
+    right: false,
+    board: false,
+  };
   readonly #turned = { x: 0, y: 0 };
   #stick: { id: number; x: number; y: number; dx: number; dy: number } | null = null;
   readonly #lookers = new Map<number, { x: number; y: number }>();
@@ -34,7 +42,7 @@ export class Touch implements Device {
   constructor(data: GameData, parts: ControlParts, paused: () => boolean, used: () => void) {
     this.#data = data;
     this.#parts = parts;
-    const { stage, main, second, grab, source, tool, left, right } = parts;
+    const { stage, main, second, grab, source, tool, left, right, board } = parts;
     const button = (el: HTMLElement, which: 'main' | 'second'): void => {
       el.addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -65,6 +73,7 @@ export class Touch implements Device {
       [tool, 'tool'],
       [left, 'left'],
       [right, 'right'],
+      [board, 'board'],
     ] as const) {
       el.addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -183,8 +192,8 @@ export class Touch implements Device {
       lookX += pastEdge(at.x, w, c.edge.px) * c.edge.radPerS * dt;
       lookY -= pastEdge(at.y, h, c.edge.px) * c.edge.radPerS * dt * 0.6;
     }
-    const { grab, source, tool, left, right } = this.#tapped;
-    this.#tapped.left = this.#tapped.right = false;
+    const { grab, source, tool, left, right, board } = this.#tapped;
+    this.#tapped.left = this.#tapped.right = this.#tapped.board = false;
     this.#tapped.grab = this.#tapped.source = this.#tapped.tool = false;
     return {
       ...walk(this.#stick?.dx ?? 0, this.#stick?.dy ?? 0, c),
@@ -199,6 +208,7 @@ export class Touch implements Device {
       toolBack: false,
       dumpLeft: left,
       dumpRight: right,
+      board,
     };
   }
 }

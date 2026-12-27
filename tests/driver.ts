@@ -1,5 +1,5 @@
 import { tossReach } from '../src/core/aim';
-import { jobAreas } from '../src/core/job';
+import { type Left, leftAreas } from '../src/core/job';
 import { Rng } from '../src/core/rng';
 import { solidBoxes } from '../src/core/world';
 import { data, type Script } from './play';
@@ -35,10 +35,13 @@ export function clearDrive(
   const { state } = s;
   const { job, player: p, snow } = state;
   const { shape } = state.car;
-  const [drive] = jobAreas(state, s.data) as [{ x: number; z: number; w: number; d: number }];
+  const [drive, ...rest] = leftAreas(state, s.data) as [Left, ...Left[]];
   const [x0, x1] = [drive.x - drive.w / 2, drive.x + drive.w / 2];
   const [z0, z1] = [drive.z - drive.d / 2, drive.z + drive.d / 2];
-  const { walk } = s.data.yard;
+  const { apron, walk } = s.data.yard;
+  /** How far out they can go: to the road, down the mouth of the driveway. */
+  const south = (x: number): number =>
+    apron && Math.abs(x - apron.x) < apron.w / 2 ? apron.toZ : walk.maxZ;
   const { clearM } = s.data.jobs[0];
   const { bladeW } = data.tools.shovels.pusher;
   const rng = new Rng(how.seed ?? 'driver');
@@ -48,15 +51,20 @@ export function clearDrive(
     x > walk.minX &&
     x < walk.maxX &&
     z > walk.minZ &&
-    z < walk.maxZ &&
+    z < south(x) &&
     shape.outside(x - shape.x, z - shape.z) > (r > 0.2 ? data.car.standoffM : 0) &&
     boxes.every((b) => Math.abs(x - b.x) > b.w / 2 + r || Math.abs(z - b.z) > b.d / 2 + r);
-  const onIt = (x: number, z: number): boolean => x > x0 && x < x1 && z > z0 && z < z1;
+  // The car's way out over the sidewalk only wants doing once the driveway's clear and it's still shut in.
+  const shut = (): boolean => job.lines.some((l) => l.shut);
+  const wayOut = (x: number, z: number): boolean =>
+    rest.some((a) => Math.abs(x - a.x) < a.w / 2 && Math.abs(z - a.z) <= a.d / 2);
+  const onIt = (x: number, z: number): boolean =>
+    (x > x0 && x < x1 && z > z0 && z < z1) || (shut() && wayOut(x, z));
 
   // What lies where, looked over again before each go.
   const n = {
     x: Math.round((walk.maxX - walk.minX) / FINE),
-    z: Math.round((walk.maxZ - walk.minZ) / FINE),
+    z: Math.round(((apron?.toZ ?? walk.maxZ) + 1 - walk.minZ) / FINE),
   };
   /** What's still to go from the driveway, and everything a blade would meet. */
   const deep = new Float32Array(n.x * n.z);
@@ -95,10 +103,11 @@ export function clearDrive(
     const walkS = (x: number, z: number): number => Math.hypot(x - p.x, z - p.z) / 1.9;
     const swap = (tool: string): number => (p.shovel === tool ? 0 : 0.8);
     const { kgPerM3, stickKg } = snow.storm;
+    const zEnd = shut() ? walk.maxZ + 0.8 : z1 + 0.6;
     for (const yaw of WAYS) {
       const f = { x: Math.sin(yaw), z: -Math.cos(yaw) };
       for (let x = x0 - 1; x <= x1 + 1; x += 0.25)
-        for (let z = z0 - 0.8; z <= z1 + 0.6; z += 0.25) {
+        for (let z = z0 - 0.8; z <= zEnd; z += 0.25) {
           const go = { x: x - f.x * 0.95, z: z - f.z * 0.95 };
           if (!free(go.x, go.z, 0.3)) continue;
           const key = `${yaw.toFixed(1)},${(x * 1.5).toFixed(0)},${(z * 1.5).toFixed(0)}`;
@@ -245,7 +254,7 @@ export function clearDrive(
   const digDown = (): void => {
     take('red');
     const { list } = state.stuckPiles;
-    for (let i = 0; i < 40 && !job.done; i++) {
+    for (let i = 0; i < 40 && !job.ready; i++) {
       // The nearest one. If it's all but off the edge already, it can stay where it is.
       const middles = [...list.values()].map(({ cells, overM }) => {
         let [m, x, z] = [0, 0, 0];
@@ -268,7 +277,7 @@ export function clearDrive(
   };
 
   let last: { key: string; had: number } | null = null;
-  while (!job.done && state.elapsedS < maxS) {
+  while (!job.ready && state.elapsedS < maxS) {
     // If that did next to nothing, not there again in a hurry.
     if (last && job.share - last.had < 0.0008) tried.set(last.key, (tried.get(last.key) ?? 0) + 4);
     const one = plan();

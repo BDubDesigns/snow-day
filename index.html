@@ -515,6 +515,136 @@
       .ring.on {
         opacity: 1;
       }
+      /* The clipboard at the side of the screen: brown board, cream paper, and pencil on it. A tap
+         brings the real one up, so it's away while that's there. */
+      .clip {
+        position: absolute;
+        left: max(14px, env(safe-area-inset-left));
+        top: calc(max(12px, env(safe-area-inset-top)) + 60px);
+        padding: 13px 5px 5px;
+        border-radius: 6px 7px 6px 8px;
+        background: linear-gradient(100deg, #7d532f, #6a4425 60%, #5d3b20);
+        box-shadow:
+          inset 0 1px 0 rgb(255 255 255 / 22%),
+          0 1px 2px rgb(23 51 92 / 45%),
+          0 4px 10px rgb(23 51 92 / 26%);
+        color: #2c3a4e;
+        font:
+          600 15px/20px Georgia,
+          'Noto Serif',
+          serif;
+        text-align: left;
+        transition:
+          opacity 0.2s,
+          transform 0.25s ease-in;
+      }
+      .pad:not(.no-menu) .clip {
+        top: max(14px, env(safe-area-inset-top));
+      }
+      .clip.up {
+        opacity: 0;
+        transform: translate(14px, 30px) rotate(-6deg);
+        pointer-events: none;
+      }
+      .clip .jaw {
+        position: absolute;
+        left: 50%;
+        top: -3px;
+        width: 46px;
+        margin-left: -23px;
+      }
+      .clip ul {
+        margin: 0;
+        padding: 6px 12px 5px 7px;
+        list-style: none;
+        background: linear-gradient(#f6f2e8, #ece7da);
+        border-radius: 1px;
+      }
+      .clip li {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        height: 25px;
+      }
+      .clip li svg {
+        width: 30px;
+      }
+      .clip li .check {
+        stroke: #33353c;
+        stroke-width: 2.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        stroke-dasharray: 1.05;
+        stroke-dashoffset: 1.05;
+        transition: stroke-dashoffset 0.4s ease-in;
+      }
+      .clip .checked .check {
+        stroke-dashoffset: 0;
+        transition: stroke-dashoffset 0.28s 0.02s ease-out;
+      }
+      /* What an eraser leaves behind. */
+      .clip li .ghost {
+        stroke: rgb(70 72 80 / 0%);
+        stroke-width: 4;
+        stroke-linecap: round;
+      }
+      .clip .before .ghost {
+        stroke: rgb(70 72 80 / 15%);
+      }
+      .clip b {
+        display: none;
+        margin-top: 4px;
+        padding: 2px 6px 3px;
+        border-radius: 3px;
+        background: #ffb743;
+        color: #2c2412;
+        font:
+          600 14px/18px Fredoka,
+          system-ui,
+          sans-serif;
+        text-align: center;
+      }
+      .clip.ready b {
+        display: block;
+        animation: nudge 1.3s infinite;
+      }
+      /* Turned off in Settings. On glass there'd be no other way to get at it, so there it goes down to a
+         small clip in the same place. */
+      .no-mini .clip {
+        display: none;
+      }
+      .no-mini.touch .clip {
+        display: block;
+        width: 44px;
+        height: 48px;
+        opacity: 0.8;
+      }
+      .no-mini.touch .clip :is(li:nth-child(n + 2), span) {
+        display: none;
+      }
+      .no-mini.touch .clip ul {
+        padding: 1px 2px;
+      }
+      .no-mini.touch .clip b {
+        position: absolute;
+        left: 40px;
+        top: 12px;
+        white-space: nowrap;
+      }
+      .no-mini.touch .clip.up {
+        opacity: 0;
+      }
+      /* Whatever was being said is over once they're reading the clipboard. */
+      .reading .toast.on {
+        opacity: 0;
+      }
+      .scrawl {
+        position: absolute;
+        left: 0;
+        top: 0;
+        pointer-events: auto;
+        touch-action: none;
+      }
       .aim {
         position: absolute;
         left: 50%;
@@ -812,7 +942,7 @@
       }
       /* Nothing peeks out from behind it. */
       #hud:has(:is(.storms, .home, .board, .night, .ask):not([hidden]))
-        :is(.hint, .tips, .round, .grab, .source, .stick, .aim, .toast, .finish, .ring) {
+        :is(.hint, .tips, .round, .grab, .source, .stick, .aim, .toast, .finish, .ring, .clip) {
         visibility: hidden;
       }
       #hud:has(.home:not([hidden])) .gear {
@@ -1246,8 +1376,10 @@
       }
       .which {
         display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
         padding: 4px;
-        border-radius: 999px;
+        border-radius: 24px;
         background: #dbe7f7;
       }
       .which button {
@@ -1281,6 +1413,7 @@
         background: #dbe7f7;
         font-size: 16px;
         font-weight: 600;
+        white-space: nowrap;
       }
       .switch i {
         position: relative;
@@ -1306,6 +1439,19 @@
       }
       .switch[aria-checked='true'] i::after {
         transform: translateX(20px);
+      }
+      /* A short one, with the houses on a row of their own. */
+      @media (max-height: 395px) {
+        .card svg {
+          max-height: 25vh;
+        }
+        .storms {
+          padding-block: 12px;
+        }
+        .extras {
+          row-gap: 7px;
+          margin-top: 9px;
+        }
       }
       .test {
         width: min(460px, calc(100% - 32px));

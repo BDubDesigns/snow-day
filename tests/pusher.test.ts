@@ -343,7 +343,7 @@ describe('the wide pusher', () => {
     const s = pushing();
     const { seconds, share, scoops } = pushWalk(s, 440, 'red');
     expect(scoops).toBeGreaterThan(5);
-    expect(s.state.job.done).toBe(true);
+    expect(s.sign().state.job.done).toBe(true);
     expect(share).toBeGreaterThan(0.95);
     expect(seconds).toBeGreaterThan(110);
     expect(seconds).toBeLessThan(420);

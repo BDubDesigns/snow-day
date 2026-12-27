@@ -92,7 +92,7 @@ describe('porch steps', () => {
   it('come clear along with the rest of the walk', { timeout: 60_000 }, () => {
     const s = new Script('steps', next);
     const { seconds } = clearLegs(s);
-    expect(s.state.job.done).toBe(true);
+    expect(s.sign().state.job.done).toBe(true);
     expect(seconds).toBeLessThan(900);
     s.run(2);
     expect(s.state.job.share).toBeGreaterThan(0.98);
@@ -140,7 +140,7 @@ describe('the single wide', () => {
     restart(s.state, single, 'single', stormOf(single, id));
     expect(s.state.player.shovel).toBe('red');
     const { seconds } = clearWalk(s, { turnS: 0.55, thinkS: 0.5, slopM: 0.12, early: 0.15 }, 400);
-    expect(s.state.job.done).toBe(true);
+    expect(s.sign().state.job.done).toBe(true);
     expect(seconds).toBeGreaterThan(60);
     expect(seconds).toBeLessThan(id === 'deep' ? 300 : 180);
   });

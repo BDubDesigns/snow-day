@@ -1,11 +1,11 @@
 import { wares } from '../core/career';
-import type { GameData, ShovelId, Ware } from '../data';
+import type { GameData, WareId, Ware } from '../data';
 import type { Desk } from './desk';
-import { dollars } from './jobBoard';
+import { dollars, wareName } from './jobBoard';
 
 interface Hooks {
   /** Stand this one up in the yard, to look at. */
-  show: (tool: ShovelId) => void;
+  show: (tool: WareId) => void;
   buy: (ware: Ware) => void;
   back: () => void;
 }
@@ -30,7 +30,7 @@ export class ShopScreen {
   }
 
   /** Brings it up to date, with one thing stood up to look at. Returns the button to have ready. */
-  draw(desk: Desk, showing?: ShovelId): HTMLButtonElement {
+  draw(desk: Desk, showing?: WareId): HTMLButtonElement {
     const { money } = desk.career;
     const all = wares(this.#data, desk.career);
     const up = all.find((w) => w.tool === showing) ?? all.find((w) => w.price <= money) ?? all[0];
@@ -48,7 +48,7 @@ export class ShopScreen {
         el.append(part);
         return part;
       };
-      say('h3', this.#data.tools.shovels[tool].name);
+      say('h3', wareName(this.#data, tool));
       say('i', dollars(price));
       const act = document.createElement('button');
       if (ware === up) {

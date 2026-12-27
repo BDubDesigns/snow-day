@@ -71,7 +71,7 @@ describe('the icy patch', () => {
     snow.ice.set(ice);
     s.run(0.1);
     const bare = job.share;
-    expect(job.done).toBe(false);
+    expect(job.ready).toBe(false);
     expect(bare).toBeGreaterThan(0.6);
     expect(bare).toBeLessThan(data.jobs[0].doneShare);
     snow.ice.set(ice.map((v, k) => (k % 2 ? 0 : v)));
@@ -79,7 +79,7 @@ describe('the icy patch', () => {
     expect(job.share).toBeGreaterThan(bare + 0.02);
     snow.ice.fill(0);
     s.run(0.1);
-    expect(job.done).toBe(true);
+    expect(job.ready).toBe(true);
   });
 
   it('offers a chop only with a shovel in hand and bare ice in front', () => {
@@ -189,7 +189,7 @@ describe('the icy patch', () => {
       const from = job.share;
       const r = clearIce(s, 'pry');
       expect(from).toBeLessThan(data.jobs[0].doneShare);
-      expect(job.done).toBe(true);
+      expect(job.ready).toBe(true);
       expect(r.chops).toBeLessThan(chops);
       expect(r.seconds).toBeLessThan(tool === 'Steel' ? 75 : 130);
       expect(job.saltLb).toBe(0);
@@ -241,7 +241,7 @@ describe('the icy patch', () => {
   it('salt alone can do a whole walk, for a silly amount of it', () => {
     const s = icy(false);
     const { pounds } = saltWalk(s);
-    expect(s.state.job.done).toBe(true);
+    expect(s.sign().state.job.done).toBe(true);
     expect(s.state.job.started).toBe(true);
     expect(pounds).toBeGreaterThan(40);
     expect(pounds).toBeLessThan(120);

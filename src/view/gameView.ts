@@ -1,12 +1,17 @@
 import * as THREE from 'three';
 import { eyeOf, workSpot } from '../core/aim';
+import { leftAreas } from '../core/job';
 import type { GameEvent } from '../core/events';
 import type { GameState } from '../core/state';
 import { lookUnder } from '../core/storm';
-import type { GameData, Hour, ShovelId, Storm, Tier } from '../data';
+import type { GameData, Hour, ShovelId, Storm, Tier, WareId } from '../data';
 import { CarView } from './car/carView';
+import type { Stroke } from './clipboard/pencil';
+import type { Spot } from './clipboard/scrawl';
 import { asGear, gearMaterial, SNOW } from './gear/material';
 import { heapColour } from './gear/heap';
+import { Lit } from './leftover';
+import { brushGeometry } from './gear/brush';
 import { shovelGeometry } from './gear/shovel';
 import { Held } from './held';
 import { noiseTexture } from './noise';
@@ -52,6 +57,8 @@ export class GameView {
   #snow: SnowMesh;
   /** The floor plan of the house they're at. */
   #here: GameData['yard'];
+  /** The game's data at that house. */
+  #jobAt: GameData;
   readonly #car: CarView;
   readonly #snowman: SnowmanView;
   readonly #held: Held;
@@ -69,6 +76,7 @@ export class GameView {
   #breath = 2;
   #smoke = 0;
   #spotOn = 0;
+  readonly #lit: Lit;
   #shadowDue = true;
   #heldKey = '';
   readonly #tier: Tier;
@@ -102,8 +110,10 @@ export class GameView {
   ) {
     this.#data = data;
     this.#here = data.yard;
+    this.#jobAt = data;
     this.#tier = tier;
     const { look } = data;
+    this.#lit = new Lit(look.left);
     this.#renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: tier.antialias,
@@ -217,6 +227,7 @@ export class GameView {
     (glows.material as THREE.Material).dispose();
     this.#yard = this.#build(data);
     this.#here = data.yard;
+    this.#jobAt = data;
     this.#snow.dispose();
     this.#snow = new SnowMesh(state.snow, data, this.#noise, this.#tier.snowStep);
     this.#scene.add(this.#snow.group);
@@ -228,19 +239,49 @@ export class GameView {
   }
 
   /** Stands a shovel in the snow by the start of the walk and turns the eyes to it. Null puts it away. */
-  showcase(id: ShovelId | null): void {
+  showcase(id: WareId | null): void {
     if (!id && !this.#onShow) return;
     this.#onShow?.removeFromParent();
     this.#onShow?.geometry.dispose();
     this.#onShow = null;
     if (id) {
       const [gear] = this.#gear;
-      this.#onShow = new THREE.Mesh(shovelGeometry(id, this.#data), gear);
+      this.#onShow = new THREE.Mesh(
+        id === 'brush' ? brushGeometry(this.#data) : shovelGeometry(id, this.#data),
+        gear,
+      );
       this.#onShow.castShadow = true;
       this.#scene.add(this.#onShow);
     }
     this.#held.group.visible = !id;
     this.#shadowDue = true;
+  }
+
+  /** Where the room for a name is on the screen, while the clipboard is up (px). */
+  signAt(): Spot | null {
+    const { board } = this.#held;
+    if (!board.group.visible) return null;
+    const [a, b] = board.signAt().map((v) => v.project(this.#camera)) as [
+      THREE.Vector3,
+      THREE.Vector3,
+    ];
+    const { w, h } = this.#size;
+    return {
+      x: ((a.x + 1) / 2) * w,
+      y: ((1 - a.y) / 2) * h,
+      w: ((b.x - a.x) / 2) * w,
+      h: ((a.y - b.y) / 2) * h,
+    };
+  }
+
+  /** What they've drawn on it with a finger, or null for none. */
+  scrawl(strokes: readonly Stroke[] | null): void {
+    this.#held.board.scrawl = strokes;
+  }
+
+  /** What's written on the clipboard: who the job's for, and the line at the foot of it. */
+  title(title: { who: string; what: string }): void {
+    this.#held.board.title = title;
   }
 
   /** Looks at what's on show, from where a job starts, with the house behind it. */
@@ -364,6 +405,10 @@ export class GameView {
   react(events: readonly GameEvent[]): void {
     for (const e of events) {
       switch (e.type) {
+        // Shut in by something, so they get shown what.
+        case 'shut':
+          this.#lit.show();
+          break;
         case 'cut': {
           if (Math.random() < 0.55) {
             this.#puff({
@@ -728,9 +773,15 @@ export class GameView {
     if (this.#snow.setEye(cam.position)) this.#shadowDue = true;
     this.#car.setEye(cam.position);
     if (this.#car.update(dt)) this.#shadowDue = true;
-    const spot = this.#onShow ? null : workSpot(state, this.#data);
+    const spot = this.#onShow || p.board ? null : workSpot(state, this.#data);
     this.#spotOn += ((spot ? 1 : 0) - this.#spotOn) * (1 - Math.exp(-14 * dt));
     this.#snow.setSpot(spot, this.#spotOn * (p.act.kind === 'dig' ? 0.35 : 0.8));
+
+    const { job } = state;
+    this.#lit.update(p.board && !this.#onShow, job.done, dt);
+    const { on } = this.#lit;
+    this.#snow.light(on > 0 ? leftAreas(state, this.#jobAt) : [], on);
+    this.#car.light(job.lines.some((l) => l.id === 'car') ? on : 0);
 
     this.#placeShovels(state);
     this.#placeBodies(state);

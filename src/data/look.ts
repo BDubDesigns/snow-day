@@ -78,6 +78,9 @@ export const look = {
   },
   slowFps: 42,
   minPixelRatio: 0.9,
+  // What's still to clear lights up while the clipboard's out, and for a few seconds after. It shows
+  // `through` as strongly where the house or the snowman is in the way.
+  left: { colour: 0xff7000, lingerS: 4, fadeS: 1.2, through: 0.34 },
   // What's written over the yard, and how soon it gets out of the way. The ring shows while they're
   // clearing and for ringS after, and from ringStaysAt it stays up to help find the last scraps.
   screen: { ringS: 3, ringMove: 0.002, ringStaysAt: 0.9, hintS: 6, labelUses: 3, labelS: 25 },

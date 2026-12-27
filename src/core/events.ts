@@ -1,4 +1,4 @@
-import type { ShovelId } from '../data';
+import type { LineId, ShovelId } from '../data';
 import type { ToolId } from './belt';
 import type { Face } from './carSnow';
 
@@ -95,7 +95,13 @@ export type GameEvent =
   | ({ type: 'bump' } & At)
   /** They've walked up to the car. */
   | { type: 'byCar' }
-  /** The job's share crossed another quarter, it's done, or the wind is taking the last scraps. */
+  /** The job's share crossed another quarter, it's signed for, or the wind is taking the last scraps. */
   | { type: 'progress'; share: number }
   | { type: 'cleared'; seconds: number }
+  /** The clipboard came up or went away, a line on it was checked or rubbed out again, and all of them are checked. */
+  | { type: 'board'; up: boolean }
+  | { type: 'checked' | 'erased'; line: LineId }
+  | { type: 'ready' }
+  /** The driveway's clear enough, but a car couldn't get out of it. */
+  | { type: 'shut' }
   | ({ type: 'swept'; volume: number; w: number; dir: { x: number; z: number } } & At);

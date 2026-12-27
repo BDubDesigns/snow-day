@@ -1,6 +1,20 @@
-import type { Box, GameData } from '../data';
+import type { Box, GameData, LineId, ToolId } from '../data';
 import { stepAt, walkLegs } from './ground';
 import type { GameState } from './state';
+import { roadEdge, wayOut } from './wayOut';
+
+/** One line on the clipboard: something to get clear, and its check box. */
+export interface Line {
+  id: LineId;
+  label: string;
+  /** How clear it is (0 to 1). */
+  share: number;
+  checked: boolean;
+  /** It's been checked before, so from then on it's the bare ground that counts. */
+  before: boolean;
+  /** It's clear enough, but a car still couldn't get out to the road. */
+  shut: boolean;
+}
 
 /** How the job is going. */
 export interface Job {
@@ -11,6 +25,13 @@ export interface Job {
   share: number;
   /** What lay on it to begin with (m³), once it's been measured. */
   startM3: number | null;
+  /** What's on the clipboard, in the order it's best done. */
+  lines: Line[];
+  /** Every line is checked, so it only wants signing. */
+  ready: boolean;
+  /** How much of the name is written (0 to 1), and how long ago it was finished (s). */
+  signed: number;
+  sinceS: number;
   /** Seconds of work, from the first scoop to the finish. */
   workedS: number;
   started: boolean;
@@ -25,10 +46,24 @@ export interface Job {
   quarters: number;
 }
 
-export function newJob(data: GameData, index = 0): Job {
+export function newJob(data: GameData, tools: readonly ToolId[], index = 0): Job {
+  const { name, area, car, lines } = data.jobs[index] ?? data.jobs[0];
+  const line = (id: LineId): Line => ({
+    id,
+    label: lines[id],
+    share: 0,
+    checked: false,
+    before: false,
+    shut: false,
+  });
   return {
     index,
-    name: (data.jobs[index] ?? data.jobs[0]).name,
+    name,
+    // Nobody can be asked to clear a car without a brush. It goes first, since its snow lands on the rest.
+    lines: [...(car && tools.includes('brush') ? [line('car')] : []), line(area)],
+    ready: false,
+    signed: 0,
+    sinceS: 0,
     share: 0,
     startM3: null,
     workedS: 0,
@@ -56,6 +91,22 @@ export function jobAreas(state: GameState, data: GameData): Area[] {
   const { yard } = data;
   const all = area === 'path' ? walkLegs(yard) : [yard[area]];
   return all.map(({ x, z, w, d }) => ({ x, z, w: w - insetM * 2, d: d - insetM * 2 }));
+}
+
+/** Somewhere that still wants clearing if there's more than `overM` of snow on it. */
+export type Left = Area & { overM: number };
+
+/** Where to look for what's left: everything the job measures, and the car's way out to the road. */
+export function leftAreas(state: GameState, data: GameData): Left[] {
+  const { area, clearM, out } = jobData(state, data);
+  const all = jobAreas(state, data).map((a) => ({ ...a, overM: clearM }));
+  const { apron, driveway } = data.yard;
+  if (area !== 'driveway' || !apron) return all;
+  const { car } = data.yard.boxes;
+  const from = driveway.z + driveway.d / 2;
+  const w = car.w + out.spareM * 2;
+  const d = roadEdge(data) - from;
+  return [...all, { x: car.x, z: from + d / 2, w, d, overM: out.openM }];
 }
 
 /** A strip across one part of it, from one share of its length to another, and the way along it. */
@@ -86,15 +137,53 @@ export function progress(clear: number, gone: number, done: number): number {
 
 /** How much of an unfinished job to say is done. It gets rounded, and mustn't read as finished before it is. */
 export function shareToSay(share: number, data: GameData): number {
-  return Math.min(share, data.jobs[0].doneShare - 0.006);
+  return Math.max(0, Math.min(share, data.jobs[0].doneShare - 0.006));
 }
 
-/** One tick: measure what's clear, call the finish, and let the wind take what's left. */
+/** The clipboard: what's clear gets checked, and what's been covered up again loses it. */
+function mark(state: GameState, data: GameData): void {
+  const { job } = state;
+  const { eraseShare, doneShare, out } = jobData(state, data);
+  for (const line of job.lines) {
+    const enough = line.share >= (line.checked ? eraseShare : doneShare);
+    // A driveway's no use till the car can get down it. Once it can, a crumb or two won't undo that.
+    const was = line.shut;
+    line.shut =
+      enough &&
+      line.id === 'driveway' &&
+      !wayOut(state.snow, data, line.checked ? out.shutM : out.openM);
+    if (line.shut && !was) state.events.push({ type: 'shut' });
+    const good = enough && !line.shut;
+    if (good === line.checked) continue;
+    line.checked = good;
+    line.before = true;
+    state.events.push({ type: good ? 'checked' : 'erased', line: line.id });
+  }
+  const ready = job.lines.every((l) => l.checked);
+  if (ready && !job.ready) state.events.push({ type: 'ready' });
+  // Covered up again before it was signed, the name comes off with the check.
+  if (!ready) job.signed = 0;
+  job.ready = ready;
+}
+
+/** Writes some more of their name, once everything's checked. The last stroke of it finishes the job. */
+export function sign(state: GameState, more: number): void {
+  const { job } = state;
+  if (!job.ready || job.done) return;
+  job.signed = Math.min(1, job.signed + more);
+  if (job.signed < 1) return;
+  job.done = true;
+  job.sinceS = 0;
+  state.events.push({ type: 'cleared', seconds: job.workedS });
+}
+
+/** One tick: measure what's clear, mark the clipboard, and once it's signed let the wind take what's left. */
 export function stepJob(state: GameState, data: GameData, dt: number): void {
   const { job, snow } = state;
   const j = jobData(state, data);
   const areas = jobAreas(state, data);
-  if (job.started && !job.done) job.workedS += dt;
+  if (job.started && !job.ready && !job.done) job.workedS += dt;
+  if (job.done) job.sinceS += dt;
   if (job.done && job.sweptS < j.sweepS) {
     const from = job.sweptS / j.sweepS;
     job.sweptS = Math.min(j.sweepS, job.sweptS + dt);
@@ -118,15 +207,21 @@ export function stepJob(state: GameState, data: GameData, dt: number): void {
   if (state.ticks % j.everyTicks !== 0) return;
   const { clear, left } = snow.measure(areas, j.clearM, j.iceAs);
   job.startM3 ??= left;
-  job.share = progress(clear, job.startM3 > 0 ? 1 - left / job.startM3 : 1, j.doneShare);
+  const gone = job.startM3 > 0 ? 1 - left / job.startM3 : 1;
+  let [sum, weight] = [0, 0];
+  for (const line of job.lines) {
+    const car = line.id === 'car';
+    line.share = car ? state.carShare : line.before ? clear : progress(clear, gone, j.doneShare);
+    const counts = car ? j.carCounts : 1;
+    sum += line.share * counts;
+    weight += counts;
+  }
+  job.share = sum / weight;
   if (job.done) return;
+  mark(state, data);
   const quarter = Math.floor(job.share * 4);
   if (quarter > job.quarters) {
     job.quarters = quarter;
     state.events.push({ type: 'progress', share: job.share });
-  }
-  if (job.share >= j.doneShare) {
-    job.done = true;
-    state.events.push({ type: 'cleared', seconds: job.workedS });
   }
 }

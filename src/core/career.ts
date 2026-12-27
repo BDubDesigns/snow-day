@@ -1,4 +1,5 @@
 import type { GameData, Hour, Neighbor, Recipe, Storm, ToolId, Ware } from '../data';
+import { houseOf } from './house';
 import { stormOf } from './storm';
 
 // Career's own rules, apart from how shoveling works and with no drawing in them: the day, the jobs on
@@ -25,6 +26,8 @@ export interface Career {
 export interface Offer {
   neighbor: Neighbor;
   pays: number;
+  /** There's a car to clear as well, and that's in the pay. */
+  car: boolean;
 }
 
 export function newCareer(data: GameData): Career {
@@ -45,7 +48,7 @@ export function lastNight(data: GameData, { day }: Career): { storm: Storm; pays
 
 /** Who's still waiting. A job they've been on, finished or not, is gone till tomorrow. */
 export function offers(data: GameData, career: Career): Offer[] {
-  const { neighbors, parts, roundTo } = data.career;
+  const { neighbors, parts, roundTo, carPays } = data.career;
   const { day, worked, tools } = career;
   if (worked.length >= parts.length) return [];
   const rate = lastNight(data, career).pays;
@@ -53,13 +56,15 @@ export function offers(data: GameData, career: Career): Offer[] {
     .filter((n) => day > 1 || n.firstCalls <= worked.length)
     .filter((n) => !n.needs || tools.includes(n.needs))
     .filter((n) => !worked.some((w) => w.neighbor === n.id))
-    .map((neighbor) => ({
-      neighbor,
-      pays: Math.round((neighbor.pays * rate) / roundTo) * roundTo,
-    }));
+    .map((neighbor) => {
+      // Nobody brings the car up with somebody who hasn't got a brush.
+      const car = tools.includes('brush') && houseOf(data, neighbor.house).job?.car === true;
+      const pays = Math.round((neighbor.pays * rate) / roundTo) * roundTo;
+      return { neighbor, pays: pays + (car ? carPays : 0), car };
+    });
 }
 
-/** The yard for one of today's jobs, with the tools they own. The newest is the one in hand. */
+/** The yard for one of today's jobs, with the tools they own. The newest shovel is the one in hand. */
 export function careerJob(data: GameData, career: Career, { house }: Neighbor): Recipe {
   return {
     house,
@@ -103,16 +108,27 @@ export function buy(data: GameData, career: Career, tool: ToolId): Career | null
   return { ...career, money: career.money - ware.price, tools: [...career.tools, ware.tool] };
 }
 
-/** The first day at the moment they've saved up for a tool and bought it, for trying what comes after. */
+/**
+ * A career at the moment they've saved up for a tool and bought it, and everything before it in the shop,
+ * for trying what comes after. If that's the end of a day, it's the next morning.
+ */
 export function justBought(data: GameData, tool: ToolId): Career | null {
+  const { shop } = data.career;
+  const list = shop.slice(0, shop.findIndex((w) => w.tool === tool) + 1);
+  if (!list.length) return null;
   let career = newCareer(data);
-  for (;;) {
-    const owned = buy(data, career, tool);
-    if (owned) return owned;
-    const [offer] = offers(data, career);
-    if (!offer) return null;
-    career = getPaid(data, career, offer, 100);
+  for (const { tool: next } of list) {
+    for (;;) {
+      const owned = buy(data, career, next);
+      if (owned) {
+        career = owned;
+        break;
+      }
+      const [offer] = offers(data, career);
+      career = offer ? getPaid(data, career, offer, 100) : sleep(career);
+    }
   }
+  return offers(data, career).length ? career : sleep(career);
 }
 
 /** What today has come to so far. */

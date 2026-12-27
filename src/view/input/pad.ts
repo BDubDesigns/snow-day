@@ -70,6 +70,7 @@ export class Pad implements Device {
     source: false,
     tool: false,
     toolBack: false,
+    board: false,
     left: false,
     right: false,
   };
@@ -203,6 +204,7 @@ export class Pad implements Device {
     if (binds.grab.some((b) => this.#went(b))) this.#tapped.grab = true;
     if (binds.swap.some((b) => this.#went(b))) this.#tapped.swap = true;
     if (binds.source.some((b) => this.#went(b))) this.#tapped.source = true;
+    if (binds.board.some((b) => this.#went(b))) this.#tapped.board = true;
     // The left arrow goes back through the tools. Anything else goes on.
     for (const b of binds.tool)
       if (this.#went(b)) this.#tapped[b === AT.dpadLeft ? 'toolBack' : 'tool'] = true;
@@ -235,9 +237,9 @@ export class Pad implements Device {
    * whichever one isn't holding the shovel. The arrows work too, for a phone that never mentions the other.
    */
   sides(binds = this.binds()): { left: number[]; right: number[] } {
-    const { grab, menu, shovel, second, swap, tool } = binds;
+    const { grab, menu, shovel, second, swap, tool, board } = binds;
     const free = (all: number[], ...taken: number[][]): number[] =>
-      all.filter((b) => b !== this.#grip.button && !taken.some((t) => t.includes(b)));
+      all.filter((b) => b !== this.#grip.button && ![board, ...taken].some((t) => t.includes(b)));
     return {
       left: [
         ...free([AT.l, AT.zl], grab, menu, shovel, swap, tool),
@@ -312,7 +314,7 @@ export class Pad implements Device {
     this.#deaf = { main: true, second: true };
     this.#tapped.tool = this.#tapped.toolBack = false;
     this.#tapped.grab = this.#tapped.swap = this.#tapped.source = false;
-    this.#tapped.left = this.#tapped.right = false;
+    this.#tapped.left = this.#tapped.right = this.#tapped.board = false;
     this.#grip = { button: -1, s: 0 };
     this.#aside.clear();
     this.#hardS = 0;
@@ -327,8 +329,8 @@ export class Pad implements Device {
     this.#hardS = push > 0.95 ? this.#hardS + dt : 0;
     const swing = 1 + (c.pad.swing - 1) * Math.min(1, this.#hardS / c.pad.swingS);
     const k = push > 0 ? (push ** c.pad.curve / push) * dt : 0;
-    const { grab, swap, source, tool, toolBack, left, right } = this.#tapped;
-    this.#tapped.left = this.#tapped.right = false;
+    const { grab, swap, source, tool, toolBack, board, left, right } = this.#tapped;
+    this.#tapped.left = this.#tapped.right = this.#tapped.board = false;
     this.#tapped.tool = this.#tapped.toolBack = false;
     this.#tapped.grab = this.#tapped.swap = this.#tapped.source = false;
     return {
@@ -343,6 +345,7 @@ export class Pad implements Device {
       toolBack,
       dumpLeft: left,
       dumpRight: right,
+      board,
     };
   }
 }

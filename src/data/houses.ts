@@ -83,8 +83,7 @@ export const houses = [
     name: 'Driveway',
     // Just the driveway: wide and flat, with the car up by the garage and off to one side, so a wide
     // pusher has somewhere to go. Half its width is about as far as a push goes before it gets heavy.
-    job: { name: 'Driveway', area: 'driveway', insetM: 0.15 },
-    arcade: false,
+    job: { name: 'Driveway', area: 'driveway', insetM: 0.15, car: true },
     yard: {
       seed: 'snow-day-yard',
       style: 'red',
@@ -113,5 +112,7 @@ export const houses = [
       shovelSpots: [],
       snowman: { x: 0.9, z: -0.6, yawDeg: 24 },
     },
+    // A big puddle froze where the driveway dips, between the car and the sidewalk.
+    iceAt: { x: 6.35, z: 4.2, w: 2.3, d: 2.5 },
   },
 ] satisfies GameDataInput['houses'];

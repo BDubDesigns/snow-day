@@ -128,3 +128,12 @@ export function handleGeometry(data: GameData): THREE.BufferGeometry {
   parts.push(asGear(moved(blade, 0, 0, longM + 0.02), PLASTIC, 0x9fd0ee));
   return joinGear(parts);
 }
+
+/** All of it in one piece, standing on its head with the handle leaning back, the way a shovel stands. */
+export function brushGeometry(data: GameData): THREE.BufferGeometry {
+  return joinGear([
+    headGeometry(data),
+    bristleGeometry(data),
+    handleGeometry(data).translate(0, JOINT_M, 0),
+  ]);
+}

@@ -77,7 +77,7 @@ export function clearWalk(s: Script, pace: Pace, maxS = 900): { scoops: number; 
     }
     return best;
   };
-  while (!job.done && state.elapsedS < maxS) {
+  while (!job.ready && state.elapsedS < maxS) {
     const at = next();
     if (!at) break;
     s.run(pace.thinkS);
@@ -286,7 +286,7 @@ export function pushWalk(
     }
     take('pusher');
   };
-  while (!job.done && state.elapsedS < maxS) {
+  while (!job.ready && state.elapsedS < maxS) {
     let best = { z: 0, score: 0 };
     for (let z = path.z - path.d / 2 + 0.35; z <= path.z + path.d / 2 - 0.3; z += 0.08) {
       const score = dirty(z) - 0.12 * Math.abs(z - p.z);
@@ -426,7 +426,7 @@ export function clearLegs(s: Script, maxS = 1200): { scoops: number; seconds: nu
     return best;
   };
   let scoops = 0;
-  while (!job.done && state.elapsedS < maxS) {
+  while (!job.ready && state.elapsedS < maxS) {
     const at = next();
     if (!at) break;
     tried.set(at.key, (tried.get(at.key) ?? 0) + 1);
@@ -540,7 +540,7 @@ export function pushLegs(
       return n / 132;
     };
     // Down it a lane at a time, and then back wherever enough was left to be worth a push.
-    for (let n = 0; n < 60 && !job.done; n++) {
+    for (let n = 0; n < 60 && !job.ready; n++) {
       let best = { at: 0, score: 0 };
       for (let at = to - bladeW / 2 + 0.04; at > from + bladeW / 2 - 0.08; at -= 0.06) {
         const left = dirty(at);
@@ -649,7 +649,7 @@ export function clearIce(
   };
   const lanes = [-1, 0, 1].map((c) => path.x + c * (path.w / 2 - w / 2));
   if (how === 'chop')
-    for (let n = 0; n < 300 && state.elapsedS - from < maxS && !job.done; n++) {
+    for (let n = 0; n < 300 && state.elapsedS - from < maxS && !job.ready; n++) {
       let best: { x: number; z: number } | null = null;
       for (let z = patch.z + 1.6; z > patch.z - 1.6 && !best; z -= 0.2)
         for (let x = path.x - 0.55; x <= path.x + 0.56 && !best; x += 0.22)
@@ -657,7 +657,7 @@ export function clearIce(
       if (!best) break;
       chopAt(best.x, best.z);
     }
-  for (let n = 0; n < 300 && state.elapsedS - from < maxS && !job.done; n++) {
+  for (let n = 0; n < 300 && state.elapsedS - from < maxS && !job.ready; n++) {
     const spots = lanes.map((x) => ({ x, z: nearest(x, true) })).filter((l) => l.z !== null);
     spots.sort((a, b) => (b.z as number) - (a.z as number));
     const [at] = spots as { x: number; z: number }[];
@@ -682,7 +682,7 @@ export function saltWalk(s: Script, maxS = 1500): { seconds: number; pounds: num
   const { path } = s.data.yard;
   while (!p.salting) s.tap('tool').run(0.1);
   const from = state.elapsedS;
-  while (!job.done && state.elapsedS - from < maxS) {
+  while (!job.ready && state.elapsedS - from < maxS) {
     let best = { x: path.x, z: path.z, score: -Infinity };
     for (let z = path.z - path.d / 2 + 0.2; z < path.z + path.d / 2; z += 0.2)
       for (const x of [-0.4, 0, 0.4]) {

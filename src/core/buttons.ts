@@ -17,7 +17,9 @@ export type ButtonIcon =
   | 'scoop'
   | 'pack'
   | 'cancel'
-  | 'sweep';
+  | 'sweep'
+  | 'sign'
+  | 'away';
 
 /** What each button does right now, from what's in hand. The one place that decides it. */
 export function buttonsFor(
@@ -34,6 +36,17 @@ export function buttonsFor(
   tip: boolean;
 } {
   const p = state.player;
+  if (p.board) {
+    const { ready, done } = state.job;
+    return {
+      main: ready && !done ? { icon: 'sign', label: 'Sign' } : { icon: 'away', label: 'Put away' },
+      second: null,
+      grab: null,
+      source: null,
+      tool: null,
+      tip: false,
+    };
+  }
   const near = shovelInReach(state, data);
   const grab = near
     ? `Grab ${data.tools.shovels[near.id].name.toLowerCase()}`

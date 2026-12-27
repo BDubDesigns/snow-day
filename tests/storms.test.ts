@@ -64,7 +64,7 @@ describe('storms', () => {
   it.each(ids)('a person can clear the walk after %s', (id) => {
     const s = under(id);
     const { seconds } = clearWalk(s, { turnS: 0.55, thinkS: 0.5, slopM: 0.12, early: 0.15 }, 900);
-    expect(s.state.job.done).toBe(true);
+    expect(s.sign().state.job.done).toBe(true);
     // Powder is the quick one and deep snow the long one, and neither is a chore.
     expect(seconds).toBeGreaterThan(id === 'deep' ? 420 : 180);
     expect(seconds).toBeLessThan(id === 'deep' ? 720 : 480);

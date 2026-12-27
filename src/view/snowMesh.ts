@@ -3,6 +3,9 @@ import { Bumps, deepOf, fallenDepth, roadside, walkLegs } from '../core/ground';
 import { REDRAW, type Patch, type SnowField } from '../core/snowField';
 import type { GameData, Look } from '../data';
 
+import { LEFT_PARTS, type LeftUniforms, leftUniforms, setLeft, throughSheet } from './leftover';
+import type { Left } from '../core/job';
+
 type Uniforms = Record<string, THREE.IUniform>;
 
 export const SPARKLE = /* glsl */ `
@@ -48,7 +51,7 @@ float sunk(vec3 p) {
  * lines the ice breaks along: how far the nearest one is, a shade for each plate, and how it tips.
  */
 const ICE_PARTS = /* glsl */ `
-uniform sampler2D uCold, uCracks, uPlates; uniform vec4 uPlateAt; uniform float uIcy; uniform vec3 uSkyTop, uSkyLow;
+uniform sampler2D uCracks, uPlates; uniform vec4 uPlateAt; uniform float uIcy; uniform vec3 uSkyTop, uSkyLow;
 float gloss = 0.; float wetGlint = 0.; vec3 iceN = vec3(0., 1., 0.);`;
 
 const ICE_LOOK = /* glsl */ `
@@ -185,7 +188,7 @@ function snowMaterial(
         uniform float uSparkle;
         uniform vec4 uSpot;
         uniform float uSpotOn;
-        uniform vec4 uCarAt;
+        ${yard ? LEFT_PARTS : 'uniform vec4 uCarAt;'}
         ${yard ? 'uniform sampler2D uField; uniform vec2 uTexel; uniform float uCell, uMidZ; uniform vec2 uHalf;' : ''}
         ${yard ? ICE_PARTS : ''}
         ${!yard && sidewalk ? 'uniform vec2 uWalk;' : ''}
@@ -253,6 +256,12 @@ function snowMaterial(
         vec3 floorCol = mix(turf, hard, max(onDrive, onPath));
         ${yard ? ICE_LOOK : ''}
         diffuseColor.rgb = mix(snowCol, floorCol * (1. - clamp(field.a, 0., 1.) * .12), bare);
+        ${
+          yard
+            ? `float left = uLeftOn > .001 ? uLeftOn * leftAt(vAt.xz, field.g, fuv, uIcy) : 0.;
+               diffuseColor.rgb = mix(diffuseColor.rgb, uLeftCol * .55, left * .92);`
+            : ''
+        }
         // Where the next scoop or toss will land.
         float ring = distance(vAt.xz, uSpot.xy) / max(uSpot.z, .01);
         float glow = (smoothstep(1.22, 1.02, ring) - smoothstep(.98, .78, ring) * .82) * uSpotOn;`,
@@ -273,6 +282,7 @@ function snowMaterial(
         float glint = sparkle(vAt, normalize(uEye - vAt), away) * (1. - bare) * (1. - smoothstep(10., 26., away));
         totalEmissiveRadiance += vec3(1., .96, .88) * glint * uSparkle * sunlit * mix(1., .5, loose);
         ${yard ? ICE_SHINE : ''}
+        ${yard ? 'totalEmissiveRadiance += uLeftCol * left * .5;' : ''}
         totalEmissiveRadiance += vec3(.25, .75, 1.) * max(glow, 0.) * .55;`,
       );
   };
@@ -301,6 +311,9 @@ export class SnowMesh {
   /** The whole picture still has to go to the graphics chip, so a part won't do. */
   #allDue = true;
   readonly #uniforms: Uniforms;
+  /** The light on what's left to clear, and the part of it that shows through things. */
+  readonly #lit: LeftUniforms;
+  #through: THREE.Mesh | null = null;
   readonly #far: THREE.Mesh;
   /** How many legs the walk has. */
   readonly #legs: number;
@@ -331,6 +344,7 @@ export class SnowMesh {
     // Everything paved in concrete: the walk, and any sidewalk it comes in from.
     const legs = [...walkLegs(data.yard), ...(sidewalk ? [sidewalk] : [])];
     this.#legs = legs.length;
+    this.#lit = leftUniforms(look.left.colour);
     this.#tarmac = data.jobs[0].area === 'driveway';
     const { car } = data.yard.boxes;
     // The driveway, and the end of it past the sidewalk if that's been opened up.
@@ -378,6 +392,7 @@ export class SnowMesh {
       uSkyLow: c(look.sky.low),
       uSpot: { value: new THREE.Vector4() },
       uSpotOn: { value: 0 },
+      ...this.#lit,
     };
     this.#builtM = data.snow.depthM;
     this.#far = this.#beyond(data);
@@ -536,7 +551,7 @@ export class SnowMesh {
   /** Lets go of everything it had on the graphics chip. */
   dispose(): void {
     this.group.removeFromParent();
-    for (const mesh of this.#meshes) {
+    for (const mesh of [...this.#meshes, ...(this.#through ? [this.#through] : [])]) {
       mesh.geometry.dispose();
       (mesh.material as THREE.Material).dispose();
       mesh.customDepthMaterial?.dispose();
@@ -576,6 +591,19 @@ export class SnowMesh {
         0,
       );
     (this.#uniforms['uSpotOn'] as THREE.IUniform<number>).value = strength;
+  }
+
+  /** Lights up whatever still wants clearing in these places, this brightly (0 to 1). */
+  light(left: readonly Left[], on: number): void {
+    this.#lit.uLeftOn.value = on;
+    if (on > 0) {
+      setLeft(this.#lit, left);
+      if (!this.#through) {
+        this.#through = throughSheet(left, this.#uniforms, this.#data.look.left.through);
+        this.group.add(this.#through);
+      }
+    }
+    if (this.#through) this.#through.visible = on > 0;
   }
 
   /** Follows the player. Returns true if the fine patch moved, since its shadows move with it. */

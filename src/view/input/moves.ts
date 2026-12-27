@@ -23,6 +23,8 @@ export interface Moves {
   /** Tip a load out to that side. The same press may do another job when there's no load to tip. */
   dumpLeft: boolean;
   dumpRight: boolean;
+  /** The clipboard, up or away. */
+  board: boolean;
 }
 
 export const STILL: Moves = {
@@ -40,6 +42,7 @@ export const STILL: Moves = {
   toolBack: false,
   dumpLeft: false,
   dumpRight: false,
+  board: false,
 };
 
 export type DeviceKind = 'touch' | 'keys' | 'pad';

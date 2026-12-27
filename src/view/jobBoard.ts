@@ -1,5 +1,5 @@
 import { affordable, hourOf, lastNight, madeToday, type Offer, wares } from '../core/career';
-import type { GameData, Hour, ShovelId } from '../data';
+import type { GameData, Hour, WareId } from '../data';
 import { cardPicture } from './cardPictures';
 import type { Desk } from './desk';
 
@@ -25,9 +25,12 @@ const HOURS: Record<Hour, { name: string; icon: string }> = {
 const icon = (d: string): string =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 
-/** What to call a shovel in a sentence. */
-export const toolName = (data: GameData, id: ShovelId): string =>
-  data.tools.shovels[id].name.toLowerCase();
+/** What something from the shop is called. */
+export const wareName = (data: GameData, id: WareId): string =>
+  id === 'brush' ? data.tools.brush.name : data.tools.shovels[id].name;
+
+/** The same in the middle of a sentence. */
+export const toolName = (data: GameData, id: WareId): string => wareName(data, id).toLowerCase();
 
 export const dollars = (n: number): string => `$${n.toLocaleString('en-US')}`;
 
@@ -102,10 +105,10 @@ export class JobBoard {
     const calls = this.#root.querySelector('.calls') as HTMLElement;
     calls.innerHTML = '';
     this.#calls = waiting.map((offer) => {
-      const { neighbor, pays } = offer;
+      const { neighbor, pays, car } = offer;
       const el = document.createElement('button');
       el.className = 'call';
-      el.innerHTML = `<img src="${cardPicture(neighbor.house, storm.id, hour) ?? ''}" alt=""><b>${plain(neighbor.name)}</b><i>${dollars(pays)}</i><small>${plain(neighbor.says)}</small>`;
+      el.innerHTML = `<img src="${cardPicture(neighbor.house, storm.id, hour) ?? ''}" alt=""><b>${plain(neighbor.name)}</b><i>${dollars(pays)}</i><small>${plain(neighbor.says)}${car ? '. Clear the car too' : ''}</small>`;
       el.addEventListener('click', () => {
         this.#hooks.take(offer);
       });

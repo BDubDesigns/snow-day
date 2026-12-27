@@ -40,6 +40,7 @@ describe('the playtest log', () => {
   it('follows a whole walk: every scoop, how it went over time, and the finish', () => {
     const s = new Logged();
     const { scoops, seconds } = clearWalk(s, { turnS: 0.35, thinkS: 0.15 });
+    s.sign();
     expect(s.of('job.start')).toEqual([
       { name: data.jobs[0].name, storm: 'fresh', icy: false, using: 'touch' },
     ]);

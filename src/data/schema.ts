@@ -352,6 +352,22 @@ export const jobSchema = z.object({
   iceAs: positive,
   /** The share that finishes it, and how long the last scraps take to blow away. */
   doneShare: share,
+  /** The clipboard. jobs.ts says what each one does. */
+  eraseShare: share,
+  signS: positive,
+  awayS: positive,
+  lines: z.object({ path: z.string().min(1), driveway: z.string().min(1), car: z.string().min(1) }),
+  car: z.boolean(),
+  carCounts: positive,
+  out: z.object({
+    spareM: z.number().min(0),
+    tailM: z.number().min(0),
+    steerM: positive,
+    crumbM: z.number().min(0),
+    openM: positive,
+    shutM: positive,
+    intoM: z.number(),
+  }),
   sweepS: positive,
   /** How often it's measured (ticks). */
   everyTicks: count,
@@ -381,6 +397,7 @@ export const careerSchema = z.object({
   parts: z.array(hour.exclude(['evening'])).min(1),
   quitPays: share,
   roundTo: count,
+  carPays: count,
   neighbors: z
     .array(
       z.object({
@@ -398,7 +415,13 @@ export const careerSchema = z.object({
   nights: z
     .tuple([z.object({ storm: stormId, pays: positive })])
     .rest(z.object({ storm: stormId, pays: positive })),
-  shop: z.array(z.object({ tool: shovelId, says: z.string().min(1), price: count })),
+  shop: z.array(
+    z.object({
+      tool: z.enum([...shovelId.options, 'brush']),
+      says: z.string().min(1),
+      price: count,
+    }),
+  ),
 });
 
 /** ice.ts says what each one does. */
@@ -458,7 +481,10 @@ export const houseSchema = z.object({
   name: z.string().min(1),
   yard: yardSchema.optional(),
   /** What the job is here, if it isn't the front walk. */
-  job: jobSchema.pick({ name: true, area: true, insetM: true }).optional(),
+  job: jobSchema
+    .pick({ name: true, area: true, insetM: true })
+    .extend({ car: z.boolean().default(false) })
+    .optional(),
   /** Whether it's one to pick in Arcade. */
   arcade: z.boolean().default(true),
   /** Where its icy patch is, and how big, if it isn't the usual size. */
@@ -633,6 +659,8 @@ export const lookSchema = z.object({
   /** Below this frame rate the picture gets a little softer, down to minPixelRatio. */
   slowFps: positive,
   minPixelRatio: positive,
+  /** The light on what's left to clear: its colour, how long it lasts (s), and how much shows through things. */
+  left: z.object({ colour, lingerS: positive, fadeS: positive, through: share }),
   screen: z.object({
     /** The progress ring: how long it lingers (s), the least change that counts, and when it stays. */
     ringS: positive,
@@ -787,9 +815,12 @@ export type Hour = z.output<typeof hour>;
 export type Recipe = z.output<typeof recipeSchema>;
 export type Neighbor = GameData['career']['neighbors'][number];
 export type Ware = GameData['career']['shop'][number];
+export type WareId = Ware['tool'];
 export type Yard = z.output<typeof yardSchema>;
 export type Steps = NonNullable<Yard['steps']>;
 export type Look = z.output<typeof lookSchema>;
 export type ShovelId = keyof GameData['tools']['shovels'];
 export type ToolId = z.output<typeof toolId>;
+/** What a line on the clipboard is about. */
+export type LineId = keyof GameData['jobs'][number]['lines'];
 export type Tier = z.output<typeof tier>;

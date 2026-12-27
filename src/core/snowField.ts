@@ -341,7 +341,8 @@ export class SnowField {
     this.plates.length = 0;
     if (!this.icy) return;
     const { patch, plateM } = this.#data.ice;
-    const { path } = this.#data.yard;
+    const { area } = this.#data.jobs[0];
+    const path = this.#data.yard[area === 'driveway' ? 'driveway' : 'path'];
     // Plates: one middle in each square of a coarse grid, nudged about so no two are the same shape.
     const rng = new Rng('ice');
     const across = Math.ceil(patch.w / plateM) + 2;
@@ -362,7 +363,7 @@ export class SnowField {
       const out = Math.hypot(((x - patch.x) * 2) / patch.w, ((z - patch.z) * 2) / patch.d);
       const rough = this.#bumps.at(x * 1.7 + 9, z * 1.7) * patch.ragged;
       const on = smooth((1 - out + rough * 0.5) * 4);
-      // It froze on the concrete. On the lawn it would have soaked away.
+      // It froze on the concrete, or the asphalt. On the lawn it would have soaked away.
       const onWalk = Math.abs(x - path.x) < path.w / 2 + 0.01;
       this.ice[k] = on > 0.12 && onWalk ? patch.thickM * (0.45 + 0.55 * on) : 0;
       let near = Infinity;

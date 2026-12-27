@@ -7,8 +7,11 @@ import { shareToSay } from '../core/job';
 import { powerLeft } from '../core/player';
 import type { Mode } from '../core/recipe';
 import type { GameState, Input } from '../core/state';
-import type { GameData, Hour, Recipe, ShovelId, Storm, ToolId } from '../data';
+import type { GameData, Hour, Recipe, Storm, ToolId, WareId } from '../data';
 import { AskPanel, type Question } from './askPanel';
+import { Mini } from './clipboard/mini';
+import type { Stroke } from './clipboard/pencil';
+import { Scrawl, type Spot } from './clipboard/scrawl';
 import type { ControlParts } from './controls';
 import type { Desk } from './desk';
 import type { DeviceKind } from './input/moves';
@@ -62,6 +65,12 @@ const ICONS: Record<ButtonIcon, string> = {
   tipRight: line(
     '<path d="M4 14l19 9"/><path d="M21 15l3 17 12-4-4-15z" fill="currentColor" fill-opacity=".22"/><path d="M37 30l6 8M43 31v7h-7M30 35v.1M25 38v.1M33 41v.1"/>',
   ),
+  sign: line(
+    '<path d="M6 39c5-9 8-9 8-3s5 3 7-1 5-2 6 1 6 2 8 0"/><path d="M41 7l3 3-15 17-6 2 2-6z" fill="currentColor" fill-opacity=".22"/>',
+  ),
+  away: line(
+    '<rect x="11" y="9" width="26" height="32" rx="3" fill="currentColor" fill-opacity=".22"/><path d="M19 9c0-5 10-5 10 0"/><path d="M24 18v14M18 27l6 6 6-6"/>',
+  ),
   cancel: line('<path d="M15 15l18 18M33 15L15 33"/>'),
 };
 
@@ -79,6 +88,7 @@ const KEY_NAMES: Record<Exclude<PadAction, 'menu'>, string> = {
   swap: 'Q',
   tool: 'B',
   source: 'C',
+  board: 'T',
 };
 
 /** The key that waves a hint away. */
@@ -94,7 +104,7 @@ export interface MenuHooks {
   /** The sun has moved on over the yard they're in. */
   hour: (hour: Hour) => void;
   /** Something from the shop to stand up in the yard and look at, or null for the yard as it was. */
-  showing: (tool: ShovelId | null) => void;
+  showing: (tool: WareId | null) => void;
   /** A panel opened or closed: the yard waits while one is up. */
   opened: (open: boolean) => void;
   /** They want full screen, or they've had enough of it. */
@@ -106,12 +116,18 @@ export interface MenuHooks {
   sendLog: () => Promise<string>;
   /** They'd rather carry on without the controller that dropped out. */
   goOn: () => void;
+  /** The clipboard's signed, without the big button. */
+  sign: () => void;
+  /** What a finger has drawn on it so far. */
+  scrawl: (strokes: readonly Stroke[] | null) => void;
 }
 
 export interface Saved {
   sensitivity: number;
   muted: boolean;
   fps: boolean;
+  /** Whether the little clipboard stays at the side of the screen. */
+  mini: boolean;
   /** Whether a tap (or a click) takes the page full screen. */
   full: boolean;
   /** What they've changed on each controller. */
@@ -163,6 +179,8 @@ export class Hud {
   readonly #shop: ShopScreen;
   readonly #night: NightScreen;
   readonly #ask: AskPanel;
+  readonly #mini = new Mini();
+  readonly #scrawl: Scrawl;
   readonly #ring = new Ring();
   readonly #ringTimer: RingTimer;
   /** The same for the car, while the brush is out. */
@@ -194,6 +212,8 @@ export class Hud {
   /** What they have with them, and whether the job's finished. */
   #tools: readonly ToolId[] = [];
   #done = false;
+  /** Everything on the clipboard's checked, and it isn't signed yet. */
+  #ready = false;
   /** How far along it is, and what they were paid for it in Career. */
   #share = 0;
   #paid: Worked | null = null;
@@ -235,6 +255,7 @@ export class Hud {
           <label>Look speed<input type="range" id="speed" min="${min}" max="${max}" step="0.05" value="${saved.sensitivity}" /></label>
           <label class="row"><input type="checkbox" id="sound" ${saved.muted ? '' : 'checked'} /> Sound</label>
           <label class="row full-row"><input type="checkbox" id="full" ${saved.full ? 'checked' : ''} /> Full screen</label>
+          <label class="row"><input type="checkbox" id="mini" ${saved.mini ? 'checked' : ''} /> Little clipboard</label>
           <label class="row"><input type="checkbox" id="rate" ${saved.fps ? 'checked' : ''} /> Show frame rate</label>
           <p class="share" hidden>To install it, tap your browser's Share button, then Add to Home Screen.</p>
           <div class="acts"><button class="testing">Controller test</button><button class="install" hidden>Install</button><button class="to-home">Main screen</button></div>
@@ -280,6 +301,7 @@ export class Hud {
       tool: get('.tool'),
       left: get('.tip.left'),
       right: get('.tip.right'),
+      board: this.#mini.el,
       stick: get('.stick'),
       knob: get('.stick b'),
     };
@@ -335,7 +357,9 @@ export class Hud {
       this.#leave();
     });
     // First, so a menu covers it.
-    root.prepend(this.#ring.el);
+    this.#scrawl = new Scrawl({ draw: hooks.scrawl, signed: hooks.sign });
+    root.prepend(this.#ring.el, this.#mini.el, this.#scrawl.el);
+    root.classList.toggle('no-mini', !saved.mini);
     const { screen } = data.look;
     this.#ringTimer = new RingTimer(screen);
     this.#carTimer = new RingTimer(screen);
@@ -465,6 +489,11 @@ export class Hud {
     get('#rate').addEventListener('change', (e) => {
       saved.fps = (e.target as HTMLInputElement).checked;
       this.#el.fps.hidden = !saved.fps;
+      save();
+    });
+    get('#mini').addEventListener('change', (e) => {
+      saved.mini = (e.target as HTMLInputElement).checked;
+      root.classList.toggle('no-mini', !saved.mini);
       save();
     });
     get('#full').addEventListener('change', (e) => {
@@ -624,6 +653,24 @@ export class Hud {
     }
     const { quitPays } = this.#data.career;
     const pay = dollars(payFor(this.#data, out.pays, percent));
+    if (this.#ready) {
+      this.#put({
+        title: 'Sign for it first?',
+        says: `Everything's checked off. Sign the clipboard and ${out.neighbor.name} pays the full ${dollars(out.pays)}.`,
+        yes: 'Sign it',
+        no: 'Not yet',
+        onYes: () => {
+          this.#atHome = false;
+          this.#show(null);
+          this.#hooks.sign();
+        },
+        onNo: () => {
+          this.#atHome = false;
+          this.#show(null);
+        },
+      });
+      return;
+    }
     this.#put({
       title: 'Quit this job?',
       says: `You've done ${String(percent)}% of a ${dollars(out.pays)} job. Leaving early pays ${String(quitPays * 100)}% of that share, so ${pay}. ${out.neighbor.name} won't need you again today.`,
@@ -788,6 +835,7 @@ export class Hud {
     return text
       .replace('{main}', this.#using === 'touch' ? 'Shovel' : this.#name('shovel'))
       .replace('{tool}', this.#name('swap'))
+      .replace('{board}', this.#name('board'))
       .replace('{left}', this.#side('left'))
       .replace('{right}', this.#side('right'));
   }
@@ -827,6 +875,7 @@ export class Hud {
         ['Scoop by hand, or chop ice', 'F'],
         ['Switch tools', putsDown ? 'Q, B or the wheel' : 'Q, E, B or the wheel'],
         ['Snow from near you or pockets', 'C'],
+        ['Clipboard', 'T'],
         [this.#next(), 'R'],
         ['Free the mouse', 'Esc'],
         hide,
@@ -839,6 +888,7 @@ export class Hud {
       ['Tip a load left or right', 'Two buttons on the left'],
       ['Switch tools', 'Small button'],
       ['Scoop by hand, or chop ice', 'Small button'],
+      ['Clipboard', 'Tap the little one'],
       ['Hide a hint', 'Tap it'],
     ];
   }
@@ -887,6 +937,8 @@ export class Hud {
       else if (e.type === 'snowmanHit' && e.part === 'head' && !e.hard)
         this.#toast('Right in the face!');
       else if (e.type === 'carClear') this.#toast('Ready to roll!');
+      else if (e.type === 'shut') this.#toast('Nearly! Now clear the car a way out');
+      else if (e.type === 'ready') this.#toast('All checked. Time to sign!');
       else if (e.type === 'noCar') this.#toast('Aim at the car to brush it');
       else if (e.type === 'stuck') this.#toast('Stuck! Take it down with a shovel');
       else if (e.type === 'refused') this.#toast('Still too heavy. A shovel can take it down');
@@ -898,6 +950,11 @@ export class Hud {
       else if (e.type === 'pocketFull')
         this.#toast(`You can only carry ${this.#data.throwing.pocket}`);
     }
+  }
+
+  /** Where the line to sign on is right now, for a finger. Null while there's nothing to sign. */
+  signAt(spot: Spot | null, dt: number): void {
+    this.#scrawl.update(this.#using === 'touch' && !this.#panel() ? spot : null, dt);
   }
 
   closeFinish(): void {
@@ -958,6 +1015,9 @@ export class Hud {
     this.#tools = this.#hints.tools = state.tools;
     this.#hints.holding(inHand(state));
     this.#done = state.job.done;
+    this.#ready = state.job.ready && !state.job.done;
+    this.#mini.update(state.job, p.board);
+    this.#root.classList.toggle('reading', p.board);
     this.#share = state.job.share;
     if (using !== this.#using) {
       this.#using = using;
@@ -1074,7 +1134,7 @@ export class Hud {
     this.#el.stamina.classList.toggle('low', powerLeft(p, this.#data) < 1);
 
     // Once the wind has been through, a stray flake in a corner shouldn't hold it at 99.
-    const { name, share, done } = state.job;
+    const { name, share, done, ready } = state.job;
     const finishing = this.#finishIn > 0 || !this.#el.finish.hidden;
     const walk = this.#ringTimer.update(share, done, finishing, dt);
     const car = this.#carTimer.update(state.carShare, state.carDone, false, dt);
@@ -1084,7 +1144,7 @@ export class Hud {
     else {
       this.#ring.set(
         `${name} cleared`,
-        done ? (share > 0.98 ? 1 : share) : shareToSay(share, this.#data),
+        done || ready ? (ready || share > 0.98 ? 1 : share) : shareToSay(share, this.#data),
       );
     }
     this.#ring.el.classList.toggle('on', onCar ? car : walk);

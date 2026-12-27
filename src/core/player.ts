@@ -3,6 +3,7 @@ import { aimAtSnow, bladeOf, eyeOf, landingAt, lookDir, releasePoint, tossReach 
 import { inHand, nextTool } from './belt';
 import { sweep } from './brush';
 import { canChop, chop, edgeAhead, iceSpot, pry, ride, spread, stopPrying, takeOn } from './ice';
+import { sign } from './job';
 import { heave, inTheWay, shove, startShove } from './pusher';
 import { spawnBody } from './bodies';
 import { noWork, type ActKind, type GameState, type Input, type Player } from './state';
@@ -718,6 +719,63 @@ export function dumps(state: GameState, data: GameData, held: boolean): boolean 
 }
 
 /** Hands and tools. One press does one job, and what it does follows from what you hold. */
+/**
+ * The clipboard. One button brings it up and puts it away. While it's up the big button signs it, once
+ * there's nothing left to do, and until then any button for the hands puts it away again. Returns true
+ * while the hands are busy with it.
+ */
+function useBoard(
+  state: GameState,
+  data: GameData,
+  input: Input,
+  free: boolean,
+  dt: number,
+): boolean {
+  const { player: p, job } = state;
+  const { signS, awayS } = data.jobs[0];
+  if (input.sign) sign(state, 1);
+  const asked = input.board && !p.boardSpent;
+  p.boardSpent ||= asked;
+  // Asked for with a load up or mid-swing, it comes once that's done. Asked again, it doesn't.
+  if (asked && !p.board) p.boardDue = !p.boardDue;
+  const show = (up: boolean): void => {
+    p.board = up;
+    p.boardDue = false;
+    // Whatever's pressed right now has had its turn.
+    p.mainSpent ||= input.main;
+    p.secondSpent ||= input.second;
+    p.grabSpent ||= input.grab;
+    p.swapSpent ||= input.swap;
+    p.toolSpent ||= input.tool || input.toolBack;
+    p.sweep.on = false;
+    begin(p, 'none');
+    state.events.push({ type: 'board', up });
+  };
+  if (!p.board) {
+    if (!p.boardDue || !free) return false;
+    show(true);
+    return true;
+  }
+  const signing = job.ready && !job.done;
+  // Signed for, it goes away by itself, just after the wind gets up.
+  const over = job.done && job.sinceS >= awayS && job.sinceS - dt < awayS;
+  const other =
+    (input.second && !p.secondSpent) ||
+    (input.grab && !p.grabSpent) ||
+    (input.swap && !p.swapSpent) ||
+    ((input.tool || input.toolBack) && !p.toolSpent);
+  if (asked || over || other || (input.main && !p.mainSpent && !signing)) {
+    show(false);
+    return false;
+  }
+  if (signing && input.main && !p.mainSpent) {
+    sign(state, dt / signS);
+    // The press that signed it doesn't go on to put it away.
+    if (state.job.done) p.mainSpent = true;
+  }
+  return true;
+}
+
 export function useHands(state: GameState, data: GameData, input: Input, dt: number): void {
   const p = state.player;
   const t = data.throwing;
@@ -730,11 +788,13 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
   if (!input.tool && !input.toolBack) p.toolSpent = false;
   const tip = input.dumpLeft || input.dumpRight;
   if (!tip) p.dumpSpent = false;
+  if (!input.board) p.boardSpent = false;
   const act = p.act;
   act.s += dt;
   const free =
     act.kind === 'none' || act.kind === 'sweep' || (act.kind === 'throw' && act.s >= t.recoverS);
   if (free && act.kind === 'throw') begin(p, 'none');
+  if (useBoard(state, data, input, free && p.load <= 0, dt)) return;
 
   // Tipping a load out comes ahead of everything else those buttons do. Asked for while the blade's
   // still filling or coming up, it happens as soon as it can.
