@@ -966,7 +966,7 @@
         display: grid;
         grid-template-columns: 1fr auto;
         column-gap: 8px;
-        flex: 1 1 170px;
+        flex: 1 1 160px;
         max-width: 270px;
         padding: 6px 6px 9px;
         text-align: left;
@@ -976,12 +976,16 @@
       .call:active {
         transform: scale(0.97);
       }
-      .call svg {
+      /* A picture of the yard (tools/cards), on snow until it's in. */
+      .call img {
         grid-column: 1 / -1;
         display: block;
         width: 100%;
         height: clamp(84px, 30vh, 150px);
         border-radius: 10px;
+        background: #dfe7f5;
+        object-fit: cover;
+        pointer-events: none;
       }
       .call b {
         margin: 6px 0 0 8px;
@@ -1099,7 +1103,7 @@
         .day li {
           padding-inline: 6px;
         }
-        .call svg {
+        .call img {
           height: clamp(74px, 26vh, 130px);
         }
       }

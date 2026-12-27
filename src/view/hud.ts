@@ -1,7 +1,7 @@
 import { bladeOf } from '../core/aim';
 import { inHand } from '../core/belt';
 import { buttonsFor, type ButtonIcon } from '../core/buttons';
-import { affordable, hourOf, payFor, type Worked } from '../core/career';
+import { affordable, hourOf, type Offer, payFor, type Worked } from '../core/career';
 import type { GameEvent } from '../core/events';
 import { shareToSay } from '../core/job';
 import { powerLeft } from '../core/player';
@@ -95,8 +95,6 @@ export interface MenuHooks {
   hour: (hour: Hour) => void;
   /** Something from the shop to stand up in the yard and look at, or null for the yard as it was. */
   showing: (tool: ShovelId | null) => void;
-  /** They've bought it, and the yard behind is Career's, so it goes straight into their hands. */
-  bought: (tool: ShovelId) => void;
   /** A panel opened or closed: the yard waits while one is up. */
   opened: (open: boolean) => void;
   /** They want full screen, or they've had enough of it. */
@@ -399,8 +397,7 @@ export class Hud {
       show: hooks.showing,
       buy: (ware) => {
         if (!desk.buy(ware)) return;
-        // Only Career's own yard: an Arcade job behind the board keeps the tools it was given.
-        if (this.#mode !== 'arcade') hooks.bought(ware.tool);
+        // The next yard gets laid behind the board, with it in their hands.
         this.#openBoard();
         this.#board.tell(`The ${toolName(data, ware.tool)} is yours. Try it out on the next walk!`);
       },
@@ -540,6 +537,8 @@ export class Hud {
     const { day, money } = this.#desk.career;
     this.#main.career(this.#desk.fresh ? null : `Day ${String(day)}, ${dollars(money)} saved`);
     this.#show(this.#el.home);
+    // So the pictures on its cards are in by the time it's opened.
+    this.#board.draw(this.#desk);
     const yard = !this.#mode ? 'none' : this.#done ? 'done' : 'working';
     this.#pick(this.#main.ready(this.#saved.mode, yard));
   }
@@ -576,7 +575,10 @@ export class Hud {
     return Math.round(shareToSay(this.#share, this.#data) * 100);
   }
 
-  /** Career between jobs. The yard they last did lies behind it, with the sun moved on. */
+  /**
+   * Career between jobs, with the yard on the first card lying behind it. That's laid once the board is
+   * up, since it holds the page a moment, and then it's ready to walk into.
+   */
   #openBoard(): void {
     this.#desk.drop();
     this.#saved.mode = 'career';
@@ -591,6 +593,8 @@ export class Hud {
     const ready = this.#board.draw(this.#desk);
     this.#show(this.#el.board);
     this.#pick(ready);
+    const [first] = this.#desk.offers();
+    if (first && !this.#mode) this.#layFor(first, this.#el.board);
   }
 
   #openShop(): void {
@@ -658,16 +662,17 @@ export class Hud {
     const wake = this.#night.draw(this.#desk);
     this.#show(this.#el.night);
     this.#pick(wake);
-    // Tomorrow's snow comes down behind the dark, once that's been drawn, since it holds the page a moment.
-    setTimeout(() => {
-      if (!this.#el.night.hidden) this.#layOut();
-    }, 80);
+    // Tomorrow's snow comes down behind the dark, and its pictures load.
+    this.#board.draw(this.#desk);
+    const [first] = this.#desk.offers();
+    if (first) this.#layFor(first, this.#el.night);
   }
 
-  /** Lays out the first job on the board, untouched, as the yard behind it. */
-  #layOut(): void {
-    const [first] = this.#desk.offers();
-    if (first) this.#hooks.career(this.#desk.job(first));
+  /** Lays a neighbor's yard behind a panel, once that's been drawn and if it's still up. */
+  #layFor(offer: Offer, panel: HTMLElement): void {
+    setTimeout(() => {
+      if (!panel.hidden) this.#hooks.career(this.#desk.job(offer));
+    }, 80);
   }
 
   #overAgain(): void {
@@ -679,8 +684,6 @@ export class Hud {
       no: 'Keep going',
       onYes: () => {
         this.#desk.startOver();
-        // Back to the first morning, with whatever they'd bought gone from their hands too.
-        if (this.#mode !== 'arcade') this.#layOut();
         this.#openBoard();
       },
       onNo: () => {

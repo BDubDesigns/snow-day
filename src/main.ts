@@ -1,6 +1,6 @@
 import { atHouse, houseOf } from './core/house';
 import { arcadeJob, type Mode } from './core/recipe';
-import { handOver, newGame, restart, type GameState } from './core/state';
+import { newGame, restart, type GameState } from './core/state';
 import { SnowField } from './core/snowField';
 import { step } from './core/step';
 import { stormOf } from './core/storm';
@@ -143,9 +143,6 @@ function start(): void {
     },
     showing: (tool) => {
       view.showcase(tool);
-    },
-    bought: (tool) => {
-      handOver(state, tool);
     },
     opened: (open) => {
       menu = open;

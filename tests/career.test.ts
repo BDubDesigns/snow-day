@@ -20,11 +20,12 @@ import {
 } from '../src/core/career';
 import { atHouse } from '../src/core/house';
 import { shareToSay } from '../src/core/job';
-import { handOver, newGame } from '../src/core/state';
+import { newGame } from '../src/core/state';
 import { lookUnder, stormOf } from '../src/core/storm';
 import { SnowField } from '../src/core/snowField';
 import { CarSnow } from '../src/core/carSnow';
 import type { Recipe } from '../src/data';
+import { cardPicture } from '../src/view/cardPictures';
 import { data, Script } from './play';
 import { clearLegs, clearWalk, pushLegs } from './walker';
 
@@ -59,6 +60,18 @@ describe('a Career day', () => {
     expect(offers(data, c)).toEqual([]);
     expect(c.money).toBe(madeToday(c));
     expect(c.money).toBe(neighbors.reduce((sum, n) => sum + n.pays, 0));
+  });
+
+  it('has a picture for every job card it can deal', () => {
+    // One missing? `npm run cards` takes them all again.
+    const missing = neighbors.flatMap(({ house }) =>
+      nights.flatMap(({ storm }) =>
+        parts
+          .filter((hour) => !cardPicture(house, storm, hour))
+          .map((hour) => `${house}-${storm}-${hour}`),
+      ),
+    );
+    expect(missing).toEqual([]);
   });
 
   it('never offers the same job twice in a day, finished or quit', () => {
@@ -168,22 +181,6 @@ describe('the shop', () => {
       expect(inHand(state)).toBe('pusher');
       expect(belt(state)).toEqual(['pusher', 'red']);
     }
-  });
-
-  it('puts it straight into their hands, the way the next job will', () => {
-    const c = buy(data, twoJobs, 'pusher') as Career;
-    const job = careerJob(data, c, next(c).neighbor);
-    const s = work({ ...job, tools: ['red'] });
-    s.run(1.5, { main: true, pitch: -0.86 });
-    handOver(s.state, 'pusher');
-    expect(s.state.tools).toEqual(job.tools);
-    expect(belt(s.state)).toEqual(['pusher', 'red']);
-    expect(inHand(s.state)).toBe('pusher');
-    expect(s.state.player.load).toBe(0);
-    // Behind the board on a first visit the yard has every tool in it already.
-    const all = work({ ...job, tools: ['red', 'pusher'] });
-    handOver(all.state, 'pusher');
-    expect(belt(all.state)).toEqual(['pusher', 'red']);
   });
 
   it('is worth it: the third job goes a quarter quicker at least, with half the scoops', () => {

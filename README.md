@@ -32,6 +32,8 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 - `src/view/quiet.ts` when hints, button labels and the progress ring show, and when they get out of
   the way. The ring itself is drawn by `src/view/snowRing.js`, kept whole so a new version can replace it
 - `public/icon.svg` is the icon. `tools/icon.mjs` draws the PNG sizes from it
+- `src/view/cards/` the pictures on Career's job cards, taken from the game. `npm run cards` retakes them
+  all (`tools/cards/`), so run it after changing a house, the snow or the light
 - `tests/` Vitest rules tests. `tests/walker.ts` clears the walk and the car like a person would, to time it
 - `tools/shots/` draws the game with no browser (needs the `gl` package, not installed by default)
 - `e2e/` Playwright tests on a phone-sized screen: the main screen and both modes, a Career day, the yard loads, the big

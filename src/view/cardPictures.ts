@@ -1,0 +1,15 @@
+import type { Hour, StormId } from '../data';
+
+const PICTURES = import.meta.glob<string>('./cards/*.webp', {
+  eager: true,
+  query: '?url',
+  import: 'default',
+});
+
+/**
+ * The picture for a job card: that yard with its walk cleared, in that snow and that light. They're
+ * taken from the game itself and saved, so the board costs nothing to draw. `npm run cards` retakes them.
+ */
+export function cardPicture(house: string, storm: StormId, hour: Hour): string | undefined {
+  return PICTURES[`./cards/${house}-${storm}-${hour}.webp`];
+}

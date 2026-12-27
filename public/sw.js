@@ -14,7 +14,15 @@ async function keep(page) {
     ([, path]) => new URL(path, HOME).href,
   );
   if (files.length === 0) return;
-  for (const file of files) if (!(await box.match(file))) await box.add(file);
+  const need = async (file) => (await box.match(file)) ?? (await box.add(file), box.match(file));
+  // The scripts name the pictures they use.
+  for (const file of [...files]) {
+    const kept = await need(file);
+    if (!file.endsWith('.js')) continue;
+    for (const [, name] of (await kept.text()).matchAll(/[`"']([\w-]+\.webp)/g))
+      files.push(BUILT + name);
+  }
+  await Promise.all(files.map(need));
   await box.put(HOME, page);
   for (const { url } of await box.keys())
     if (url.startsWith(BUILT) && !files.includes(url)) await box.delete(url);
