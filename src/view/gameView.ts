@@ -708,6 +708,26 @@ export class GameView {
     if (draw) this.#renderer.render(this.#scene, cam);
   }
 
+  /** A still from anywhere, with nobody in it. For the pictures on the job cards (tools/cards). */
+  still(state: GameState, from: THREE.Vector3Like, to: THREE.Vector3Like, fovDeg: number): void {
+    const cam = this.#camera;
+    this.render(state, 0, false);
+    cam.position.copy(from);
+    cam.lookAt(to.x, to.y, to.z);
+    cam.fov = fovDeg;
+    cam.updateProjectionMatrix();
+    cam.updateMatrixWorld();
+    this.#snow.setEye(cam.position);
+    this.#car.setEye(cam.position);
+    this.#snow.setSpot(null, 0);
+    const mine = [this.#held.group, this.#flakes, this.#particles.points];
+    for (const m of mine) m.visible = false;
+    this.#renderer.shadowMap.needsUpdate = true;
+    this.#renderer.render(this.#scene, cam);
+    for (const m of mine) m.visible = true;
+    this.resize(this.#size.w, this.#size.h, this.#ratio);
+  }
+
   #placeShovels(state: GameState): void {
     const key = state.shovels.map((s) => `${String(s.held)}${s.x}${s.z}`).join();
     if (key === this.#heldKey) return;

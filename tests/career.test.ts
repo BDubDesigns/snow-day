@@ -21,6 +21,7 @@ import { lookUnder, stormOf } from '../src/core/storm';
 import { SnowField } from '../src/core/snowField';
 import { CarSnow } from '../src/core/carSnow';
 import type { Recipe } from '../src/data';
+import { cardPicture } from '../src/view/cardPictures';
 import { data, Script } from './play';
 import { clearLegs, clearWalk } from './walker';
 
@@ -55,6 +56,18 @@ describe('a Career day', () => {
     expect(offers(data, c)).toEqual([]);
     expect(c.money).toBe(madeToday(c));
     expect(c.money).toBe(neighbors.reduce((sum, n) => sum + n.pays, 0));
+  });
+
+  it('has a picture for every job card it can deal', () => {
+    // One missing? `npm run cards` takes them all again.
+    const missing = neighbors.flatMap(({ house }) =>
+      nights.flatMap(({ storm }) =>
+        parts
+          .filter((hour) => !cardPicture(house, storm, hour))
+          .map((hour) => `${house}-${storm}-${hour}`),
+      ),
+    );
+    expect(missing).toEqual([]);
   });
 
   it('never offers the same job twice in a day, finished or quit', () => {

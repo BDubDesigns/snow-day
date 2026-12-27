@@ -13,6 +13,10 @@ test('quitting a job early says what it pays, pays it, and saves it', async ({ p
   const board = boardOf(page);
   await expect(board.locator('.call')).toHaveCount(1);
   await expect(board.locator('.purse')).toContainText('$0');
+  // Its picture is there, and not a broken link.
+  await expect
+    .poll(() => board.locator('.call img').evaluate((el: HTMLImageElement) => el.naturalWidth))
+    .toBeGreaterThan(0);
   await picture(page, 'first-morning');
   await takeFirstJob(page);
   await scoopAndThrow(page, -150);

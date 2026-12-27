@@ -14,6 +14,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "cards": "node tools/cards/take.mjs",
     "prepare": "husky"
   },
   "dependencies": {

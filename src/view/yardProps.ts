@@ -17,7 +17,7 @@ import {
   TRIM,
   WHITE,
 } from './propKit';
-import { singleWide, WALL } from './singleWide';
+import { singleWide } from './singleWide';
 
 const PINE = 0x2c5240;
 const BARK_BROWN = 0x5a4638;
@@ -573,11 +573,6 @@ const FRONTS: Record<
     shrubs: [-10.3, -9.4, -2.9, -1.9, -0.8, 0.3, 1.4],
   },
 };
-
-/** What colour a style of house is. */
-export function wallOf(style: Yard['style']): number {
-  return style === 'single' ? WALL : FRONTS[style].look.wall;
-}
 
 const SINGLE_SHRUBS = [-9.3, -7.4, -6.6, -5.1];
 
