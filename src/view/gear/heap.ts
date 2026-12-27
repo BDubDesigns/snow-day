@@ -72,7 +72,8 @@ export class Heap {
    * Shapes the mound. `w` and `l` are what it sits on, `front` and `back` how much of that it covers
    * (0 at the front edge), `high` its peak, and `slide` how far it has slid, which rolls the lumps.
    * `on.floor` is the height of what it lies on, so nothing pokes through. A little snow lies on top of
-   * that (`on.coat` 1), and a big load fills it in (0).
+   * that (`on.coat` 1), and a big load fills it in (0). `on.over` moves it to one side, in half widths,
+   * and `on.tilt` makes it higher on one (-1 left to 1 right).
    */
   shape(
     w: number,
@@ -81,11 +82,18 @@ export class Heap {
     back: number,
     high: number,
     slide: number,
-    on: { floor?: (u: number, v: number) => number; coat?: number; round?: boolean } = {},
+    on: {
+      floor?: (u: number, v: number) => number;
+      coat?: number;
+      round?: boolean;
+      over?: number;
+      tilt?: number;
+    } = {},
   ): void {
     this.mesh.visible = high > 0.004 && back - front > 0.02;
     if (!this.mesh.visible) return;
     const span = (back - front) * l;
+    const middle = ((on.over ?? 0) * w) / 2;
     for (let j = 0; j <= BACK; j++) {
       // Rows bunch up at both ends, where the sides are steep.
       const v = 0.5 - Math.cos((j / BACK) * Math.PI) / 2;
@@ -100,15 +108,15 @@ export class Heap {
         // In the hands it's a heap, narrower toward its ends, and so is a little on a blade. A lot fills
         // the width.
         const taper = on.round ? 1 : (on.coat ?? 0);
-        const x = ((u * w) / 2) * (1 - taper * 0.75 * (1 - Math.sin(v * Math.PI) ** 0.5));
+        const x = middle + ((u * w) / 2) * (1 - taper * 0.75 * (1 - Math.sin(v * Math.PI) ** 0.5));
         const z = front * l + v * span;
         const rough = lumps(x * 17, (z - slide) * 17, 1.3);
         const out = 1 + 0.07 * lumps(z * 23, x * 9, 4.1);
-        const deep = high * edge * (0.86 + 0.26 * rough);
+        const deep = high * edge * (0.86 + 0.26 * rough) * (1 + 0.8 * (on.tilt ?? 0) * u);
         const under = on.floor?.((x * 2) / w, z / l) ?? 0;
         this.#pos.setXYZ(
           j * (ACROSS + 1) + i,
-          x * out,
+          middle + (x - middle) * out,
           Math.max(deep, under + deep * (on.coat ?? 0)) + 0.002,
           z + 0.012 * lumps(x * 29, 3, 2.2) * (1 - run) * (v < 0.5 ? 1 : 0),
         );

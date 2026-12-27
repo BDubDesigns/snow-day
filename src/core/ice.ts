@@ -1,6 +1,6 @@
 import type { GameData } from '../data';
 import { aimAtSnow, bladeOf } from './aim';
-import type { GameState } from './state';
+import type { GameState, Player } from './state';
 
 /** Where a chop or a shake of salt goes, from where they're looking. */
 export function iceSpot(state: GameState, data: GameData): { x: number; y: number; z: number } {
@@ -118,7 +118,7 @@ export function pry(state: GameState, data: GameData, dt: number): 'free' | 'cau
   const room = Math.max(0, liftM3 - p.load);
   const slab = Math.min(room, ice * how.bulk + lying);
   takeOn(state, data, slab, { wet: 0, broken: 1 });
-  p.load += slab;
+  ride(p, slab, 0);
   state.events.push({
     type: 'pry',
     ...at,
@@ -168,6 +168,13 @@ export function stepIce(state: GameState, data: GameData, dt: number): void {
   if (!was.seen && seen) state.events.push({ type: 'iceSeen' });
   if (!was.told && slushy) state.events.push({ type: 'slushy' });
   if (was.left > 0 && now.left === 0) state.events.push({ type: 'iceGone' });
+}
+
+/** Snow (m³) rides up onto the blade, on the `side` of it that caught it (-1 left to 1 right). */
+export function ride(p: Player, volume: number, side: number): void {
+  if (volume <= 0) return;
+  p.lean = (p.lean * p.load + side * volume) / (p.load + volume);
+  p.load += volume;
 }
 
 /** Snow taken onto a shovel brings along how wet it is, and how much of it is broken ice. */

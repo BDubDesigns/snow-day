@@ -2,7 +2,7 @@ import type { GameData } from '../data';
 import { aimAtSnow, bladeOf, eyeOf, landingAt, lookDir, releasePoint, tossReach } from './aim';
 import { inHand, nextTool } from './belt';
 import { sweep } from './brush';
-import { canChop, chop, edgeAhead, iceSpot, pry, spread, stopPrying, takeOn } from './ice';
+import { canChop, chop, edgeAhead, iceSpot, pry, ride, spread, stopPrying, takeOn } from './ice';
 import { heave, inTheWay, shove, startShove } from './pusher';
 import { spawnBody } from './bodies';
 import { noWork, type ActKind, type GameState, type Input, type Player } from './state';
@@ -479,8 +479,14 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
         const took = snow.shave(a, b, p.yaw, blade.bladeW * (1 - 0.6 * near), low, 1);
         takeOn(state, data, took, snow.took);
         // Half of that rides up onto the blade as it pushes on, and half gets shoved aside.
-        s.entry = (s.entry ?? 0) + took / 2;
-        p.load += rollOff(state, b, p.yaw, blade.bladeW, took / 2, 0.09);
+        const all = (s.entry ?? 0) + took / 2;
+        if (all > 0) {
+          const was = (s.entryLean ?? 0) * (s.entry ?? 0);
+          // The ramp narrows, so go by the whole blade's width.
+          s.entryLean = (was + (snow.took.side * (1 - 0.6 * near) * took) / 2) / all;
+        }
+        s.entry = all;
+        ride(p, rollOff(state, b, p.yaw, blade.bladeW, took / 2, 0.09), s.entryLean ?? 0);
       }
     }
   }
@@ -556,7 +562,7 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
   const slid =
     (s.entry ?? 0) * Math.min(1, Math.max(0, on) / Math.max(1e-6, tl.slideOnM - s.pushed + on));
   s.entry = (s.entry ?? 0) - slid;
-  p.load += slid;
+  ride(p, slid, s.entryLean ?? 0);
   // It keeps its level, and follows the snow only gently, so a mound ahead fills it faster.
   const ahead = spot(s.reach + way * 0.06);
   const y = clamp(goal(ahead), p.digAt.y - tl.followDown * moved, p.digAt.y + tl.followUp * moved);
@@ -576,7 +582,7 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
   }
   if (cut > 1e-7) {
     takeOn(state, data, cut, snow.took);
-    p.load += cut * (1 - spill);
+    ride(p, cut * (1 - spill), snow.took.side);
     s.spill += cut * spill;
     // Some of it rides ahead instead, and less as the blade fills, so the last of it goes on top.
     if (p.shovel && !thin && !close) {
@@ -585,9 +591,13 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
       // What there's no room for, right up against something, stays on the blade.
       p.load += snow.bunch(p.digAt, p.yaw, blade.bladeW, back, tl.bunchM, () => state.rng.next());
     }
+    // The loose bits fly up on the side that's cutting.
+    const beside = (snow.took.side * blade.bladeW) / 2;
     state.events.push({
       type: 'cut',
-      ...p.digAt,
+      x: p.digAt.x + Math.cos(p.yaw) * beside,
+      y: p.digAt.y,
+      z: p.digAt.z + Math.sin(p.yaw) * beside,
       volume: cut,
       full,
       tool,
@@ -621,7 +631,7 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
       blade.liftM3 - p.load,
     );
     takeOn(state, data, more, snow.took);
-    p.load += more;
+    ride(p, more, snow.took.side);
   }
   finishScoop(state, data);
 }
