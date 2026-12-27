@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Bumps, deepOf, fallenDepth, walkLegs } from '../core/ground';
-import type { Patch, SnowField } from '../core/snowField';
+import { REDRAW, type Patch, type SnowField } from '../core/snowField';
 import type { GameData, Look } from '../data';
 
 type Uniforms = Record<string, THREE.IUniform>;
@@ -560,13 +560,13 @@ export class SnowMesh {
 
   /** Copies whatever part of the snow changed. Returns true if anything did. */
   update(): boolean {
-    const p = this.#field.takeChanged();
-    if (!p) return false;
+    const changed = this.#field.takeChanged();
+    if (!changed.length) return false;
     if (this.#field.icy && !this.#wasIcy) this.#drawPlates();
     (this.#uniforms['uIcy'] as THREE.IUniform<number>).value = this.#field.icy ? 1 : 0;
     const cold = this.#field.icy || this.#wasIcy;
     this.#wasIcy = this.#field.icy;
-    this.#write(p, cold);
+    this.#write(changed, cold);
     this.#tex.needsUpdate = true;
     if (cold) this.#cold.needsUpdate = true;
     return true;
@@ -622,21 +622,25 @@ export class SnowMesh {
     );
   }
 
-  #write(p: Patch, cold: boolean): void {
-    const f = this.#field;
-    const half = (v: number): number => THREE.DataUtils.toHalfFloat(v);
-    const wide = 9;
-    const j0 = Math.max(0, p.j0 - wide);
-    const j1 = Math.min(f.rows - 1, p.j1 + wide);
-    const i0 = Math.max(0, p.i0 - wide);
-    const i1 = Math.min(f.cols - 1, p.i1 + wide);
+  #write(changed: readonly Patch[], cold: boolean): void {
+    const { rows } = this.#field;
     // A small change sends only its own rows to the graphics chip.
-    const whole = j1 - j0 > f.rows / 3;
-    if (whole) this.#allDue = true;
+    const sent = changed.reduce((n, p) => n + p.j1 - p.j0 + 1 + 2 * REDRAW, 0);
+    if (sent > rows / 3) this.#allDue = true;
     if (this.#allDue) {
       this.#tex.clearUpdateRanges();
       this.#cold.clearUpdateRanges();
     }
+    for (const p of changed) this.#writePatch(p, cold);
+  }
+
+  #writePatch(p: Patch, cold: boolean): void {
+    const f = this.#field;
+    const half = (v: number): number => THREE.DataUtils.toHalfFloat(v);
+    const j0 = Math.max(0, p.j0 - REDRAW);
+    const j1 = Math.min(f.rows - 1, p.j1 + REDRAW);
+    const i0 = Math.max(0, p.i0 - REDRAW);
+    const i1 = Math.min(f.cols - 1, p.i1 + REDRAW);
     for (let j = j0; j <= j1; j++) {
       if (!this.#allDue) {
         this.#tex.addUpdateRange((j * f.cols + i0) * 4, (i1 - i0 + 1) * 4);

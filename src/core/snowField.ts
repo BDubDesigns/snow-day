@@ -31,6 +31,9 @@ const TUMBLE_M = 2.5;
 /** Snow looser than this has been dug, pushed or thrown there, and didn't just fall or drift. */
 const DUG = 0.1;
 
+/** How far past a change the picture of the snow has to be redrawn, in squares. */
+export const REDRAW = 9;
+
 /** How far out the snow beside a cleared sidewalk takes to reach its full depth (m). */
 const SWEPT_EDGE_M = 0.2;
 
@@ -110,8 +113,9 @@ export class SnowField {
   #holding: number[] = [];
   /** Which stuck pile each square belongs to, or 0. */
   readonly #claim: Uint16Array;
-  #changed: Patch | null = null;
-  #sliding: Patch | null = null;
+  /** Where the snow has changed, and where it may still slide. Places far apart are kept apart. */
+  #changed: Patch[] = [];
+  #sliding: Patch[] = [];
 
   constructor(data: GameData, storm = stormOf(data)) {
     const { cols, rows, cellM } = data.snow;
@@ -220,8 +224,8 @@ export class SnowField {
       }
     }
     this.#freeze();
-    this.#sliding = null;
-    this.#changed = { i0: 0, i1: this.cols - 1, j0: 0, j1: this.rows - 1 };
+    this.#sliding = [];
+    this.#changed = [{ i0: 0, i1: this.cols - 1, j0: 0, j1: this.rows - 1 }];
   }
 
   /** Lays the ice down, or takes it all away. */
@@ -363,8 +367,8 @@ export class SnowField {
   }
 
   #touch(p: Patch, slides: boolean): void {
-    this.#changed = join(this.#changed, p);
-    if (slides) this.#sliding = join(this.#sliding, p);
+    note(this.#changed, p, REDRAW);
+    if (slides) note(this.#sliding, p, 1);
   }
 
   /** Takes up to `depth` off the snow under a blade, and no more than `most`. Returns the snow taken (m³). */
@@ -1260,18 +1264,13 @@ export class SnowField {
   }
 
   #slump(): void {
-    const area = this.#sliding;
-    if (!area) return;
+    if (!this.#sliding.length) return;
+    const areas = this.#sliding;
+    this.#sliding = [];
     const held = this.#holding.length ? this.#held : null;
     const { settle, slopeFresh, slopeLoose, slopeCrag, packSquash } = this.#snow;
     const { slush } = this.#data.ice;
-    const next: { patch: Patch | null } = { patch: null };
-    const grow: Patch = {
-      i0: Math.max(0, area.i0 - 1),
-      i1: Math.min(this.cols - 1, area.i1 + 1),
-      j0: Math.max(0, area.j0 - 1),
-      j1: Math.min(this.rows - 1, area.j1 + 1),
-    };
+    let moved: Patch = { i0: Infinity, i1: -1, j0: Infinity, j1: -1 };
     const slide = (k: number, n: number, i: number, j: number): void => {
       if (this.solid[k] || this.solid[n]) return;
       // The blade is in the way, and the pile leans on it until it moves off.
@@ -1305,33 +1304,67 @@ export class SnowField {
           this.broken[high] as number,
         );
       this.churn[low] = Math.max(this.churn[low] as number, loose * 0.96);
-      next.patch = join(next.patch, { i0: i, i1: i + 1, j0: j, j1: j + 1 });
+      if (i < moved.i0) moved.i0 = i;
+      if (i + 1 > moved.i1) moved.i1 = i + 1;
+      if (j < moved.j0) moved.j0 = j;
+      if (j + 1 > moved.j1) moved.j1 = j + 1;
     };
-    for (let pass = 0; pass < settle.passes; pass++) {
-      for (let j = grow.j0; j <= grow.j1; j++) {
-        for (let i = grow.i0; i <= grow.i1; i++) {
-          const k = j * this.cols + i;
-          if (i < this.cols - 1) slide(k, k + 1, i, j);
-          if (j < this.rows - 1) slide(k, k + this.cols, i, j);
+    for (const area of areas) {
+      moved = { i0: Infinity, i1: -1, j0: Infinity, j1: -1 };
+      const { i0, i1, j0, j1 } = clampPatch(wider(area, 1), this.cols, this.rows);
+      for (let pass = 0; pass < settle.passes; pass++) {
+        for (let j = j0; j <= j1; j++) {
+          for (let i = i0; i <= i1; i++) {
+            const k = j * this.cols + i;
+            if (i < this.cols - 1) slide(k, k + 1, i, j);
+            if (j < this.rows - 1) slide(k, k + this.cols, i, j);
+          }
         }
       }
-    }
-    this.#sliding = next.patch;
-    if (next.patch) {
-      this.#changed = join(this.#changed, clampPatch(next.patch, this.cols, this.rows));
+      if (moved.i1 >= 0) this.#touch(clampPatch(moved, this.cols, this.rows), true);
     }
   }
 
   /** What has changed since the last call, for the view to redraw. */
-  takeChanged(): Patch | null {
-    const p = this.#changed;
-    this.#changed = null;
-    return p;
+  takeChanged(): Patch[] {
+    const all = this.#changed;
+    this.#changed = [];
+    return all;
   }
 }
 
-function join(a: Patch | null, b: Patch): Patch {
-  if (!a) return { ...b };
+const areaOf = (p: Patch): number => (p.i1 - p.i0 + 1) * (p.j1 - p.j0 + 1);
+
+function wider(p: Patch, by: number): Patch {
+  return { i0: p.i0 - by, i1: p.i1 + by, j0: p.j0 - by, j1: p.j1 + by };
+}
+
+/**
+ * Adds a patch to a list. It joins one that's there when they meet, or when one bigger patch is less
+ * work than two, and otherwise stays apart: salt melting on the walk and snow landing by the car
+ * mustn't make all the ground between them count. `edge` is how far round itself each one works.
+ */
+function note(list: Patch[], patch: Patch, edge: number): void {
+  let p = patch;
+  for (let n = 0; n < list.length; n++) {
+    const q = list[n] as Patch;
+    const both = join(p, q);
+    const meet =
+      p.i0 - q.i1 <= 2 * edge &&
+      q.i0 - p.i1 <= 2 * edge &&
+      p.j0 - q.j1 <= 2 * edge &&
+      q.j0 - p.j1 <= 2 * edge;
+    if (!meet && areaOf(wider(both, edge)) > areaOf(wider(p, edge)) + areaOf(wider(q, edge)))
+      continue;
+    // Bigger now, so it may reach one it was clear of before.
+    list.splice(n, 1);
+    p = both;
+    n = -1;
+  }
+  list.push(p === patch ? { ...p } : p);
+}
+
+function join(a: Patch, b: Patch): Patch {
   return {
     i0: Math.min(a.i0, b.i0),
     i1: Math.max(a.i1, b.i1),

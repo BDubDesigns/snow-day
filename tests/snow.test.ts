@@ -51,6 +51,26 @@ describe('the snow', () => {
     expect(snow.total() - before).toBeCloseTo(0.04, 3);
   });
 
+  it('snow moving in two far places never makes work of the ground between them', () => {
+    const snow = new SnowField(data);
+    snow.takeChanged();
+    const [here, there] = [
+      { x: -8, z: -6 },
+      { x: 8, z: 6 },
+    ];
+    for (let i = 0; i < 90; i++) {
+      snow.add(here.x, here.z, 0.1, 0.004);
+      snow.add(there.x, there.z, 0.1, 0.004);
+      snow.settle();
+      const changed = snow.takeChanged();
+      expect(changed).toHaveLength(2);
+      for (const p of changed) {
+        expect((p.i1 - p.i0) * snow.cell).toBeLessThan(4);
+        expect((p.j1 - p.j0) * snow.cell).toBeLessThan(4);
+      }
+    }
+  });
+
   it('a tall pile slumps until it holds, then stops', () => {
     const snow = new SnowField(data);
     snow.add(1, 2, 0.1, 0.1);
@@ -60,7 +80,7 @@ describe('the snow', () => {
     expect(settled).toBeLessThan(peak);
     snow.takeChanged();
     snow.settle();
-    expect(snow.takeChanged()).toBeNull();
+    expect(snow.takeChanged()).toEqual([]);
     let steepest = 0;
     for (let i = 0; i < 20; i++) {
       const x = 1 + i * snow.cell;

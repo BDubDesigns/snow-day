@@ -119,7 +119,7 @@ export class Sleeve {
       }
     }
     this.#pos.needsUpdate = true;
-    this.#geo.computeVertexNormals();
+    this.#shade();
     // The seam runs under the arm; share its normals so it doesn't show.
     const n = this.#geo.getAttribute('normal');
     for (let j = 0; j < RINGS; j++) {
@@ -129,5 +129,42 @@ export class Sleeve {
       n.setXYZ(a, v.x, v.y, v.z);
       n.setXYZ(b, v.x, v.y, v.z);
     }
+  }
+
+  /** What `computeVertexNormals` does, straight from the numbers. It runs every frame, for both arms. */
+  #shade(): void {
+    const pos = this.#pos.array;
+    const normal = this.#geo.getAttribute('normal') as THREE.BufferAttribute;
+    const out = normal.array;
+    const { array: index } = this.#geo.index as THREE.BufferAttribute;
+    out.fill(0);
+    for (let f = 0; f < index.length; f += 3) {
+      const a = (index[f] as number) * 3;
+      const b = (index[f + 1] as number) * 3;
+      const c = (index[f + 2] as number) * 3;
+      const [bx, by, bz] = [pos[b] as number, pos[b + 1] as number, pos[b + 2] as number];
+      const ux = (pos[c] as number) - bx;
+      const uy = (pos[c + 1] as number) - by;
+      const uz = (pos[c + 2] as number) - bz;
+      const vx = (pos[a] as number) - bx;
+      const vy = (pos[a + 1] as number) - by;
+      const vz = (pos[a + 2] as number) - bz;
+      const nx = uy * vz - uz * vy;
+      const ny = uz * vx - ux * vz;
+      const nz = ux * vy - uy * vx;
+      for (const k of [a, b, c]) {
+        out[k] = (out[k] as number) + nx;
+        out[k + 1] = (out[k + 1] as number) + ny;
+        out[k + 2] = (out[k + 2] as number) + nz;
+      }
+    }
+    for (let k = 0; k < out.length; k += 3) {
+      const [x, y, z] = [out[k] as number, out[k + 1] as number, out[k + 2] as number];
+      const long = Math.sqrt(x * x + y * y + z * z) || 1;
+      out[k] = x / long;
+      out[k + 1] = y / long;
+      out[k + 2] = z / long;
+    }
+    normal.needsUpdate = true;
   }
 }
