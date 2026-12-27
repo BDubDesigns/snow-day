@@ -3,7 +3,7 @@ import { eyeOf, workSpot } from '../core/aim';
 import type { GameEvent } from '../core/events';
 import type { GameState } from '../core/state';
 import { lookUnder } from '../core/storm';
-import type { GameData, ShovelId, Storm, Tier } from '../data';
+import type { GameData, Hour, ShovelId, Storm, Tier } from '../data';
 import { CarView } from './car/carView';
 import { asGear, gearMaterial, SNOW } from './gear/material';
 import { heapColour } from './gear/heap';
@@ -77,10 +77,13 @@ export class GameView {
   readonly #sun: THREE.DirectionalLight;
   readonly #sky: THREE.HemisphereLight;
   readonly #fog: THREE.Fog;
+  readonly #hills: THREE.MeshBasicMaterial;
   readonly #gear: readonly THREE.MeshStandardMaterial[];
   #dome: THREE.Mesh | null = null;
   #env: THREE.WebGLRenderTarget | null = null;
   #storm: Storm | null = null;
+  /** The time of day in Career. Arcade hasn't one. */
+  #hour: Hour | undefined;
   #fall = 1;
   #drift = 0;
   #ratio = 1;
@@ -117,8 +120,6 @@ export class GameView {
     scene.fog = this.#fog;
 
     const sun = new THREE.DirectionalLight(look.sun.colour, look.sun.strength);
-    const toSun = new THREE.Vector3(look.sun.x, look.sun.y, look.sun.z).normalize();
-    sun.position.copy(toSun).multiplyScalar(40);
     sun.castShadow = true;
     sun.shadow.mapSize.setScalar(tier.shadowPx);
     Object.assign(sun.shadow.camera, {
@@ -151,6 +152,7 @@ export class GameView {
     this.#yard = this.#build(data);
     const far = buildDistance(data, tier);
     far.pines.material = prop;
+    this.#hills = far.hills.material as THREE.MeshBasicMaterial;
     scene.add(far.pines, far.hills);
 
     this.#snowman = new SnowmanView(data, prop);
@@ -219,17 +221,29 @@ export class GameView {
     this.resize(this.#size.w, this.#size.h, this.#ratio);
   }
 
-  /** Changes the light, the sky and the snow's colours for a storm. Only when a new one falls. */
+  /** Moves the sun on to another time of day, or to Arcade's own with none. */
+  setHour(hour: Hour | undefined): void {
+    if (hour === this.#hour) return;
+    this.#hour = hour;
+    this.#storm = null;
+  }
+
+  /** Changes the light, the sky and the snow's colours for a storm. Only when it's a new one, or a new hour. */
   #dress(storm: Storm): void {
     if (storm === this.#storm) return;
     this.#storm = storm;
-    const look = lookUnder(this.#data, storm);
+    const look = lookUnder(this.#data, storm, this.#hour);
+    this.#sun.position.set(look.sun.x, look.sun.y, look.sun.z).setLength(40);
     this.#sun.color.set(look.sun.colour);
     this.#sun.intensity = look.sun.strength;
     this.#sky.color.set(look.ambient.sky);
     this.#sky.groundColor.set(look.ambient.ground);
     this.#sky.intensity = look.ambient.strength;
     this.#fog.color.set(look.fog.colour);
+    // The mountains are painted for the usual light, so an hour's tint goes over them.
+    const usual = new THREE.Color(lookUnder(this.#data, storm).fog.colour);
+    const { r, g, b } = this.#fog.color;
+    this.#hills.color.setRGB(r / usual.r, g / usual.g, b / usual.b);
     this.#fog.near = look.fog.nearM;
     this.#fog.far = look.fog.farM;
     const clear = (dome: THREE.Mesh): void => {

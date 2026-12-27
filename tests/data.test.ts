@@ -12,14 +12,20 @@ describe('game data', () => {
     expect(() => parseGameData(bad)).toThrow(/snow\.depthM/);
   });
 
-  it('fails loudly on a career job nobody could do', () => {
-    const job = rawGameData.career.jobs[0];
-    const withJob = (change: object): unknown => ({
+  it('fails loudly on a career nobody could play', () => {
+    const { career } = rawGameData;
+    const [first, ...rest] = career.neighbors;
+    const withCareer = (change: object): unknown => ({
       ...rawGameData,
-      career: { jobs: [{ ...job, ...change }] },
+      career: { ...career, ...change },
     });
-    expect(() => parseGameData(withJob({ house: 'gone' }))).toThrow(/no house with this id/);
-    expect(() => parseGameData(withJob({ tools: ['pusher'] }))).toThrow(/a shovel that lifts/);
+    const says = (change: object, what: RegExp): void => {
+      expect(() => parseGameData(withCareer(change))).toThrow(what);
+    };
+    says({ neighbors: [{ ...first, house: 'gone' }, ...rest] }, /no house with this id/);
+    says({ neighbors: [first, first, ...rest] }, /share this id/);
+    says({ neighbors: [first] }, /Nobody would have a job/);
+    says({ tools: ['pusher'] }, /a shovel that lifts/);
   });
 
   it('fails loudly when numbers disagree across files', () => {

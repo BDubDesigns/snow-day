@@ -332,7 +332,8 @@
       .tips li,
       .toast,
       .fps,
-      .home :is(h1, button) {
+      .home :is(h1, button),
+      .board :is(h2, .day, .purse, .news, button) {
         color: var(--ink);
         font-weight: 600;
         background: linear-gradient(var(--snow-top), var(--snow-low));
@@ -348,12 +349,14 @@
          different spacing, so they never line up into a scallop. */
       .hint > span,
       .tips li,
-      .home :is(h1, .mode) {
+      .home :is(h1, .mode),
+      .call {
         position: relative;
       }
       .hint > span::before,
       .tips li::before,
-      .home :is(h1, .mode)::before {
+      .home :is(h1, .mode)::before,
+      .call::before {
         content: '';
         position: absolute;
         left: 9px;
@@ -669,6 +672,15 @@
         background: var(--ink);
         color: #fff;
       }
+      /* Paid for, the board is the way on. */
+      .finish.paid .on {
+        background: #dbe7f7;
+        color: inherit;
+      }
+      .finish.paid .again {
+        background: var(--ink);
+        color: #fff;
+      }
       .menu {
         position: absolute;
         inset: 0;
@@ -799,7 +811,7 @@
         }
       }
       /* Nothing peeks out from behind it. */
-      #hud:has(:is(.storms, .home):not([hidden]))
+      #hud:has(:is(.storms, .home, .board, .night, .ask):not([hidden]))
         :is(.hint, .tips, .round, .grab, .source, .stick, .aim, .toast, .finish, .ring) {
         visibility: hidden;
       }
@@ -850,12 +862,278 @@
         padding: 0 18px;
       }
       /* The shovel's red shows under what can be pressed, as it does on a key cap. */
-      .home button {
+      .home button,
+      .board :is(.call, footer button) {
         box-shadow:
           0 0 0 1px rgb(23 51 92 / 22%),
           0 3.5px 0 var(--red),
           0 5px 0 rgb(23 51 92 / 26%),
           0 7px 14px rgb(23 51 92 / 22%);
+      }
+      /* Between jobs in Career. The same strips of snow, round the edges, so the yard and the light over
+         it show through the middle. */
+      .board {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        max-width: 860px;
+        margin: 0 auto;
+        padding: max(14px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
+          max(16px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+        overflow-y: auto;
+        touch-action: pan-y;
+        pointer-events: auto;
+      }
+      .board header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px 10px;
+      }
+      .board h2 {
+        margin: 0;
+        padding: 3px 16px 6px;
+        font-size: 26px;
+        line-height: 1.15;
+        white-space: nowrap;
+      }
+      .purse {
+        display: flex;
+        align-items: baseline;
+        gap: 6px;
+        margin: 0;
+        padding: 3px 14px 6px;
+        white-space: nowrap;
+      }
+      .purse b {
+        font-size: 26px;
+        font-weight: 600;
+        line-height: 1.15;
+        font-variant-numeric: tabular-nums;
+      }
+      .purse small {
+        font-size: 14px;
+        font-weight: 500;
+      }
+      .day {
+        display: flex;
+        margin: 0;
+        padding: 4px 6px 6px;
+        list-style: none;
+        font-size: 14px;
+      }
+      .day li {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        padding: 3px 9px;
+        border-radius: 10px;
+        white-space: nowrap;
+      }
+      .day svg {
+        width: 20px;
+        height: 20px;
+      }
+      .day .now {
+        background: var(--ink);
+        color: #fff;
+      }
+      .day .later {
+        color: rgb(23 51 92 / 72%);
+        font-weight: 500;
+      }
+      .day .did b {
+        font-weight: 600;
+      }
+      .news {
+        align-self: flex-start;
+        margin: 0;
+        padding: 3px 12px 5px;
+        font-size: 15px;
+        line-height: 20px;
+      }
+      .calls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin: auto 0;
+        justify-content: center;
+      }
+      .call {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        column-gap: 8px;
+        flex: 1 1 170px;
+        max-width: 270px;
+        padding: 6px 6px 9px;
+        text-align: left;
+        touch-action: pan-y;
+        transition: transform 0.12s cubic-bezier(0.3, 1.8, 0.5, 1);
+      }
+      .call:active {
+        transform: scale(0.97);
+      }
+      .call svg {
+        grid-column: 1 / -1;
+        display: block;
+        width: 100%;
+        height: clamp(84px, 30vh, 150px);
+        border-radius: 10px;
+      }
+      .call b {
+        margin: 6px 0 0 8px;
+        font-size: 18px;
+        font-weight: 600;
+        line-height: 1.15;
+      }
+      .call i {
+        grid-row: 2 / span 2;
+        grid-column: 2;
+        align-self: center;
+        margin-right: 8px;
+        font-size: 26px;
+        font-style: normal;
+        font-weight: 600;
+        line-height: 1.1;
+      }
+      .call small {
+        margin-left: 8px;
+        font-size: 13px;
+        font-weight: 500;
+        line-height: 1.2;
+      }
+      .board footer {
+        display: flex;
+        gap: 12px;
+      }
+      .board footer button {
+        min-height: 44px;
+        padding: 0 16px;
+        font-size: 15px;
+      }
+      .board .bed {
+        margin-left: auto;
+      }
+      .board .bed.due {
+        flex: 0 1 260px;
+        font-size: 19px;
+        background: var(--ink);
+        color: #fff;
+      }
+      /* A small phone gets it all in one go too, with nothing to scroll. */
+      @media (max-width: 720px), (max-height: 370px) {
+        .board {
+          gap: 8px;
+        }
+        .board h2,
+        .purse b {
+          font-size: 22px;
+        }
+        .board h2,
+        .purse {
+          padding-inline: 11px;
+        }
+        .day {
+          font-size: 13px;
+        }
+        .day li {
+          padding-inline: 6px;
+        }
+        .call svg {
+          height: clamp(74px, 26vh, 130px);
+        }
+      }
+      /* Asleep: dark all over, with snow drifting down. The one screen that isn't over the yard. */
+      .night {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+        background: linear-gradient(#0d1a38, #1d3260 70%, #35508a);
+        color: #fff;
+        pointer-events: auto;
+      }
+      .night::before {
+        content: '';
+        position: absolute;
+        inset: -240px 0 0;
+        background:
+          radial-gradient(circle at 30px 40px, #fff 1.6px, #fff0 2.2px) 0 0 / 160px 120px,
+          radial-gradient(circle at 90px 80px, rgb(255 255 255 / 70%) 1.2px, #fff0 1.8px) 0 0 /
+            110px 80px,
+          radial-gradient(circle at 60px 170px, rgb(255 255 255 / 85%) 2.2px, #fff0 2.8px) 0 0 /
+            230px 240px;
+        opacity: 0.5;
+        animation: drift 26s linear infinite;
+      }
+      @keyframes drift {
+        to {
+          transform: translateY(240px);
+        }
+      }
+      .night > div {
+        position: relative;
+        width: min(400px, calc(100% - 40px));
+        text-align: center;
+      }
+      .night h2 {
+        margin: 0 0 8px;
+        font-size: 30px;
+        font-weight: 600;
+        line-height: 1.15;
+      }
+      .night ul {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        font-size: 17px;
+      }
+      .night li {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        padding: 3px 4px;
+        text-align: left;
+      }
+      .night li span {
+        flex: 1;
+      }
+      .night li small {
+        font-size: 14px;
+      }
+      .night li b {
+        min-width: 58px;
+        font-weight: 600;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      .night li:last-child {
+        margin-top: 4px;
+        padding-top: 7px;
+        border-top: 2px solid rgb(255 255 255 / 30%);
+        font-weight: 600;
+      }
+      .night p {
+        margin: 8px 0 14px;
+        font-size: 15px;
+      }
+      .night .wake {
+        min-width: 190px;
+        min-height: 48px;
+        padding: 0 24px;
+        border-radius: 24px;
+        background: var(--ice);
+        color: var(--ink);
+        font-size: 18px;
+        font-weight: 600;
+      }
+      .ask .yes {
+        background: var(--ink);
+        color: #fff;
       }
       .cards {
         display: grid;

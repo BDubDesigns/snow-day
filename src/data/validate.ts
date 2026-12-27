@@ -55,15 +55,25 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
       issue(['storms', i, 'id'], 'Two storms share this id');
     }
   });
-  data.career.jobs.forEach(({ house, tools }, i) => {
+  const { career } = data;
+  career.neighbors.forEach(({ id, house }, i) => {
     if (!data.houses.some((h) => h.id === house)) {
-      issue(['career', 'jobs', i, 'house'], 'There is no house with this id');
+      issue(['career', 'neighbors', i, 'house'], 'There is no house with this id');
     }
-    // Only a shovel that lifts gets a walk down to the concrete.
-    if (!tools.some((t) => t === 'red' || t === 'steel')) {
-      issue(['career', 'jobs', i, 'tools'], 'This job needs a shovel that lifts');
+    if (career.neighbors.findIndex((n) => n.id === id) !== i) {
+      issue(['career', 'neighbors', i, 'id'], 'Two neighbors share this id');
     }
   });
+  // Each works through one job for each part of the day, so somebody new has to have called by then.
+  career.parts.forEach((_, i) => {
+    if (career.neighbors.filter((n) => n.firstCalls <= i).length <= i) {
+      issue(['career', 'parts', i], 'Nobody would have a job on the first day by this part of it');
+    }
+  });
+  // Only a shovel that lifts gets a walk down to the concrete.
+  if (!career.tools.some((t) => t === 'red' || t === 'steel')) {
+    issue(['career', 'tools'], 'Career starts without a shovel that lifts');
+  }
   // A blade narrower than two grid squares can miss every one of them.
   for (const [name, tool] of Object.entries({ hands: data.tools.hands, ...data.tools.shovels })) {
     if (Math.min(tool.bladeW, tool.bladeL) < data.snow.cellM * 2) {

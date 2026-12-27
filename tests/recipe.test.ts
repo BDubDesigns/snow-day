@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { belt, inHand } from '../src/core/belt';
 import { buttonsFor } from '../src/core/buttons';
-import { careerJob } from '../src/core/career';
+import { careerJob, newCareer, offers } from '../src/core/career';
 import { houseOf } from '../src/core/house';
 import { allTools, arcadeJob } from '../src/core/recipe';
 import { restart } from '../src/core/state';
@@ -33,7 +33,10 @@ describe('Arcade', () => {
 });
 
 describe('Career', () => {
-  const job = careerJob(data);
+  const first = newCareer(data);
+  const [offer] = offers(data, first);
+  if (!offer) throw new Error('Nobody called');
+  const job = careerJob(data, first, offer.neighbor);
 
   it('starts on a real house, with no ice and only the red shovel', () => {
     expect(houseOf(data, job.house).id).toBe(job.house);

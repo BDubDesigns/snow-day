@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { openMain, scoopAndThrow } from './yard';
+import { openMain, scoopAndThrow, takeFirstJob } from './yard';
 
 const picture = async (page: Page, name: string): Promise<void> => {
   await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
@@ -15,6 +15,7 @@ test('Career starts with only the red shovel, and Settings leads back to the mai
   await picture(page, 'main-screen');
   await main.getByRole('button', { name: 'Career' }).tap();
   await expect(main).toBeHidden();
+  await takeFirstJob(page);
   await scoopAndThrow(page);
   // Nothing else to switch to.
   await expect(page.locator('#hud .tool')).toBeHidden();
@@ -45,14 +46,17 @@ test('Arcade asks what fell, can be backed out of, and remembers it was played l
   await expect(main).toBeVisible();
   await expect(storms).toBeHidden();
 
-  // The same with a keyboard: 2 is Career, R comes back, and Escape carries on.
+  // The same with a keyboard: 2 is Career and 1 its first job, R goes back to the board, and Escape
+  // leaves that.
+  const board = page.getByRole('region', { name: 'Job board' });
   await page.keyboard.press('2');
-  await expect(main).toBeHidden();
+  await expect(board).toBeVisible();
+  await page.keyboard.press('1');
+  await expect(board).toBeHidden();
   await page.keyboard.press('r');
-  await expect(main).toBeVisible();
+  await expect(board).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(main).toBeHidden();
-  await page.keyboard.press('r');
+  await expect(main).toBeVisible();
   await page.keyboard.press('1');
   await page.keyboard.press('2');
   await expect(storms).toBeHidden();
@@ -104,6 +108,11 @@ test('a controller works the main screen', async ({ page }) => {
   await expect(career).toHaveClass(/picked/);
   await tap(1);
   await expect(main).toBeHidden();
+  // The first neighbor is ready to take.
+  const board = page.getByRole('region', { name: 'Job board' });
+  await expect(board.locator('.call')).toHaveClass(/picked/);
+  await tap(1);
+  await expect(board).toBeHidden();
   // Plus opens Settings from the yard.
   await tap(9);
   await expect(page.getByRole('region', { name: 'Settings' })).toBeVisible();

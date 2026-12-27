@@ -21,8 +21,19 @@ export async function openYard(page: Page): Promise<void> {
   await expect(storms).toBeHidden();
 }
 
-/** A thumb on the big button: holds it until the shovel is up with snow on it, then lets go. */
-export async function scoopAndThrow(page: Page): Promise<void> {
+/** Into Career's yard, by the first neighbor on the board. */
+export async function takeFirstJob(page: Page): Promise<void> {
+  const board = page.getByRole('region', { name: 'Job board' });
+  await expect(board).toBeVisible();
+  await board.locator('.call').first().tap();
+  await expect(board).toBeHidden();
+}
+
+/**
+ * A thumb on the big button: holds it until the shovel is up with snow on it, then lets go. Sliding it
+ * `aside` first (px) aims off the walk.
+ */
+export async function scoopAndThrow(page: Page, aside = 0): Promise<void> {
   const body = page.locator('body');
   await expect(body).toHaveAttribute('data-main', 'Shovel');
   const button = await page.locator('#hud .main').boundingBox();
@@ -32,6 +43,11 @@ export async function scoopAndThrow(page: Page): Promise<void> {
   await thumb.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
   // "Let go" only shows once snow is off the ground.
   await expect(body).toHaveAttribute('data-main', 'Let go');
+  for (let i = 1; i <= 8 && aside; i++) {
+    const touchPoints = [{ x: at.x + (aside * i) / 8, y: at.y }];
+    await thumb.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints });
+    await page.waitForTimeout(30);
+  }
   await thumb.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await expect(body).toHaveAttribute('data-main', 'Shovel');
 }

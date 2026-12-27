@@ -1,4 +1,3 @@
-import { careerJob } from './core/career';
 import { atHouse, houseOf } from './core/house';
 import { arcadeJob, type Mode } from './core/recipe';
 import { newGame, restart, type GameState } from './core/state';
@@ -7,6 +6,7 @@ import { step } from './core/step';
 import { stormOf } from './core/storm';
 import { loadGameData, type Recipe } from './data';
 import { Controls } from './view/controls';
+import { Desk } from './view/desk';
 import { ACTIONS } from './view/input/padLayout';
 import { GameView } from './view/gameView';
 import { Hud, type Saved } from './view/hud';
@@ -104,7 +104,8 @@ function start(): void {
   const play = (from: Mode, job: Recipe): void => {
     mode = from;
     house = job.house;
-    const { icy, tools } = job;
+    const { icy, tools, hour } = job;
+    view.setHour(hour);
     const storm = stormOf(data, job.storm);
     const next = atHouse(data, house);
     if (next.yard !== here.yard) {
@@ -124,7 +125,7 @@ function start(): void {
     controls.face(state.player.yaw, state.player.pitch);
   };
 
-  const hud = new Hud(element('hud'), data, saved, {
+  const hud = new Hud(element('hud'), data, saved, new Desk(data, notes), {
     sensitivity: (v) => {
       controls.sensitivity = v;
     },
@@ -134,8 +135,11 @@ function start(): void {
     arcade: (morning) => {
       play('arcade', arcadeJob(data, morning));
     },
-    career: () => {
-      play('career', careerJob(data));
+    career: (job) => {
+      play('career', job);
+    },
+    hour: (hour) => {
+      view.setHour(hour);
     },
     opened: (open) => {
       menu = open;
