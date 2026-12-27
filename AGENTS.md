@@ -66,9 +66,10 @@ rules the code follows. Design, decisions, history and progress live in **Notion
   test that has actually flaked. _Why (Unicorn Ranch, Dec 10): a wedding staging fix was pushed
   early but reached Brandon about an hour later, after four local runs queued one behind another
   that CI's machines were already doing._
-- **The owner tests on their phone through deployed URLs.** Cloudflare Pages builds every branch:
-  `https://<branch>.<project>.pages.dev`; `main` is production. Check the preview yourself before
-  handing it over.
+- **The owner tests on their phone through deployed URLs**, on Cloudflare Pages:
+  `https://<branch>.snow-day-847.pages.dev`; `main` is production. Once CI's uploads are on (below),
+  only pull requests and `main` get deployed, after every check has passed, so open the PR (a draft
+  is fine) to get a preview. Check the preview yourself before handing it over.
 - **Keep Notion up to date as you go**, in the same session as the change: what changed and an
   italic _Why_, on the milestone page; update Progress & Current State when status changes; raw
   ideas go to the Idea Inbox, unresolved questions to Open Questions.
@@ -192,6 +193,12 @@ stranger's pull request could run code on it. If a game ever goes private, every
 the started minute, so first cut the machine count (`max` in `ci.yml`) and skip the checks on main
 that the pull request already passed on the same files; keep `record-timings` running, since the
 next run's split comes from it.
+
+**CI uploads the site, once it's switched on.** After `check` and `e2e-passed`, the `deploy` job sends
+`check`'s build to Cloudflare Pages with Wrangler, so Cloudflare runs no builds. The owner sets the
+switch and the token (README, Build and deploy); an agent never makes, asks for or handles the token.
+Never switch the workflow to `pull_request_target`, which would hand a stranger's pull request the
+secrets, and keep the token in the upload step's own `env`, never the job's.
 
 **One browser-test run at a time per machine.** Several agents or worktrees often share one laptop,
 and two Playwright runs at once each build the game and launch a GPU browser, which starves both

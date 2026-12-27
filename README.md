@@ -70,7 +70,12 @@ A static Vite and TypeScript site, deployed on Cloudflare Pages. `npm ci`, then:
 - **Build:** `npm run build`, which outputs to `dist`. The page there works from any folder
 - **Check first:** `npm run format:check && npm run lint && npm run typecheck && npm test`
 - **Checked again by GitHub:** `.github/workflows/ci.yml` runs all of that, the build and the browser
-  tests on every pull request and on `main`. It's free, and separate from Cloudflare's builds
-- **Production:** every push to `main` deploys to the live site
-- **Previews:** every push to another branch gets its own preview link
-- **Save builds:** a commit that players won't see (docs, tests, CI) starts with `[CF-Pages-Skip]`
+  tests on every pull request and on `main`. It's free
+- **Uploaded by GitHub too, once it's switched on:** when all of that passes, the `deploy` job sends the
+  finished files to Cloudflare, so Cloudflare runs no builds and its free 500 a month aren't spent.
+  `main` goes to the live site, and each pull request gets a preview, linked in a comment on it. The
+  switch is the repo's `CLOUDFLARE_PAGES_PROJECT` variable (`snow-day`), set after the
+  `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` secrets. The token never goes in a file or a chat
+- **Until then, Cloudflare builds** every push to every branch. Its builds are turned off last, in the
+  Pages project's Settings, Build, Branch control. While they're on, a commit that players won't see
+  (docs, tests, CI) starts with `[CF-Pages-Skip]`
