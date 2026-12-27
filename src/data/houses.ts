@@ -11,7 +11,7 @@ export const houses = [
     yard: {
       seed: 'snow-day-yard',
       style: 'blue',
-      walk: { minX: -11.35, maxX: 11.35, minZ: -9, maxZ: 8.6 },
+      walk: { minX: -11.35, maxX: 11.35, minZ: -8.2, maxZ: 8.6 },
       spawn: { x: -0.6, z: 8.45, yawDeg: 0, pitchDeg: -24 },
       boxes: {
         house: { x: -4.4, z: -10.75, w: 13.4, d: 6.5, h: 5.9 },
@@ -40,7 +40,7 @@ export const houses = [
       steps: { x: -6.2, z: -3.7, w: 1.7, rises: 4, riseM: 0.16, treadM: 0.36, topM: 1.02 },
       plowBank: { x: 7.25, z: 9.1, w: 5.2, d: 1.5, extraM: 0.62 },
       shovelSpots: [],
-      snowman: { x: -2.4, z: -2.1, yawDeg: 14 },
+      snowman: { x: 0.6, z: -2.8, yawDeg: -8 },
     },
     // The frozen puddle is on the way in from the gate here too.
     iceAt: { x: -0.6, z: 4.9 },
@@ -73,7 +73,7 @@ export const houses = [
       path: { x: -1.4, z: 4.725, w: 1, d: 6.45 },
       sidewalk: { x: 0, z: 8.6, w: 190, d: 1.3, leftM: 0.02 },
       shovelSpots: [],
-      snowman: { x: 2.7, z: 4.5, yawDeg: 24 },
+      snowman: { x: 2.4, z: 3.8, yawDeg: -24 },
     },
     // A small puddle, to suit a small walk.
     iceAt: { x: -1.4, z: 5.6, w: 1.3, d: 1.3 },
@@ -88,7 +88,7 @@ export const houses = [
     yard: {
       seed: 'snow-day-yard',
       style: 'red',
-      walk: { minX: -11.35, maxX: 11.35, minZ: -9, maxZ: 9 },
+      walk: { minX: -11.35, maxX: 11.35, minZ: -8.2, maxZ: 9 },
       spawn: { x: 6.6, z: 8.7, yawDeg: 0, pitchDeg: -20 },
       boxes: {
         house: { x: -3.9, z: -10.3, w: 14.3, d: 7.4, h: 5.4 },
@@ -107,10 +107,11 @@ export const houses = [
         { kind: 'mailbox', x: 3.7, z: 9.75, r: 0.12, h: 1.2 },
       ],
       driveway: { x: 6.6, z: 1.6, w: 3.4, d: 12.7, lessM: 0.02 },
+      apron: { x: 6.6, z: 10.35, w: 3.4, d: 2.2, leftM: 0.02, toZ: 10.6 },
       path: { x: -4.2, z: 1.525, w: 1.3, d: 12.85 },
       sidewalk: { x: 0, z: 8.6, w: 190, d: 1.3, leftM: 0.02 },
       shovelSpots: [],
-      snowman: { x: -7.1, z: -1.4, yawDeg: 16 },
+      snowman: { x: 0.9, z: -0.6, yawDeg: 24 },
     },
   },
 ] satisfies GameDataInput['houses'];

@@ -13,7 +13,7 @@ import type { GameData, GameDataInput } from './schema';
 import { snow } from './snow';
 import { storms } from './storms';
 import { parseGameData } from './validate';
-import { yard } from './yard';
+import { street, yard } from './yard';
 
 export * from './schema';
 export { GameDataError, parseGameData } from './validate';
@@ -22,6 +22,7 @@ export const rawGameData: GameDataInput = {
   snow,
   storms,
   yard,
+  street,
   houses,
   ice,
   car,

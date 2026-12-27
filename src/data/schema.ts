@@ -10,6 +10,8 @@ const colour = z.number().int().min(0).max(0xffffff);
 export const snowSchema = z.object({
   cols: count,
   rows: count,
+  /** How far south of the yard's middle the middle of the grid lies (m). */
+  midZM: z.number(),
   /** The size of one grid square. Smaller is crisper digging and more work. */
   cellM: positive,
   /** How deep it fell, how much that varies, and how quickly it varies across the ground. */
@@ -80,10 +82,28 @@ export const yardSchema = z.object({
   steps: stepsSchema.optional(),
   /** A public sidewalk along the street, cleared already but for a few scraps this deep. No job counts it. */
   sidewalk: patch.extend({ leftM: z.number().min(0) }).optional(),
+  /**
+   * The end of the driveway, from the sidewalk to the road, cleared already but for a few scraps this
+   * deep. The plough's bank along the road stops either side of it, so they can walk out as far as `toZ`.
+   */
+  apron: patch.extend({ leftM: z.number().min(0), toZ: z.number() }).optional(),
   /** The bank the snowplough left across the end of the driveway. */
   plowBank: patch.extend({ extraM: positive }).optional(),
   shovelSpots: z.array(spot.extend({ shovel: shovelId, yawDeg: z.number() })),
   snowman: spot.extend({ yawDeg: z.number() }),
+});
+
+/** The ploughed road past every yard, and the snow the plough threw up along both sides of it. */
+export const streetSchema = z.object({
+  /** Its middle, and how far to each side it's ploughed flat (m). */
+  z: z.number(),
+  halfM: positive,
+  /** How far out the snow beside it takes to come up to its usual depth. */
+  shoulderM: positive,
+  /** The snow left on it, packed hard. */
+  leftM: positive,
+  /** How far from its middle the top of a bank is, how wide a bank, and how much it adds. */
+  bank: z.object({ outM: positive, wideM: positive, extraM: positive }),
 });
 
 export const playerSchema = z.object({
@@ -679,7 +699,7 @@ export const stormSchema = z.object({
   stickKg: positive,
   /** Laid over the snow's own numbers. */
   snow: snowSchema
-    .omit({ cols: true, rows: true, cellM: true, settle: true, churn: true })
+    .omit({ cols: true, rows: true, midZM: true, cellM: true, settle: true, churn: true })
     .partial(),
   /** On a blade, as multiples: how fast it pushes, how deep it bites, the most it lifts, and how long
    *  getting it up takes. `fullSlow` is the share of its speed a full blade loses. */
@@ -738,6 +758,7 @@ export const gameDataShape = z.object({
   snow: snowSchema,
   storms: z.tuple([stormSchema]).rest(stormSchema),
   yard: yardSchema,
+  street: streetSchema,
   houses: z.tuple([houseSchema]).rest(houseSchema),
   ice: iceSchema,
   car: carSchema,

@@ -19,7 +19,7 @@ function pile(id: StormId): { high: number; landed: number } {
   const s = under(id);
   const { snow, player } = s.state;
   snow.amount.fill(0);
-  s.put(1.5, 3).face(1.5, 0, 0.6);
+  s.put(1.5, 6.4).face(1.5, 0, 4);
   player.load = 0.04;
   s.run(1 / 60, { main: false }).run(3);
   return { high: snow.amount.reduce((a, b) => Math.max(a, b)), landed: snow.total() / 0.04 };

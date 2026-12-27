@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Bumps, deepOf, fallenDepth, walkLegs } from '../core/ground';
+import { Bumps, deepOf, fallenDepth, roadside, walkLegs } from '../core/ground';
 import { REDRAW, type Patch, type SnowField } from '../core/snowField';
 import type { GameData, Look } from '../data';
 
@@ -33,9 +33,9 @@ float sparkle(vec3 at, vec3 view, float away) {
  * little sheet of their own at 5 cm, which stays put (y = 2, `uSteps`), so their edges are always crisp.
  */
 const PLACE = /* glsl */ `
-uniform vec4 uSteps;
+uniform vec4 uSteps; uniform float uMidZ;
 vec2 placed(vec3 p) { return p.xz + step(.5, p.y) * step(p.y, 1.5) * uFine.xy; }
-vec2 fieldUv(vec2 at) { return (at + uHalf) / (2. * uHalf + uCell) + uTexel * .5; }
+vec2 fieldUv(vec2 at) { return (at - vec2(0., uMidZ) + uHalf) / (2. * uHalf + uCell) + uTexel * .5; }
 float sunk(vec3 p) {
   vec2 d = abs(p.xz - uFine.xy);
   vec2 e = abs(p.xz - uSteps.xy) - uSteps.zw;
@@ -148,7 +148,7 @@ function snowMaterial(
         `#include <common>
         varying vec3 vAt;
         varying vec4 vSnow;
-        ${!yard && sidewalk ? 'uniform vec2 uWalk; uniform float uLift;' : ''}
+        ${yard ? '' : 'uniform vec2 uWalk; uniform float uLift; uniform vec3 uRoad;'}
                 ${yard ? `uniform sampler2D uField; uniform vec2 uTexel; uniform float uCell; uniform vec2 uHalf; uniform vec4 uFine; ${PLACE}` : ''}`,
       )
       .replace(
@@ -169,7 +169,9 @@ function snowMaterial(
              vec3 transformed = vec3(fieldAt.x, vSnow.r - sunk(position), fieldAt.y);
              vAt = vec3(fieldAt.x, vSnow.r, fieldAt.y);`
           : `vec3 transformed = position; vSnow = vec4(position.y, .4, 0., 0.); vAt = position;
-             ${sidewalk ? 'float dug = step(abs(position.z - uWalk.x), uWalk.y); transformed.y -= uLift * dug;' : ''}`,
+             float dug = 1. - clamp((abs(position.z - uRoad.x) - uRoad.y) / uRoad.z, 0., 1.);
+             ${sidewalk ? 'dug = max(dug, step(abs(position.z - uWalk.x), uWalk.y));' : ''}
+             transformed.y -= uLift * dug;`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -184,7 +186,7 @@ function snowMaterial(
         uniform vec4 uSpot;
         uniform float uSpotOn;
         uniform vec4 uCarAt;
-        ${yard ? 'uniform sampler2D uField; uniform vec2 uTexel; uniform float uCell; uniform vec2 uHalf;' : ''}
+        ${yard ? 'uniform sampler2D uField; uniform vec2 uTexel; uniform float uCell, uMidZ; uniform vec2 uHalf;' : ''}
         ${yard ? ICE_PARTS : ''}
         ${!yard && sidewalk ? 'uniform vec2 uWalk;' : ''}
         ${SPARKLE}`,
@@ -196,7 +198,7 @@ function snowMaterial(
         vec4 grain = texture2D(uNoise, vAt.xz * 2.9);
         ${
           yard
-            ? `vec2 fuv = (vAt.xz + uHalf) / (2. * uHalf + uCell) + uTexel * .5;
+            ? `vec2 fuv = (vAt.xz - vec2(0., uMidZ) + uHalf) / (2. * uHalf + uCell) + uTexel * .5;
                vec4 field = texture2D(uField, fuv);
                float fL = texture2D(uField, fuv - vec2(uTexel.x, 0.)).r;
                float fR = texture2D(uField, fuv + vec2(uTexel.x, 0.)).r;
@@ -325,12 +327,16 @@ export class SnowMesh {
     this.#tex.magFilter = this.#tex.minFilter = THREE.LinearFilter;
     const c = (hex: number): THREE.IUniform => ({ value: new THREE.Color(hex) });
     const { look } = data;
-    const { driveway, sidewalk } = data.yard;
+    const { driveway, sidewalk, apron } = data.yard;
     // Everything paved in concrete: the walk, and any sidewalk it comes in from.
     const legs = [...walkLegs(data.yard), ...(sidewalk ? [sidewalk] : [])];
     this.#legs = legs.length;
     this.#tarmac = data.jobs[0].area === 'driveway';
     const { car } = data.yard.boxes;
+    // The driveway, and the end of it past the sidewalk if that's been opened up.
+    const north = driveway.z - driveway.d / 2;
+    const { z: road, halfM, shoulderM } = data.street;
+    const south = apron ? road - halfM : driveway.z + driveway.d / 2;
     this.#uniforms = {
       uField: { value: this.#tex },
       uTexel: { value: new THREE.Vector2(1 / cols, 1 / rows) },
@@ -338,11 +344,18 @@ export class SnowMesh {
       uHalf: { value: new THREE.Vector2(((cols - 1) * cell) / 2, ((rows - 1) * cell) / 2) },
       uFine: { value: new THREE.Vector4(0, 0, FINE * cell, 0) },
       uDriveAt: {
-        value: new THREE.Vector4(driveway.x, driveway.z, driveway.w / 2, driveway.d / 2),
+        value: new THREE.Vector4(
+          driveway.x,
+          (north + south) / 2,
+          driveway.w / 2,
+          (south - north) / 2,
+        ),
       },
       uPathAt: { value: legs.map((l) => new THREE.Vector4(l.x, l.z, l.w / 2, l.d / 2)) },
       uWalk: { value: new THREE.Vector2(sidewalk?.z ?? 0, (sidewalk?.d ?? 0) / 2) },
       uLift: { value: 0 },
+      uRoad: { value: new THREE.Vector3(road, halfM, shoulderM) },
+      uMidZ: { value: field.midZ },
       uSteps: { value: new THREE.Vector4(0, 0, -1, -1) },
       uCarAt: { value: new THREE.Vector4(car.x, car.z, car.w / 2, car.d / 2) },
       uNoise: { value: noise },
@@ -406,13 +419,13 @@ export class SnowMesh {
     const { steps } = this.#data.yard;
     if (steps) {
       // Its corners land on the wide sheet's, whichever of the two sizes that is.
-      const run = (from: number, to: number, n: number): number[] => {
-        const i0 = Math.floor((from / f.cell + (n - 1) / 2) / 6) * 6;
-        const i1 = Math.ceil((to / f.cell + (n - 1) / 2) / 6) * 6;
-        return Array.from({ length: i1 - i0 + 1 }, (_, i) => (i0 + i - (n - 1) / 2) * f.cell);
+      const run = (from: number, to: number, n: number, mid = 0): number[] => {
+        const i0 = Math.floor(((from - mid) / f.cell + (n - 1) / 2) / 6) * 6;
+        const i1 = Math.ceil(((to - mid) / f.cell + (n - 1) / 2) / 6) * 6;
+        return Array.from({ length: i1 - i0 + 1 }, (_, i) => mid + (i0 + i - (n - 1) / 2) * f.cell);
       };
       const xs = run(steps.x - steps.w / 2 - 0.1, steps.x + steps.w / 2 + 0.1, f.cols);
-      const zs = run(steps.z - deepOf(steps) - 0.1, steps.z + 0.1, f.rows);
+      const zs = run(steps.z - deepOf(steps) - 0.1, steps.z + 0.1, f.rows, f.midZ);
       sheet(xs, zs, 2);
       const [x0, x1] = [xs[0] as number, xs.at(-1) as number];
       const [z0, z1] = [zs[0] as number, zs.at(-1) as number];
@@ -459,7 +472,8 @@ export class SnowMesh {
   #beyond(data: GameData): THREE.Mesh {
     const bumps = new Bumps(data.yard.seed);
     const hx = ((this.#field.cols - 1) * this.#field.cell) / 2 - 0.15;
-    const hz = ((this.#field.rows - 1) * this.#field.cell) / 2 - 0.15;
+    const north = this.#field.zOf(0) + 0.15;
+    const south = this.#field.zOf(this.#field.rows - 1) - 0.15;
     const far = 95;
     const { sidewalk: walk } = data.yard;
     const pos: number[] = [];
@@ -470,12 +484,11 @@ export class SnowMesh {
       const base = pos.length / 3;
       for (const z of zs) {
         for (const x of xs) {
-          const out = Math.max(Math.abs(x) - hx, Math.abs(z) - hz, 0);
-          let y = fallenDepth(data.snow, bumps, x, z) - 0.03;
-          // The street, ploughed, with a bank along each side.
-          const street = Math.abs(z - 14.5);
-          y -= 0.25 * Math.max(0, 1 - Math.max(0, street - 2.6) / 0.6);
-          y += 0.45 * Math.exp(-(((street - 3.7) / 0.55) ** 2)) * (0.8 + 0.4 * bumps.at(x, z));
+          const out = Math.max(Math.abs(x) - hx, north - z, z - south, 0);
+          // Everywhere it sits a little under the yard's own snow, so there's no gap where they meet.
+          const { road, bank } = roadside(data, bumps, x, z);
+          let y = fallenDepth(data.snow, bumps, x, z) + bank;
+          y += (data.street.leftM * (1 - data.snow.packSquash) - y) * road - 0.03;
           if (walk && Math.abs(z - walk.z) < walk.d / 2 + 0.01) y = 0.01;
           y += Math.max(0, out - 30) ** 1.4 * 0.012;
           pos.push(x, y, z);
@@ -498,11 +511,14 @@ export class SnowMesh {
       ...across,
       ...spread(hx, far, 22, 1.8).slice(1),
     ];
-    sheet(wide, spread(hz, far, 46, 1.9));
-    sheet(wide, spread(-hz, -far, 26, 1.8));
+    sheet(wide, spread(south, far, 46, 1.9));
+    sheet(wide, spread(north, -far, 26, 1.8));
     // A sidewalk that's been cleared carries on past the yard, both ways, with an edge cut in the snow.
     const edges = walk ? [-0.2, 0, walk.d, walk.d + 0.2].map((e) => walk.z - walk.d / 2 + e) : [];
-    const beside = [...spread(-hz, hz, 20, 1), ...edges].sort((a, b) => a - b);
+    // Close together where the plough's bank rises and falls.
+    const { z: street, bank } = data.street;
+    const by = [-1, -0.6, -0.3, 0, 0.3, 0.6].map((n) => street - bank.outM + n);
+    const beside = [...spread(north, south, 20, 1), ...edges, ...by].sort((a, b) => a - b);
     sheet(spread(hx, far, 24, 1.8), beside);
     sheet(spread(-hx, -far, 24, 1.8), beside);
     const geo = new THREE.BufferGeometry();
@@ -567,13 +583,14 @@ export class SnowMesh {
     const f = this.#field;
     const { value } = this.#uniforms['uFine'] as THREE.IUniform<THREE.Vector4>;
     // It hops in steps, on the wide sheet's own corners, and stays inside the yard.
-    const snap = (v: number, n: number): number => {
+    const snap = (v: number, n: number, mid = 0): number => {
       const hop = 12;
-      const i = Math.round((v / f.cell + (n - 1) / 2) / hop) * hop;
-      return (Math.min(n - 2 - FINE, Math.max(FINE, i)) - (n - 1) / 2) * f.cell;
+      const i = Math.round(((v - mid) / f.cell + (n - 1) / 2) / hop) * hop;
+      const last = Math.floor((n - 2 - FINE) / 6) * 6;
+      return (Math.min(last, Math.max(FINE, i)) - (n - 1) / 2) * f.cell + mid;
     };
     const x = snap(eye.x, f.cols);
-    const z = snap(eye.z, f.rows);
+    const z = snap(eye.z, f.rows, f.midZ);
     const moved = x !== value.x || z !== value.y;
     value.x = x;
     value.y = z;
@@ -697,8 +714,9 @@ export class SnowMesh {
         const stone = f.stepped && (f.ground[k] as number) > 0;
         const dip = stone ? 0.035 * (1 - Math.min(1, (f.amount[k] as number) / 0.02)) : 0;
         this.#px[k * 4] = half(h + (f.ice[k] as number) + (f.lift[k] as number) - dip);
-        this.#px[k * 4 + 1] = half(f.solid[k] ? 0.4 : (f.amount[k] as number));
-        this.#px[k * 4 + 2] = half(f.churn[k] as number);
+        // Walls count as snowy, so no bare ground shows at their feet.
+        this.#px[k * 4 + 1] = half(f.walled(k) ? 0.4 : f.shown(f.amount, k));
+        this.#px[k * 4 + 2] = half(f.shown(f.churn, k));
         this.#px[k * 4 + 3] = half(Math.min(1, sunk));
       }
     }

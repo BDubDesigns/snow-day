@@ -3,7 +3,9 @@ import type { GameDataInput } from './schema';
 // The snow itself: the grid it lives on, how deep it starts, and how it packs, slides and piles.
 export const snow = {
   cols: 512,
-  rows: 384,
+  // It runs from behind the house to the edge of the road, so it isn't centred on the yard.
+  rows: 432,
+  midZM: 1.2,
   cellM: 0.05,
   depthM: 0.15,
   varyM: 0.025,

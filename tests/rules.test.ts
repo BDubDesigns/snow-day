@@ -39,11 +39,11 @@ describe('shoveling with one button', () => {
     // However long they hold it, it stays up and nothing more goes on.
     s.run(3);
     expect(s.state.player.load).toBe(load);
-    const before = s.state.snow.heightAt(1.5, -0.4);
-    s.face(1.5, before, -0.4).run(1 / 60, { main: false });
+    const before = s.state.snow.heightAt(4, 0.6);
+    s.face(4, before, 0.6).run(1 / 60, { main: false });
     s.run(1.5);
     expect(s.state.player.load).toBe(0);
-    expect(s.state.snow.heightAt(1.5, -0.4)).toBeGreaterThan(before + 0.04);
+    expect(s.state.snow.heightAt(4, 0.6)).toBeGreaterThan(before + 0.04);
     expect(s.state.snow.total()).toBeCloseTo(total, 2);
   });
 

@@ -13,9 +13,13 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
   };
   const halfX = ((data.snow.cols - 1) * data.snow.cellM) / 2;
   const halfZ = ((data.snow.rows - 1) * data.snow.cellM) / 2;
+  const { midZM } = data.snow;
   const check = (yard: Yard, at: Path): void => {
     const { walk, spawn } = yard;
-    if (Math.max(-walk.minX, walk.maxX) > halfX || Math.max(-walk.minZ, walk.maxZ) > halfZ) {
+    if (
+      Math.max(-walk.minX, walk.maxX) > halfX ||
+      Math.max(midZM - walk.minZ, walk.maxZ - midZM) > halfZ
+    ) {
       issue([...at, 'walk'], 'The player could walk off the snow grid');
     }
     const inWalk = (p: { x: number; z: number }): boolean =>
@@ -25,6 +29,9 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
     yard.shovelSpots.forEach((s, i) => {
       if (!inWalk(s)) issue([...at, 'shovelSpots', i], 'This shovel is out of reach');
     });
+    if (yard.apron && yard.apron.toZ - midZM > halfZ - data.tools.reachM / 2) {
+      issue([...at, 'apron', 'toZ'], 'The player could walk out onto the road');
+    }
     if (yard.steps && yard.steps.riseM >= data.player.climbM) {
       issue([...at, 'steps', 'riseM'], 'The steps are too tall to climb');
     }

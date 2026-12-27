@@ -46,6 +46,30 @@ export function fallenDepth(
   return depthM + varyM * bumps.rolling(x * varyPerM, z * varyPerM);
 }
 
+/**
+ * The road along the front: how far onto it a spot is (0 to 1), and how much more snow the plough
+ * threw up there (m). It left a gap for a driveway that's been opened up.
+ */
+export function roadside(
+  { street, yard }: Pick<GameData, 'street' | 'yard'>,
+  bumps: Bumps,
+  x: number,
+  z: number,
+): { road: number; bank: number } {
+  const { halfM, shoulderM } = street;
+  const { outM, wideM, extraM } = street.bank;
+  const off = Math.abs(z - street.z);
+  const road = 1 - Math.min(1, Math.max(0, off - halfM) / shoulderM);
+  const { apron } = yard;
+  const beside = apron && z < street.z ? (Math.abs(x - apron.x) - apron.w / 2) / GAP_EDGE_M : 1;
+  const gap = Math.min(1, Math.max(0, beside));
+  const ragged = 0.8 + 0.4 * bumps.at(x, z);
+  return { road, bank: extraM * Math.exp(-(((off - outM) / wideM) ** 2)) * ragged * gap };
+}
+
+/** How far to each side of a gap the plough's bank takes to reach its full height (m). */
+const GAP_EDGE_M = 0.7;
+
 /** The fences a yard has. */
 export function fencesOf({ boxes: b }: Yard): Box[] {
   return [b.fenceWest, b.fenceEast, b.fenceSouthWest, b.fenceSouth, b.fenceSouthEast].filter(

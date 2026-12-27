@@ -33,6 +33,9 @@ export function spawnBody(
   });
 }
 
+/** How far out from the snowman's lowest ball snow that slid off him lies (m). */
+const SKIRT_M = 0.05;
+
 interface Hit {
   nx: number;
   ny: number;
@@ -83,7 +86,8 @@ function stickToCar(state: GameState, p: Body, hit: Hit): void {
 }
 
 function findHit(state: GameState, data: GameData, p: Body): Hit | null {
-  if (p.kind === 'ball') {
+  // His own head flies off from the middle of him, so only what's thrown at him counts.
+  if (p.kind === 'ball' || p.kind === 'clump') {
     const man = state.snowman;
     for (const s of standingParts(man, data)) {
       const dx = p.x - man.x;
@@ -262,8 +266,17 @@ function land(state: GameState, data: GameData, p: Body, hit: Hit): boolean {
     state.events.push({ type: 'land', ...at, volume: p.volume });
     return true;
   }
-  const x = p.x + nx * 0.18;
-  const z = p.z + nz * 0.18;
+  let x = p.x + nx * 0.18;
+  let z = p.z + nz * 0.18;
+  if (on === 'snowman') {
+    // Off his round belly, it comes down beside his feet, on the side it hit.
+    const man = state.snowman;
+    const flat = Math.hypot(nx, nz);
+    const [ox, oz] = flat > 0.1 ? [nx, nz] : [p.fromX - man.x, p.fromZ - man.z];
+    const k = (data.snowman.base.r + SKIRT_M) / Math.max(1e-6, Math.hypot(ox, oz));
+    x = man.x + ox * k;
+    z = man.z + oz * k;
+  }
   const { spreadM } = data.tools.clump;
   const { spread, lost } = state.snow.storm.toss;
   if (p.kind === 'clump' && p.wet > 0.3) {
