@@ -13,6 +13,11 @@ export class CarView {
   readonly group = new THREE.Group();
   readonly #snow: CarSnow;
   readonly #top: { px: Uint16Array; tex: THREE.DataTexture };
+  /** The snow as it's drawn, always a moment behind the rules, so it flows instead of jumping. */
+  readonly #shown: { amount: Float32Array; loose: Float32Array };
+  #flowing = true;
+  /** The columns from and to, then the rows, whose drawn snow just changed. */
+  readonly #box: [number, number, number, number] = [0, 0, 0, 0];
   readonly #cling: { px: Uint8Array; tex: THREE.DataTexture };
   readonly #caps: THREE.Mesh[] = [];
   readonly #eye = { value: new THREE.Vector3() };
@@ -38,6 +43,7 @@ export class CarView {
     const { shape } = snow;
     this.#renderer = renderer;
 
+    this.#shown = { amount: snow.amount.slice(), loose: snow.loose.slice() };
     const linear = (tex: THREE.DataTexture): THREE.DataTexture => {
       tex.magFilter = tex.minFilter = THREE.LinearFilter;
       return tex;
@@ -95,7 +101,7 @@ export class CarView {
       this.group.add(mesh);
     }
     this.group.position.set(shape.x, 0, shape.z);
-    this.update();
+    this.update(Infinity);
   }
 
   /** The deep snow on top: one sheet over the car, lifted by however much is there. */
@@ -238,8 +244,40 @@ export class CarView {
     this.#eye.value.copy(eye);
   }
 
+  /** Moves the drawn snow toward where the rules have it. Returns true once it's all there. */
+  #flow(dt: number): boolean {
+    const { amount, loose, cols, rows } = this.#snow;
+    const shown = this.#shown;
+    const up = 1 - Math.exp(-dt / RISES_S);
+    const down = 1 - Math.exp(-dt / FALLS_S);
+    const box = this.#box;
+    box[0] = cols;
+    box[2] = rows;
+    box[1] = box[3] = -1;
+    let there = true;
+    for (let j = 0, k = 0; j < rows; j++) {
+      for (let i = 0; i < cols; i++, k++) {
+        const to = amount[k] as number;
+        const was = shown.amount[k] as number;
+        const turned = loose[k] as number;
+        const looked = shown.loose[k] as number;
+        if (to === was && turned === looked) continue;
+        const by = to - was;
+        const near = Math.abs(by) < 2e-4 && Math.abs(turned - looked) < 0.01;
+        shown.amount[k] = near ? to : was + by * (by > 0 ? up : down);
+        shown.loose[k] = near ? turned : looked + (turned - looked) * up;
+        there &&= near;
+        if (i < box[0]) box[0] = i;
+        if (i > box[1]) box[1] = i;
+        if (j < box[2]) box[2] = j;
+        box[3] = j;
+      }
+    }
+    return there;
+  }
+
   /** Brings the picture up to date with the rules. Returns true if shadows need redrawing. */
-  update(): boolean {
+  update(dt: number): boolean {
     const s = this.#snow;
     let moved = false;
     this.#caps.forEach((cap, i) => {
@@ -253,26 +291,32 @@ export class CarView {
       for (let k = 0; k < px.length; k++) px[k] = Math.min(255, (s.cling[k] as number) * 230);
       tex.needsUpdate = true;
     }
-    if (!s.changed.top) return moved;
+    if (!s.changed.top && !this.#flowing) return moved;
     s.changed.top = false;
+    this.#flowing = !this.#flow(dt);
+    // The first time, all of it. After that, what changed and the squares that look at it.
+    const box = dt === Infinity ? [0, s.cols - 1, 0, s.rows - 1] : this.#box;
+    const [i0, i1, j0, j1] = box as [number, number, number, number];
+    if (i1 < i0) return moved;
+    const { amount, loose } = this.#shown;
     const { px, tex } = this.#top;
     const half = (v: number): number => THREE.DataUtils.toHalfFloat(v);
-    for (let j = 0; j < s.rows; j++) {
-      for (let i = 0; i < s.cols; i++) {
+    for (let j = Math.max(0, j0 - LOOKS); j <= Math.min(s.rows - 1, j1 + LOOKS); j++) {
+      for (let i = Math.max(0, i0 - LOOKS); i <= Math.min(s.cols - 1, i1 + LOOKS); i++) {
         const k = j * s.cols + i;
-        const a = s.amount[k] as number;
+        const a = amount[k] as number;
         const h = (s.base[k] as number) + a;
         let round = 0;
         for (const [di, dj] of AROUND) {
           const ii = Math.min(s.cols - 1, Math.max(0, i + di));
           const jj = Math.min(s.rows - 1, Math.max(0, j + dj));
           const n = jj * s.cols + ii;
-          round += Math.max(h, (s.base[n] as number) + (s.amount[n] as number));
+          round += Math.max(h, (s.base[n] as number) + (amount[n] as number));
         }
         // Where there's next to none, the sheet drops out of sight under the paint.
         px[k * 4] = half(h - 0.012 * Math.max(0, 1 - a / 0.01));
         px[k * 4 + 1] = half(a);
-        px[k * 4 + 2] = half(s.loose[k] as number);
+        px[k * 4 + 2] = half(loose[k] as number);
         px[k * 4 + 3] = half(Math.min(1, (round / AROUND.length - h) * 4));
       }
     }
@@ -281,9 +325,15 @@ export class CarView {
   }
 }
 
+/** About how long the drawn snow takes to rise, and to go down where the bristles took it (s). */
+const RISES_S = 0.075;
+const FALLS_S = 0.035;
+
+/** How many squares off a square looks to tell how deep a hollow it's in. */
+const LOOKS = 3;
 const AROUND = [
-  [3, 0],
-  [-3, 0],
-  [0, 3],
-  [0, -3],
+  [LOOKS, 0],
+  [-LOOKS, 0],
+  [0, LOOKS],
+  [0, -LOOKS],
 ] as const;

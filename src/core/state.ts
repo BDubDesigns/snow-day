@@ -141,8 +141,9 @@ export interface Player {
     };
   };
   /**
-   * The brush on the car: `x, y, z` is where the head has got to, and the rest which way the skin faces there and which way the head is going. `push` is the snow
-   * riding in front of it (m³), and `hopS` how long until it touches down.
+   * The brush on the car: `x, y, z` is where the head has got to, and the rest which way the skin faces there and which way the head is going. `head` is the way its long side
+   * faces, `pace` how fast the arm is moving it (m/s), `push` the snow riding in front of it (m³), and
+   * `hopS` how long until it touches down.
    */
   sweep: {
     on: boolean;
@@ -154,7 +155,9 @@ export interface Player {
     ny: number;
     nz: number;
     go: { x: number; y: number; z: number };
+    head: { x: number; y: number; z: number };
     speed: number;
+    pace: number;
     push: number;
     hopS: number;
   };
@@ -344,7 +347,9 @@ export function newGame(
         ny: 1,
         nz: 0,
         go: { x: 1, y: 0, z: 0 },
+        head: { x: 0, y: 0, z: 1 },
         speed: 0,
+        pace: 0,
         push: 0,
         hopS: 0,
       },

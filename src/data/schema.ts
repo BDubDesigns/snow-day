@@ -205,8 +205,13 @@ export const toolsSchema = z.object({
     reachM: positive,
     /** Tilting the view this far up (radians) carries it from the near edge of the roof to the far one. */
     roofTilt: positive,
+    /** How fast the head goes at most, how quickly it gets going, and how closely it follows the view. */
     moveMps: positive,
+    speedUpMps2: positive,
     followPerS: positive,
+    /** Turning to lie across a stroke: at most this quickly (radians a second), over about `1 / turnPerM`. */
+    turnPerS: positive,
+    turnPerM: positive,
     /** The snow in front that slows it right down (m³). */
     heavyM3: positive,
     /** Lifting off one side of the car and coming down on another. */
@@ -463,6 +468,9 @@ export const carSchema = z.object({
       frays: share,
       crumbles: share,
       chunkM3: positive,
+      givesM: z.number().min(0),
+      runs: positive,
+      sinksM: positive,
     }),
     /** The little that rides along in front of the brush, and the scraps it catches. car.ts says more. */
     ride: z.object({

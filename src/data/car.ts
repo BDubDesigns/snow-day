@@ -71,6 +71,9 @@ export const car = {
     // carries before the slab gives and heaps up (how well it holds together), and `climbs` how much of
     // that each metre uphill costs. `frays` is how ragged the lane's sides are, `crumbles` how loose
     // packing leaves it (0 to 1), and `chunkM3` how big a piece hangs over an edge before it breaks off.
+    // It doesn't let go at once: for the first `givesM` of a stroke it only squashes up against the
+    // bristles, and from then on it's moving `runs` metres farther out for every metre they go. Coming
+    // down on it, the bristles need `sinksM` of a stroke to work their way in.
     slab: {
       rises: 1.15,
       reachM: 1.1,
@@ -78,6 +81,9 @@ export const car = {
       frays: 0.16,
       crumbles: 0.3,
       chunkM3: 0.003,
+      givesM: 0.02,
+      sinksM: 0.09,
+      runs: 6,
     },
     // A little snow doesn't pack or slide as a slab. It rides along in front of the brush, whichever way
     // that turns, till it's off the car: up to `deepM` deep against the bristles and `bankM` less on each

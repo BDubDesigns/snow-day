@@ -241,6 +241,48 @@ describe('brushing the car off', () => {
     expect(Math.abs(allSnow(s) - all)).toBeLessThan(0.004);
   });
 
+  it("turns the head at a wrist's pace, however they swing it", () => {
+    const s = brushOut(1.45);
+    const { sweep } = s.state.player;
+    const { yaw } = s.input;
+    let was = { ...sweep.head };
+    let turned = 0;
+    for (let i = 0; i < 240; i++) {
+      const t = i / 60;
+      s.run(1 / 60, {
+        main: true,
+        yaw: yaw + 0.3 * Math.sin(t * 7),
+        pitch: -0.7 + 0.2 * Math.cos(t * 7),
+      });
+      const now = { ...sweep.head };
+      const angle = Math.acos(Math.min(1, now.x * was.x + now.y * was.y + now.z * was.z));
+      // The hood's own curve tips it a little on top of the turn.
+      if (i > 0) expect(angle).toBeLessThan((data.tools.brush.turnPerS / 60) * 1.5);
+      turned += angle;
+      was = now;
+    }
+    expect(turned).toBeGreaterThan(1);
+  });
+
+  it('snow gives before it slides: nothing on it changes all at once, and the far side waits', () => {
+    const s = brushOut(1.45);
+    const { car } = s.state;
+    const { shape } = car;
+    const deep = Math.max(...car.amount);
+    let was = car.amount.slice();
+    let most = 0;
+    let first = 0;
+    for (let i = 1; i <= 90; i++) {
+      s.run(1 / 60, { main: true, yaw: s.input.yaw + 0.008, pitch: -0.62 });
+      car.amount.forEach((a, k) => (most = Math.max(most, (was[k] as number) - a)));
+      was = car.amount.slice();
+      if (!first && s.state.bodies.some((b) => b.kind === 'clump' && b.x > shape.x)) first = i;
+    }
+    expect(most).toBeGreaterThan(0.01);
+    expect(most).toBeLessThan(deep * 0.75);
+    expect(first === 0 || first > 20, `far side fell after ${first} ticks`).toBe(true);
+  });
+
   it('rests where it is while they hold it still', () => {
     const s = brushOut(1.5);
     const { car, events, player } = s.state;
