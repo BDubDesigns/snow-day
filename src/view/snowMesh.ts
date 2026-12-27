@@ -119,12 +119,25 @@ if (gloss > .001) {
   totalEmissiveRadiance += vec3(1., .93, .8) * hot * gloss * 2.4 * sunlit;
 }`;
 
+/**
+ * A driveway somebody's clearing: old asphalt, stony up close, darker where the melt has soaked in, with a
+ * few hairline cracks. A frosty film shows what's left on it and goes as that does, so bare looks bare.
+ */
+const TARMAC = /* glsl */ `
+vec4 stones = texture2D(uNoise, vAt.xz * 17.);
+hard = uDrive * (.8 + .5 * (stones.b - .5) * close + .3 * (pebble.a - .5) + .16 * (wide.b - .5));
+hard *= mix(vec3(1.), vec3(.6, .63, .7), smoothstep(.47, .66, wide.a * .5 + near.a * .5));
+float split = abs(texture2D(uNoise, vAt.xz * .17 + (near.ba - .5) * .05).a - .5);
+hard *= 1. - .5 * smoothstep(.007, .002, split) * smoothstep(.45, .6, near.b);
+hard = mix(hard, vec3(.82, .88, .95), smoothstep(.002, .03, field.g) * .6);`;
+
 /** What the yard's snow and the snow beyond the fence share: colour, soft bumps, and sparkle. */
 function snowMaterial(
   uniforms: Uniforms,
   yard: boolean,
   legs: number,
   sidewalk: boolean,
+  tarmac: boolean,
 ): THREE.MeshLambertMaterial {
   const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
   mat.onBeforeCompile = (shader) => {
@@ -228,6 +241,7 @@ function snowMaterial(
         // that fades as the last of it goes.
         vec4 pebble = texture2D(uNoise, vAt.xz * 11.);
         vec4 brush = texture2D(uNoise, grainWay * vec2(1.3, 19.));
+        ${tarmac ? TARMAC : ''}
         float seam = abs(fract(slab + .5) - .5) * 1.28;
         vec3 slabCol = uPath * (.8 + .22 * grain.a + .24 * (pebble.b - .5) + .1 * (brush.a - .5) + .07 * sin(floor(slab) * 4.7));
         slabCol = mix(slabCol, slabCol * vec3(.62, .66, .74), smoothstep(.5, .72, wide.a * .5 + near.a * .5) * .75);
@@ -261,7 +275,7 @@ function snowMaterial(
       );
   };
   mat.customProgramCacheKey = () =>
-    `${yard ? 'snow-yard' : 'snow-far'}-${legs}${sidewalk ? '-sidewalk' : ''}`;
+    `${yard ? 'snow-yard' : 'snow-far'}-${legs}${sidewalk ? '-sidewalk' : ''}${tarmac ? '-tarmac' : ''}`;
   return mat;
 }
 
@@ -288,6 +302,8 @@ export class SnowMesh {
   readonly #far: THREE.Mesh;
   /** How many legs the walk has. */
   readonly #legs: number;
+  /** Whether the driveway is the job, and so worth a proper look once it's bare. */
+  readonly #tarmac: boolean;
   /** How deep the far snow was built for. */
   readonly #builtM: number;
 
@@ -313,6 +329,7 @@ export class SnowMesh {
     // Everything paved in concrete: the walk, and any sidewalk it comes in from.
     const legs = [...walkLegs(data.yard), ...(sidewalk ? [sidewalk] : [])];
     this.#legs = legs.length;
+    this.#tarmac = data.jobs[0].area === 'driveway';
     const { car } = data.yard.boxes;
     this.#uniforms = {
       uField: { value: this.#tex },
@@ -410,7 +427,10 @@ export class SnowMesh {
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(pos.length).fill(1), 3));
     geo.setIndex(index);
-    const mesh = new THREE.Mesh(geo, snowMaterial(this.#uniforms, true, this.#legs, false));
+    const mesh = new THREE.Mesh(
+      geo,
+      snowMaterial(this.#uniforms, true, this.#legs, false, this.#tarmac),
+    );
     // three.js reads the geometry's own flat shape for these, so tell it the real one.
     mesh.frustumCulled = false;
     mesh.receiveShadow = true;
@@ -491,7 +511,7 @@ export class SnowMesh {
     geo.computeVertexNormals();
     const mesh = new THREE.Mesh(
       geo,
-      snowMaterial(this.#uniforms, false, this.#legs, data.yard.sidewalk !== undefined),
+      snowMaterial(this.#uniforms, false, this.#legs, data.yard.sidewalk !== undefined, false),
     );
     mesh.receiveShadow = true;
     return mesh;

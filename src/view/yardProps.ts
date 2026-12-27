@@ -154,11 +154,11 @@ function house(p: Pieces, lit: Pieces, box: Box, look: HouseLook, glows: Glow[])
   return chimney;
 }
 
-function garage(p: Pieces, lit: Pieces, box: Box, glows: Glow[]): void {
+function garage(p: Pieces, lit: Pieces, box: Box, glows: Glow[], wall = 0x86a3b5): void {
   const { w, d } = box;
   const eave = 2.65;
   const front = d / 2;
-  p.box(w, eave, d, { colour: 0x86a3b5, pattern: SIDING, at: [0, eave / 2, 0] });
+  p.box(w, eave, d, { colour: wall, pattern: SIDING, at: [0, eave / 2, 0] });
   gable(p, w, d, eave, box.h - eave, 0x4a4f5a);
   p.box(4.7, 2.3, 0.1, { colour: TRIM, at: [0, 1.15, front] });
   for (let r = 0; r < 4; r++) {
@@ -540,6 +540,8 @@ const FRONTS: Record<
     windows: [x: number, y: number, w: number, h: number][];
     tree: { x: number; y: number };
     shrubs: number[];
+    /** What colour its garage is, if that isn't the usual blue. */
+    garage?: number;
   }
 > = {
   gold: {
@@ -571,6 +573,18 @@ const FRONTS: Record<
     ],
     tree: { x: 4.3, y: 1.9 },
     shrubs: [-10.3, -9.4, -2.9, -1.9, -0.8, 0.3, 1.4],
+  },
+  red: {
+    look: { wall: 0x9a4a40, door: 0x2f5247, roof: 0x45424a, seed: 'drive', detail: true },
+    windows: [
+      [-5, 1.75, 2, 1.35],
+      [4.6, 1.75, 2, 1.35],
+      [-1.95, 1.9, 0.9, 1.1],
+      [1.45, 1.9, 0.9, 1.1],
+    ],
+    tree: { x: 4.6, y: 1.7 },
+    shrubs: [-10.1, -9.2, -8.1, -7.1, -0.9, 0.1, 1.2, 2.2],
+    garage: 0x9a4a40,
   },
 };
 
@@ -641,7 +655,7 @@ export function buildYard(data: GameData): YardModels {
   const { garage: shed } = boxes;
   if (shed)
     at(place(shed.x, 0, shed.z), (own) => {
-      garage(p, lit, shed, own);
+      garage(p, lit, shed, own, front?.garage);
     });
   if (front)
     at(place(boxes.porch.x, 0, boxes.porch.z), (own) => {

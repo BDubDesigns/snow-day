@@ -6,6 +6,7 @@ import {
   fromSave,
   getPaid,
   hourOf,
+  justBought,
   newCareer,
   type Offer,
   offers,
@@ -13,7 +14,7 @@ import {
   toSave,
   type Worked,
 } from '../core/career';
-import type { GameData, Recipe, Ware } from '../data';
+import type { GameData, Recipe, ToolId, Ware } from '../data';
 
 const KEY = 'snow-day-career';
 
@@ -31,7 +32,7 @@ export class Desk {
   constructor(data: GameData, log: Log) {
     this.#data = data;
     this.#log = log;
-    this.#career = this.#load() ?? newCareer(data);
+    this.#career = this.#load() ?? this.#ahead() ?? newCareer(data);
   }
 
   get career(): Career {
@@ -121,6 +122,15 @@ export class Desk {
       // No storage here, so a career lasts until the page closes.
       return null;
     }
+  }
+
+  /** For playtests: a new career opened with ?with=pusher starts the moment that's been bought. */
+  #ahead(): Career | null {
+    const tool = new URLSearchParams(location.search).get('with');
+    if (!tool) return null;
+    const career = justBought(this.#data, tool as ToolId);
+    if (career) this.#log.log('career.ahead', { tool, jobs: career.worked.length });
+    return career;
   }
 
   #save(): void {

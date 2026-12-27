@@ -8,6 +8,7 @@ import {
   fromSave,
   getPaid,
   hourOf,
+  justBought,
   lastNight,
   madeToday,
   newCareer,
@@ -31,6 +32,8 @@ import { clearLegs, clearWalk, pushLegs } from './walker';
 
 const { neighbors, parts, nights, quitPays } = data.career;
 const start = newCareer(data);
+/** Who calls with nothing but the red shovel to their name. */
+const early = neighbors.filter((n) => !n.needs);
 const who = (c: Career): string[] => offers(data, c).map((o) => o.neighbor.id);
 const next = (c: Career): Offer => {
   const [offer] = offers(data, c);
@@ -59,7 +62,7 @@ describe('a Career day', () => {
     expect(hours).toEqual(['morning', 'midday', 'afternoon', 'evening']);
     expect(offers(data, c)).toEqual([]);
     expect(c.money).toBe(madeToday(c));
-    expect(c.money).toBe(neighbors.reduce((sum, n) => sum + n.pays, 0));
+    expect(c.money).toBe(early.reduce((sum, n) => sum + n.pays, 0));
   });
 
   it('has a picture for every job card it can deal', () => {
@@ -82,9 +85,9 @@ describe('a Career day', () => {
 
   it('lets them pick whoever they like once everybody has called', () => {
     const two = sleep(wholeDay(start));
-    expect(who(two)).toEqual(neighbors.map((n) => n.id));
+    expect(who(two)).toEqual(early.map((n) => n.id));
     const last = offers(data, two).at(-1) as Offer;
-    expect(who(getPaid(data, two, last, 100))).toEqual(neighbors.slice(0, -1).map((n) => n.id));
+    expect(who(getPaid(data, two, last, 100))).toEqual(early.slice(0, -1).map((n) => n.id));
   });
 
   it('keeps the money and the tools overnight, and brings new snow and every job back', () => {
@@ -158,6 +161,25 @@ describe('the shop', () => {
     expect(affordable(data, getPaid(data, start, next(start), 100))).toBeUndefined();
     expect(affordable(data, twoJobs)).toEqual(ware);
     expect(offers(data, twoJobs)).toHaveLength(1);
+  });
+
+  it('brings in the driveway the moment the pusher is theirs, and not before', () => {
+    expect(who({ ...twoJobs, day: 9, worked: [] })).not.toContain('linden');
+    const c = buy(data, twoJobs, 'pusher') as Career;
+    expect(who(c)).toEqual(['rowan', 'linden']);
+    const [rowan, linden] = offers(data, c) as [Offer, Offer];
+    expect(linden.pays).toBeGreaterThan(rowan.pays);
+    expect(careerJob(data, c, linden.neighbor)).toMatchObject({
+      house: 'drive',
+      tools: ['pusher', 'red'],
+    });
+    // From then on there's always one more waiting than the day has room for.
+    expect(who(sleep(c))).toEqual(neighbors.map((n) => n.id));
+  });
+
+  it('can start a playtest right there', () => {
+    expect(justBought(data, 'pusher')).toEqual(buy(data, twoJobs, 'pusher'));
+    expect(justBought(data, 'steel')).toBeNull();
   });
 
   it('takes the money once, and never sells the same thing twice', () => {

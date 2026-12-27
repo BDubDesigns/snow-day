@@ -96,7 +96,7 @@ export class JobBoard {
     set(
       '.news',
       waiting.length
-        ? `${storm.name} last night. ${waiting.length > 1 ? 'Who gets their walk cleared next?' : 'One neighbor called.'}`
+        ? `${storm.name} last night. ${waiting.length > 1 ? 'Who gets cleared next?' : 'One neighbor called.'}`
         : `That's ${String(parts.length)} jobs and ${dollars(madeToday(career))} today. Get some rest, there's more snow coming.`,
     );
     const calls = this.#root.querySelector('.calls') as HTMLElement;

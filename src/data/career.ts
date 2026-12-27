@@ -13,6 +13,7 @@ export const career = {
   // The usual pay for a walk, by about how long it takes with the red shovel. The first two together
   // come to $45, and that's what the first upgrade is meant to cost. `firstCalls` is how many jobs into
   // the first day they ring: one at a time, shortest walk first. After that they've all called by morning.
+  // Anybody who `needs` a tool waits to call until it's theirs.
   neighbors: [
     {
       id: 'alder',
@@ -37,6 +38,17 @@ export const career = {
       house: 'steps',
       pays: 45,
       firstCalls: 2,
+    },
+    {
+      // Too much for the red shovel to be any fun, so they only call once there's a pusher. That gives
+      // it somewhere to shine the moment it's bought, and pays the best of all of them.
+      id: 'linden',
+      name: 'Mr. Linden',
+      says: 'A driveway. Bring the pusher',
+      house: 'drive',
+      pays: 60,
+      firstCalls: 2,
+      needs: 'pusher',
     },
   ],
   // What falls each night, over and over, and what that does to the pay. The first is the easiest going.

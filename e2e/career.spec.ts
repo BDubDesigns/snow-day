@@ -93,6 +93,8 @@ test('two jobs buy the wide pusher, and it is still theirs after closing the pag
   await expect(shop).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(board).toContainText('The wide pusher is yours');
+  // And somebody with a driveway has heard about it.
+  await expect(board.locator('.call')).toHaveCount(2);
   await expect(board.locator('.purse')).toContainText('$0');
   await expect(board.getByRole('button', { name: /^Shop/ })).toBeHidden();
   await picture(page, 'bought');
@@ -102,6 +104,19 @@ test('two jobs buy the wide pusher, and it is still theirs after closing the pag
   await expect(page.locator('body')).toHaveAttribute('data-main', 'Push');
   await expect(page.locator('#hud .tool')).toContainText('Shovel');
   await picture(page, 'third-job');
+});
+
+test('a playtest can start with the pusher just bought, on the driveway', async ({ page }) => {
+  await openMain(page, '/?with=pusher');
+  await page.getByRole('button', { name: 'Career' }).tap();
+  const board = boardOf(page);
+  const drive = board.locator('.call').filter({ hasText: 'Mr. Linden' });
+  await expect(drive).toContainText('$60');
+  await drive.tap();
+  await expect(board).toBeHidden();
+  await expect(page.locator('body')).toHaveAttribute('data-main', 'Push');
+  await expect(page.getByLabel(/^Driveway cleared/)).toBeAttached();
+  await picture(page, 'driveway');
 });
 
 test('the shop says how much more to save', async ({ page }) => {

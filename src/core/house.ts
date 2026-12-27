@@ -7,9 +7,11 @@ export function houseOf(data: GameData, id?: string): House {
 
 /** The game's data as it stands at a house: its own floor plan, and everything else the same. */
 export function atHouse(data: GameData, id?: string): GameData {
-  const { yard = data.yard, iceAt } = houseOf(data, id);
+  const { yard = data.yard, iceAt, job } = houseOf(data, id);
   if (yard === data.yard) return data;
+  const [usual, ...others] = data.jobs;
   const { patch } = data.ice;
   const { x, z, w = patch.w, d = patch.d } = iceAt ?? patch;
-  return { ...data, yard, ice: { ...data.ice, patch: { ...patch, x, z, w, d } } };
+  const jobs: GameData['jobs'] = [{ ...usual, ...job }, ...others];
+  return { ...data, yard, jobs, ice: { ...data.ice, patch: { ...patch, x, z, w, d } } };
 }

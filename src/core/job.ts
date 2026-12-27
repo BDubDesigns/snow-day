@@ -4,8 +4,9 @@ import type { GameState } from './state';
 
 /** How the job is going. */
 export interface Job {
-  /** Which of the data's jobs. */
+  /** Which of the data's jobs, and what it's called. */
   index: number;
+  name: string;
   /** How far along it is right now (0 to 1): all the snow that's gone from it, not just bare ground. */
   share: number;
   /** What lay on it to begin with (m³), once it's been measured. */
@@ -24,9 +25,10 @@ export interface Job {
   quarters: number;
 }
 
-export function newJob(index = 0): Job {
+export function newJob(data: GameData, index = 0): Job {
   return {
     index,
+    name: (data.jobs[index] ?? data.jobs[0]).name,
     share: 0,
     startM3: null,
     workedS: 0,

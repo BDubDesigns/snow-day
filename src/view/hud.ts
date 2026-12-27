@@ -348,7 +348,7 @@ export class Hud {
     this.#storms = new StormPicker(
       this.#el.storms,
       data.storms,
-      data.houses,
+      data.houses.filter((h) => h.arcade),
       data.snow.depthM,
       saved,
       (morning) => {
@@ -399,7 +399,11 @@ export class Hud {
         if (!desk.buy(ware)) return;
         // The next yard gets laid behind the board, with it in their hands.
         this.#openBoard();
-        this.#board.tell(`The ${toolName(data, ware.tool)} is yours. Try it out on the next walk!`);
+        const called = desk.offers().find((o) => o.neighbor.needs === ware.tool);
+        const next = called
+          ? `, and word got round: ${called.neighbor.name} just called.`
+          : '. Try it out on the next job!';
+        this.#board.tell(`The ${toolName(data, ware.tool)} is yours${next}`);
       },
       back: () => {
         this.#openBoard();
@@ -1070,7 +1074,7 @@ export class Hud {
     this.#el.stamina.classList.toggle('low', powerLeft(p, this.#data) < 1);
 
     // Once the wind has been through, a stray flake in a corner shouldn't hold it at 99.
-    const { share, done } = state.job;
+    const { name, share, done } = state.job;
     const finishing = this.#finishIn > 0 || !this.#el.finish.hidden;
     const walk = this.#ringTimer.update(share, done, finishing, dt);
     const car = this.#carTimer.update(state.carShare, state.carDone, false, dt);
@@ -1079,7 +1083,7 @@ export class Hud {
     if (onCar) this.#ring.set('Car cleared', state.carDone ? 1 : state.carShare);
     else {
       this.#ring.set(
-        'Front walk cleared',
+        `${name} cleared`,
         done ? (share > 0.98 ? 1 : share) : shareToSay(share, this.#data),
       );
     }

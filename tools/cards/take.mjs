@@ -1,12 +1,14 @@
 // Takes the pictures on Career's job cards, from the game itself: npm run cards
 // Every neighbor's yard, under every snowfall, at each part of the day. Run it again whenever a house,
-// the snow or the light changes. Needs Playwright's Chromium, or CHROMIUM=<path to one>.
+// the snow or the light changes, or name the houses to redo just those: npm run cards -- drive
+// Needs Playwright's Chromium, or CHROMIUM=<path to one>.
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 import { createServer } from 'vite';
 
 const SIZE = { w: 600, h: 320, quality: 0.6 };
+const only = process.argv.slice(2);
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const out = `${root}src/view/cards/`;
 
@@ -25,7 +27,8 @@ try {
     return page;
   };
   const first = await open();
-  const jobs = await first.evaluate(() => globalThis.cards.jobs);
+  const all = await first.evaluate(() => globalThis.cards.jobs);
+  const jobs = all.filter((job) => !only.length || only.includes(job.house));
   await first.close();
   const made = new Map();
   for (const job of jobs) {
@@ -39,7 +42,7 @@ try {
   }
   mkdirSync(out, { recursive: true });
   for (const [name, file] of made) writeFileSync(out + name, file);
-  for (const name of readdirSync(out)) if (!made.has(name)) rmSync(out + name);
+  if (!only.length) for (const name of readdirSync(out)) if (!made.has(name)) rmSync(out + name);
   const kb = [...made.values()].reduce((sum, f) => sum + f.length, 0) / 1024;
   console.log(`${made.size} pictures, ${Math.round(kb)} KB together`);
 } finally {

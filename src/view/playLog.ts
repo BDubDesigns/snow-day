@@ -1,6 +1,6 @@
 import type { Log } from '@qcfailed/kit/logs';
 import type { GameEvent } from '../core/events';
-import { type Job, jobData } from '../core/job';
+import type { Job } from '../core/job';
 import type { Mode } from '../core/recipe';
 import type { GameState } from '../core/state';
 import type { GameData } from '../data';
@@ -55,7 +55,7 @@ export class PlayLog {
     if (job.started && !this.#started) {
       this.#started = true;
       this.#log.log('job.start', {
-        name: jobData(state, this.#data).name,
+        name: job.name,
         ...this.#morning(state, scene),
         using: scene.using,
       });

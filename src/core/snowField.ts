@@ -681,7 +681,8 @@ export class SnowField {
 
   /**
    * How much of some boxes is clear (0 to 1), and all the snow on the rest of them (m³), piles
-   * included. Ice counts as `iceAs` times as much snow.
+   * included. Ice counts as `iceAs` times as much snow. The ground under a parked car isn't counted: it
+   * was bare before anyone started, and no shovel fits.
    */
   measure(
     boxes: readonly Omit<Box, 'h'>[],
@@ -694,6 +695,7 @@ export class SnowField {
     boxes.forEach((box, n) => {
       const before = boxes.slice(0, n);
       this.#within(box, (k) => {
+        if (this.roofed[k]) return;
         // Where two of them meet, a square counts once.
         if (before.length) {
           const x = this.xOf(k % this.cols);

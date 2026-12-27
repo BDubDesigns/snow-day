@@ -54,7 +54,7 @@ const stepsSchema = spot.extend({
 export const yardSchema = z.object({
   seed: z.string().min(1),
   /** Which way the view builds the house. */
-  style: z.enum(['gold', 'blue', 'single']).default('gold'),
+  style: z.enum(['gold', 'blue', 'single', 'red']).default('gold'),
   /** Where the player can walk. */
   walk: z.object({ minX: z.number(), maxX: z.number(), minZ: z.number(), maxZ: z.number() }),
   spawn: spot.extend({ yawDeg: z.number(), pitchDeg: z.number() }),
@@ -370,6 +370,8 @@ export const careerSchema = z.object({
         house: z.string().min(1),
         pays: count,
         firstCalls: z.number().int().min(0),
+        /** They only call somebody who has one of these. */
+        needs: toolId.optional(),
       }),
     )
     .min(1),
@@ -435,6 +437,10 @@ export const houseSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   yard: yardSchema.optional(),
+  /** What the job is here, if it isn't the front walk. */
+  job: jobSchema.pick({ name: true, area: true, insetM: true }).optional(),
+  /** Whether it's one to pick in Arcade. */
+  arcade: z.boolean().default(true),
   /** Where its icy patch is, and how big, if it isn't the usual size. */
   iceAt: patch.partial({ w: true, d: true }).optional(),
 });

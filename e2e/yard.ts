@@ -1,13 +1,13 @@
 import { expect, type Page } from '@playwright/test';
 
 /** Opens the page as a fresh player, and waits for the main screen. */
-export async function openMain(page: Page): Promise<void> {
+export async function openMain(page: Page, url = '/'): Promise<void> {
   // Without going full screen on the first touch, so the page keeps its size.
   await page.addInitScript(() => {
     if (!localStorage.getItem('snow-day-settings'))
       localStorage.setItem('snow-day-settings', JSON.stringify({ full: false }));
   });
-  await page.goto('/');
+  await page.goto(url);
   await expect(page.locator('body')).toHaveAttribute('data-view', 'ready');
   await expect(page.getByRole('region', { name: 'Main screen' })).toBeVisible();
 }

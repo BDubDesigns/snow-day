@@ -46,11 +46,12 @@ export function lastNight(data: GameData, { day }: Career): { storm: Storm; pays
 /** Who's still waiting. A job they've been on, finished or not, is gone till tomorrow. */
 export function offers(data: GameData, career: Career): Offer[] {
   const { neighbors, parts, roundTo } = data.career;
-  const { day, worked } = career;
+  const { day, worked, tools } = career;
   if (worked.length >= parts.length) return [];
   const rate = lastNight(data, career).pays;
   return neighbors
     .filter((n) => day > 1 || n.firstCalls <= worked.length)
+    .filter((n) => !n.needs || tools.includes(n.needs))
     .filter((n) => !worked.some((w) => w.neighbor === n.id))
     .map((neighbor) => ({
       neighbor,
@@ -100,6 +101,18 @@ export function buy(data: GameData, career: Career, tool: ToolId): Career | null
   const ware = wares(data, career).find((w) => w.tool === tool);
   if (!ware || ware.price > career.money) return null;
   return { ...career, money: career.money - ware.price, tools: [...career.tools, ware.tool] };
+}
+
+/** The first day at the moment they've saved up for a tool and bought it, for trying what comes after. */
+export function justBought(data: GameData, tool: ToolId): Career | null {
+  let career = newCareer(data);
+  for (;;) {
+    const owned = buy(data, career, tool);
+    if (owned) return owned;
+    const [offer] = offers(data, career);
+    if (!offer) return null;
+    career = getPaid(data, career, offer, 100);
+  }
 }
 
 /** What today has come to so far. */

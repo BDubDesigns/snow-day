@@ -78,4 +78,39 @@ export const houses = [
     // A small puddle, to suit a small walk.
     iceAt: { x: -1.4, z: 5.6, w: 1.3, d: 1.3 },
   },
+  {
+    id: 'drive',
+    name: 'Driveway',
+    // Just the driveway: wide and flat, with the car up by the garage and off to one side, so a wide
+    // pusher has somewhere to go. Half its width is about as far as a push goes before it gets heavy.
+    job: { name: 'Driveway', area: 'driveway', insetM: 0.15 },
+    arcade: false,
+    yard: {
+      seed: 'snow-day-yard',
+      style: 'red',
+      walk: { minX: -11.35, maxX: 11.35, minZ: -9, maxZ: 9 },
+      spawn: { x: 6.6, z: 8.7, yawDeg: 0, pitchDeg: -20 },
+      boxes: {
+        house: { x: -3.9, z: -10.3, w: 14.3, d: 7.4, h: 5.4 },
+        porch: { x: -4.2, z: -5.75, w: 4.4, d: 1.7, h: 0.32 },
+        // Near enough to the car's tail that there's no walking in behind it.
+        garage: { x: 6.9, z: -8.55, w: 6.5, d: 7.2, h: 3.9 },
+        car: { x: 7.3, z: -2.5, w: 1.72, d: 4.3, h: 1.37 },
+        fenceWest: { x: -11.9, z: -0.5, w: 0.12, d: 16.8, h: 1.35 },
+        fenceEast: { x: 11.9, z: -0.5, w: 0.12, d: 16.8, h: 1.35 },
+      },
+      posts: [
+        { kind: 'pine', x: -9.7, z: 3.4, r: 0.3, h: 6.4 },
+        { kind: 'pine', x: 10.8, z: -3.6, r: 0.22, h: 4.6 },
+        { kind: 'bare', x: -0.9, z: 3.9, r: 0.2, h: 5.6 },
+        // Across the sidewalk, by the street.
+        { kind: 'mailbox', x: 3.7, z: 9.75, r: 0.12, h: 1.2 },
+      ],
+      driveway: { x: 6.6, z: 1.6, w: 3.4, d: 12.7, lessM: 0.02 },
+      path: { x: -4.2, z: 1.525, w: 1.3, d: 12.85 },
+      sidewalk: { x: 0, z: 8.6, w: 190, d: 1.3, leftM: 0.02 },
+      shovelSpots: [],
+      snowman: { x: -7.1, z: -1.4, yawDeg: 16 },
+    },
+  },
 ] satisfies GameDataInput['houses'];
