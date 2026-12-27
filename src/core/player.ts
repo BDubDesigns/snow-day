@@ -37,7 +37,10 @@ export function walk(state: GameState, data: GameData, input: Input, dt: number)
   }
   let speed = (running ? d.runMps : d.walkMps) * push;
   speed *= 1 - d.deepSlow * clamp(p.sunkM / d.deepM, 0, 1);
-  if (p.act.kind === 'dig') speed *= 0.6 - 0.2 * (p.load / bladeOf(state, data).liftM3);
+  if (p.act.kind === 'dig') {
+    const blade = bladeOf(state, data);
+    speed *= blade.digWalk * (1 - p.load / blade.liftM3 / 3);
+  }
   if (p.load > 0 || p.act.kind === 'sweep') speed *= 0.85;
   // With the blade caught under ice, walking on only leans on it. They don't walk up over it either, so
   // it stays out where they can see it work.
@@ -290,6 +293,7 @@ function startScoop(state: GameState, data: GameData): void {
     reach: clamp(aimed - blade.strokeM * 0.45, tl.minReachM * 0.9, far),
     arm: 0,
     pushed: 0,
+    entry: 0,
     spill: 0,
     yaw: p.yaw,
     pitch: p.pitch,
@@ -474,8 +478,8 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
         const low = p.digAt.y + blade.biteM * near;
         const took = snow.shave(a, b, p.yaw, blade.bladeW * (1 - 0.6 * near), low, 1);
         takeOn(state, data, took, snow.took);
-        // Half of that rides up onto the blade, and half gets shoved aside.
-        p.load += took / 2;
+        // Half of that rides up onto the blade as it pushes on, and half gets shoved aside.
+        s.entry = (s.entry ?? 0) + took / 2;
         p.load += rollOff(state, b, p.yaw, blade.bladeW, took / 2, 0.09);
       }
     }
@@ -548,6 +552,11 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
   const moved = Math.hypot(to.x - from.x, to.z - from.z);
   const on = ((to.x - from.x) * Math.sin(p.yaw) - (to.z - from.z) * Math.cos(p.yaw)) * way;
   s.pushed += Math.max(0, on);
+  // The snow it cut going in slides on with the first of the push, a little at a time.
+  const slid =
+    (s.entry ?? 0) * Math.min(1, Math.max(0, on) / Math.max(1e-6, tl.slideOnM - s.pushed + on));
+  s.entry = (s.entry ?? 0) - slid;
+  p.load += slid;
   // It keeps its level, and follows the snow only gently, so a mound ahead fills it faster.
   const ahead = spot(s.reach + way * 0.06);
   const y = clamp(goal(ahead), p.digAt.y - tl.followDown * moved, p.digAt.y + tl.followUp * moved);
@@ -601,9 +610,11 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
   if (!done) return;
   // Lifting, the blade scoops up what it can of the pile in front of it.
   if (p.shovel && some && !wall && !close) {
+    // After a short push there's hardly a pile yet, so a quick tap stays a small scoop.
+    const pile = tl.bunchM * Math.min(1, s.pushed / tl.slideOnM);
     const more = snow.shave(
       p.digAt,
-      spot(s.reach + tl.bunchM),
+      spot(s.reach + pile),
       p.yaw,
       blade.bladeW,
       p.digAt.y,
@@ -618,6 +629,11 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
 /** Up it comes, with whatever's on it. */
 function finishScoop(state: GameState, data: GameData): void {
   const p = state.player;
+  // Up early, and what hadn't slid on yet falls off beside it.
+  if (p.scoop.entry) {
+    p.load += rollOff(state, p.digAt, p.yaw, bladeOf(state, data).bladeW, p.scoop.entry, 0.065);
+    p.scoop.entry = 0;
+  }
   // A scrape off bare ground isn't a load. The last crumbs scatter, so there's no chasing them.
   if (p.load < bladeOf(state, data).liftM3 * 0.05) {
     p.load = 0;

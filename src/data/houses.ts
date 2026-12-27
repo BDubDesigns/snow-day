@@ -29,7 +29,7 @@ export const houses = [
         { kind: 'pine', x: 10.3, z: 4.6, r: 0.25, h: 5.2 },
         { kind: 'pine', x: -10.5, z: -2.6, r: 0.2, h: 3.9 },
         { kind: 'bare', x: -4.2, z: 5, r: 0.2, h: 5.8 },
-        { kind: 'mailbox', x: 3.9, z: 7.9, r: 0.12, h: 1.2 },
+        { kind: 'mailbox', x: 4.2, z: 9.4, r: 0.12, h: 1.2 },
       ],
       driveway: { x: 7.25, z: 1.8, w: 5, d: 15.6, lessM: 0.02 },
       path: { x: -0.6, z: 4.3, w: 1.3, d: 7.2 },
@@ -66,7 +66,8 @@ export const houses = [
         { kind: 'pine', x: -10.3, z: 4.9, r: 0.28, h: 6.1 },
         { kind: 'pine', x: 10.5, z: 5.3, r: 0.24, h: 4.8 },
         { kind: 'bare', x: -6.1, z: 5.4, r: 0.2, h: 5.4 },
-        { kind: 'mailbox', x: 0.5, z: 7.6, r: 0.12, h: 1.2 },
+        // Across the sidewalk, by the street.
+        { kind: 'mailbox', x: 0.7, z: 9.75, r: 0.12, h: 1.2 },
       ],
       driveway: { x: 7.3, z: 1.6, w: 3.2, d: 12.7, lessM: 0.02 },
       path: { x: -1.4, z: 4.725, w: 1, d: 6.45 },

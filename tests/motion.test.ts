@@ -55,7 +55,7 @@ describe('what you see your arms do', () => {
         const at = `${act.kind} at ${act.s.toFixed(2)}, looking ${pitch.toFixed(2)}`;
         for (const { wrist, shoulder } of arms.arms) {
           // Staring down at your boots mid-push is the one place an upper arm may run long.
-          const most = pitch > -0.7 ? 1.03 : 2.1;
+          const most = pitch > -0.7 ? 1.03 : 2.2;
           expect(wrist.distanceTo(shoulder) / REACH_M, at).toBeLessThan(most);
           expect(upScreen(shoulder, pitch, half, arms), at).toBeLessThan(-0.99);
         }

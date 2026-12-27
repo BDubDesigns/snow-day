@@ -27,6 +27,15 @@ describe('houses', () => {
   });
 });
 
+it('every mailbox stands out by the street, where a person walking the yard never bumps it', () => {
+  for (const { id } of data.houses) {
+    const { posts, walk } = atHouse(data, id).yard;
+    const boxes = posts.filter((p) => p.kind === 'mailbox');
+    expect(boxes).toHaveLength(1);
+    for (const b of boxes) expect(b.z).toBeGreaterThan(walk.maxZ + b.r + data.player.radiusM);
+  }
+});
+
 describe('porch steps', () => {
   it('have snow lying on every one, and hold it there', () => {
     const { snow } = new Script('steps', next).state;
