@@ -89,8 +89,6 @@ export const yardSchema = z.object({
   legs: z.array(patch).default([]),
   /** What the walk is laid in. */
   paving: z.enum(['concrete', 'worn']).default('concrete'),
-  /** Patches of ground laid in brick. */
-  bricks: z.array(patch).default([]),
   steps: stepsSchema.optional(),
   /** A public sidewalk along the street, cleared already but for a few scraps this deep. No job counts it. */
   sidewalk: patch.extend({ leftM: z.number().min(0) }).optional(),

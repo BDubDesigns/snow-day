@@ -155,8 +155,6 @@ export const houses = [
       ],
       driveway: { x: 0, z: 40, w: 1, d: 1, lessM: 0 },
       paving: 'worn',
-      // A few bricks at the top of the walk, where it meets the step.
-      bricks: [{ x: -0.2, z: -1.35, w: 0.3, d: 0.48 }],
       path: { x: -0.7, z: 3.18, w: 1.3, d: 9.54 },
       // Off to the left at the top, and up to the wing's own door.
       legs: [
