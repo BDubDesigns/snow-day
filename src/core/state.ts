@@ -402,6 +402,24 @@ export function newGame(
   };
 }
 
+/** Puts a shovel they've just been given in their hands, along with whatever else they have. */
+export function handOver(state: GameState, id: ShovelId): void {
+  const { player: p, tools, shovels } = state;
+  state.tools = [id, ...tools.filter((t) => t !== id)];
+  const mine = shovels.find((s) => s.id === id) ?? {
+    id,
+    x: p.x,
+    z: p.z,
+    y: 0,
+    yaw: p.yaw,
+    held: true,
+  };
+  mine.held = true;
+  state.shovels = [mine, ...shovels.filter((s) => s !== mine)];
+  Object.assign(p, { shovel: id, brush: false, salting: false, load: 0 });
+  state.events.push({ type: 'tool', to: id });
+}
+
 /** Starts the yard over in place, under the same storm or another, so everything holding on to this state sees the fresh one. */
 export function restart(
   state: GameState,

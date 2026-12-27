@@ -74,6 +74,14 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
   if (!career.tools.some((t) => t === 'red' || t === 'steel')) {
     issue(['career', 'tools'], 'Career starts without a shovel that lifts');
   }
+  career.shop.forEach(({ tool }, i) => {
+    if (career.tools.includes(tool)) {
+      issue(['career', 'shop', i, 'tool'], 'The shop sells something they start with');
+    }
+    if (career.shop.findIndex((w) => w.tool === tool) !== i) {
+      issue(['career', 'shop', i, 'tool'], 'The shop sells this twice');
+    }
+  });
   // A blade narrower than two grid squares can miss every one of them.
   for (const [name, tool] of Object.entries({ hands: data.tools.hands, ...data.tools.shovels })) {
     if (Math.min(tool.bladeW, tool.bladeL) < data.snow.cellM * 2) {

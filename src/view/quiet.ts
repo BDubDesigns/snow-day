@@ -172,6 +172,11 @@ export class Hints {
     this.#due = HINTS.filter((h) => !h.when && !seen.includes(h.id));
   }
 
+  /** What's in hand, however it got there: a job can start with any tool. */
+  holding(tool: ToolId): void {
+    if (tool !== this.#tool) this.react({ type: 'tool', to: tool });
+  }
+
   react(e: GameEvent): void {
     if (e.type === 'tool') this.#tool = e.to;
     if (e.type === 'grab') this.#tool = e.shovel;

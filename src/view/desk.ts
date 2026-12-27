@@ -1,5 +1,6 @@
 import type { Log } from '@qcfailed/kit/logs';
 import {
+  buy,
   type Career,
   careerJob,
   fromSave,
@@ -12,7 +13,7 @@ import {
   toSave,
   type Worked,
 } from '../core/career';
-import type { GameData, Recipe } from '../data';
+import type { GameData, Recipe, Ware } from '../data';
 
 const KEY = 'snow-day-career';
 
@@ -78,6 +79,16 @@ export class Desk {
     const last = worked.at(-1) as Worked;
     this.#log.log('career.paid', { ...last, of: offer.pays, day, hour, money });
     return last;
+  }
+
+  /** Buys something from the shop, if they can. */
+  buy({ tool, price }: Ware): boolean {
+    const next = buy(this.#data, this.#career, tool);
+    if (!next) return false;
+    this.#career = next;
+    this.#save();
+    this.#log.log('career.bought', { tool, price, day: next.day, money: next.money });
+    return true;
   }
 
   sleep(): void {

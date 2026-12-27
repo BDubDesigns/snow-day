@@ -376,6 +376,7 @@ export const careerSchema = z.object({
   nights: z
     .tuple([z.object({ storm: stormId, pays: positive })])
     .rest(z.object({ storm: stormId, pays: positive })),
+  shop: z.array(z.object({ tool: shovelId, says: z.string().min(1), price: count })),
 });
 
 /** ice.ts says what each one does. */
@@ -586,6 +587,21 @@ export const lookSchema = z.object({
     wideDeg: positive,
     acrossDeg: positive,
   }),
+  /**
+   * Something from the shop, stood in the snow to look at: how far to the right of where a job starts and
+   * how far ahead (m), how deep it's stuck in, how it leans and turns, and how high up it the eyes look
+   * from `eyeM` up. `sideDeg` moves it left on the screen, out from behind the words.
+   */
+  show: z.object({
+    besideM: z.number(),
+    aheadM: positive,
+    sinkM: z.number().min(0),
+    leanDeg: z.number(),
+    turnDeg: z.number(),
+    eyeM: positive,
+    lookM: positive,
+    sideDeg: z.number(),
+  }),
   /** Tiers change only what's drawn, never the rules. */
   tiers: z.object({ phone: tier, pc: tier }),
   /** Below this frame rate the picture gets a little softer, down to minPixelRatio. */
@@ -743,6 +759,7 @@ export type House = z.output<typeof houseSchema>;
 export type Hour = z.output<typeof hour>;
 export type Recipe = z.output<typeof recipeSchema>;
 export type Neighbor = GameData['career']['neighbors'][number];
+export type Ware = GameData['career']['shop'][number];
 export type Yard = z.output<typeof yardSchema>;
 export type Steps = NonNullable<Yard['steps']>;
 export type Look = z.output<typeof lookSchema>;

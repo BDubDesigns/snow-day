@@ -48,4 +48,13 @@ export const career = {
     { storm: 'fresh', pays: 1 },
     { storm: 'deep', pays: 1.7 },
   ],
+  // What the shop sells, in order. Each is bought once and theirs for good. The name and the model are the
+  // tool's own, so one more thing to buy is one more line here.
+  shop: [
+    {
+      tool: 'pusher',
+      says: 'Shoves a wide strip clear in one go. Steps and heavy piles still need your red shovel.',
+      price: 45,
+    },
+  ],
 } satisfies GameDataInput['career'];

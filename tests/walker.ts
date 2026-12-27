@@ -449,6 +449,134 @@ export function clearLegs(s: Script, maxS = 1200): { scoops: number; seconds: nu
 }
 
 /**
+ * Clears a walk with corners and steps in it with the wide pusher and the red shovel: pushes each leg
+ * off to one side a lane at a time, takes down any pile that sticks with the red one, then goes up the
+ * steps and round the scraps with it, since a pusher can't climb.
+ */
+export function pushLegs(
+  s: Script,
+  maxS = 1200,
+): { seconds: number; pushes: number; scoops: number; stuck: number; pushedS: number } {
+  const { state } = s;
+  const { job, player: p, snow, stuckPiles } = state;
+  const { push, bladeW } = data.tools.shovels.pusher;
+  if (!push) throw new Error('no pusher');
+  const [first, ...rest] = [s.data.yard.path, ...s.data.yard.legs];
+  const counts = { pushes: 0, scoops: 0, stuck: 0 };
+  const take = (id: string): void => {
+    for (let i = 0; i < 9 && p.shovel !== id; i++) s.tap('tool').run(0.25);
+  };
+  const turnTo = (yaw: number, pitch: number, seconds: number): void => {
+    const n = Math.max(1, Math.round(seconds * 60));
+    const from = { yaw: s.input.yaw, pitch: s.input.pitch };
+    const d = Math.atan2(Math.sin(yaw - from.yaw), Math.cos(yaw - from.yaw));
+    for (let i = 1; i <= n; i++)
+      s.run(1 / 60, {
+        yaw: from.yaw + (d * i) / n,
+        pitch: from.pitch + ((pitch - from.pitch) * i) / n,
+      });
+  };
+  const goTo = (x: number, z: number): void => {
+    for (let i = 0; i < 400; i++) {
+      const dx = x - p.x;
+      const dz = z - p.z;
+      const far = Math.hypot(dx, dz);
+      if (far < 0.08) break;
+      const { yaw } = s.input;
+      const go = Math.min(1, far * 3) / far;
+      s.run(1 / 60, {
+        moveX: (dx * Math.cos(yaw) + dz * Math.sin(yaw)) * go,
+        moveZ: (dx * Math.sin(yaw) - dz * Math.cos(yaw)) * go,
+      });
+    }
+    s.run(1 / 60, { moveX: 0, moveZ: 0 });
+  };
+  /** Digs away whatever's highest in the piles that are stuck, till they'll push again. */
+  const digDown = (yaw: number): void => {
+    take('red');
+    for (let n = 0; n < 40 && stuckPiles.list.size > 0; n++) {
+      let [m, x, z] = [0, 0, 0];
+      for (const { cells, overM } of stuckPiles.list.values())
+        for (const k of cells) {
+          const h = Math.max(0, (snow.amount[k] as number) - overM);
+          m += h;
+          x += h * snow.xOf(k % snow.cols);
+          z += h * snow.zOf(Math.floor(k / snow.cols));
+        }
+      [x, z] = [x / m, z / m];
+      const far = Math.hypot(x - p.x, z - p.z);
+      if (far > 1.2) goTo(x - ((x - p.x) / far) * 1.15, z - ((z - p.z) / far) * 1.15);
+      s.face(x, snow.heightAt(x, z) * 0.5, z).run(0.2);
+      s.run(1 / 60, { main: true });
+      for (let i = 0; i < 200 && p.act.kind !== 'none'; i++) s.run(1 / 60);
+      counts.scoops++;
+      turnTo(yaw, -0.25, 0.3);
+      s.run(0.42, { main: false });
+    }
+    take('pusher');
+  };
+  take('pusher');
+  const { clearM } = data.jobs[0];
+  // How far off the edge a push goes (m), and the share of a lane that has to be dirty to be worth one.
+  const [past, worth] = [0.25, 0.12];
+  for (const leg of [first, ...rest]) {
+    const along = leg.w > leg.d;
+    // North and south legs go off to the right, and one that crosses the lawn goes toward the street,
+    // stopping short of the leg it came from.
+    const yaw = along ? Math.PI : Math.PI / 2;
+    const [fx, fz] = along ? [0, 1] : [1, 0];
+    const wide = Math.min(leg.w, leg.d);
+    const from = along ? leg.x - leg.w / 2 : leg.z - leg.d / 2;
+    const to = along ? Math.min(leg.x + leg.w / 2, first.x - first.w / 2) : leg.z + leg.d / 2;
+    /** How much of a lane across it still has snow on it. */
+    const dirty = (at: number): number => {
+      let n = 0;
+      for (let i = 0; i < 12; i++)
+        for (let j = -5; j <= 5; j++) {
+          const f = ((i + 0.5) / 12 - 0.5) * wide;
+          const r = at + (bladeW * 0.96 * j) / 10;
+          if (snow.depthAt(along ? r : leg.x + f, along ? leg.z + f : r) > clearM) n++;
+        }
+      return n / 132;
+    };
+    // Down it a lane at a time, and then back wherever enough was left to be worth a push.
+    for (let n = 0; n < 60 && !job.done; n++) {
+      let best = { at: 0, score: 0 };
+      for (let at = to - bladeW / 2 + 0.04; at > from + bladeW / 2 - 0.08; at -= 0.06) {
+        const left = dirty(at);
+        const near = Math.abs(at - (along ? p.x : p.z));
+        const score = left - 0.1 * near;
+        if (left > worth && (!best.score || score > best.score)) best = { at, score };
+      }
+      if (!best.score) break;
+      const { at } = best;
+      s.run(0.2);
+      turnTo(yaw, -0.7, 0.3);
+      const back = wide / 2 + push.nearM + 0.1;
+      goTo((along ? at : leg.x) - fx * back, (along ? leg.z : at) - fz * back);
+      s.run(0.3, { main: true });
+      const gone = (): number => (p.digAt.x - leg.x) * fx + (p.digAt.z - leg.z) * fz;
+      for (
+        let i = 0;
+        i < 420 && !p.shove.stuck && !p.shove.refused && gone() < wide / 2 + past;
+        i++
+      )
+        s.run(1 / 60, { moveZ: 1 });
+      s.run(0.4, { main: false, moveZ: 0 });
+      counts.pushes++;
+      if (stuckPiles.list.size > 0) {
+        counts.stuck++;
+        digDown(yaw);
+      }
+    }
+  }
+  const pushedS = job.workedS;
+  take('red');
+  counts.scoops += clearLegs(s, maxS).scoops;
+  return { seconds: job.workedS, ...counts, pushedS };
+}
+
+/**
  * Gets rid of the ice on the walk once the snow's off it, working up from the street with whatever
  * shovel is in hand. Under `pry` they chop a way in, then keep the shovel going under what's left.
  * Otherwise they chop all of it up, as they had to once, and shovel off the pieces.

@@ -66,6 +66,48 @@ test('evening leads to bed, and the next morning brings every job back', async (
   await picture(page, 'second-morning');
 });
 
+test('two jobs buy the wide pusher, and it is still theirs after closing the page', async ({
+  page,
+}) => {
+  const worked = [
+    { neighbor: 'alder', percent: 100, paid: 15 },
+    { neighbor: 'birch', percent: 100, paid: 30 },
+  ];
+  await saved(page, { version: 1, day: 1, money: 45, tools: ['red'], worked });
+  await openMain(page);
+  await page.getByRole('button', { name: 'Career' }).tap();
+  const board = boardOf(page);
+  const shop = page.getByRole('region', { name: 'Shop' });
+  // There and back without buying changes nothing.
+  await board.getByRole('button', { name: /^Shop/ }).tap();
+  await expect(shop).toContainText('Wide pusher');
+  await picture(page, 'shop');
+  await shop.getByRole('button', { name: 'Job board' }).tap();
+  await expect(board.locator('.purse')).toContainText('$45');
+  // By the keys this time, which move about a panel the way a controller does.
+  await board.getByRole('button', { name: /^Shop/ }).tap();
+  await expect(shop).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(board).toContainText('The wide pusher is yours');
+  await expect(board.locator('.purse')).toContainText('$0');
+  await expect(board.getByRole('button', { name: /^Shop/ })).toBeHidden();
+  await picture(page, 'bought');
+  await page.reload();
+  await page.getByRole('button', { name: 'Career' }).tap();
+  await takeFirstJob(page);
+  await expect(page.locator('body')).toHaveAttribute('data-main', 'Push');
+  await expect(page.locator('#hud .tool')).toContainText('Shovel');
+  await picture(page, 'third-job');
+});
+
+test('the shop says how much more to save', async ({ page }) => {
+  await openMain(page);
+  await page.getByRole('button', { name: 'Career' }).tap();
+  await boardOf(page).getByRole('button', { name: 'Shop' }).tap();
+  const shop = page.getByRole('region', { name: 'Shop' });
+  await expect(shop.getByRole('button', { name: '$45 more to go' })).toBeDisabled();
+});
+
 test('sleeping through a day and starting over are both asked about first', async ({ page }) => {
   await saved(page, { version: 1, day: 2, money: 71, tools: ['red'], worked: [] });
   await openMain(page);

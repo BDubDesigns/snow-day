@@ -1,7 +1,7 @@
-import { hourOf, lastNight, madeToday, type Offer } from '../core/career';
+import { affordable, hourOf, lastNight, madeToday, type Offer, wares } from '../core/career';
 import { walkLegs } from '../core/ground';
 import { houseOf } from '../core/house';
-import type { Box, GameData, Hour, Yard } from '../data';
+import type { Box, GameData, Hour, ShovelId, Yard } from '../data';
 import type { Desk } from './desk';
 import { wallOf } from './yardProps';
 
@@ -26,6 +26,10 @@ const HOURS: Record<Hour, { name: string; icon: string }> = {
 
 const icon = (d: string): string =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+
+/** What to call a shovel in a sentence. */
+export const toolName = (data: GameData, id: ShovelId): string =>
+  data.tools.shovels[id].name.toLowerCase();
 
 export const dollars = (n: number): string => `$${n.toLocaleString('en-US')}`;
 
@@ -76,7 +80,13 @@ export class JobBoard {
   constructor(
     root: HTMLElement,
     data: GameData,
-    hooks: { take: (offer: Offer) => void; bed: () => void; over: () => void; back: () => void },
+    hooks: {
+      take: (offer: Offer) => void;
+      shop: () => void;
+      bed: () => void;
+      over: () => void;
+      back: () => void;
+    },
   ) {
     this.#data = data;
     this.#root = root;
@@ -84,12 +94,13 @@ export class JobBoard {
     root.innerHTML = `<header><h2></h2><ol class="day"></ol><p class="purse"><b></b><small>saved</small></p></header>
       <p class="news"></p>
       <div class="calls"></div>
-      <footer><button class="out">Main screen</button><button class="over">Start over</button><button class="bed">Go to sleep</button></footer>`;
+      <footer><button class="out">Main screen</button><button class="over">Start over</button><button class="door"></button><button class="bed">Go to sleep</button></footer>`;
     const on = (sel: string, does: () => void): void => {
       root.querySelector(sel)?.addEventListener('click', does);
     };
     on('.out', hooks.back);
     on('.over', hooks.over);
+    on('.door', hooks.shop);
     on('.bed', hooks.bed);
   }
 
@@ -137,10 +148,23 @@ export class JobBoard {
       calls.append(el);
       return el;
     });
+    // The shop is there from the first morning, to save up for, and says so once they can buy something.
+    const can = affordable(this.#data, career);
+    const door = this.#root.querySelector('.door') as HTMLElement;
+    door.hidden = wares(this.#data, career).length === 0;
+    door.textContent = can
+      ? `Shop: ${toolName(this.#data, can.tool)}, ${dollars(can.price)}`
+      : 'Shop';
+    door.classList.toggle('can', can !== undefined);
     const bed = this.#root.querySelector('.bed') as HTMLButtonElement;
     bed.classList.toggle('due', hourOf(this.#data, career) === 'evening');
     (this.#root.querySelector('.over') as HTMLElement).hidden = desk.fresh && career.money === 0;
     return this.#calls[0] ?? bed;
+  }
+
+  /** Puts some news up instead of the weather, until it's next drawn. */
+  tell(news: string): void {
+    (this.#root.querySelector('.news') as HTMLElement).textContent = news;
   }
 
   /** 1 and up choose a neighbor straight off. */

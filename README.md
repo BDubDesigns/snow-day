@@ -19,7 +19,8 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   which mode wrote it. `src/view/mainScreen.ts` picks the mode
 - `src/data/career.ts` who calls, what they pay and what falls each night. `src/core/career.ts` Career's
   own rules (the day, pay, sleeping, the save's shape), with no drawing. `src/view/desk.ts` keeps it on the
-  device, apart from Settings, and `src/view/jobBoard.ts` draws the board and the night. The sky for each
+  device, apart from Settings, and `src/view/jobBoard.ts` draws the board and the night. The shop is `shop` in the same
+  data: one more thing to buy is one more line, and `src/view/shop.ts` stands it up in the yard to look at. The sky for each
   part of the day is `hours` in `src/data/look.ts`
 - `src/view/input/` one file per way to play: touch, mouse and keyboard, game controller. Each turns
   into the same `Moves`, `src/view/controls.ts` adds them up, and the rules never know which it was

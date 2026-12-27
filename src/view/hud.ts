@@ -1,23 +1,25 @@
 import { bladeOf } from '../core/aim';
+import { inHand } from '../core/belt';
 import { buttonsFor, type ButtonIcon } from '../core/buttons';
-import { hourOf, payFor, type Worked } from '../core/career';
+import { affordable, hourOf, payFor, type Worked } from '../core/career';
 import type { GameEvent } from '../core/events';
 import { shareToSay } from '../core/job';
 import { powerLeft } from '../core/player';
 import type { Mode } from '../core/recipe';
 import type { GameState, Input } from '../core/state';
-import type { GameData, Hour, Recipe, Storm, ToolId } from '../data';
+import type { GameData, Hour, Recipe, ShovelId, Storm, ToolId } from '../data';
 import { AskPanel, type Question } from './askPanel';
 import type { ControlParts } from './controls';
 import type { Desk } from './desk';
 import type { DeviceKind } from './input/moves';
 import type { Nav, Pad, PadChanges } from './input/pad';
 import { AT, buttonName, noButton, type PadAction, yesButton } from './input/padLayout';
-import { dollars, JobBoard, NightScreen } from './jobBoard';
+import { dollars, JobBoard, NightScreen, toolName } from './jobBoard';
 import { MainScreen } from './mainScreen';
 import { PadTest } from './padTest';
 import { type Hint, Hints, hintsWith, type Label, type Learned, Labels, RingTimer } from './quiet';
 import { Ring } from './ring';
+import { ShopScreen } from './shop';
 import { StormPicker, type Morning } from './stormPicker';
 
 const line = (d: string): string =>
@@ -91,6 +93,10 @@ export interface MenuHooks {
   career: (job: Recipe) => void;
   /** The sun has moved on over the yard they're in. */
   hour: (hour: Hour) => void;
+  /** Something from the shop to stand up in the yard and look at, or null for the yard as it was. */
+  showing: (tool: ShovelId | null) => void;
+  /** They've bought it, and the yard behind is Career's, so it goes straight into their hands. */
+  bought: (tool: ShovelId) => void;
   /** A panel opened or closed: the yard waits while one is up. */
   opened: (open: boolean) => void;
   /** They want full screen, or they've had enough of it. */
@@ -147,6 +153,7 @@ export class Hud {
     | 'storms'
     | 'home'
     | 'board'
+    | 'shop'
     | 'night'
     | 'ask',
     HTMLElement
@@ -155,6 +162,7 @@ export class Hud {
   readonly #main: MainScreen;
   readonly #desk: Desk;
   readonly #board: JobBoard;
+  readonly #shop: ShopScreen;
   readonly #night: NightScreen;
   readonly #ask: AskPanel;
   readonly #ring = new Ring();
@@ -247,6 +255,7 @@ export class Hud {
       <section class="menu storms" hidden aria-label="Pick your storm"></section>
       <section class="home" hidden aria-label="Main screen"></section>
       <section class="board" hidden aria-label="Job board"></section>
+      <section class="board shop" hidden aria-label="Shop"></section>
       <section class="night" hidden aria-label="Good night"></section>
       <section class="menu ask" hidden aria-label="Are you sure?"></section>
       <section class="menu test" hidden aria-label="Controller test">
@@ -293,6 +302,7 @@ export class Hud {
       storms: get('.storms'),
       home: get('.home'),
       board: get('.board'),
+      shop: get('.shop'),
       night: get('.night'),
       ask: get('.ask'),
     };
@@ -372,6 +382,9 @@ export class Hud {
         this.#play('career');
         hooks.career(desk.take(offer));
       },
+      shop: () => {
+        this.#openShop();
+      },
       bed: () => {
         this.#bed();
       },
@@ -380,6 +393,19 @@ export class Hud {
       },
       back: () => {
         this.goHome();
+      },
+    });
+    this.#shop = new ShopScreen(this.#el.shop, data, {
+      show: hooks.showing,
+      buy: (ware) => {
+        if (!desk.buy(ware)) return;
+        // Only Career's own yard: an Arcade job behind the board keeps the tools it was given.
+        if (this.#mode !== 'arcade') hooks.bought(ware.tool);
+        this.#openBoard();
+        this.#board.tell(`The ${toolName(data, ware.tool)} is yours. Try it out on the next walk!`);
+      },
+      back: () => {
+        this.#openBoard();
       },
     });
     this.#night = new NightScreen(this.#el.night, data, () => {
@@ -401,8 +427,8 @@ export class Hud {
     window.addEventListener('keydown', (e) => {
       if (e.repeat || e.ctrlKey || e.metaKey) return;
       const panel = this.#panel();
-      const { storms, board, night, ask } = this.#el;
-      const front = [home, storms, board, night, ask].includes(panel as HTMLElement);
+      const { storms, board, shop, night, ask } = this.#el;
+      const front = [home, storms, board, shop, night, ask].includes(panel as HTMLElement);
       if (e.code === 'KeyR' && !front) this.#again();
       if (e.code === `Key${HIDE_KEY}` && !panel) this.#hints.dismiss();
       if (!panel || !front) return;
@@ -479,8 +505,8 @@ export class Hud {
   }
 
   #panels(): HTMLElement[] {
-    const { menu, test, lost, storms, home, board, night, ask } = this.#el;
-    return [menu, test, lost, storms, home, board, night, ask];
+    const { menu, test, lost, storms, home, board, shop, night, ask } = this.#el;
+    return [menu, test, lost, storms, home, board, shop, night, ask];
   }
 
   #panel(): HTMLElement | null {
@@ -489,8 +515,9 @@ export class Hud {
 
   /** Puts one panel up and the rest away, or all of them away for the yard. */
   #show(panel: HTMLElement | null): void {
-    const { menu } = this.#el;
+    const { menu, shop } = this.#el;
     for (const p of this.#panels()) p.hidden = p !== panel;
+    if (panel !== shop) this.#hooks.showing(null);
     const only = (sel: string, on: boolean): void => {
       (menu.querySelector(sel) as HTMLElement).hidden = !on;
     };
@@ -520,6 +547,7 @@ export class Hud {
   /** Out of a panel, to wherever it was opened from. */
   #leave(): void {
     if (!this.#el.ask.hidden) this.#ask.no();
+    else if (!this.#el.shop.hidden) this.#openBoard();
     else if (this.#atHome && this.#el.home.hidden) this.goHome();
     else this.#stay();
   }
@@ -562,6 +590,12 @@ export class Hud {
     this.#atHome = true;
     const ready = this.#board.draw(this.#desk);
     this.#show(this.#el.board);
+    this.#pick(ready);
+  }
+
+  #openShop(): void {
+    const ready = this.#shop.draw(this.#desk);
+    this.#show(this.#el.shop);
     this.#pick(ready);
   }
 
@@ -626,9 +660,14 @@ export class Hud {
     this.#pick(wake);
     // Tomorrow's snow comes down behind the dark, once that's been drawn, since it holds the page a moment.
     setTimeout(() => {
-      const [first] = this.#desk.offers();
-      if (first && !this.#el.night.hidden) this.#hooks.career(this.#desk.job(first));
+      if (!this.#el.night.hidden) this.#layOut();
     }, 80);
+  }
+
+  /** Lays out the first job on the board, untouched, as the yard behind it. */
+  #layOut(): void {
+    const [first] = this.#desk.offers();
+    if (first) this.#hooks.career(this.#desk.job(first));
   }
 
   #overAgain(): void {
@@ -640,6 +679,8 @@ export class Hud {
       no: 'Keep going',
       onYes: () => {
         this.#desk.startOver();
+        // Back to the first morning, with whatever they'd bought gone from their hands too.
+        if (this.#mode !== 'arcade') this.#layOut();
         this.#openBoard();
       },
       onNo: () => {
@@ -864,9 +905,12 @@ export class Hud {
     const paid = this.#paid;
     box.classList.toggle('paid', paid !== null);
     const who = this.#data.career.neighbors.find((n) => n.id === paid?.neighbor)?.name;
+    const { career } = this.#desk;
+    const can = affordable(this.#data, career);
+    const enough = can ? `, enough for the ${toolName(this.#data, can.tool)}!` : ' saved.';
     (box.querySelector('.more') as HTMLElement).textContent =
       paid && who
-        ? `${who} paid you ${dollars(paid.paid)}. That's ${dollars(this.#desk.career.money)} saved.`
+        ? `${who} paid you ${dollars(paid.paid)}. That's ${dollars(career.money)}${enough}`
         : '';
     const m = Math.floor(job.workedS / 60);
     const s = String(Math.floor(job.workedS % 60)).padStart(2, '0');
@@ -905,6 +949,7 @@ export class Hud {
     this.#saltLb = state.job.saltLb;
     const b = buttonsFor(state, this.#data);
     this.#tools = this.#hints.tools = state.tools;
+    this.#hints.holding(inHand(state));
     this.#done = state.job.done;
     this.#share = state.job.share;
     if (using !== this.#using) {
