@@ -1,9 +1,141 @@
-import type { GameData, Recipe } from '../data';
+import type { GameData, Hour, Neighbor, Recipe, Storm, ToolId } from '../data';
+import { stormOf } from './storm';
 
-// Career's own rules, apart from how shoveling works and with no drawing in them. Money, days and the
-// tools they own will live here.
+// Career's own rules, apart from how shoveling works and with no drawing in them: the day, the jobs on
+// offer, the pay, and what they own. Nothing here changes a career in place. Each step makes the next one.
 
-/** The job that's up next. There's only one so far. */
-export function careerJob(data: GameData): Recipe {
-  return data.career.jobs[0];
+/** A job they've been out on today, finished (100) or not. */
+export interface Worked {
+  neighbor: string;
+  percent: number;
+  paid: number;
+}
+
+export interface Career {
+  /** The first is 1. */
+  day: number;
+  /** Whole dollars. */
+  money: number;
+  tools: readonly ToolId[];
+  /** Today's jobs so far, in order. Each took up one part of the day. */
+  worked: readonly Worked[];
+}
+
+/** A neighbor waiting for somebody with a shovel. */
+export interface Offer {
+  neighbor: Neighbor;
+  pays: number;
+}
+
+export function newCareer(data: GameData): Career {
+  return { day: 1, money: 0, tools: data.career.tools, worked: [] };
+}
+
+/** Where they are in the day. With every part of it worked, it's evening. */
+export function hourOf(data: GameData, career: Career): Hour {
+  return data.career.parts[career.worked.length] ?? 'evening';
+}
+
+/** What fell the night before, the same for the whole neighborhood. */
+export function lastNight(data: GameData, { day }: Career): { storm: Storm; pays: number } {
+  const { nights } = data.career;
+  const night = nights[(day - 1) % nights.length] ?? nights[0];
+  return { storm: stormOf(data, night.storm), pays: night.pays };
+}
+
+/** Who's still waiting. A job they've been on, finished or not, is gone till tomorrow. */
+export function offers(data: GameData, career: Career): Offer[] {
+  const { neighbors, parts, roundTo } = data.career;
+  const { day, worked } = career;
+  if (worked.length >= parts.length) return [];
+  const rate = lastNight(data, career).pays;
+  return neighbors
+    .filter((n) => day > 1 || n.firstCalls <= worked.length)
+    .filter((n) => !worked.some((w) => w.neighbor === n.id))
+    .map((neighbor) => ({
+      neighbor,
+      pays: Math.round((neighbor.pays * rate) / roundTo) * roundTo,
+    }));
+}
+
+/** The yard for one of today's jobs, with the tools they own. */
+export function careerJob(data: GameData, career: Career, { house }: Neighbor): Recipe {
+  return {
+    house,
+    storm: lastNight(data, career).storm.id,
+    icy: false,
+    tools: [...career.tools],
+    hour: hourOf(data, career),
+  };
+}
+
+/** What a job pays with this much of it done (whole percent). Anything short of finished takes the cut. */
+export function payFor(data: GameData, pays: number, percent: number): number {
+  return percent >= 100 ? pays : Math.round((pays * percent * data.career.quitPays) / 100);
+}
+
+/** Home from a job, finished or not: paid, and on to the next part of the day. */
+export function getPaid(data: GameData, career: Career, offer: Offer, percent: number): Career {
+  const paid = payFor(data, offer.pays, percent);
+  const { id } = offer.neighbor;
+  return {
+    ...career,
+    money: career.money + paid,
+    worked: [...career.worked, { neighbor: id, percent, paid }],
+  };
+}
+
+/** What today has come to so far. */
+export function madeToday({ worked }: Career): number {
+  return worked.reduce((sum, w) => sum + w.paid, 0);
+}
+
+/** Bed, whenever they like. It snows, and everybody's walk needs doing again. */
+export function sleep(career: Career): Career {
+  return { ...career, day: career.day + 1, worked: [] };
+}
+
+/** Changes whenever an older save wouldn't mean the same thing any more. */
+const VERSION = 1;
+
+export function toSave(career: Career): string {
+  return JSON.stringify({ version: VERSION, ...career });
+}
+
+/** A saved career, or null if it isn't one this version of the game can carry on. */
+export function fromSave(data: GameData, text: string): Career | null {
+  let old: Partial<Record<string, unknown>> | null;
+  try {
+    old = JSON.parse(text) as Partial<Record<string, unknown>> | null;
+  } catch {
+    return null;
+  }
+  if (typeof old !== 'object' || old?.['version'] !== VERSION) return null;
+  const { day, money, tools, worked } = old;
+  const whole = (n: unknown, least: number): n is number =>
+    typeof n === 'number' && Number.isSafeInteger(n) && n >= least;
+  const known: readonly string[] = [...Object.keys(data.tools.shovels), 'salt', 'hands', 'brush'];
+  if (!whole(day, 1) || !whole(money, 0)) return null;
+  if (!Array.isArray(tools) || !Array.isArray(worked)) return null;
+  // They never lose what they start with, so a save without it is garbled.
+  if (!data.career.tools.every((t) => tools.includes(t))) return null;
+  if (!tools.every((t) => known.includes(t as string))) return null;
+  if (worked.length > data.career.parts.length) return null;
+  const jobs = worked as (Partial<Worked> | null)[];
+  const fits = jobs.every(
+    (w, i) =>
+      w !== null &&
+      data.career.neighbors.some((n) => n.id === w.neighbor) &&
+      jobs.findIndex((other) => other?.neighbor === w.neighbor) === i &&
+      whole(w.percent, 0) &&
+      w.percent <= 100 &&
+      whole(w.paid, 0),
+  );
+  if (!fits) return null;
+  return {
+    day,
+    money,
+    tools: tools as ToolId[],
+    worked: (jobs as Worked[]).map(({ neighbor, percent, paid }) => ({ neighbor, percent, paid })),
+  };
 }

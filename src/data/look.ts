@@ -6,6 +6,39 @@ export const look = {
   sun: { x: -0.66, y: 0.44, z: 0.6, colour: 0xffdcae, strength: 4.9 },
   sky: { top: 0x3f7fc8, middle: 0x9cc6ea, low: 0xf6dfc6, glow: 0xffe9c4, clear: 1 },
   ambient: { sky: 0x86b2ee, ground: 0xb9c6dc, strength: 1.55 },
+  // The light through a Career day. Each hour has its own sun (which way it stands, its colour, and its
+  // strength as a multiple of the storm's), sky, and fog. Under cloud only a little of the colour gets
+  // through. Arcade has none of these: it's always the winter afternoon above.
+  hours: {
+    // Just up in the south-east, long shadows and everything pink and gold.
+    morning: {
+      sun: { x: 0.78, y: 0.3, z: 0.52, colour: 0xffc896, strength: 1.02 },
+      sky: { top: 0x5b86c9, middle: 0xb9c4e6, low: 0xffcfae, glow: 0xffd2a0 },
+      ambient: { sky: 0x92b6ee, ground: 0xc6c6da, strength: 1.06 },
+      fog: 0xe3d6de,
+    },
+    // As high as a winter sun gets.
+    midday: {
+      sun: { x: 0.1, y: 0.66, z: 0.72, colour: 0xfff1dc, strength: 1.04 },
+      sky: { top: 0x2f73c6, middle: 0x8bbdec, low: 0xe4ecf4, glow: 0xfff3dc },
+      ambient: { sky: 0x8dbaf2, ground: 0xc2ccdc, strength: 1.06 },
+      fog: 0xd2e0ee,
+    },
+    afternoon: {
+      sun: { x: -0.74, y: 0.32, z: 0.56, colour: 0xffcf96, strength: 0.95 },
+      sky: { top: 0x4878bf, middle: 0xa6c2e4, low: 0xffd9b0, glow: 0xffdca6 },
+      ambient: { sky: 0x86a9e6, ground: 0xc2bfd2, strength: 0.98 },
+      fog: 0xdcd6dc,
+    },
+    // Gone behind the trees: blue snow, and the windows doing the lighting.
+    evening: {
+      sun: { x: -0.86, y: 0.22, z: 0.4, colour: 0xff9d78, strength: 0.2 },
+      sky: { top: 0x1c2c5e, middle: 0x45578f, low: 0xe08f7c, glow: 0xffa27a },
+      ambient: { sky: 0x5a72b8, ground: 0x5d628e, strength: 0.72 },
+      fog: 0x66709f,
+    },
+  },
+  hourInCloud: 0.3,
   fog: { colour: 0xcfdcea, nearM: 26, farM: 135 },
   exposure: 1.02,
   snow: { fresh: 0xf4f7ff, churned: 0xe3ebf8, deep: 0x7fa3dc, sparkle: 2.4 },

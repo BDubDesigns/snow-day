@@ -512,7 +512,7 @@ export class SnowMesh {
   }
 
   /** Takes on the colours of a new storm, and brings the snow past the fence up or down to its depth. */
-  setLook({ snow, sky }: Look, depthM: number): void {
+  setLook({ snow, sky, sun }: Look, depthM: number): void {
     const set = (name: string, hex: number): void => {
       (this.#uniforms[name] as THREE.IUniform<THREE.Color>).value.set(hex);
     };
@@ -522,6 +522,9 @@ export class SnowMesh {
     set('uSkyTop', sky.middle);
     set('uSkyLow', sky.low);
     (this.#uniforms['uSparkle'] as THREE.IUniform<number>).value = snow.sparkle;
+    (this.#uniforms['uSun'] as THREE.IUniform<THREE.Vector3>).value
+      .set(sun.x, sun.y, sun.z)
+      .normalize();
     const lift = depthM - this.#builtM;
     this.#far.position.y = lift;
     (this.#uniforms['uLift'] as THREE.IUniform<number>).value = lift;

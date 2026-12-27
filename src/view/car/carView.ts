@@ -16,6 +16,7 @@ export class CarView {
   readonly #cling: { px: Uint8Array; tex: THREE.DataTexture };
   readonly #caps: THREE.Mesh[] = [];
   readonly #eye = { value: new THREE.Vector3() };
+  readonly #sun = { value: new THREE.Vector3() };
   readonly #renderer: THREE.WebGLRenderer;
   /** What reflects the sky, and the picture of it they reflect. */
   readonly #shiny: readonly THREE.MeshStandardMaterial[];
@@ -79,7 +80,7 @@ export class CarView {
     glass.receiveShadow = true;
     glass.renderOrder = 1;
     this.#shiny = [body.material, glass.material];
-    this.group.add(body, glass, this.#blanket(data, noise));
+    this.group.add(body, glass, this.#blanket(noise));
     const { mirror } = shape.data;
     for (const s of [1, -1]) {
       const cap = lumpyBall(1, 3, 0.12, 3 + s);
@@ -99,7 +100,7 @@ export class CarView {
   }
 
   /** The deep snow on top: one sheet over the car, lifted by however much is there. */
-  #blanket(data: GameData, noise: THREE.Texture): THREE.Mesh {
+  #blanket(noise: THREE.Texture): THREE.Mesh {
     const s = this.#snow;
     const pos: number[] = [];
     const index: number[] = [];
@@ -118,14 +119,13 @@ export class CarView {
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(pos.length).fill(1), 3));
     geo.setIndex(index);
-    const { look } = data;
     const uniforms = {
       uTop: { value: this.#top.tex },
       uSize: { value: new THREE.Vector2(s.cols, s.rows) },
       uCell: { value: s.cell },
       uNoise: { value: noise },
       uEye: this.#eye,
-      uSun: { value: new THREE.Vector3(look.sun.x, look.sun.y, look.sun.z).normalize() },
+      uSun: this.#sun,
       uFresh: this.#colours.fresh,
       uChurned: this.#colours.churned,
       uDeep: this.#colours.deep,
@@ -222,7 +222,8 @@ export class CarView {
   }
 
   /** Takes on a new day's light: the snow's colours, and the sky in the paint and glass. */
-  setLook({ snow }: Look, sky: THREE.Object3D): void {
+  setLook({ snow, sun }: Look, sky: THREE.Object3D): void {
+    this.#sun.value.set(sun.x, sun.y, sun.z).normalize();
     this.#colours.fresh.value.set(snow.fresh);
     this.#colours.churned.value.set(snow.churned);
     this.#colours.deep.value.set(snow.deep);

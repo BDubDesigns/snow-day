@@ -35,6 +35,12 @@ export class MainScreen {
     return this.#modes.find((m) => m.id === last)?.el ?? this.#stay;
   }
 
+  /** What's under Career's name: how it's going, once it is. Null puts back the usual. */
+  career(says: string | null): void {
+    const small = this.#modes.find((m) => m.id === 'career')?.el.querySelector('small');
+    if (small) small.textContent = says ?? MODES.find((m) => m.id === 'career')?.says ?? '';
+  }
+
   /** 1 and 2 choose straight off. */
   key(e: KeyboardEvent): void {
     if (/^Digit\d$/.test(e.code)) this.#modes[Number(e.code.slice(5)) - 1]?.el.click();

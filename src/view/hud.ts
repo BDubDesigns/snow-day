@@ -1,14 +1,19 @@
 import { bladeOf } from '../core/aim';
 import { buttonsFor, type ButtonIcon } from '../core/buttons';
+import { hourOf, payFor, type Worked } from '../core/career';
 import type { GameEvent } from '../core/events';
+import { shareToSay } from '../core/job';
 import { powerLeft } from '../core/player';
 import type { Mode } from '../core/recipe';
 import type { GameState, Input } from '../core/state';
-import type { GameData, Storm, ToolId } from '../data';
+import type { GameData, Hour, Recipe, Storm, ToolId } from '../data';
+import { AskPanel, type Question } from './askPanel';
 import type { ControlParts } from './controls';
+import type { Desk } from './desk';
 import type { DeviceKind } from './input/moves';
 import type { Nav, Pad, PadChanges } from './input/pad';
 import { AT, buttonName, noButton, type PadAction, yesButton } from './input/padLayout';
+import { dollars, JobBoard, NightScreen } from './jobBoard';
 import { MainScreen } from './mainScreen';
 import { PadTest } from './padTest';
 import { type Hint, Hints, hintsWith, type Label, type Learned, Labels, RingTimer } from './quiet';
@@ -82,8 +87,10 @@ export interface MenuHooks {
   muted: (v: boolean) => void;
   /** Arcade, and what they've picked for it: a whole fresh yard of it. */
   arcade: (morning: Morning) => void;
-  /** Career, and whatever job is up. */
-  career: () => void;
+  /** Career, and the job they've taken: its yard, laid out fresh. */
+  career: (job: Recipe) => void;
+  /** The sun has moved on over the yard they're in. */
+  hour: (hour: Hour) => void;
   /** A panel opened or closed: the yard waits while one is up. */
   opened: (open: boolean) => void;
   /** They want full screen, or they've had enough of it. */
@@ -138,11 +145,18 @@ export class Hud {
     | 'test'
     | 'lost'
     | 'storms'
-    | 'home',
+    | 'home'
+    | 'board'
+    | 'night'
+    | 'ask',
     HTMLElement
   >;
   readonly #storms: StormPicker;
   readonly #main: MainScreen;
+  readonly #desk: Desk;
+  readonly #board: JobBoard;
+  readonly #night: NightScreen;
+  readonly #ask: AskPanel;
   readonly #ring = new Ring();
   readonly #ringTimer: RingTimer;
   /** The same for the car, while the brush is out. */
@@ -174,13 +188,17 @@ export class Hud {
   /** What they have with them, and whether the job's finished. */
   #tools: readonly ToolId[] = [];
   #done = false;
+  /** How far along it is, and what they were paid for it in Career. */
+  #share = 0;
+  #paid: Worked | null = null;
   readonly #saved: Saved;
   readonly #hooks: MenuHooks;
   readonly #save: () => void;
 
-  constructor(root: HTMLElement, data: GameData, saved: Saved, hooks: MenuHooks) {
+  constructor(root: HTMLElement, data: GameData, saved: Saved, desk: Desk, hooks: MenuHooks) {
     this.#root = root;
     this.#data = data;
+    this.#desk = desk;
     const { min, max } = data.controls.sensitivity;
     root.innerHTML = `
       <div class="aim"><i></i></div>
@@ -228,6 +246,9 @@ export class Hud {
       </section>
       <section class="menu storms" hidden aria-label="Pick your storm"></section>
       <section class="home" hidden aria-label="Main screen"></section>
+      <section class="board" hidden aria-label="Job board"></section>
+      <section class="night" hidden aria-label="Good night"></section>
+      <section class="menu ask" hidden aria-label="Are you sure?"></section>
       <section class="menu test" hidden aria-label="Controller test">
         <h2>Controller test</h2>
         <div class="bench"></div>
@@ -271,6 +292,9 @@ export class Hud {
       lost: get('.lost'),
       storms: get('.storms'),
       home: get('.home'),
+      board: get('.board'),
+      night: get('.night'),
+      ask: get('.ask'),
     };
     this.#el.fps.hidden = !saved.fps;
     const save = (): void => {
@@ -335,20 +359,38 @@ export class Hud {
     this.#main = new MainScreen(home, {
       pick: (mode) => {
         if (mode === 'arcade') this.#askStorm();
-        else {
-          this.#play('career');
-          hooks.career();
-        }
+        // A job they're out on carries on.
+        else if (this.#desk.out) this.#stay();
+        else this.#openBoard();
       },
       stay: () => {
         this.#stay();
       },
     });
+    this.#board = new JobBoard(this.#el.board, data, {
+      take: (offer) => {
+        this.#play('career');
+        hooks.career(desk.take(offer));
+      },
+      bed: () => {
+        this.#bed();
+      },
+      over: () => {
+        this.#overAgain();
+      },
+      back: () => {
+        this.goHome();
+      },
+    });
+    this.#night = new NightScreen(this.#el.night, data, () => {
+      this.#openBoard();
+    });
+    this.#ask = new AskPanel(this.#el.ask);
     get('.to-home').addEventListener('click', () => {
       this.goHome();
     });
     get('.fresh').addEventListener('click', () => {
-      this.#askStorm();
+      this.#again();
     });
     get('.again').addEventListener('click', () => {
       this.#again();
@@ -359,11 +401,14 @@ export class Hud {
     window.addEventListener('keydown', (e) => {
       if (e.repeat || e.ctrlKey || e.metaKey) return;
       const panel = this.#panel();
-      if (e.code === 'KeyR' && panel !== home) this.#again();
+      const { storms, board, night, ask } = this.#el;
+      const front = [home, storms, board, night, ask].includes(panel as HTMLElement);
+      if (e.code === 'KeyR' && !front) this.#again();
       if (e.code === `Key${HIDE_KEY}` && !panel) this.#hints.dismiss();
-      if (!panel || (panel !== home && panel !== this.#el.storms)) return;
+      if (!panel || !front) return;
       if (panel === home) this.#main.key(e);
-      else this.#storms.key(e);
+      else if (panel === storms) this.#storms.key(e);
+      else if (panel === board) this.#board.key(e);
       // A keyboard moves along the choices the way a controller does. A button they've tabbed to
       // takes Enter by itself.
       if (e.code === 'Enter' && panel.contains(document.activeElement)) return;
@@ -433,20 +478,26 @@ export class Hud {
     this.#test = new PadTest(this.#root.querySelector('.bench') as HTMLElement, pad, this.#save);
   }
 
+  #panels(): HTMLElement[] {
+    const { menu, test, lost, storms, home, board, night, ask } = this.#el;
+    return [menu, test, lost, storms, home, board, night, ask];
+  }
+
   #panel(): HTMLElement | null {
-    const { menu, test, lost, storms, home } = this.#el;
-    return [menu, test, lost, storms, home].find((p) => !p.hidden) ?? null;
+    return this.#panels().find((p) => !p.hidden) ?? null;
   }
 
   /** Puts one panel up and the rest away, or all of them away for the yard. */
   #show(panel: HTMLElement | null): void {
-    const { menu, test, lost, storms, home } = this.#el;
-    for (const p of [menu, test, lost, storms, home]) p.hidden = p !== panel;
+    const { menu } = this.#el;
+    for (const p of this.#panels()) p.hidden = p !== panel;
     const only = (sel: string, on: boolean): void => {
       (menu.querySelector(sel) as HTMLElement).hidden = !on;
     };
     only('.to-home', !this.#atHome);
-    only('.fresh', !this.#atHome && this.#mode === 'arcade');
+    only('.fresh', !this.#atHome);
+    (menu.querySelector('.fresh') as HTMLElement).textContent =
+      this.#desk.out && this.#percent() > 0 ? 'Quit this job' : this.#next();
     (menu.querySelector('.back') as HTMLElement).textContent = this.#atHome
       ? 'Back'
       : 'Back to the yard';
@@ -459,6 +510,8 @@ export class Hud {
   /** The main screen, where they pick how to play. */
   goHome(): void {
     this.#atHome = true;
+    const { day, money } = this.#desk.career;
+    this.#main.career(this.#desk.fresh ? null : `Day ${String(day)}, ${dollars(money)} saved`);
     this.#show(this.#el.home);
     const yard = !this.#mode ? 'none' : this.#done ? 'done' : 'working';
     this.#pick(this.#main.ready(this.#saved.mode, yard));
@@ -466,7 +519,8 @@ export class Hud {
 
   /** Out of a panel, to wherever it was opened from. */
   #leave(): void {
-    if (this.#atHome && this.#el.home.hidden) this.goHome();
+    if (!this.#el.ask.hidden) this.#ask.no();
+    else if (this.#atHome && this.#el.home.hidden) this.goHome();
     else this.#stay();
   }
 
@@ -482,8 +536,116 @@ export class Hud {
     this.#mode = this.#saved.mode = mode;
     this.#save();
     this.#shown = '';
+    this.#share = 0;
+    // Whatever else they were out on, they've left it, and it's still waiting.
+    this.#desk.drop();
     this.closeFinish();
     this.#stay();
+  }
+
+  /** How much of the job they're out on is done, as they'd be paid for it (whole percent). */
+  #percent(): number {
+    return Math.round(shareToSay(this.#share, this.#data) * 100);
+  }
+
+  /** Career between jobs. The yard they last did lies behind it, with the sun moved on. */
+  #openBoard(): void {
+    this.#desk.drop();
+    this.#saved.mode = 'career';
+    this.#save();
+    this.closeFinish();
+    // An Arcade yard keeps its own light, and can still be gone back to.
+    if (this.#mode !== 'arcade') {
+      this.#mode = null;
+      this.#hooks.hour(hourOf(this.#data, this.#desk.career));
+    }
+    this.#atHome = true;
+    const ready = this.#board.draw(this.#desk);
+    this.#show(this.#el.board);
+    this.#pick(ready);
+  }
+
+  #put(q: Question): void {
+    const no = this.#ask.put(q);
+    this.#show(this.#el.ask);
+    this.#pick(no);
+  }
+
+  /** Packing up early. */
+  #quit(): void {
+    const { out } = this.#desk;
+    const percent = this.#percent();
+    // Nothing done yet is nothing lost, so that neighbor just waits.
+    if (!out || percent === 0) {
+      this.#openBoard();
+      return;
+    }
+    const { quitPays } = this.#data.career;
+    const pay = dollars(payFor(this.#data, out.pays, percent));
+    this.#put({
+      title: 'Quit this job?',
+      says: `You've done ${String(percent)}% of a ${dollars(out.pays)} job. Leaving early pays ${String(quitPays * 100)}% of that share, so ${pay}. ${out.neighbor.name} won't need you again today.`,
+      yes: `Quit for ${pay}`,
+      no: 'Keep shoveling',
+      onYes: () => {
+        this.#desk.paid(percent);
+        this.#openBoard();
+      },
+      onNo: () => {
+        this.#atHome = false;
+        this.#show(null);
+      },
+    });
+  }
+
+  #bed(): void {
+    const left = this.#desk.offers().length;
+    if (!left) {
+      this.#sleep();
+      return;
+    }
+    this.#put({
+      title: 'Call it a day?',
+      says: `${left > 1 ? `${String(left)} neighbors are` : 'One neighbor is'} still waiting. Sleep now and you miss ${left > 1 ? 'those jobs' : 'that job'}, and start fresh tomorrow.`,
+      yes: 'Go to sleep',
+      no: 'Stay up',
+      onYes: () => {
+        this.#sleep();
+      },
+      onNo: () => {
+        this.#openBoard();
+      },
+    });
+  }
+
+  #sleep(): void {
+    this.#mode = null;
+    this.#atHome = true;
+    const wake = this.#night.draw(this.#desk);
+    this.#show(this.#el.night);
+    this.#pick(wake);
+    // Tomorrow's snow comes down behind the dark, once that's been drawn, since it holds the page a moment.
+    setTimeout(() => {
+      const [first] = this.#desk.offers();
+      if (first && !this.#el.night.hidden) this.#hooks.career(this.#desk.job(first));
+    }, 80);
+  }
+
+  #overAgain(): void {
+    const { day, money } = this.#desk.career;
+    this.#put({
+      title: 'Start Career over?',
+      says: `You're on day ${String(day)} with ${dollars(money)} saved. Starting over goes back to the first morning with nothing.`,
+      yes: 'Start over',
+      no: 'Keep going',
+      onYes: () => {
+        this.#desk.startOver();
+        this.#openBoard();
+      },
+      onNo: () => {
+        this.#openBoard();
+      },
+    });
   }
 
   /** Asks what fell overnight. */
@@ -493,9 +655,10 @@ export class Hud {
     this.#pick(this.#storms.ready(this.#saved.storm));
   }
 
-  /** What's next once a job's done: another storm in Arcade. Career has only the one job so far. */
+  /** What's next: another storm in Arcade, and the board in Career, paid for what they've done. */
   #again(): void {
     if (this.#mode === 'arcade') this.#askStorm();
+    else if (this.#mode === 'career') this.#quit();
     else this.goHome();
   }
 
@@ -583,7 +746,7 @@ export class Hud {
 
   /** What comes after a job, as a button. */
   #next(): string {
-    return this.#mode === 'arcade' ? 'New storm' : 'Main screen';
+    return this.#mode === 'arcade' ? 'New storm' : 'Job board';
   }
 
   /** Everything a button does, for the list in Settings. */
@@ -637,7 +800,7 @@ export class Hud {
     const { finish, guide } = this.#el;
     const pad = this.#using === 'pad' && this.#pad;
     const next = this.#next();
-    const what = this.#mode === 'arcade' ? 'a new storm' : 'the main screen';
+    const what = this.#mode === 'arcade' ? 'a new storm' : 'the job board';
     (finish.querySelector('.again') as HTMLElement).textContent = next;
     (finish.querySelector('.again-key') as HTMLElement).textContent = pad
       ? `Press ${buttonName(pad.brand, yesButton(pad.brand))} for ${what}`
@@ -668,6 +831,7 @@ export class Hud {
       if (e.type === 'lift' || e.type === 'shoved') this.closeFinish();
       if (e.type === 'cleared') {
         this.#finishIn = this.#data.jobs[0].sweepS;
+        this.#paid = this.#mode === 'career' ? this.#desk.paid(100) : null;
       }
       if (e.type === 'headOff') this.#toast('Knocked his block off!');
       else if (e.type === 'crumble') this.#toast('Down he goes!');
@@ -697,8 +861,13 @@ export class Hud {
   #finish(state: GameState): void {
     const { job } = state;
     const box = this.#el.finish;
+    const paid = this.#paid;
+    box.classList.toggle('paid', paid !== null);
+    const who = this.#data.career.neighbors.find((n) => n.id === paid?.neighbor)?.name;
     (box.querySelector('.more') as HTMLElement).textContent =
-      this.#mode === 'career' ? "That's the only Career job so far." : '';
+      paid && who
+        ? `${who} paid you ${dollars(paid.paid)}. That's ${dollars(this.#desk.career.money)} saved.`
+        : '';
     const m = Math.floor(job.workedS / 60);
     const s = String(Math.floor(job.workedS % 60)).padStart(2, '0');
     const storm: Storm = state.snow.storm;
@@ -737,6 +906,7 @@ export class Hud {
     const b = buttonsFor(state, this.#data);
     this.#tools = this.#hints.tools = state.tools;
     this.#done = state.job.done;
+    this.#share = state.job.share;
     if (using !== this.#using) {
       this.#using = using;
       for (const kind of ['touch', 'keys', 'pad'] as const)
@@ -860,18 +1030,18 @@ export class Hud {
     const onCar = p.brush && !finishing;
     if (onCar) this.#ring.set('Car cleared', state.carDone ? 1 : state.carShare);
     else {
-      // It rounds, and mustn't read as finished before it is.
-      const most = this.#data.jobs[0].doneShare - 0.006;
       this.#ring.set(
         'Front walk cleared',
-        done ? (share > 0.98 ? 1 : share) : Math.min(share, most),
+        done ? (share > 0.98 ? 1 : share) : shareToSay(share, this.#data),
       );
     }
     this.#ring.el.classList.toggle('on', onCar ? car : walk);
     if (this.#finishIn > 0) {
       this.#finishIn -= dt;
       if (this.#finishIn <= 0) this.#finish(state);
-    } else if (!this.#el.finish.hidden && (this.#openS += dt) > FINISH_S) this.closeFinish();
+    } else if (!this.#el.finish.hidden && (this.#openS += dt) > FINISH_S && !this.#paid)
+      // In Career it's the way on, so it waits for them.
+      this.closeFinish();
 
     if (this.#yaw === null) this.#yaw = input.yaw;
     this.#awake ||= input.main || input.second || input.yaw !== this.#yaw;

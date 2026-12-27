@@ -334,6 +334,9 @@ export const jobSchema = z.object({
   stakes: z.object({ everyM: positive, outM: z.number().min(0), highM: positive }),
 });
 
+/** The time of day, as far as the sky goes. */
+const hour = z.enum(['morning', 'midday', 'afternoon', 'evening']);
+
 /**
  * One go at a job, as either mode hands it to the yard: where, what fell, and what they've got with
  * them. The first shovel is the one in hand. The yard plays it and never knows which mode wrote it.
@@ -343,10 +346,32 @@ export const recipeSchema = z.object({
   storm: stormId,
   icy: z.boolean(),
   tools: z.array(toolId).min(1),
+  /** What the sky's like. Without one it's the look's own, a winter afternoon. */
+  hour: hour.optional(),
 });
 
-/** Career's jobs, in order. */
-export const careerSchema = z.object({ jobs: z.tuple([recipeSchema]).rest(recipeSchema) });
+/** Career: who calls, what they pay, and what falls each night. career.ts says what each one does. */
+export const careerSchema = z.object({
+  tools: z.array(toolId).min(1),
+  parts: z.array(hour.exclude(['evening'])).min(1),
+  quitPays: share,
+  roundTo: count,
+  neighbors: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        name: z.string().min(1),
+        says: z.string().min(1),
+        house: z.string().min(1),
+        pays: count,
+        firstCalls: z.number().int().min(0),
+      }),
+    )
+    .min(1),
+  nights: z
+    .tuple([z.object({ storm: stormId, pays: positive })])
+    .rest(z.object({ storm: stormId, pays: positive })),
+});
 
 /** ice.ts says what each one does. */
 export const iceSchema = z.object({
@@ -524,6 +549,18 @@ export const lookSchema = z.object({
   /** `clear` is how much of the sun itself shows through (0 is solid cloud). */
   sky: z.object({ top: colour, middle: colour, low: colour, glow: colour, clear: share }),
   ambient: z.object({ sky: colour, ground: colour, strength: positive }),
+  /** The light at each time of day, laid over whatever fell. look.ts says how. */
+  hours: z.record(
+    hour,
+    z.object({
+      sun: z.object({ x: z.number(), y: positive, z: z.number(), colour, strength: positive }),
+      sky: z.object({ top: colour, middle: colour, low: colour, glow: colour }),
+      ambient: z.object({ sky: colour, ground: colour, strength: positive }),
+      fog: colour,
+    }),
+  ),
+  /** The least of an hour's colours that gets through solid cloud. */
+  hourInCloud: share,
   fog: z.object({ colour, nearM: positive, farM: positive }),
   exposure: positive,
   snow: z.object({ fresh: colour, churned: colour, deep: colour, sparkle: z.number().min(0) }),
@@ -695,7 +732,9 @@ export type Tool = z.output<typeof toolSchema>;
 export type Storm = z.output<typeof stormSchema>;
 export type StormId = Storm['id'];
 export type House = z.output<typeof houseSchema>;
+export type Hour = z.output<typeof hour>;
 export type Recipe = z.output<typeof recipeSchema>;
+export type Neighbor = GameData['career']['neighbors'][number];
 export type Yard = z.output<typeof yardSchema>;
 export type Steps = NonNullable<Yard['steps']>;
 export type Look = z.output<typeof lookSchema>;

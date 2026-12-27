@@ -82,6 +82,11 @@ export function progress(clear: number, gone: number, done: number): number {
   return clear + ((gone - clear) * (done - clear)) / (1 - clear);
 }
 
+/** How much of an unfinished job to say is done. It gets rounded, and mustn't read as finished before it is. */
+export function shareToSay(share: number, data: GameData): number {
+  return Math.min(share, data.jobs[0].doneShare - 0.006);
+}
+
 /** One tick: measure what's clear, call the finish, and let the wind take what's left. */
 export function stepJob(state: GameState, data: GameData, dt: number): void {
   const { job, snow } = state;

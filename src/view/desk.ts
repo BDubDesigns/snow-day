@@ -1,0 +1,122 @@
+import type { Log } from '@qcfailed/kit/logs';
+import {
+  type Career,
+  careerJob,
+  fromSave,
+  getPaid,
+  hourOf,
+  newCareer,
+  type Offer,
+  offers,
+  sleep,
+  toSave,
+  type Worked,
+} from '../core/career';
+import type { GameData, Recipe } from '../data';
+
+const KEY = 'snow-day-career';
+
+/**
+ * Career as it stands on this device: which day it is, the job they're out on, and what's saved. It
+ * saves at every step between jobs. A job they're in the middle of isn't in it, so closing the page
+ * then leaves that neighbor still waiting.
+ */
+export class Desk {
+  readonly #data: GameData;
+  readonly #log: Log;
+  #career: Career;
+  #out: Offer | null = null;
+
+  constructor(data: GameData, log: Log) {
+    this.#data = data;
+    this.#log = log;
+    this.#career = this.#load() ?? newCareer(data);
+  }
+
+  get career(): Career {
+    return this.#career;
+  }
+
+  /** The job they're out on, until it's paid. */
+  get out(): Offer | null {
+    return this.#out;
+  }
+
+  /** They haven't done a thing in it yet. */
+  get fresh(): boolean {
+    return this.#career.day === 1 && this.#career.worked.length === 0;
+  }
+
+  offers(): Offer[] {
+    return offers(this.#data, this.#career);
+  }
+
+  /** The yard an offer is about. */
+  job(offer: Offer): Recipe {
+    return careerJob(this.#data, this.#career, offer.neighbor);
+  }
+
+  take(offer: Offer): Recipe {
+    this.#out = offer;
+    return this.job(offer);
+  }
+
+  /** Back without having done anything there, so they're still waiting. */
+  drop(): void {
+    this.#out = null;
+  }
+
+  /** Done there, or as good as: paid for whatever share of it (whole percent). */
+  paid(percent: number): Worked | null {
+    const offer = this.#out;
+    if (!offer) return null;
+    this.#out = null;
+    const hour = hourOf(this.#data, this.#career);
+    this.#career = getPaid(this.#data, this.#career, offer, percent);
+    this.#save();
+    const { day, money, worked } = this.#career;
+    const last = worked.at(-1) as Worked;
+    this.#log.log('career.paid', { ...last, of: offer.pays, day, hour, money });
+    return last;
+  }
+
+  sleep(): void {
+    const { day, money, worked } = this.#career;
+    this.#log.log('career.sleep', { day, jobs: worked.length, money });
+    this.#out = null;
+    this.#career = sleep(this.#career);
+    this.#save();
+  }
+
+  startOver(): void {
+    const { day, money } = this.#career;
+    this.#log.log('career.startOver', { day, money });
+    this.#out = null;
+    this.#career = newCareer(this.#data);
+    this.#save();
+  }
+
+  #load(): Career | null {
+    try {
+      const text = localStorage.getItem(KEY);
+      if (text === null) return null;
+      const career = fromSave(this.#data, text);
+      if (career) {
+        const { day, money, worked } = career;
+        this.#log.log('career.load', { day, money, jobs: worked.length });
+      } else this.#log.log('career.discarded');
+      return career;
+    } catch {
+      // No storage here, so a career lasts until the page closes.
+      return null;
+    }
+  }
+
+  #save(): void {
+    try {
+      localStorage.setItem(KEY, toSave(this.#career));
+    } catch {
+      // The same.
+    }
+  }
+}

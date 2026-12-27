@@ -7,7 +7,7 @@ import { BULBS, type Glow, LAPS, Pieces, PLANKS, RIBS, SHINGLES, TRIM, WHITE } f
 // A little mobile home, built the way they are: a long narrow box up on blocks, vinyl siding with real
 // laps in it, ribbed skirting down to the ground, a low roof, and wooden steps up to the door.
 
-const WALL = 0x9fb8a4;
+export const WALL = 0x9fb8a4;
 const DOOR = 0x7c2a26;
 const ROOF = 0x4a4744;
 const SKIRT = 0xcfcdc6;
