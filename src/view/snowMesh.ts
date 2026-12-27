@@ -148,7 +148,8 @@ if (laid > .5) {
   slabCol = mix(slabCol, vec3(.15, .13, .12), b.y * (.3 + .5 * seen));
   slabCol = mix(slabCol, vec3(.15, .13, .12), smoothstep(.012, .004, abs(edgeIn - .205)) * .75 * seen);
   slabCol = mix(slabCol, vec3(.82, .88, .95), smoothstep(.002, .03, field.g) * .55);
-  slabCol = mix(slabCol, vec3(.86, .91, .97), b.y * seen * smoothstep(.0004, .006, field.g) * .8);
+  // The last of it sits in the joints, but not up the side of the snow next to it.
+  slabCol = mix(slabCol, vec3(.86, .91, .97), b.y * seen * smoothstep(.0004, .006, field.g) * smoothstep(.75, .97, upW.y) * .8);
   vec2 tip = (edging ? b.wz : b.zw) * .45 * seen * bare;
   nW = normalize(nW + (legAcross ? vec3(tip.y, 0., tip.x) : vec3(tip.x, 0., tip.y)));
 }`;

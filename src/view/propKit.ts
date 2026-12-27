@@ -224,7 +224,6 @@ vec3 brickRed(vec3 red, float tone, vec4 rough) {
   return c * (.8 + .4 * rough.a) * (.93 + .14 * rough.b);
 }`;
 
-/** Old painted clapboard, a board to every 11 cm, and brick floors. */
 const BOARD_BAND = /* glsl */ `
   float boardUpTo(float run, float from, float w) {
     return floor(run) * w + clamp(fract(run) - from, 0., w);
@@ -235,6 +234,7 @@ const BOARD_BAND = /* glsl */ `
     return (boardUpTo(run + half_, from, w) - boardUpTo(run - half_, from, w)) / (2. * half_);
   }`;
 
+/** Old painted clapboard, a board to every 11 cm, and brick floors. */
 const OLD_BOARDS = /* glsl */ `
   bool sideways = flat3.x > flat3.z;
   float along = sideways ? vWorld.z : vWorld.x;

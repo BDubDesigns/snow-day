@@ -36,7 +36,7 @@ type Spot = readonly [number, number];
 
 /** Heights up the tall part (m): the balcony's underside and floor, the top of the columns, and the beam on them. */
 const BALCONY = { under: 3.35, floor: 3.92, rail: 4.64 };
-const BEAM = { from: 5.68, to: 6.2 };
+const BEAM = { from: 5.68, to: 6.27 };
 /** The front gable: how steep, its top, and how far its roof hangs past the columns. */
 const GABLE = { slope: 0.28, top: 7.38, over: 0.44 };
 /** The tall roof: where it meets the side walls, and how far it hangs over in front and at the sides. */
@@ -969,10 +969,10 @@ export function townHall(p: Pieces, lit: Pieces, yard: Yard, glows: Glow[]): THR
   }
   p.ball(0.055, { colour: 0x6c5a52, at: [0, GABLE.top + 0.14, GABLE.over - 0.05] }, 10);
   // Who it belongs to.
-  const signY = (BEAM.from + BEAM.to) / 2 + 0.005;
-  p.box(3.06, 0.52, 0.04, { colour: BLACK, at: [0, signY, 0.03] });
-  p.box(3, 0.46, 0.05, { colour: 0xf1efe6, at: [0, signY, 0.032] });
-  words(p, "WILLIAMSON'S LANDING", [0, signY + 0.125], 0.125, 0.06);
+  const signY = (BEAM.from + BEAM.to) / 2 - 0.02;
+  p.box(3.06, 0.48, 0.04, { colour: BLACK, at: [0, signY, 0.03] });
+  p.box(3, 0.42, 0.05, { colour: 0xf1efe6, at: [0, signY, 0.032] });
+  words(p, "WILLIAMSON'S LANDING", [0, signY + 0.115], 0.115, 0.06);
   words(p, 'TOWN HALL', [0, signY - 0.085], 0.19, 0.06);
   p.frame = lit.frame = home;
   for (const s of [-1, 1]) {
