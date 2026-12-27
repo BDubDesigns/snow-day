@@ -116,8 +116,8 @@ export const houses = [
   {
     id: 'hall',
     name: 'Town hall',
-    // The grandest house in town: two tall floors, four columns and a balcony. Brick walks go to both its
-    // porches. The roof keeps the snow off those, so they're bare already, and nobody has to do them.
+    // The grandest house in town: two tall floors, four columns and a balcony. Old concrete walks go to both
+    // its brick porches. The roof keeps the snow off those, so they're bare already, and nobody has to do them.
     yard: {
       seed: 'snow-day-yard',
       style: 'hall',
@@ -154,7 +154,9 @@ export const houses = [
         { kind: 'bush', x: 9.2, z: 0.6, r: 1.25, h: 2.3 },
       ],
       driveway: { x: 0, z: 40, w: 1, d: 1, lessM: 0 },
-      paving: 'brick',
+      paving: 'worn',
+      // A few bricks at the top of the walk, where it meets the step.
+      bricks: [{ x: -0.2, z: -1.35, w: 0.3, d: 0.48 }],
       path: { x: -0.7, z: 3.18, w: 1.3, d: 9.54 },
       // Off to the left at the top, and up to the wing's own door.
       legs: [
