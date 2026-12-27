@@ -16,7 +16,7 @@ import { shovelGeometry } from './gear/shovel';
 import { Held } from './held';
 import { noiseTexture } from './noise';
 import { type Burst, fallingSnow, glowPoints, Particles } from './particles';
-import { propMaterial } from './propKit';
+import { propMaterial, type Walls } from './propKit';
 import { makeSky } from './sky';
 import { lumpyBall, SnowmanView } from './snowmanView';
 import { SnowMesh } from './snowMesh';
@@ -82,7 +82,8 @@ export class GameView {
   readonly #tier: Tier;
   readonly #noise: THREE.Texture;
   readonly #prop: THREE.MeshLambertMaterial;
-  #grooved: THREE.MeshLambertMaterial | null = null;
+  /** For houses whose walls have a shape to them, made the first time one's needed. */
+  readonly #walls = new Map<Walls, THREE.MeshLambertMaterial>();
   #yard: Yard;
   /** Something from the shop, stood in the snow to look at instead of what's in hand. */
   #onShow: THREE.Mesh | null = null;
@@ -160,6 +161,7 @@ export class GameView {
     cloth.defines = { GEAR_REST: '' };
     this.#gear = [gear, cloth];
     this.#car = new CarView(state.car, data, r, noise, gear);
+    this.#car.group.visible = !data.yard.noCar;
     scene.add(this.#car.group);
     this.#prop = prop;
     this.#snow = new SnowMesh(state.snow, data, noise, tier.snowStep);
@@ -202,10 +204,11 @@ export class GameView {
 
   /** Puts up the house, the fence and the trees. */
   #build(data: GameData): Yard {
-    const { solid: shape, lit: shine, glows: lights, chimney, grooved } = buildYard(data);
-    // Only a house with grooved siding pays for it.
-    if (grooved) this.#grooved ??= propMaterial(this.#noise, { grooved });
-    const solid = new THREE.Mesh(shape, (grooved && this.#grooved) || this.#prop);
+    const { solid: shape, lit: shine, glows: lights, chimney, walls } = buildYard(data);
+    // Only a house with walls like that pays for them.
+    if (walls && !this.#walls.has(walls))
+      this.#walls.set(walls, propMaterial(this.#noise, { walls }));
+    const solid = new THREE.Mesh(shape, (walls && this.#walls.get(walls)) ?? this.#prop);
     solid.castShadow = solid.receiveShadow = true;
     const lit = new THREE.Mesh(
       shine,
@@ -228,6 +231,7 @@ export class GameView {
     this.#yard = this.#build(data);
     this.#here = data.yard;
     this.#jobAt = data;
+    this.#car.group.visible = !data.yard.noCar;
     this.#snow.dispose();
     this.#snow = new SnowMesh(state.snow, data, this.#noise, this.#tier.snowStep);
     this.#scene.add(this.#snow.group);

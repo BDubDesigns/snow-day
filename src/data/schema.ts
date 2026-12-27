@@ -56,29 +56,43 @@ const stepsSchema = spot.extend({
 export const yardSchema = z.object({
   seed: z.string().min(1),
   /** Which way the view builds the house. */
-  style: z.enum(['gold', 'blue', 'single', 'red']).default('gold'),
+  style: z.enum(['gold', 'blue', 'single', 'red', 'hall']).default('gold'),
   /** Where the player can walk. */
   walk: z.object({ minX: z.number(), maxX: z.number(), minZ: z.number(), maxZ: z.number() }),
   spawn: spot.extend({ yawDeg: z.number(), pitchDeg: z.number() }),
   boxes: z.object({
     house: boxSchema,
-    porch: boxSchema,
+    porch: boxSchema.optional(),
     /** A small lot may have no garage, and be open to the street. */
     garage: boxSchema.optional(),
     car: boxSchema,
-    fenceWest: boxSchema,
-    fenceEast: boxSchema,
+    fenceWest: boxSchema.optional(),
+    fenceEast: boxSchema.optional(),
     fenceSouthWest: boxSchema.optional(),
     fenceSouth: boxSchema.optional(),
     fenceSouthEast: boxSchema.optional(),
   }),
+  /** Whatever else is solid: the rest of a big building, or a bench. */
+  blocks: z.array(boxSchema.extend({ on: z.enum(['wall', 'wood']) })).default([]),
+  /** Raised floors with a roof over them, open at the sides. You can walk on them, and no snow falls there. */
+  decks: z.array(boxSchema).default([]),
+  /** Nobody has parked here today. The `car` box is still where it would be. */
+  noCar: z.boolean().default(false),
   posts: z.array(
-    spot.extend({ kind: z.enum(['pine', 'bare', 'mailbox']), r: positive, h: positive }),
+    spot.extend({
+      kind: z.enum(['pine', 'bare', 'mailbox', 'birch', 'bush', 'column', 'flagpole', 'marker']),
+      r: positive,
+      h: positive,
+    }),
   ),
   driveway: patch.extend({ lessM: z.number().min(0) }),
   /** The front walk, from the street. It can turn: `legs` are the rest of it, in order, and then `steps`. */
   path: patch,
   legs: z.array(patch).default([]),
+  /** What the walk is laid in. */
+  paving: z.enum(['concrete', 'worn']).default('concrete'),
+  /** Patches of ground laid in brick. */
+  bricks: z.array(patch).default([]),
   steps: stepsSchema.optional(),
   /** A public sidewalk along the street, cleared already but for a few scraps this deep. No job counts it. */
   sidewalk: patch.extend({ leftM: z.number().min(0) }).optional(),
@@ -626,7 +640,13 @@ export const lookSchema = z.object({
   exposure: positive,
   snow: z.object({ fresh: colour, churned: colour, deep: colour, sparkle: z.number().min(0) }),
   car: z.object({ paint: colour }),
-  ground: z.object({ grass: colour, grassDark: colour, drive: colour, path: colour }),
+  ground: z.object({
+    grass: colour,
+    grassDark: colour,
+    drive: colour,
+    path: colour,
+    brick: colour,
+  }),
   /** What's still coming down: the share of a tier's flakes, how big, and how fast. */
   flakes: z.object({ share, size: positive, fall: positive }),
   /**

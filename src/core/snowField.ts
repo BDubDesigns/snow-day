@@ -159,7 +159,7 @@ export class SnowField {
     this.ground = new Float32Array(cols * rows);
     this.#held = new Uint8Array(cols * rows);
     this.#claim = new Uint16Array(cols * rows);
-    this.stepped = data.yard.steps !== undefined;
+    this.stepped = data.yard.steps !== undefined || data.yard.decks.length > 0;
     this.#build();
     this.#stand();
     const rng = new Rng(data.yard.seed);
@@ -167,17 +167,20 @@ export class SnowField {
     this.fall();
   }
 
-  /** Sets out the steps, and carries on under the porch they lead to. */
+  /** Sets out the steps and any raised floors, and carries on under the porch they lead to. */
   #build(): void {
-    const { steps, boxes } = this.#data.yard;
-    if (!steps) return;
+    const { steps, boxes, decks } = this.#data.yard;
+    if (!this.stepped) return;
     const { porch } = boxes;
     for (let j = 0; j < this.rows; j++) {
       for (let i = 0; i < this.cols; i++) {
         const x = this.xOf(i);
         const z = this.zOf(j);
-        const under = distToBox({ ...porch, w: steps.w - this.cell * 2 }, x, z) < 1e-6;
-        this.ground[j * this.cols + i] = under ? porch.h : stepAt(steps, x, z, this.cell);
+        let high = steps ? stepAt(steps, x, z, this.cell) : 0;
+        if (steps && porch && distToBox({ ...porch, w: steps.w - this.cell * 2 }, x, z) < 1e-6)
+          high = porch.h;
+        for (const deck of decks) if (this.#onDeck(deck, x, z)) high = Math.max(high, deck.h);
+        this.ground[j * this.cols + i] = high;
       }
     }
   }
@@ -250,6 +253,12 @@ export class SnowField {
     return true;
   }
 
+  /** On a raised floor, but for the last square before its edge, so the snow drawn there starts inside it. */
+  #onDeck(deck: Box, x: number, z: number): boolean {
+    const { w, d } = deck;
+    return distToBox({ ...deck, w: w - this.cell * 2, d: d - this.cell * 2 }, x, z) < 1e-6;
+  }
+
   /** The storm this snow came from. */
   get storm(): Storm {
     return this.#storm;
@@ -265,8 +274,8 @@ export class SnowField {
     const snow = this.#snow;
     const bumps = this.#bumps;
     const { house, porch, garage } = yard.boxes;
-    const { plowBank, sidewalk, apron } = yard;
-    const solids = garage ? [house, porch, garage] : [house, porch];
+    const { plowBank, sidewalk, apron, blocks, decks } = yard;
+    const solids = [house, porch, garage, ...blocks].filter((b) => b !== undefined);
     const car = new CarShape(this.#data);
     const { under } = this.#data.car;
     const walls = [...solids, ...fencesOf(yard)];
@@ -281,6 +290,11 @@ export class SnowField {
         if (this.solid[k] === BURIED) continue;
         if (solids.some((b) => distToBox(b, x, z) < this.cell * 0.4)) {
           this.solid[k] = WALL;
+          continue;
+        }
+        // There's a roof over it, so it's as dry as it was yesterday.
+        if (decks.some((b) => distToBox(b, x, z) < 1e-6)) {
+          this.amount[k] = this.churn[k] = 0;
           continue;
         }
         let depth = fallenDepth(snow, bumps, x, z);

@@ -333,12 +333,14 @@ export function clearLegs(s: Script, maxS = 1200): { scoops: number; seconds: nu
   const { steps } = yard;
   const under = jobs[0].clearM;
   const w = data.tools.shovels[p.shovel ?? 'red'].bladeW;
-  const legs = walkLegs(yard).map((leg, i, all) => {
-    const across = leg.w > leg.d;
+  const ways = walkLegs(yard);
+  const flight = steps ? ways.length - 1 : -1;
+  const legs = ways.map((leg, i, all) => {
+    // Steps always go up toward the house, however wide they are.
+    const across = i !== flight && leg.w > leg.d;
     const west = across && leg.x < (all[i - 1]?.x ?? 0);
     return { ...leg, yaw: across ? (west ? -1 : 1) * (Math.PI / 2) : 0 };
   });
-  const flight = steps ? legs.length - 1 : -1;
   const turnTo = (yaw: number, pitch: number, seconds: number): void => {
     const n = Math.max(1, Math.round(seconds * 60));
     const from = { yaw: s.input.yaw, pitch: s.input.pitch };
@@ -393,8 +395,8 @@ export function clearLegs(s: Script, maxS = 1200): { scoops: number; seconds: nu
       const { yaw } = leg;
       const f = { x: Math.sin(yaw), z: -Math.cos(yaw) };
       const r = { x: Math.cos(yaw), z: Math.sin(yaw) };
-      const long = Math.max(leg.w, leg.d);
-      const wide = Math.min(leg.w, leg.d);
+      const long = yaw ? leg.w : leg.d;
+      const wide = yaw ? leg.d : leg.w;
       const rows: { at: number; long: number; back: number }[] = [];
       if (n === flight && steps)
         for (let a = 0, i = 0; a < leg.d - 0.3; i++) {
@@ -539,10 +541,13 @@ export function pushLegs(
         }
       return n / 132;
     };
+    /** How often it has pushed at one spot. A person soon takes the red shovel to what won't come. */
+    const tries = new Map<string, number>();
     // Down it a lane at a time, and then back wherever enough was left to be worth a push.
     for (let n = 0; n < 60 && !job.ready; n++) {
       let best = { at: 0, score: 0 };
       for (let at = to - bladeW / 2 + 0.04; at > from + bladeW / 2 - 0.08; at -= 0.06) {
+        if ((tries.get(at.toFixed(2)) ?? 0) > 2) continue;
         const left = dirty(at);
         const near = Math.abs(at - (along ? p.x : p.z));
         const score = left - 0.1 * near;
@@ -550,6 +555,7 @@ export function pushLegs(
       }
       if (!best.score) break;
       const { at } = best;
+      tries.set(at.toFixed(2), (tries.get(at.toFixed(2)) ?? 0) + 1);
       s.run(0.2);
       turnTo(yaw, -0.7, 0.3);
       const back = wide / 2 + push.nearM + 0.1;

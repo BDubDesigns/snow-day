@@ -15,9 +15,11 @@ import {
   SIDING,
   softBox,
   TRIM,
+  type Walls,
   WHITE,
 } from './propKit';
 import { singleWide } from './singleWide';
+import { birch, bush, flagpole, marker, townHall } from './townHall';
 
 const PINE = 0x2c5240;
 const BARK_BROWN = 0x5a4638;
@@ -30,8 +32,8 @@ export interface YardModels {
   lit: THREE.BufferGeometry;
   glows: Glow[];
   chimney: THREE.Vector3;
-  /** It has siding with real grooves, which needs the grooved material. */
-  grooved: boolean;
+  /** What its walls are, if they need a material of their own. */
+  walls?: Walls;
 }
 
 interface HouseLook {
@@ -534,7 +536,7 @@ function stakes(
 
 /** How each style of house looks from the front: its colours, its windows, and the bushes under them. */
 const FRONTS: Record<
-  Exclude<Yard['style'], 'single'>,
+  Exclude<Yard['style'], 'single' | 'hall'>,
   {
     look: HouseLook;
     windows: [x: number, y: number, w: number, h: number][];
@@ -594,7 +596,7 @@ const SINGLE_SHRUBS = [-9.3, -7.4, -6.6, -5.1];
 export function buildYard(data: GameData): YardModels {
   const { boxes, posts, steps } = data.yard;
   const { style } = data.yard;
-  const front = style === 'single' ? null : FRONTS[style];
+  const front = style === 'single' || style === 'hall' ? null : FRONTS[style];
   const p = new Pieces();
   const lit = new Pieces();
   const glows: Glow[] = [];
@@ -616,11 +618,18 @@ export function buildYard(data: GameData): YardModels {
 
   let chimney = new THREE.Vector3();
   const { house: home } = boxes;
+  if (style === 'hall')
+    at(new THREE.Matrix4(), (own) => {
+      chimney = townHall(p, lit, data.yard, own);
+    });
+  else if (style === 'single' && boxes.porch) {
+    const { porch: stoop } = boxes;
+    at(place(home.x, 0, home.z), (own) => {
+      chimney = singleWide(p, lit, home, stoop, own);
+    });
+  }
   at(place(home.x, 0, home.z), (own) => {
-    if (!front) {
-      chimney = singleWide(p, lit, home, boxes.porch, own);
-      return;
-    }
+    if (!front) return;
     chimney = house(p, lit, home, front.look, own);
     const f = home.d / 2;
     for (const [x, y, w, h] of front.windows)
@@ -651,17 +660,19 @@ export function buildYard(data: GameData): YardModels {
         own.push({ x, y: y - 0.05, z: f + 0.3, colour: 0xffb765, size: i ? 2.6 : 3 });
       });
   });
-  chimney.add(new THREE.Vector3(home.x, 0, home.z));
+  if (style !== 'hall') chimney.add(new THREE.Vector3(home.x, 0, home.z));
   const { garage: shed } = boxes;
   if (shed)
     at(place(shed.x, 0, shed.z), (own) => {
       garage(p, lit, shed, own, front?.garage);
     });
-  if (front)
-    at(place(boxes.porch.x, 0, boxes.porch.z), (own) => {
-      porch(p, lit, boxes.porch, front.look.door, own, steps);
+  const { porch: stand } = boxes;
+  if (front && stand)
+    at(place(stand.x, 0, stand.z), (own) => {
+      porch(p, lit, stand, front.look.door, own, steps);
     });
-  if (steps)
+  // The town hall lays its own, in brick.
+  if (steps && style !== 'hall')
     at(place(steps.x, 0, steps.z), () => {
       flight(p, data, steps);
     });
@@ -674,10 +685,17 @@ export function buildYard(data: GameData): YardModels {
   }
   posts.forEach((t, i) => {
     // Trees stand any way round. A mailbox faces the street.
-    at(place(t.x, 0, t.z, t.kind === 'mailbox' ? 0 : i * 1.7), () => {
+    const tree = t.kind === 'pine' || t.kind === 'bare' || t.kind === 'birch';
+    at(place(t.x, 0, t.z, tree ? i * 1.7 : 0), () => {
+      const deep = fallenDepth(data.snow, bumps, t.x, t.z);
       if (t.kind === 'pine') pine(p, t.h, `pine${i}`, 8, 11);
       else if (t.kind === 'bare') bareTree(p, t.h, `bare${i}`);
-      else mailbox(p, fallenDepth(data.snow, bumps, t.x, t.z));
+      else if (t.kind === 'birch') birch(p, t.h, t.r);
+      else if (t.kind === 'bush') bush(p, t.h, t.r);
+      else if (t.kind === 'flagpole') flagpole(p, t.h, t.r, deep);
+      else if (t.kind === 'marker') marker(p, t.h, t.r);
+      else if (t.kind === 'mailbox') mailbox(p, deep);
+      // Columns come with the building they hold up.
     });
   });
   for (const { area, stakes: how, name } of data.jobs)
@@ -691,7 +709,7 @@ export function buildYard(data: GameData): YardModels {
   const rng = new Rng('shrubs');
   p.frame = new THREE.Matrix4();
   const by = home.z + home.d / 2 + 0.55;
-  for (const x of front?.shrubs ?? SINGLE_SHRUBS) {
+  for (const x of front?.shrubs ?? (style === 'single' ? SINGLE_SHRUBS : [])) {
     const r = rng.range(0.38, 0.55);
     p.ball(r, { colour: 0x37553a, snow: 1, at: [x, 0.45, by], scale: [1.1, 0.95, 0.85] }, 12);
     p.add(softBox(r * 1.7, r * 0.7, r * 1.4, r * 0.34, 5), {
@@ -720,7 +738,8 @@ export function buildYard(data: GameData): YardModels {
       own.push({ x: 0.5, y: 1.75, z: 3.8, colour: 0xffb765, size: 2.4 });
     });
   }
-  return { solid: p.geometry(), lit: lit.geometry(), glows, chimney, grooved: !front };
+  const walls = style === 'single' ? 'vinyl' : style === 'hall' ? 'boards' : undefined;
+  return { solid: p.geometry(), lit: lit.geometry(), glows, chimney, ...(walls && { walls }) };
 }
 
 /** The tree line and the mountains behind it. */

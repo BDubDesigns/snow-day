@@ -63,7 +63,10 @@ describe.each(houses)('the edges of the yard at %s', (id) => {
         s.run(0.05, { main: false }).run(1.2);
       }
       const { snow } = s.state;
-      const { x } = way.x > 0 ? at.yard.boxes.fenceEast : at.yard.boxes.fenceWest;
+      const fence = way.x > 0 ? at.yard.boxes.fenceEast : at.yard.boxes.fenceWest;
+      // Town hall's yard is open at the sides.
+      if (!fence) continue;
+      const { x } = fence;
       let most = 0;
       for (let z = 1; z < 4; z += 0.05) {
         most = Math.max(most, snow.depthAt(x - way.x * 0.15, z));
