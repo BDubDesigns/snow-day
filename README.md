@@ -13,7 +13,11 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   houses to pick from, and `src/data/ice.ts` the icy patch. Each can be taken out by itself
 - `src/core/pusher.ts` the wide pusher, `src/core/stuckPiles.ts` the piles it got stuck in,
   `src/core/ice.ts` chopping, prying and salting
-- `src/data/jobs.ts` the jobs (one so far) and `src/core/job.ts` how one is measured and finished
+- `src/data/jobs.ts` the job, and `src/core/job.ts` how one is measured, checked off and signed for. Each part
+  of it is a line on the clipboard, with its check at 95% clear and gone again under 93%. `src/core/wayOut.ts` is
+  the rule that a car has to be able to get out of a finished driveway
+- `src/view/clipboard/` the clipboard: the paper, the pencil, the little one at the side of the screen, and signing
+  with a finger. `src/view/leftover.ts` is the orange light on what's still to clear
 - `src/core/recipe.ts` one go at a job, as a recipe: house, storm, ice and tools. Arcade fills it in from
   the cards, and Career from whichever neighbor they take. The yard plays the recipe and never knows
   which mode wrote it. `src/view/mainScreen.ts` picks the mode
@@ -21,7 +25,7 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   own rules (the day, pay, sleeping, the save's shape), with no drawing. `src/view/desk.ts` keeps it on the
   device, apart from Settings, and `src/view/jobBoard.ts` draws the board and the night. The shop is `shop` in the same
   data: one more thing to buy is one more line. A neighbor with `needs` only calls once that's been bought, and opening
-  `/?with=pusher` with no save starts a career right there, for playtests. For the shop, `src/view/shop.ts` stands it up in the yard to look at. The sky for each
+  `/?with=pusher` or `/?with=brush` with no save starts a career right there, for playtests. For the shop, `src/view/shop.ts` stands it up in the yard to look at. The sky for each
   part of the day is `hours` in `src/data/look.ts`
 - `src/view/input/` one file per way to play: touch, mouse and keyboard, game controller. Each turns
   into the same `Moves`, `src/view/controls.ts` adds them up, and the rules never know which it was

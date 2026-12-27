@@ -96,7 +96,8 @@ test('two jobs buy the wide pusher, and it is still theirs after closing the pag
   // And somebody with a driveway has heard about it.
   await expect(board.locator('.call')).toHaveCount(2);
   await expect(board.locator('.purse')).toContainText('$0');
-  await expect(board.getByRole('button', { name: /^Shop/ })).toBeHidden();
+  // The shop still has a brush to sell them.
+  await expect(board.getByRole('button', { name: /^Shop/ })).toBeVisible();
   await picture(page, 'bought');
   await page.reload();
   await page.getByRole('button', { name: 'Career' }).tap();
@@ -119,12 +120,27 @@ test('a playtest can start with the pusher just bought, on the driveway', async 
   await picture(page, 'driveway');
 });
 
+test('with the brush, a driveway comes with a car to clear, and pays more', async ({ page }) => {
+  await openMain(page, '/?with=brush');
+  await page.getByRole('button', { name: 'Career' }).tap();
+  const drive = boardOf(page).locator('.call').filter({ hasText: 'Mr. Linden' });
+  await expect(drive).toContainText('$75');
+  await expect(drive).toContainText('Clear the car too');
+  await drive.tap();
+  await expect(page.getByRole('button', { name: 'Clipboard: Car, Driveway' })).toBeVisible();
+  await picture(page, 'car-job');
+});
+
 test('the shop says how much more to save', async ({ page }) => {
   await openMain(page);
   await page.getByRole('button', { name: 'Career' }).tap();
   await boardOf(page).getByRole('button', { name: 'Shop' }).tap();
   const shop = page.getByRole('region', { name: 'Shop' });
   await expect(shop.getByRole('button', { name: '$45 more to go' })).toBeDisabled();
+  // The brush says what it's for, and that it opens up better paid jobs.
+  await shop.getByRole('button', { name: 'Take a look' }).tap();
+  await expect(shop).toContainText('Jobs with a car pay $15 more');
+  await picture(page, 'shop-brush');
 });
 
 test('sleeping through a day and starting over are both asked about first', async ({ page }) => {
