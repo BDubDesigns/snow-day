@@ -36,13 +36,18 @@ jobs:
       - run: npm test
       - run: npm run build
 
-  # The browser tests, on one machine while there are only a few. Named for the check branch
-  # protection will ask for, so splitting them later (game-starter's ci.yml has the parts) doesn't
-  # change it.
+  # The browser tests, split across machines because the yard is drawn in software: on one, they ran
+  # past 15 minutes. Playwright deals the tests out evenly by itself. When there are enough that some
+  # machines run much longer than others, qc-kit's e2e-shards (game-starter's ci.yml) splits by time.
   e2e:
-    name: e2e-passed
+    name: e2e ${{ matrix.part }}/4
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      # Let every part finish, so one run shows everything that's wrong.
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -54,13 +59,22 @@ jobs:
       # CJK and X fonts and a full Chrome the tests never launch.
       - run: sudo apt-get install -y --no-install-recommends libasound2t64
       - run: npx playwright install --only-shell chromium
-      - run: npm run test:e2e
+      - run: npm run test:e2e -- --shard=${{ matrix.part }}/4
       # Kept from every run: the pictures, a playtest log from the test, and a trace of any failure.
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.part }}
           path: |
             playwright-report
             test-results
           retention-days: 7
+
+  # The one check branch protection asks for, however many machines there are.
+  e2e-passed:
+    needs: e2e
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: test "${{ needs.e2e.result }}" = success
