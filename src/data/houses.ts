@@ -121,7 +121,7 @@ export const houses = [
     yard: {
       seed: 'snow-day-yard',
       style: 'hall',
-      walk: { minX: -11.35, maxX: 11.35, minZ: -9, maxZ: 9 },
+      walk: { minX: -11.35, maxX: 11.35, minZ: -8.2, maxZ: 9 },
       spawn: { x: -0.7, z: 8.7, yawDeg: 5, pitchDeg: -3 },
       boxes: {
         // The tall part.
