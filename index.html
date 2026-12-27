@@ -863,7 +863,7 @@
       }
       /* The shovel's red shows under what can be pressed, as it does on a key cap. */
       .home button,
-      .board :is(.call, footer button) {
+      .board :is(.call, .wares button, footer button) {
         box-shadow:
           0 0 0 1px rgb(23 51 92 / 22%),
           0 3.5px 0 var(--red),
@@ -966,7 +966,7 @@
         display: grid;
         grid-template-columns: 1fr auto;
         column-gap: 8px;
-        flex: 1 1 170px;
+        flex: 1 1 160px;
         max-width: 270px;
         padding: 6px 6px 9px;
         text-align: left;
@@ -976,12 +976,16 @@
       .call:active {
         transform: scale(0.97);
       }
-      .call svg {
+      /* A picture of the yard (tools/cards), on snow until it's in. */
+      .call img {
         grid-column: 1 / -1;
         display: block;
         width: 100%;
         height: clamp(84px, 30vh, 150px);
         border-radius: 10px;
+        background: #dfe7f5;
+        object-fit: cover;
+        pointer-events: none;
       }
       .call b {
         margin: 6px 0 0 8px;
@@ -1023,6 +1027,63 @@
         background: var(--ink);
         color: #fff;
       }
+      .board .can {
+        background: var(--ink);
+        color: #fff;
+      }
+      /* The shop: what's for sale stands out in the yard on the left, and the words about it keep right. */
+      .wares {
+        display: grid;
+        gap: 12px;
+        width: min(300px, 48%);
+        margin: auto 0 auto auto;
+      }
+      .wares article {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        align-items: baseline;
+        gap: 4px 10px;
+        padding: 10px 14px 14px;
+        color: var(--ink);
+        background: linear-gradient(var(--snow-top), var(--snow-low));
+        border-radius: 13px 16px 12px 17px / 15px 12px 16px 12px;
+        box-shadow:
+          inset -1.5px -2.5px 0 var(--snow-shade),
+          0 0 0 0.5px rgb(23 51 92 / 14%),
+          0 7px 14px rgb(23 51 92 / 22%);
+      }
+      .wares h3 {
+        margin: 0;
+        font-size: 21px;
+        font-weight: 600;
+        line-height: 1.15;
+      }
+      .wares i {
+        font-size: 26px;
+        font-style: normal;
+        font-weight: 600;
+        line-height: 1.1;
+      }
+      .wares :is(p, button) {
+        grid-column: 1 / -1;
+      }
+      .wares p {
+        margin: 0 0 6px;
+        font-size: 15px;
+        line-height: 20px;
+      }
+      .shop .wares button {
+        min-height: 46px;
+        font-size: 18px;
+        background: var(--ink);
+        color: #fff;
+      }
+      .shop .wares button:disabled {
+        background: #dbe7f7;
+        color: inherit;
+        box-shadow: none;
+        cursor: default;
+      }
       /* A small phone gets it all in one go too, with nothing to scroll. */
       @media (max-width: 720px), (max-height: 370px) {
         .board {
@@ -1042,7 +1103,7 @@
         .day li {
           padding-inline: 6px;
         }
-        .call svg {
+        .call img {
           height: clamp(74px, 26vh, 130px);
         }
       }

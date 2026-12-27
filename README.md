@@ -19,7 +19,9 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   which mode wrote it. `src/view/mainScreen.ts` picks the mode
 - `src/data/career.ts` who calls, what they pay and what falls each night. `src/core/career.ts` Career's
   own rules (the day, pay, sleeping, the save's shape), with no drawing. `src/view/desk.ts` keeps it on the
-  device, apart from Settings, and `src/view/jobBoard.ts` draws the board and the night. The sky for each
+  device, apart from Settings, and `src/view/jobBoard.ts` draws the board and the night. The shop is `shop` in the same
+  data: one more thing to buy is one more line. A neighbor with `needs` only calls once that's been bought, and opening
+  `/?with=pusher` with no save starts a career right there, for playtests. For the shop, `src/view/shop.ts` stands it up in the yard to look at. The sky for each
   part of the day is `hours` in `src/data/look.ts`
 - `src/view/input/` one file per way to play: touch, mouse and keyboard, game controller. Each turns
   into the same `Moves`, `src/view/controls.ts` adds them up, and the rules never know which it was
@@ -31,7 +33,10 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 - `src/view/quiet.ts` when hints, button labels and the progress ring show, and when they get out of
   the way. The ring itself is drawn by `src/view/snowRing.js`, kept whole so a new version can replace it
 - `public/icon.svg` is the icon. `tools/icon.mjs` draws the PNG sizes from it
-- `tests/` Vitest rules tests. `tests/walker.ts` clears the walk and the car like a person would, to time it
+- `src/view/cards/` the pictures on Career's job cards, taken from the game. `npm run cards` retakes them
+  all (`tools/cards/`), so run it after changing a house, the snow or the light. `npm run cards -- drive` does one house
+- `tests/` Vitest rules tests. `tests/walker.ts` clears the walk and the car like a person would, to time it,
+  and `tests/driver.ts` does the driveway
 - `tools/shots/` draws the game with no browser (needs the `gl` package, not installed by default)
 - `e2e/` Playwright tests on a phone-sized screen: the main screen and both modes, a Career day, the yard loads, the big
   button scoops and throws, and Settings saves the playtest log

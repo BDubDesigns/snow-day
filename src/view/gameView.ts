@@ -50,6 +50,8 @@ export class GameView {
   readonly #scene = new THREE.Scene();
   readonly #camera = new THREE.PerspectiveCamera(70, 1, 0.05, 400);
   #snow: SnowMesh;
+  /** The floor plan of the house they're at. */
+  #here: GameData['yard'];
   readonly #car: CarView;
   readonly #snowman: SnowmanView;
   readonly #held: Held;
@@ -74,6 +76,8 @@ export class GameView {
   readonly #prop: THREE.MeshLambertMaterial;
   #grooved: THREE.MeshLambertMaterial | null = null;
   #yard: Yard;
+  /** Something from the shop, stood in the snow to look at instead of what's in hand. */
+  #onShow: THREE.Mesh | null = null;
   readonly #sun: THREE.DirectionalLight;
   readonly #sky: THREE.HemisphereLight;
   readonly #fog: THREE.Fog;
@@ -97,6 +101,7 @@ export class GameView {
     context?: WebGL2RenderingContext,
   ) {
     this.#data = data;
+    this.#here = data.yard;
     this.#tier = tier;
     const { look } = data;
     this.#renderer = new THREE.WebGLRenderer({
@@ -211,6 +216,7 @@ export class GameView {
     (lit.material as THREE.Material).dispose();
     (glows.material as THREE.Material).dispose();
     this.#yard = this.#build(data);
+    this.#here = data.yard;
     this.#snow.dispose();
     this.#snow = new SnowMesh(state.snow, data, this.#noise, this.#tier.snowStep);
     this.#scene.add(this.#snow.group);
@@ -219,6 +225,40 @@ export class GameView {
     this.#dress(state.snow.storm);
     this.#shadowDue = true;
     this.resize(this.#size.w, this.#size.h, this.#ratio);
+  }
+
+  /** Stands a shovel in the snow by the start of the walk and turns the eyes to it. Null puts it away. */
+  showcase(id: ShovelId | null): void {
+    if (!id && !this.#onShow) return;
+    this.#onShow?.removeFromParent();
+    this.#onShow?.geometry.dispose();
+    this.#onShow = null;
+    if (id) {
+      const [gear] = this.#gear;
+      this.#onShow = new THREE.Mesh(shovelGeometry(id, this.#data), gear);
+      this.#onShow.castShadow = true;
+      this.#scene.add(this.#onShow);
+    }
+    this.#held.group.visible = !id;
+    this.#shadowDue = true;
+  }
+
+  /** Looks at what's on show, from where a job starts, with the house behind it. */
+  #admire(state: GameState, mesh: THREE.Mesh): void {
+    const { besideM, aheadM, sinkM, eyeM, leanDeg, turnDeg, lookM, sideDeg } = this.#data.look.show;
+    const { spawn } = this.#here;
+    const x = spawn.x + besideM;
+    const z = spawn.z - aheadM;
+    const ground = state.snow.heightAt(x, z);
+    mesh.position.set(x, ground - sinkM, z);
+    mesh.rotation.set((leanDeg * Math.PI) / 180, (turnDeg * Math.PI) / 180, 0, 'YXZ');
+    const cam = this.#camera;
+    cam.position.set(spawn.x, state.snow.heightAt(spawn.x, spawn.z) + eyeM, spawn.z);
+    cam.up.set(0, 1, 0);
+    cam.lookAt(x, ground + lookM, z);
+    // Off to one side, since the words about it are on the other.
+    cam.rotateOnWorldAxis(cam.up, (-sideDeg * Math.PI) / 180);
+    cam.updateMatrixWorld();
   }
 
   /** Moves the sun on to another time of day, or to Arcade's own with none. */
@@ -680,6 +720,7 @@ export class GameView {
     );
     cam.rotation.set(p.pitch + lean.pitch, -p.yaw, lean.roll, 'YXZ');
     cam.updateMatrixWorld();
+    if (this.#onShow) this.#admire(state, this.#onShow);
 
     this.#dress(state.snow.storm);
     if (this.#snow.update()) this.#shadowDue = true;
@@ -687,7 +728,7 @@ export class GameView {
     if (this.#snow.setEye(cam.position)) this.#shadowDue = true;
     this.#car.setEye(cam.position);
     if (this.#car.update(dt)) this.#shadowDue = true;
-    const spot = workSpot(state, this.#data);
+    const spot = this.#onShow ? null : workSpot(state, this.#data);
     this.#spotOn += ((spot ? 1 : 0) - this.#spotOn) * (1 - Math.exp(-14 * dt));
     this.#snow.setSpot(spot, this.#spotOn * (p.act.kind === 'dig' ? 0.35 : 0.8));
 
@@ -706,6 +747,26 @@ export class GameView {
       this.#shadowDue = false;
     }
     if (draw) this.#renderer.render(this.#scene, cam);
+  }
+
+  /** A still from anywhere, with nobody in it. For the pictures on the job cards (tools/cards). */
+  still(state: GameState, from: THREE.Vector3Like, to: THREE.Vector3Like, fovDeg: number): void {
+    const cam = this.#camera;
+    this.render(state, 0, false);
+    cam.position.copy(from);
+    cam.lookAt(to.x, to.y, to.z);
+    cam.fov = fovDeg;
+    cam.updateProjectionMatrix();
+    cam.updateMatrixWorld();
+    this.#snow.setEye(cam.position);
+    this.#car.setEye(cam.position);
+    this.#snow.setSpot(null, 0);
+    const mine = [this.#held.group, this.#flakes, this.#particles.points];
+    for (const m of mine) m.visible = false;
+    this.#renderer.shadowMap.needsUpdate = true;
+    this.#renderer.render(this.#scene, cam);
+    for (const m of mine) m.visible = true;
+    this.resize(this.#size.w, this.#size.h, this.#ratio);
   }
 
   #placeShovels(state: GameState): void {

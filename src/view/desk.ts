@@ -1,10 +1,12 @@
 import type { Log } from '@qcfailed/kit/logs';
 import {
+  buy,
   type Career,
   careerJob,
   fromSave,
   getPaid,
   hourOf,
+  justBought,
   newCareer,
   type Offer,
   offers,
@@ -12,7 +14,7 @@ import {
   toSave,
   type Worked,
 } from '../core/career';
-import type { GameData, Recipe } from '../data';
+import type { GameData, Recipe, ToolId, Ware } from '../data';
 
 const KEY = 'snow-day-career';
 
@@ -30,7 +32,7 @@ export class Desk {
   constructor(data: GameData, log: Log) {
     this.#data = data;
     this.#log = log;
-    this.#career = this.#load() ?? newCareer(data);
+    this.#career = this.#load() ?? this.#ahead() ?? newCareer(data);
   }
 
   get career(): Career {
@@ -80,6 +82,16 @@ export class Desk {
     return last;
   }
 
+  /** Buys something from the shop, if they can. */
+  buy({ tool, price }: Ware): boolean {
+    const next = buy(this.#data, this.#career, tool);
+    if (!next) return false;
+    this.#career = next;
+    this.#save();
+    this.#log.log('career.bought', { tool, price, day: next.day, money: next.money });
+    return true;
+  }
+
   sleep(): void {
     const { day, money, worked } = this.#career;
     this.#log.log('career.sleep', { day, jobs: worked.length, money });
@@ -110,6 +122,15 @@ export class Desk {
       // No storage here, so a career lasts until the page closes.
       return null;
     }
+  }
+
+  /** For playtests: a new career opened with ?with=pusher starts the moment that's been bought. */
+  #ahead(): Career | null {
+    const tool = new URLSearchParams(location.search).get('with');
+    if (!tool) return null;
+    const career = justBought(this.#data, tool as ToolId);
+    if (career) this.#log.log('career.ahead', { tool, jobs: career.worked.length });
+    return career;
   }
 
   #save(): void {

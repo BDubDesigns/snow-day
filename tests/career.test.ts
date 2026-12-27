@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { belt, inHand } from '../src/core/belt';
 import {
+  affordable,
+  buy,
   type Career,
   careerJob,
   fromSave,
   getPaid,
   hourOf,
+  justBought,
   lastNight,
   madeToday,
   newCareer,
@@ -13,6 +17,7 @@ import {
   payFor,
   sleep,
   toSave,
+  wares,
 } from '../src/core/career';
 import { atHouse } from '../src/core/house';
 import { shareToSay } from '../src/core/job';
@@ -21,11 +26,14 @@ import { lookUnder, stormOf } from '../src/core/storm';
 import { SnowField } from '../src/core/snowField';
 import { CarSnow } from '../src/core/carSnow';
 import type { Recipe } from '../src/data';
+import { cardPicture } from '../src/view/cardPictures';
 import { data, Script } from './play';
-import { clearLegs, clearWalk } from './walker';
+import { clearLegs, clearWalk, pushLegs } from './walker';
 
 const { neighbors, parts, nights, quitPays } = data.career;
 const start = newCareer(data);
+/** Who calls with nothing but the red shovel to their name. */
+const early = neighbors.filter((n) => !n.needs);
 const who = (c: Career): string[] => offers(data, c).map((o) => o.neighbor.id);
 const next = (c: Career): Offer => {
   const [offer] = offers(data, c);
@@ -54,7 +62,19 @@ describe('a Career day', () => {
     expect(hours).toEqual(['morning', 'midday', 'afternoon', 'evening']);
     expect(offers(data, c)).toEqual([]);
     expect(c.money).toBe(madeToday(c));
-    expect(c.money).toBe(neighbors.reduce((sum, n) => sum + n.pays, 0));
+    expect(c.money).toBe(early.reduce((sum, n) => sum + n.pays, 0));
+  });
+
+  it('has a picture for every job card it can deal', () => {
+    // One missing? `npm run cards` takes them all again.
+    const missing = neighbors.flatMap(({ house }) =>
+      nights.flatMap(({ storm }) =>
+        parts
+          .filter((hour) => !cardPicture(house, storm, hour))
+          .map((hour) => `${house}-${storm}-${hour}`),
+      ),
+    );
+    expect(missing).toEqual([]);
   });
 
   it('never offers the same job twice in a day, finished or quit', () => {
@@ -65,9 +85,9 @@ describe('a Career day', () => {
 
   it('lets them pick whoever they like once everybody has called', () => {
     const two = sleep(wholeDay(start));
-    expect(who(two)).toEqual(neighbors.map((n) => n.id));
+    expect(who(two)).toEqual(early.map((n) => n.id));
     const last = offers(data, two).at(-1) as Offer;
-    expect(who(getPaid(data, two, last, 100))).toEqual(neighbors.slice(0, -1).map((n) => n.id));
+    expect(who(getPaid(data, two, last, 100))).toEqual(early.slice(0, -1).map((n) => n.id));
   });
 
   it('keeps the money and the tools overnight, and brings new snow and every job back', () => {
@@ -130,11 +150,88 @@ describe('pay', () => {
   });
 });
 
+describe('the shop', () => {
+  const [ware] = data.career.shop;
+  if (!ware) throw new Error('Nothing for sale');
+  const twoJobs = [1, 2].reduce((c) => getPaid(data, c, next(c), 100), start);
+
+  it('sells the wide pusher first, for what the first two jobs pay', () => {
+    expect(ware.tool).toBe('pusher');
+    expect(affordable(data, start)).toBeUndefined();
+    expect(affordable(data, getPaid(data, start, next(start), 100))).toBeUndefined();
+    expect(affordable(data, twoJobs)).toEqual(ware);
+    expect(offers(data, twoJobs)).toHaveLength(1);
+  });
+
+  it('brings in the driveway the moment the pusher is theirs, and not before', () => {
+    expect(who({ ...twoJobs, day: 9, worked: [] })).not.toContain('linden');
+    const c = buy(data, twoJobs, 'pusher') as Career;
+    expect(who(c)).toEqual(['rowan', 'linden']);
+    const [rowan, linden] = offers(data, c) as [Offer, Offer];
+    expect(linden.pays).toBeGreaterThan(rowan.pays);
+    expect(careerJob(data, c, linden.neighbor)).toMatchObject({
+      house: 'drive',
+      tools: ['pusher', 'red'],
+    });
+    // From then on there's always one more waiting than the day has room for.
+    expect(who(sleep(c))).toEqual(neighbors.map((n) => n.id));
+  });
+
+  it('can start a playtest right there', () => {
+    expect(justBought(data, 'pusher')).toEqual(buy(data, twoJobs, 'pusher'));
+    expect(justBought(data, 'steel')).toBeNull();
+  });
+
+  it('takes the money once, and never sells the same thing twice', () => {
+    const rich = { ...twoJobs, money: 500 };
+    const c = buy(data, rich, 'pusher');
+    expect(c).toEqual({ ...rich, money: 500 - ware.price, tools: ['red', 'pusher'] });
+    expect(wares(data, c as Career)).toEqual([]);
+    expect(buy(data, c as Career, 'pusher')).toBeNull();
+    expect(rich.tools).toEqual(['red']);
+  });
+
+  it("sells nothing they can't pay for, or that it hasn't got", () => {
+    expect(buy(data, { ...start, money: ware.price - 1 }, 'pusher')).toBeNull();
+    expect(buy(data, { ...start, money: 500 }, 'steel')).toBeNull();
+  });
+
+  it('is for good: the next job starts with it in hand, and so does tomorrow', () => {
+    const c = buy(data, twoJobs, 'pusher') as Career;
+    for (const day of [c, sleep(c), fromSave(data, toSave(sleep(c))) as Career]) {
+      const { state } = work(careerJob(data, day, next(day).neighbor));
+      expect(inHand(state)).toBe('pusher');
+      expect(belt(state)).toEqual(['pusher', 'red']);
+    }
+  });
+
+  it('is worth it: the third job goes a quarter quicker at least, with half the scoops', () => {
+    const alone = work(careerJob(data, twoJobs, next(twoJobs).neighbor));
+    const red = clearLegs(alone);
+    const c = buy(data, twoJobs, 'pusher') as Career;
+    const both = work(careerJob(data, c, next(c).neighbor));
+    const pushed = pushLegs(both);
+    expect(alone.state.job.done && both.state.job.done).toBe(true);
+    expect(pushed.seconds).toBeLessThan(red.seconds * 0.75);
+    expect(pushed.scoops).toBeLessThan(red.scoops / 2);
+    // The steps still want the red shovel.
+    expect(pushed.scoops).toBeGreaterThan(10);
+  }, 90_000);
+});
+
 describe('the save', () => {
   const mid = getPaid(data, sleep(wholeDay(start)), next(sleep(wholeDay(start))), 63);
 
   it('comes back as it went, mid-day and all', () => {
     for (const c of [start, mid, wholeDay(start)]) expect(fromSave(data, toSave(c))).toEqual(c);
+  });
+
+  it("carries on from before there was a shop, and keeps what they've bought", () => {
+    const old = '{"version":1,"day":3,"money":120,"tools":["red"],"worked":[]}';
+    const c = fromSave(data, old) as Career;
+    expect(c).toEqual({ day: 3, money: 120, tools: ['red'], worked: [] });
+    const bought = buy(data, c, 'pusher') as Career;
+    expect(fromSave(data, toSave(bought))).toEqual(bought);
   });
 
   it('is thrown out when it is garbled, from another version, or does not fit the data', () => {

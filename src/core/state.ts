@@ -396,7 +396,7 @@ export function newGame(
     nextBody: 1,
     snowman: newSnowman(data),
     ice: { left: snow.icy ? 1 : 0, shown: 0, slush: 0, seen: false, told: false },
-    job: newJob(),
+    job: newJob(data),
     events: [],
     last: { ...IDLE, yaw, pitch },
   };

@@ -54,7 +54,7 @@ const stepsSchema = spot.extend({
 export const yardSchema = z.object({
   seed: z.string().min(1),
   /** Which way the view builds the house. */
-  style: z.enum(['gold', 'blue', 'single']).default('gold'),
+  style: z.enum(['gold', 'blue', 'single', 'red']).default('gold'),
   /** Where the player can walk. */
   walk: z.object({ minX: z.number(), maxX: z.number(), minZ: z.number(), maxZ: z.number() }),
   spawn: spot.extend({ yawDeg: z.number(), pitchDeg: z.number() }),
@@ -370,12 +370,15 @@ export const careerSchema = z.object({
         house: z.string().min(1),
         pays: count,
         firstCalls: z.number().int().min(0),
+        /** They only call somebody who has one of these. */
+        needs: toolId.optional(),
       }),
     )
     .min(1),
   nights: z
     .tuple([z.object({ storm: stormId, pays: positive })])
     .rest(z.object({ storm: stormId, pays: positive })),
+  shop: z.array(z.object({ tool: shovelId, says: z.string().min(1), price: count })),
 });
 
 /** ice.ts says what each one does. */
@@ -434,6 +437,10 @@ export const houseSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   yard: yardSchema.optional(),
+  /** What the job is here, if it isn't the front walk. */
+  job: jobSchema.pick({ name: true, area: true, insetM: true }).optional(),
+  /** Whether it's one to pick in Arcade. */
+  arcade: z.boolean().default(true),
   /** Where its icy patch is, and how big, if it isn't the usual size. */
   iceAt: patch.partial({ w: true, d: true }).optional(),
 });
@@ -585,6 +592,21 @@ export const lookSchema = z.object({
     sidewaysDeg: positive,
     wideDeg: positive,
     acrossDeg: positive,
+  }),
+  /**
+   * Something from the shop, stood in the snow to look at: how far to the right of where a job starts and
+   * how far ahead (m), how deep it's stuck in, how it leans and turns, and how high up it the eyes look
+   * from `eyeM` up. `sideDeg` moves it left on the screen, out from behind the words.
+   */
+  show: z.object({
+    besideM: z.number(),
+    aheadM: positive,
+    sinkM: z.number().min(0),
+    leanDeg: z.number(),
+    turnDeg: z.number(),
+    eyeM: positive,
+    lookM: positive,
+    sideDeg: z.number(),
   }),
   /** Tiers change only what's drawn, never the rules. */
   tiers: z.object({ phone: tier, pc: tier }),
@@ -743,6 +765,7 @@ export type House = z.output<typeof houseSchema>;
 export type Hour = z.output<typeof hour>;
 export type Recipe = z.output<typeof recipeSchema>;
 export type Neighbor = GameData['career']['neighbors'][number];
+export type Ware = GameData['career']['shop'][number];
 export type Yard = z.output<typeof yardSchema>;
 export type Steps = NonNullable<Yard['steps']>;
 export type Look = z.output<typeof lookSchema>;

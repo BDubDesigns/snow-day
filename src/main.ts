@@ -141,6 +141,9 @@ function start(): void {
     hour: (hour) => {
       view.setHour(hour);
     },
+    showing: (tool) => {
+      view.showcase(tool);
+    },
     opened: (open) => {
       menu = open;
       if (open) notes.ready();

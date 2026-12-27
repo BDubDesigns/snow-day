@@ -85,4 +85,14 @@ describe('hints', () => {
     hints.react({ type: 'byCar' });
     expect(hints.update(false, true, 0.1)).not.toBeNull();
   });
+
+  it('are about whatever a job puts in their hands to start with', () => {
+    const hints = new Hints(data.look.screen, [], () => undefined);
+    hints.tools = ['pusher', 'red'];
+    hints.holding('pusher');
+    const say = hints.update(false, true, 0.1);
+    expect(typeof say === 'string' ? say : say?.touch).toContain('Push');
+    hints.holding('red');
+    expect(hints.update(false, true, 0.1)).toContain('push in and fill up');
+  });
 });

@@ -1,9 +1,7 @@
-import { hourOf, lastNight, madeToday, type Offer } from '../core/career';
-import { walkLegs } from '../core/ground';
-import { houseOf } from '../core/house';
-import type { Box, GameData, Hour, Yard } from '../data';
+import { affordable, hourOf, lastNight, madeToday, type Offer, wares } from '../core/career';
+import type { GameData, Hour, ShovelId } from '../data';
+import { cardPicture } from './cardPictures';
 import type { Desk } from './desk';
-import { wallOf } from './yardProps';
 
 const HOURS: Record<Hour, { name: string; icon: string }> = {
   morning: {
@@ -27,44 +25,14 @@ const HOURS: Record<Hour, { name: string; icon: string }> = {
 const icon = (d: string): string =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 
+/** What to call a shovel in a sentence. */
+export const toolName = (data: GameData, id: ShovelId): string =>
+  data.tools.shovels[id].name.toLowerCase();
+
 export const dollars = (n: number): string => `$${n.toLocaleString('en-US')}`;
 
-const hex = (c: number): string => `#${c.toString(16).padStart(6, '0')}`;
 /** Any text that goes into markup. The data is ours, and this keeps an ampersand in a name harmless. */
 const plain = (s: string): string => s.replace(/[&<>"]/g, (c) => `&#${String(c.charCodeAt(0))};`);
-
-/**
- * The yard from above with the walk to clear marked out, drawn from the same floor plan the rules use.
- * They're all to one scale, so a long walk looks long.
- */
-function plan(yard: Yard, paved: { path: number }): string {
-  const rect = ({ x, z, w, d }: Omit<Box, 'h'>, rest: string, out = 0): string =>
-    `<rect x="${(x - w / 2 - out).toFixed(2)}" y="${(z - d / 2 - out).toFixed(2)}" width="${(w + out * 2).toFixed(2)}" height="${(d + out * 2).toFixed(2)}" ${rest}/>`;
-  const { boxes, driveway, sidewalk, posts } = yard;
-  const wall = hex(wallOf(yard.style));
-  const walk = walkLegs(yard);
-  // Snow lies on every roof, so a house is a white one with its walls showing round the edge.
-  const roof = (b: Box): string =>
-    rect(b, `rx=".5" fill="${wall}"`, 0.25) +
-    rect(b, 'rx=".35" fill="#fbfdff"', -0.3) +
-    `<path d="M${(b.x - b.w / 2 + 0.3).toFixed(2)} ${b.z.toFixed(2)}h${(b.w - 0.6).toFixed(2)}" stroke="#c3cfef" stroke-width=".3"/>`;
-  return `<svg viewBox="-12 -7.4 24 17" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
-    <rect x="-40" y="-30" width="80" height="60" fill="#e9f0fb"/>
-    <rect x="-40" y="9.3" width="80" height="30" fill="#aab4c4"/>
-    ${sidewalk ? rect(sidewalk, 'fill="#cfd3d6"') : ''}
-    ${rect(driveway, 'fill="#dbe4f2"')}
-    ${roof(boxes.house)}${boxes.garage ? roof(boxes.garage) : ''}
-    ${rect(boxes.car, 'rx=".5" fill="#fbfdff" stroke="#9fb1cf" stroke-width=".25"')}
-    ${walk.map((l) => rect(l, 'fill="#f26a1b"', 0.22)).join('')}
-    ${walk.map((l) => rect(l, `fill="${hex(paved.path)}"`)).join('')}
-    ${posts
-      .filter((p) => p.kind === 'pine')
-      .map(
-        ({ x, z, h }) =>
-          `<circle cx="${x}" cy="${z}" r="${(h * 0.2).toFixed(2)}" fill="#3d6a53"/><circle cx="${x - 0.15}" cy="${z - 0.2}" r="${(h * 0.12).toFixed(2)}" fill="#fbfdff"/>`,
-      )
-      .join('')}</svg>`;
-}
 
 /** Between jobs in Career: how the day's going, who's waiting, and bed. */
 export class JobBoard {
@@ -76,7 +44,13 @@ export class JobBoard {
   constructor(
     root: HTMLElement,
     data: GameData,
-    hooks: { take: (offer: Offer) => void; bed: () => void; over: () => void; back: () => void },
+    hooks: {
+      take: (offer: Offer) => void;
+      shop: () => void;
+      bed: () => void;
+      over: () => void;
+      back: () => void;
+    },
   ) {
     this.#data = data;
     this.#root = root;
@@ -84,12 +58,13 @@ export class JobBoard {
     root.innerHTML = `<header><h2></h2><ol class="day"></ol><p class="purse"><b></b><small>saved</small></p></header>
       <p class="news"></p>
       <div class="calls"></div>
-      <footer><button class="out">Main screen</button><button class="over">Start over</button><button class="bed">Go to sleep</button></footer>`;
+      <footer><button class="out">Main screen</button><button class="over">Start over</button><button class="door"></button><button class="bed">Go to sleep</button></footer>`;
     const on = (sel: string, does: () => void): void => {
       root.querySelector(sel)?.addEventListener('click', does);
     };
     on('.out', hooks.back);
     on('.over', hooks.over);
+    on('.door', hooks.shop);
     on('.bed', hooks.bed);
   }
 
@@ -117,30 +92,43 @@ export class JobBoard {
       .join('');
     const waiting = desk.offers();
     const { storm } = lastNight(this.#data, career);
+    const hour = hourOf(this.#data, career);
     set(
       '.news',
       waiting.length
-        ? `${storm.name} last night. ${waiting.length > 1 ? 'Who gets their walk cleared next?' : 'One neighbor called.'}`
+        ? `${storm.name} last night. ${waiting.length > 1 ? 'Who gets cleared next?' : 'One neighbor called.'}`
         : `That's ${String(parts.length)} jobs and ${dollars(madeToday(career))} today. Get some rest, there's more snow coming.`,
     );
     const calls = this.#root.querySelector('.calls') as HTMLElement;
     calls.innerHTML = '';
     this.#calls = waiting.map((offer) => {
       const { neighbor, pays } = offer;
-      const { yard = this.#data.yard } = houseOf(this.#data, neighbor.house);
       const el = document.createElement('button');
       el.className = 'call';
-      el.innerHTML = `${plan(yard, this.#data.look.ground)}<b>${plain(neighbor.name)}</b><i>${dollars(pays)}</i><small>${plain(neighbor.says)}</small>`;
+      el.innerHTML = `<img src="${cardPicture(neighbor.house, storm.id, hour) ?? ''}" alt=""><b>${plain(neighbor.name)}</b><i>${dollars(pays)}</i><small>${plain(neighbor.says)}</small>`;
       el.addEventListener('click', () => {
         this.#hooks.take(offer);
       });
       calls.append(el);
       return el;
     });
+    // The shop is there from the first morning, to save up for, and says so once they can buy something.
+    const can = affordable(this.#data, career);
+    const door = this.#root.querySelector('.door') as HTMLElement;
+    door.hidden = wares(this.#data, career).length === 0;
+    door.textContent = can
+      ? `Shop: ${toolName(this.#data, can.tool)}, ${dollars(can.price)}`
+      : 'Shop';
+    door.classList.toggle('can', can !== undefined);
     const bed = this.#root.querySelector('.bed') as HTMLButtonElement;
-    bed.classList.toggle('due', hourOf(this.#data, career) === 'evening');
+    bed.classList.toggle('due', hour === 'evening');
     (this.#root.querySelector('.over') as HTMLElement).hidden = desk.fresh && career.money === 0;
     return this.#calls[0] ?? bed;
+  }
+
+  /** Puts some news up instead of the weather, until it's next drawn. */
+  tell(news: string): void {
+    (this.#root.querySelector('.news') as HTMLElement).textContent = news;
   }
 
   /** 1 and up choose a neighbor straight off. */
