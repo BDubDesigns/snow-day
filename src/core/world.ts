@@ -10,7 +10,8 @@ export function solidBoxes(
   const b = data.yard.boxes;
   return [
     { ...b.house, on: 'wall' },
-    { ...b.porch, on: 'wood' },
+    ...(b.porch ? [{ ...b.porch, on: 'wood' as const }] : []),
+    ...data.yard.blocks,
     ...(b.garage ? [{ ...b.garage, on: 'wall' as const }] : []),
     ...fencesOf(data.yard).map((f) => ({ ...f, on: 'wood' as const })),
   ];

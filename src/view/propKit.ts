@@ -10,6 +10,9 @@ export const BARK = 5;
 /** Vinyl siding and ribbed skirting with real grooves in them, for the grooved material only. */
 export const LAPS = 6;
 export const RIBS = 7;
+/** Narrow painted clapboard and laid brick, for the old-boards material only. */
+export const BOARDS = 8;
+export const LAID = 9;
 
 export const WHITE = 0xf2f6ff;
 export const TRIM = 0xe9edf2;
@@ -197,16 +200,100 @@ const GROOVES = /* glsl */ `
   }`;
 
 /**
+ * Brick laid flat, seen from above: `p` is where, in metres, with the rows running along x. Gives how red
+ * or brown this brick is (0 to 1), how much of a joint this is, and which way the edge of it leans.
+ */
+export const BRICKWORK = /* glsl */ `
+vec4 brickAt(vec2 p, vec2 size, float px) {
+  vec2 b = p / size;
+  b.x += .5 * mod(floor(b.y), 2.);
+  vec2 id = floor(b);
+  vec2 f = fract(b) - .5;
+  vec2 in2 = (.5 - abs(f)) * size;
+  float near = min(in2.x, in2.y);
+  float joint = 1. - smoothstep(.0035, .0055 + px, near);
+  float worn = 1. - smoothstep(.004, .017, near);
+  vec2 way = in2.x < in2.y ? vec2(sign(f.x), 0.) : vec2(0., sign(f.y));
+  return vec4(fract(sin(dot(id, vec2(12.9898, 78.233))) * 43758.5), joint, way * worn);
+}
+/** What colour a brick is: mostly red, some of them burnt darker or gone pale. */
+vec3 brickRed(vec3 red, float tone, vec4 rough) {
+  vec3 c = red * (.74 + .46 * tone);
+  c = mix(c, red * vec3(.62, .6, .68), step(.86, tone));
+  c = mix(c, red * vec3(1.12, 1.24, 1.3), step(tone, .13));
+  return c * (.8 + .4 * rough.a) * (.93 + .14 * rough.b);
+}`;
+
+const BOARD_BAND = /* glsl */ `
+  float boardUpTo(float run, float from, float w) {
+    return floor(run) * w + clamp(fract(run) - from, 0., w);
+  }
+  /** How much of what a pixel sees falls in one band of each board. */
+  float boardBand(float run, float from, float w, float pixel) {
+    float half_ = .5 * max(pixel, .06);
+    return (boardUpTo(run + half_, from, w) - boardUpTo(run - half_, from, w)) / (2. * half_);
+  }`;
+
+/** Old painted clapboard, a board to every 11 cm, and brick floors. */
+const OLD_BOARDS = /* glsl */ `
+  bool sideways = flat3.x > flat3.z;
+  float along = sideways ? vWorld.z : vWorld.x;
+  if (kind > 7.5 && kind < 8.5 && flat3.y < .5) {
+    float run = vWorld.y / .112;
+    float wide = max(fwidth(run), .001);
+    float seen = 1. - smoothstep(.14, .5, wide);
+    float row = floor(run);
+    float lap = fract(run);
+    // Each board's bottom edge stands proud of the one under it, and throws a line of shade there. Both are
+    // measured across the whole pixel, so far off they're faint even lines and never dashed ones.
+    float lip = boardBand(run, .0, .1, wide);
+    float under = boardBand(run, .89, .11, wide);
+    float upLean = .13 - 1.5 * lip * seen;
+    float shade = 1. - .6 * under - .14 * lip;
+    // Boards butt end to end, somewhere different on every row, and none has quite the same paint left.
+    float end = along / 3.1 + fract(sin(row * 12.9898) * 43758.5);
+    float gap = (fract(end) - .5) * 3.1;
+    float px = max(fwidth(along) * 1.5, .003);
+    shade *= 1. - .4 * (1. - smoothstep(px * .5, px, abs(gap))) * smoothstep(.02, .004, fwidth(along));
+    float tone = fract(sin(dot(vec2(floor(end), row), vec2(12.98, 78.2))) * 43758.5);
+    diffuseColor.rgb *= .955 + .07 * tone;
+    vec4 wave = texture2D(uNoise, vec2(along * .13 + tone * 7., vWorld.y * .4 + tone));
+    float sideLean = (wave.r - .5) * .1;
+    upLean += (wave.g - .5) * .1;
+    upLean += (texture2D(uNoise, vec2(along * .6 + tone, vWorld.y * 15.)).r - .5) * .3 * smoothstep(.006, .001, fwidth(along));
+    diffuseColor.rgb *= shade;
+    // Grime: rain-streaked, and splashed low down.
+    float streak = smoothstep(.5, .85, texture2D(uNoise, vec2(along * .8, vWorld.y * .07)).a);
+    diffuseColor.rgb *= 1. - .07 * streak - .16 * (1. - smoothstep(.1, .8, vWorld.y)) * (.5 + streak);
+    lean = (sideways ? vec3(0., upLean, sideLean) : vec3(sideLean, upLean, 0.)) * seen;
+  } else if (kind > 8.5) {
+    // A floor shows whole bricks lying flat. An edge shows the ends of the ones laid across it.
+    bool floor_ = flat3.y > .5;
+    vec2 p = floor_ ? vWorld.xz : vec2(along, vWorld.y);
+    vec2 size = floor_ ? vec2(.2, .1) : vec2(.1, .08);
+    float px = fwidth(p.x) + fwidth(p.y);
+    vec4 b = brickAt(p, size, px);
+    float seen = 1. - smoothstep(.03, .09, px);
+    vec4 rough = texture2D(uNoise, p * 6.1);
+    vec3 red = brickRed(diffuseColor.rgb, mix(.5, b.x, seen), rough);
+    diffuseColor.rgb = mix(red, vec3(.17, .15, .14), b.y * (.35 + .45 * seen));
+    lean = (floor_ ? vec3(b.z, 0., b.w) : sideways ? vec3(0., b.w, b.z) : vec3(b.z, b.w, 0.)) * .5 * seen;
+  }`;
+
+/** Walls that aren't drawn flat: a mobile home's vinyl, or an old house's boards and brick. */
+export type Walls = 'vinyl' | 'boards';
+
+/**
  * The one material every solid thing shares. It draws siding, planks, brick and bark from numbers,
  * and lays snow on whatever faces the sky.
  */
 export function propMaterial(
   noise: THREE.Texture,
-  extra: { snowy?: boolean; grooved?: boolean } = {},
+  extra: { snowy?: boolean; walls?: Walls | undefined } = {},
 ): THREE.MeshLambertMaterial {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
   const snowy = extra.snowy ?? true;
-  const grooved = extra.grooved ?? false;
+  const { walls } = extra;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms['uNoise'] = { value: noise };
     shader.vertexShader = shader.vertexShader
@@ -230,7 +317,7 @@ export function propMaterial(
       .replace(
         '#include <common>',
         `#include <common>
-        varying vec2 vKind; varying vec3 vUpN; varying vec3 vWorld; varying vec3 vLocal; uniform sampler2D uNoise;`,
+        varying vec2 vKind; varying vec3 vUpN; varying vec3 vWorld; varying vec3 vLocal; uniform sampler2D uNoise;${walls === 'boards' ? BRICKWORK + BOARD_BAND : ''}`,
       )
       .replace(
         '#include <color_fragment>',
@@ -259,7 +346,7 @@ export function propMaterial(
           diffuseColor.rgb *= .65 + .8 * texture2D(uNoise, vLocal.xy * vec2(3., .6) + vLocal.z).a;
         }
         diffuseColor.rgb *= .93 + .14 * nz.a;
-        ${grooved ? `vec3 lean = vec3(0.);${GROOVES}` : ''}
+        ${walls ? `vec3 lean = vec3(0.);${walls === 'vinyl' ? GROOVES : OLD_BOARDS}` : ''}
         ${
           snowy
             ? `float sit = wn.y + (nz.a - .5) * .55 + (fine.b - .5) * .3;
@@ -270,13 +357,13 @@ export function propMaterial(
             : ''
         }`,
       );
-    if (grooved)
+    if (walls)
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
         normal = normalize(normal + mat3(viewMatrix) * lean);`,
       );
   };
-  mat.customProgramCacheKey = () => `prop-${snowy ? 'snowy' : 'bare'}${grooved ? '-grooved' : ''}`;
+  mat.customProgramCacheKey = () => `prop-${snowy ? 'snowy' : 'bare'}${walls ? `-${walls}` : ''}`;
   return mat;
 }

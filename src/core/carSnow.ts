@@ -303,6 +303,7 @@ export class CarSnow {
 
   /** How high the snow stands over a spot on top, or the car itself where there's none. */
   surface(x: number, z: number): number {
+    if (this.shape.gone) return 0;
     const top = this.shape.top(x, z);
     return top > 0 ? top + this.depthAt(x, z) : 0;
   }

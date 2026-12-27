@@ -3,8 +3,8 @@ import { walkLegs } from '../src/core/ground';
 import { atHouse } from '../src/core/house';
 import { data, Script } from './play';
 import { stormOf } from '../src/core/storm';
-import { restart } from '../src/core/state';
-import { clearLegs, clearWalk } from './walker';
+import { newGame, restart } from '../src/core/state';
+import { clearLegs, clearWalk, pushLegs } from './walker';
 
 const next = atHouse(data, 'steps');
 const { steps } = next.yard;
@@ -31,7 +31,8 @@ it('every mailbox stands out by the street, where a person walking the yard neve
   for (const { id } of data.houses) {
     const { posts, walk } = atHouse(data, id).yard;
     const boxes = posts.filter((p) => p.kind === 'mailbox');
-    expect(boxes).toHaveLength(1);
+    // The town hall's is by its door.
+    expect(boxes).toHaveLength(id === 'hall' ? 0 : 1);
     for (const b of boxes) expect(b.z).toBeGreaterThan(walk.maxZ + b.r + data.player.radiusM);
   }
 });
@@ -101,13 +102,14 @@ describe('porch steps', () => {
 
 describe('the single wide', () => {
   const single = atHouse(data, 'single');
-  const { path, sidewalk, boxes } = single.yard;
-  if (!sidewalk) throw new Error('no sidewalk');
+  const { path, sidewalk } = single.yard;
+  const { house, porch } = single.yard.boxes;
+  if (!sidewalk || !porch) throw new Error('no sidewalk, or no steps');
 
   it('has one small walk, from the steps to the sidewalk', () => {
     expect(walkLegs(single.yard)).toEqual([path]);
     expect(path.w * path.d).toBeLessThan((data.yard.path.w * data.yard.path.d) / 2);
-    expect(path.z - path.d / 2).toBeCloseTo(boxes.porch.z + boxes.porch.d / 2, 5);
+    expect(path.z - path.d / 2).toBeCloseTo(porch.z + porch.d / 2, 5);
     expect(path.z + path.d / 2).toBeCloseTo(sidewalk.z - sidewalk.d / 2, 5);
   });
 
@@ -130,9 +132,9 @@ describe('the single wide', () => {
   it('keeps you out of the house and the steps', () => {
     const s = new Script('single', single).put(path.x, 3);
     s.run(4, { moveZ: 1 });
-    expect(s.state.player.z).toBeGreaterThan(boxes.porch.z + boxes.porch.d / 2);
+    expect(s.state.player.z).toBeGreaterThan(porch.z + porch.d / 2);
     s.put(-5, 3).run(4, { moveZ: 1 });
-    expect(s.state.player.z).toBeGreaterThan(boxes.house.z + boxes.house.d / 2);
+    expect(s.state.player.z).toBeGreaterThan(house.z + house.d / 2);
   });
 
   it.each(data.storms.map((s) => s.id))('is a quick job with the red shovel after %s', (id) => {
@@ -159,4 +161,95 @@ describe('the single wide', () => {
     expect(icy).toBeGreaterThan(100);
     expect(icy).toBeLessThan(usual.ice.filter((m) => m > 0).length * 0.7);
   });
+});
+
+describe('the town hall', () => {
+  const hall = atHouse(data, 'hall');
+  const { decks, posts, path, legs, steps: step, sidewalk } = hall.yard;
+  const [patio, stoop] = decks;
+  if (!patio || !stoop || !step || !sidewalk) throw new Error('no porches');
+  const after = (storm: string): Script => {
+    const s = new Script('hall', hall);
+    restart(s.state, hall, 'hall', stormOf(hall, storm));
+    return s;
+  };
+
+  it('has walks from the sidewalk to both its porches', () => {
+    expect(path.z + path.d / 2).toBeCloseTo(sidewalk.z - sidewalk.d / 2, 5);
+    expect(path.z - path.d / 2).toBeCloseTo(step.z, 5);
+    expect(step.z - step.rises * step.treadM).toBeCloseTo(patio.z + patio.d / 2, 5);
+    expect(legs.at(-1)?.z).toBeCloseTo(stoop.z + stoop.d / 2 + (legs.at(-1)?.d ?? 0) / 2, 5);
+  });
+
+  it.each(data.storms.map((s) => s.id))('keeps %s off the porches, and off the job', (storm) => {
+    const s = after(storm);
+    const { snow } = s.state;
+    for (const d of decks)
+      for (let u = -0.45; u <= 0.46; u += 0.05)
+        for (const v of [-0.4, 0, 0.4]) {
+          expect(snow.depthAt(d.x + u * d.w, d.z + v * d.d)).toBe(0);
+        }
+    // And it's lying right up to the bottom step.
+    expect(snow.depthAt(step.x, step.z + 0.2)).toBeGreaterThan(0.04);
+    s.run(0.5);
+    expect(s.state.job.share).toBeLessThan(0.01);
+  });
+
+  it('can be walked up to and onto, and the bench and the walls stop you', () => {
+    const s = after('fresh').put(path.x, 0.4);
+    s.run(5, { moveZ: 1 });
+    expect(s.state.player.y).toBeCloseTo(patio.h, 1);
+    expect(s.state.player.z).toBeGreaterThan(-4.4);
+    s.put(stoop.x + 1, -2.6).run(5, { moveZ: 1 });
+    expect(s.state.player.y).toBeCloseTo(stoop.h, 1);
+    expect(s.state.player.z).toBeGreaterThan(-6.2);
+  });
+
+  it('has nothing to walk through: not the columns, the flagpole, or the tree', () => {
+    for (const { x, z, r, kind } of posts) {
+      if (z > hall.yard.walk.maxZ - 0.5) continue;
+      const s = after('powder').put(x, Math.min(z + 1.2, hall.yard.walk.maxZ));
+      s.run(3, { moveZ: 1 });
+      const { player } = s.state;
+      expect(Math.hypot(player.x - x, player.z - z), kind).toBeGreaterThan(
+        r + data.player.radiusM - 0.02,
+      );
+    }
+  });
+
+  it('never has snow thrown up inside a column, or lost in the walls', () => {
+    const s = after('fresh').put(path.x, 1.2);
+    const { snow } = s.state;
+    const all = snow.total();
+    const [column] = posts;
+    if (!column) throw new Error('no columns');
+    for (let i = 0; i < 3; i++) {
+      s.face(path.x, 0, 0.1 - i * 0.3).run(1.6, { main: true });
+      s.face(column.x, 0.6, column.z).run(0.1, { main: false }).run(1.4);
+    }
+    expect(snow.total()).toBeCloseTo(all, 2);
+    expect(snow.depthAt(column.x, column.z)).toBeLessThan(0.005);
+  });
+
+  it('has no car, and nothing to bump into where one would be', () => {
+    const { car } = hall.yard.boxes;
+    const s = after('fresh').put(car.x, car.z + 4);
+    s.run(6, { moveZ: 1 });
+    expect(s.state.player.z).toBeLessThan(car.z + 1);
+  });
+
+  it('is done in a few minutes with the red shovel, and sooner with the pusher', () => {
+    const s = after('fresh');
+    const red = clearLegs(s);
+    expect(s.state.job.done).toBe(true);
+    const both = after('fresh');
+    const { snow, car } = both.state;
+    Object.assign(both.state, newGame(hall, 'hall', snow, car, ['red', 'pusher']));
+    both.input = { ...both.state.last };
+    const pushed = pushLegs(both);
+    expect(both.state.job.done).toBe(true);
+    expect(red.seconds).toBeGreaterThan(240);
+    expect(red.seconds).toBeLessThan(660);
+    expect(pushed.seconds).toBeLessThan(red.seconds * 0.8);
+  }, 60_000);
 });

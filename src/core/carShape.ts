@@ -30,6 +30,9 @@ export function along(curve: Curve, at: number): number {
   );
 }
 
+/** How far off a car that isn't there is (m). */
+const FAR_M = 1000;
+
 /**
  * The parked car as the rules know it. Everything is measured from its middle: x to its left (east),
  * z toward its nose. The view builds the paint and glass from these same lines, so what you see is
@@ -44,8 +47,11 @@ export class CarShape {
   readonly beltX: number;
   readonly data: GameData['car']['shape'];
   readonly #tuck: number;
+  /** Nobody has parked in this yard, so there's nothing here to bump into. */
+  gone: boolean;
 
   constructor(data: GameData) {
+    this.gone = data.yard.noCar;
     const { x, z, w, d } = data.yard.boxes.car;
     this.x = x;
     this.z = z;
@@ -58,6 +64,7 @@ export class CarShape {
 
   /** How far outside the car's outline a spot is, seen from above. Negative inside. */
   outside(x: number, z: number, inset = 0): number {
+    if (this.gone) return FAR_M;
     const r = Math.max(0.05, this.data.cornerM - inset);
     const qx = Math.abs(x) - (this.halfW - inset) + r;
     const qz = Math.abs(z) - (this.halfD - inset) + r;
@@ -74,6 +81,7 @@ export class CarShape {
    * in under everything else.
    */
   outsideLow(x: number, z: number): number {
+    if (this.gone) return FAR_M;
     const { r, w, inM } = this.data.tyre;
     let near = this.outside(x, z) + this.#tuck;
     for (const axle of this.data.axles) {
@@ -178,6 +186,7 @@ export class CarShape {
 
   /** Whether a point is inside the car, or within `r` of it. The mirrors count. */
   inside(x: number, y: number, z: number, r = 0): boolean {
+    if (this.gone) return false;
     const { mirror } = this.data;
     const mx = Math.abs(x) - (this.halfW + mirror.outM / 2);
     if (
