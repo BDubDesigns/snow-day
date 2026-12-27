@@ -672,7 +672,7 @@ export class GameView {
     if (this.#snowman.update(state, dt)) this.#shadowDue = true;
     if (this.#snow.setEye(cam.position)) this.#shadowDue = true;
     this.#car.setEye(cam.position);
-    if (this.#car.update()) this.#shadowDue = true;
+    if (this.#car.update(dt)) this.#shadowDue = true;
     const spot = workSpot(state, this.#data);
     this.#spotOn += ((spot ? 1 : 0) - this.#spotOn) * (1 - Math.exp(-14 * dt));
     this.#snow.setSpot(spot, this.#spotOn * (p.act.kind === 'dig' ? 0.35 : 0.8));

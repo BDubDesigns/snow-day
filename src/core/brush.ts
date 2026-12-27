@@ -141,6 +141,46 @@ export function aimAtCar(state: GameState, data: GameData): CarSpot | null {
   return onFace(state, 'top', at.x, 0, at.z);
 }
 
+/**
+ * Turns the head a little to lie across the way it's going. Either long side will do. It takes some
+ * travel and some time, as a wrist does. Returns how much of its width is across the stroke, and along.
+ */
+function turnHead(
+  w: GameState['player']['sweep'],
+  len: number,
+  perM: number,
+  most: number,
+): { across: number; along: number } {
+  const n = { x: w.nx, y: w.ny, z: w.nz };
+  const flat = (v: Vec): Vec => {
+    const off = v.x * n.x + v.y * n.y + v.z * n.z;
+    const f = { x: v.x - n.x * off, y: v.y - n.y * off, z: v.z - n.z * off };
+    const long = Math.hypot(f.x, f.y, f.z);
+    // Straight at the face there's no telling, so any way along it does.
+    if (long < 0.05) return Math.abs(n.y) > 0.7 ? { x: 1, y: 0, z: 0 } : { x: 0, y: 1, z: 0 };
+    return { x: f.x / long, y: f.y / long, z: f.z / long };
+  };
+  const cross = (a: Vec, b: Vec): Vec => ({
+    x: a.y * b.z - a.z * b.y,
+    y: a.z * b.x - a.x * b.z,
+    z: a.x * b.y - a.y * b.x,
+  });
+  const dot = (a: Vec, b: Vec): number => a.x * b.x + a.y * b.y + a.z * b.z;
+  const head = flat(w.head);
+  const go = flat(w.go);
+  const side = cross(n, head);
+  let turn = Math.atan2(dot(go, side), dot(go, head));
+  if (Math.abs(turn) > Math.PI / 2) turn -= Math.sign(turn) * Math.PI;
+  const by = clamp(turn * (1 - Math.exp(-len * perM)), -most, most);
+  const [c, s] = [Math.cos(by), Math.sin(by)];
+  w.head = {
+    x: head.x * c + side.x * s,
+    y: head.y * c + side.y * s,
+    z: head.z * c + side.z * s,
+  };
+  return { across: Math.abs(Math.cos(turn - by)), along: Math.abs(Math.sin(turn - by)) };
+}
+
 /** One tick of brushing: the head follows where they look, and whatever snow is there goes with it. */
 export function sweep(state: GameState, data: GameData, dt: number): boolean {
   const p = state.player;
@@ -155,7 +195,10 @@ export function sweep(state: GameState, data: GameData, dt: number): boolean {
   }
   const first = !w.on;
   if (first) {
-    Object.assign(w, { ...goal, on: true, hopS: b.hopS, push: 0, speed: 0 });
+    Object.assign(w, { ...goal, on: true, hopS: b.hopS, push: 0, speed: 0, pace: 0 });
+    car.letGo();
+    // It comes down lying across the way they're facing, as it was carried.
+    w.head = { x: Math.sin(p.yaw), y: 0, z: -Math.cos(p.yaw) };
   }
   const before = { x: w.x, y: w.y, z: w.z };
   const face = w.face;
@@ -163,13 +206,17 @@ export function sweep(state: GameState, data: GameData, dt: number): boolean {
   if (!first && goal.face !== w.face) {
     // Over an edge it stays in touch. Any farther, and it lifts, moves over and comes down again.
     w.face = goal.face;
-    if (gap > 0.35) w.hopS = Math.max(w.hopS, b.hopS);
+    if (gap > 0.35) {
+      w.hopS = Math.max(w.hopS, b.hopS);
+      car.letGo();
+    }
   }
   const weight = state.snow.storm.kgPerM3 / 130;
   const heavy = Math.min(1, (w.push * weight) / b.heavyM3);
-  const most = b.moveMps * (1 - 0.62 * heavy) * dt;
-  const go = Math.min(gap * (1 - Math.exp(-b.followPerS * dt)), most);
-  const k = gap > 1e-5 ? go / gap : 0;
+  // It takes an arm a moment to get going, and it slows as it gets there.
+  const want = gap < 5e-4 ? 0 : Math.min(gap * b.followPerS, b.moveMps * (1 - 0.62 * heavy));
+  w.pace = Math.min(want, w.pace + b.speedUpMps2 * dt);
+  const k = gap > 0 ? Math.min(1, (w.pace * dt) / gap) : 0;
   const next = onFace(
     state,
     w.face,
@@ -182,13 +229,14 @@ export function sweep(state: GameState, data: GameData, dt: number): boolean {
   const len = Math.hypot(move.x, move.y, move.z);
   w.speed += (len / dt - w.speed) * (1 - Math.exp(-18 * dt));
   if (len > 1e-4) {
-    const ease = 1 - Math.exp(-len * 30);
+    const ease = 1 - Math.exp(-len * 14);
     w.go = {
       x: w.go.x + (move.x / len - w.go.x) * ease,
       y: w.go.y + (move.y / len - w.go.y) * ease,
       z: w.go.z + (move.z / len - w.go.z) * ease,
     };
   }
+  const skew = turnHead(w, len, b.turnPerM, b.turnPerS * dt);
   if (w.hopS > 0) {
     w.hopS -= dt;
     return true;
@@ -200,8 +248,9 @@ export function sweep(state: GameState, data: GameData, dt: number): boolean {
     volume = car.sweep(
       { x: before.x - shape.x, z: before.z - shape.z },
       { x: lx, z: lz },
-      b.headW,
-      b.headM,
+      // Part way through a turn it's narrower across the way it's going, and longer along it.
+      b.headW * skew.across + b.headM * skew.along,
+      b.headM * skew.across + b.headW * skew.along,
       () => state.rng.range(-1, 1),
     );
   }

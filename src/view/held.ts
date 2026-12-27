@@ -50,6 +50,9 @@ interface BrushPose {
   q: THREE.Quaternion;
 }
 /** How many points along the handle get checked against the car. */
+/** The most a brush's handle swings round (radians a second). */
+const SWING_PER_S = 4;
+
 const HANDLE_POINTS = 12;
 /** Carried: head up ahead on the left, bristles turned out. */
 const CARRIED = {
@@ -592,8 +595,7 @@ export class Held {
         d.addScaledVector(n, 0.05).addScaledVector(UP, 0.05).normalize();
       }
       // The head swivels to lie across the way it's going. Either way round will do.
-      const go = mine(sweep.go);
-      const wide = go.cross(n);
+      const wide = mine(sweep.head).cross(n);
       const was = new THREE.Vector3(1, 0, 0).applyQuaternion(now.q);
       if (wide.lengthSq() < 0.05) wide.copy(was);
       if (wide.dot(was) < 0) wide.negate();
@@ -609,16 +611,32 @@ export class Held {
         const { from } = this.#reached;
         this.#reached.s += dt;
         const there = smooth(clamp01(this.#reached.s / this.#data.tools.brush.hopS));
-        now.p.lerpVectors(from.p, joint, there);
-        now.d.lerp(d, Math.max(there ** 3, 1 - Math.exp(-20 * dt))).normalize();
-        now.q.slerp(q, 1 - Math.exp(-14 * dt));
+        // It goes over on a bow, up off the one side and down onto the other, not through the edge.
+        const bow = Math.min(0.24, from.p.distanceTo(joint) * 0.35) * Math.sin(Math.PI * there);
+        now.p
+          .lerpVectors(from.p, joint, there)
+          .addScaledVector(UP.clone().applyQuaternion(from.q).add(n).normalize(), bow);
+        // The handle comes round at an arm's pace, and wide of their face when it has far to go.
+        const far = now.d.angleTo(d);
+        if (far > 1e-4) {
+          const by = Math.min(far * (1 - Math.exp(-11 * dt)), SWING_PER_S * dt);
+          const way = d
+            .clone()
+            .addScaledVector(RIGHT, Math.min(0.9, far * far * 0.4))
+            .normalize();
+          now.d.lerp(way, Math.min(1, by / Math.max(1e-4, now.d.angleTo(way)))).normalize();
+        }
+        now.q.slerp(q, 1 - Math.exp(-20 * dt));
         // Turning with the car's curves takes it a moment, so until then it rides a little proud.
         const block = this.#ends(now, longM).slice(HANDLE_POINTS);
         const v = new THREE.Vector3();
+        const way = n.clone();
+        // Coming up round an edge, it goes out toward them as well.
+        if (this.#back) way.addScaledVector(this.#back, 1 - there).normalize();
         let off = 0;
-        while (off < 0.24 && block.some((e) => this.#metal(v.copy(e).addScaledVector(n, off))))
+        while (off < 0.4 && block.some((e) => this.#metal(v.copy(e).addScaledVector(way, off))))
           off += 0.012;
-        now.p.addScaledVector(n, off);
+        now.p.addScaledVector(way, off);
         this.#clearHandle(now, longM);
       }
     } else this.#strain = 0;
@@ -716,7 +734,7 @@ export class Held {
       { length: HANDLE_POINTS },
       (_, i) => (i / (HANDLE_POINTS - 1)) * 1.1,
     ).map((t) => b.p.clone().addScaledVector(b.d, t * longM));
-    for (const u of [-0.5, -0.3, -0.1, 0.1, 0.3, 0.5])
+    for (const u of [-0.5, -0.375, -0.25, -0.125, 0, 0.125, 0.25, 0.375, 0.5])
       for (const y of [0, BRISTLE_M - JOINT_M])
         for (const z of [-0.5, 0.5])
           out.push(new THREE.Vector3(u * headW, y, z * headM).applyQuaternion(b.q).add(b.p));

@@ -49,6 +49,9 @@ function slabOf(data: GameData, { slab }: Storm): GameData['car']['snow']['slab'
     frays: usual.frays * slab.frays,
     crumbles: Math.min(1, usual.crumbles * slab.crumbles),
     chunkM3: usual.chunkM3 * slab.chunkM3,
+    givesM: usual.givesM,
+    runs: usual.runs,
+    sinksM: usual.sinksM,
   };
 }
 
@@ -96,6 +99,10 @@ export class CarSnow {
   readonly #lanes = new Float32Array(2 * LANES + 1);
   /** What rides along in front of the brush: which squares it's on, and how deep on each (m). */
   readonly #ride = new Map<number, number>();
+  /** This stroke so far: how far it has pushed against snow (m), and which way. */
+  readonly #stroke = { m: 0, x: 0, z: 0 };
+  /** How far the brush has gone since it came down (m). The bristles take a moment to sink in. */
+  #downM = 0;
   /** How thick it lay when it fell (m). */
   readonly #fell: Float32Array;
   /** The patch that may still be moving: columns from, to, then rows. Empty when it's all at rest. */
@@ -398,6 +405,15 @@ export class CarSnow {
     const { cell, cols, rows } = this;
     const slab = this.#slab;
     const { crumbM, tidyM } = this.#data.car.snow.ride;
+    // Turning back is a new stroke, against snow that hasn't started moving.
+    const stroke = this.#stroke;
+    if (stroke.x * ux + stroke.z * uz < 0.5) stroke.m = 0;
+    stroke.x += (ux - stroke.x) * 0.3;
+    stroke.z += (uz - stroke.z) * 0.3;
+    const sunk = (m: number): number => smooth(m / slab.sinksM);
+    const [had, has] = [sunk(this.#downM), sunk(this.#downM + len)];
+    this.#downM += len;
+    const sinks = had >= 1 ? 1 : (has - had) / (1 - had);
     const reach = Math.hypot(w, thick + len) / 2 + tidyM * 2 + cell;
     const mx = (from.x + to.x) / 2;
     const mz = (from.z + to.z) / 2;
@@ -436,7 +452,7 @@ export class CarSnow {
         const ahead = px * ux + pz * uz;
         const side = -px * uz + pz * ux;
         const k = j * cols + i;
-        const under = Math.abs(ahead) <= front && Math.abs(side) <= w / 2;
+        const under = ahead >= -front && ahead <= front + cell / 2 && Math.abs(side) <= w / 2;
         if (!under) {
           // Scraps just beyond the bristles get caught up too, so nobody has to hit them just right.
           const by = Math.max(Math.abs(ahead) - front, Math.abs(side) - w / 2);
@@ -446,9 +462,11 @@ export class CarSnow {
         }
         const c = j * this.wide + i;
         this.cling[c] = (this.cling[c] as number) * Math.exp(-len * (this.#glass[k] ? 13 : 21));
-        const lying = this.amount[k] as number;
+        const lies = this.amount[k] as number;
+        // Their front edge moves over a square a bit at a time, so what's on it goes a bit at a time.
+        const lying = lies * sinks * (under ? this.#taken(ahead - len / 2, len, thick / 2) : 1);
         if (lying <= 0) continue;
-        this.amount[k] = 0;
+        this.amount[k] = lies - lying;
         this.loose[k] = 1;
         this.#stir(i, j);
         moved += lying;
@@ -457,6 +475,8 @@ export class CarSnow {
         this.#lanes[row] = (this.#lanes[row] as number) + lying;
       }
     }
+    if (moved > 0) stroke.m += len;
+    const runs = Math.max(0, stroke.m - slab.givesM) * slab.runs + 3 * cell;
     this.#share(Math.floor(w / 2 / cell));
     for (let row = 0; row <= 2 * LANES; row++) {
       const side = (row - LANES) * cell;
@@ -465,11 +485,18 @@ export class CarSnow {
       const depth = this.#carry(x, z, ux, uz, this.#lanes[row] as number);
       this.#lanes[row] = 0;
       if (depth <= 0) continue;
-      this.#push(x, z, ux, uz, depth, (side * 2) / w, slab.reachM, jitter);
+      this.#push(x, z, ux, uz, depth, (side * 2) / w, Math.min(slab.reachM, runs), jitter);
     }
     this.changed.cling = true;
     if (moved > 0) this.changed.top = true;
     return moved * cell * cell;
+  }
+
+  /** How much of what's left on a square the bristles' front edge takes, moving `len` to `at` from it. */
+  #taken(at: number, len: number, front: number): number {
+    const over = (a: number): number => clamp((front - a) / this.cell + 0.5, 0, 1);
+    const [now, was] = [over(at), over(at + len)];
+    return was >= 1 ? 1 : (now - was) / (1 - was);
   }
 
   #height(k: number): number {
@@ -552,16 +579,41 @@ export class CarSnow {
       high = (depth + (bankM * n * (n - 1)) / 2) / n;
     high = Math.min(deepM, high);
     for (let n = 0; n < squares * 2 && depth > 1e-6; n++) {
-      const k = at(n % squares);
-      if (k < 0) continue;
+      const on = ((n % squares) + 0.5) * cell;
       const to = n < squares ? high - bankM * n : deepM;
-      const put = Math.min(depth, to - (amount[k] as number));
-      if (put <= 0) continue;
-      amount[k] = (amount[k] as number) + put;
-      this.#ride.set(k, (this.#ride.get(k) ?? 0) + put);
-      depth -= put;
+      const most = Math.min(depth, to);
+      // Shared out between the four squares round the spot, so it glides instead of stepping.
+      for (const [k, share] of this.#round(x + ux * on, z + uz * on)) {
+        const put = Math.min(depth, most * share, to - (amount[k] as number));
+        if (put <= 0) continue;
+        amount[k] = (amount[k] as number) + put;
+        this.#ride.set(k, (this.#ride.get(k) ?? 0) + put);
+        depth -= put;
+      }
     }
     return depth;
+  }
+
+  /** The squares round a spot that hold snow, and how near each is (0 to 1). */
+  #round(x: number, z: number): [number, number][] {
+    const { cell, cols, rows } = this;
+    const fi = x / cell + I0;
+    const fj = z / cell + J0;
+    const i = Math.floor(fi);
+    const j = Math.floor(fj);
+    const [u, v] = [fi - i, fj - j];
+    const out: [number, number][] = [];
+    for (const [ii, jj, share] of [
+      [i, j, (1 - u) * (1 - v)],
+      [i + 1, j, u * (1 - v)],
+      [i, j + 1, (1 - u) * v],
+      [i + 1, j + 1, u * v],
+    ] as const) {
+      const k = jj * cols + ii;
+      if (share > 0 && ii >= 0 && jj >= 0 && ii < cols && jj < rows && this.holds[k])
+        out.push([k, share]);
+    }
+    return out;
   }
 
   /** Snow that was riding on a square lies there loose from now on. */
@@ -572,6 +624,7 @@ export class CarSnow {
 
   /** The brush comes away, and leaves what it was pushing. */
   letGo(): void {
+    this.#stroke.m = this.#downM = 0;
     if (!this.#ride.size) return;
     for (const k of this.#ride.keys()) this.#rest(k);
     this.#ride.clear();
@@ -641,6 +694,21 @@ export class CarSnow {
       under = here;
     }
     if (carry <= 0) return;
+    if (!squeezed && reach < slab.reachM) {
+      // The rest hasn't let go yet, so it squashes up against the bristles for now.
+      const near = Math.max(5, Math.round(reach / cell));
+      let rest = carry;
+      for (let n = 0; n < near; n++) {
+        const on = (n + 0.5) * cell;
+        for (const [k, share] of this.#round(x + ux * on, z + uz * on)) {
+          const put = (carry / near) * share;
+          amount[k] = (amount[k] as number) + put;
+          rest -= put;
+        }
+      }
+      if (rest > 1e-9) this.shedAt(x + ux * near * cell, z + uz * near * cell, rest * cell * cell);
+      return;
+    }
     if (!squeezed && first >= 0) {
       const s = lean >= 0 ? 0.85 : -0.85;
       this.#push(x, z, ux * 0.5 - uz * s, uz * 0.5 + ux * s, carry, 0, reach * 0.7, jitter, true);
