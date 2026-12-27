@@ -33,6 +33,8 @@ export class Touch implements Device {
     right: false,
     board: false,
   };
+  /** A press counts for at least this long (s), so a quick one can't fall between two frames. */
+  readonly #atLeast = { main: 0, second: 0 };
   readonly #turned = { x: 0, y: 0 };
   #stick: { id: number; x: number; y: number; dx: number; dy: number } | null = null;
   readonly #lookers = new Map<number, { x: number; y: number }>();
@@ -49,6 +51,7 @@ export class Touch implements Device {
         if (e.pointerType !== 'mouse') used();
         el.setPointerCapture(e.pointerId);
         this.#held[which].add(e.pointerId);
+        this.#atLeast[which] = data.controls.pressS;
         this.#lookers.set(e.pointerId, { x: e.clientX, y: e.clientY });
         this.#press = { id: e.pointerId, x: e.clientX, y: e.clientY, far: false };
         el.classList.add('down');
@@ -167,6 +170,7 @@ export class Touch implements Device {
   release(): void {
     this.#held.main.clear();
     this.#held.second.clear();
+    this.#atLeast.main = this.#atLeast.second = 0;
     this.#lookers.clear();
     this.#press = null;
     this.#stick = null;
@@ -195,12 +199,16 @@ export class Touch implements Device {
     const { grab, source, tool, left, right, board } = this.#tapped;
     this.#tapped.left = this.#tapped.right = this.#tapped.board = false;
     this.#tapped.grab = this.#tapped.source = this.#tapped.tool = false;
+    const main = this.#held.main.size > 0 || this.#atLeast.main > 0;
+    const second = this.#held.second.size > 0 || this.#atLeast.second > 0;
+    this.#atLeast.main -= dt;
+    this.#atLeast.second -= dt;
     return {
       ...walk(this.#stick?.dx ?? 0, this.#stick?.dy ?? 0, c),
       lookX,
       lookY,
-      main: this.#held.main.size > 0,
-      second: this.#held.second.size > 0,
+      main,
+      second,
       grab,
       swap: false,
       source,

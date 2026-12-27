@@ -38,9 +38,9 @@ export class Controls {
     dumpLeft: 0,
     dumpRight: 0,
     board: 0,
+    /** Signed some other way than with the big button. */
+    sign: 0,
   };
-  /** They've signed the clipboard some other way than with the big button. */
-  #signed = false;
   /**
    * Set when the button was let go for them: a menu opened, the page lost focus, or the controller
    * dropped out. The shovel stays up until they press again, so nothing gets thrown by accident.
@@ -106,7 +106,7 @@ export class Controls {
 
   /** Signs the clipboard, all at once: a finger did it, or a button in a panel. */
   sign(): void {
-    this.#signed = true;
+    this.#taps.sign = this.#data.controls.tapS;
   }
 
   /** Drops any press still being kept, for starting over. */
@@ -160,8 +160,8 @@ export class Controls {
     input.dumpLeft = this.#taps.dumpLeft > 0;
     input.dumpRight = this.#taps.dumpRight > 0;
     input.board = this.#taps.board > 0;
-    input.sign = this.#signed;
-    this.#signed = false;
+    input.sign = this.#taps.sign > 0;
+    this.#taps.sign -= dt;
     this.#taps.board -= dt;
     this.#taps.grab -= dt;
     this.#taps.swap -= dt;

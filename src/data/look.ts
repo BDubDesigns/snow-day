@@ -117,5 +117,7 @@ export const controls = {
     letGoAt: 0.25,
   },
   tapS: 0.25,
+  // The shortest a press on a big button can be. A quick one could otherwise fall between two frames.
+  pressS: 0.04,
   sensitivity: { min: 0.4, max: 2, start: 1 },
 } satisfies GameDataInput['controls'];

@@ -731,6 +731,8 @@ export const controlsSchema = z.object({
   }),
   /** How long a tap on a small button stays pressed (s). */
   tapS: positive,
+  /** The shortest a press on a big button counts for (s). */
+  pressS: positive,
   sensitivity: z.object({ min: positive, max: positive, start: positive }),
 });
 
