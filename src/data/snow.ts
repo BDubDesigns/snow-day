@@ -15,6 +15,7 @@ export const snow = {
   slopeFresh: 2.6,
   slopeLoose: 0.78,
   slopeCrag: 0.3,
+  slopePacked: 1.4,
   settle: { passes: 5, share: 0.24, minM: 0.0006 },
   churn: { byCut: 0.9, byShave: 0.3, byAdd: 0.9 },
 } satisfies GameDataInput['snow'];

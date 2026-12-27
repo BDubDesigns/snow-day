@@ -27,6 +27,8 @@ export const snowSchema = z.object({
   slopeLoose: positive,
   /** How much the slope that holds varies from square to square, so piles look tumbled. */
   slopeCrag: share,
+  /** How much steeper dug-up snow stands once it's packed right down. */
+  slopePacked: z.number().min(0),
   settle: z.object({ passes: count, share: z.number().positive().max(0.25), minM: positive }),
   /** How "dug up" snow looks and behaves after each thing that touches it (0 fresh, 1 loose). */
   churn: z.object({ byCut: share, byShave: share, byAdd: share }),
@@ -209,6 +211,12 @@ export const toolSchema = z.object({
       crestM: positive,
       /** How far out its ends press the snow on either side into a wall, and how firm that is. */
       wall: z.object({ wide: positive, pack: share, churn: share }),
+      /**
+       * The pile gets squeezed as it's pushed: how fast (a metre), how far ahead of the blade that
+       * reaches (m), and how packed it can get. It rolls over itself on the way, which evens out the
+       * top of it this fast (a metre).
+       */
+      firm: z.object({ perM: positive, reachM: positive, most: share, evens: z.number().min(0) }),
       /** A pile this much deeper than what fell, all across the blade, has nowhere to go (m): it's up against a wall. */
       jamM: positive,
       /** Coming down on snow this much deeper than what fell means landing behind a pile (m). */
@@ -638,7 +646,25 @@ export const lookSchema = z.object({
   hourInCloud: share,
   fog: z.object({ colour, nearM: positive, farM: positive }),
   exposure: positive,
-  snow: z.object({ fresh: colour, churned: colour, deep: colour, sparkle: z.number().min(0) }),
+  /** `chunky` is how much a pile that's been pushed looks broken up into clods. */
+  snow: z.object({
+    fresh: colour,
+    churned: colour,
+    deep: colour,
+    sparkle: z.number().min(0),
+    chunky: z.number().min(0),
+  }),
+  /**
+   * Loose lumps on a pile that's being pushed: the most there ever are, how many break out for every
+   * metre, their size (m, half across), and the share that goes off the ends of the blade.
+   */
+  clods: z.object({
+    max: z.number().int().min(1),
+    perM: z.number().min(0),
+    smallM: positive,
+    bigM: positive,
+    offEnds: share,
+  }),
   car: z.object({ paint: colour }),
   ground: z.object({
     grass: colour,
@@ -764,6 +790,8 @@ export const stormSchema = z.object({
     bunch: share,
     /** How much a pile being pushed sheds round the ends of the blade, as a multiple. */
     roll: z.number().min(0),
+    /** How quickly a pile being pushed packs down, as a multiple. */
+    firm: z.number().min(0),
   }),
   /** Under the brush, as multiples of the car snow's own `slab` numbers. */
   slab: z.object({

@@ -41,7 +41,8 @@ export const look = {
   hourInCloud: 0.3,
   fog: { colour: 0xcfdcea, nearM: 26, farM: 135 },
   exposure: 1.02,
-  snow: { fresh: 0xf4f7ff, churned: 0xe3ebf8, deep: 0x7fa3dc, sparkle: 2.4 },
+  snow: { fresh: 0xf4f7ff, churned: 0xe3ebf8, deep: 0x7fa3dc, sparkle: 2.4, chunky: 1 },
+  clods: { max: 140, perM: 34, smallM: 0.01, bigM: 0.042, offEnds: 0.5 },
   car: { paint: 0x1d4a4f },
   ground: {
     grass: 0xa09a5c,

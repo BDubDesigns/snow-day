@@ -11,7 +11,8 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 - `src/view/` three.js: draws the state, plus touch, mouse and keyboard, buttons and sound
 - `src/data/storms.ts` what can fall overnight, as what each storm changes. `src/data/houses.ts` the
   houses to pick from, and `src/data/ice.ts` the icy patch. Each can be taken out by itself
-- `src/core/pusher.ts` the wide pusher, `src/core/stuckPiles.ts` the piles it got stuck in,
+- `src/core/pusher.ts` the wide pusher (`snowField.ts` packs what it pushes; `src/view/clods.ts` is the loose lumps on the
+  pile and `src/view/ride.ts` makes its look move with the blade), `src/core/stuckPiles.ts` the piles it got stuck in,
   `src/core/ice.ts` chopping, prying and salting
 - `src/data/jobs.ts` the job, and `src/core/job.ts` how one is measured, checked off and signed for. Each part
   of it is a line on the clipboard, with its check at 95% clear and gone again under 93%. `src/core/wayOut.ts` is

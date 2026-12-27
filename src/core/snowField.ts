@@ -126,6 +126,10 @@ export class SnowField {
   /** Squares just behind and just in front of a blade that's holding a pile back, for this tick. */
   readonly #held: Uint8Array;
   #holding: number[] = [];
+  /** Snow a blade has pushed and packed. It holds together, where snow a boot trod on just crumbles. */
+  readonly #pressed: Uint8Array;
+  /** Squares of the pile being pushed, while it's worked out. */
+  readonly #inPile: Uint8Array;
   /** Which stuck pile each square belongs to, or 0. */
   readonly #claim: Uint16Array;
   /** Where the snow has changed, and where it may still slide. Places far apart are kept apart. */
@@ -159,6 +163,8 @@ export class SnowField {
     this.ground = new Float32Array(cols * rows);
     this.#held = new Uint8Array(cols * rows);
     this.#claim = new Uint16Array(cols * rows);
+    this.#inPile = new Uint8Array(cols * rows);
+    this.#pressed = new Uint8Array(cols * rows);
     this.stepped = data.yard.steps !== undefined || data.yard.decks.length > 0;
     this.#build();
     this.#stand();
@@ -269,6 +275,7 @@ export class SnowField {
     this.#storm = storm;
     this.icy = icy;
     this.#claim.fill(0);
+    this.#pressed.fill(0);
     this.#snow = snowUnder(this.#data, storm);
     const { yard } = this.#data;
     const snow = this.#snow;
@@ -584,7 +591,9 @@ export class SnowField {
    * An upright blade shoves everything just behind its edge out in front of it, where it piles up and
    * slumps by itself, but not back through the blade. `lean` is how far ahead it comes to rest, `roll`
    * how much a tall pile works its way out to the sides, and `crest` how high it stands before what's
-   * on top tumbles down the front. Returns how much it moved (m³).
+   * on top tumbles down the front. The pile gets squeezed as it's shoved `went` further (m): `firm` says
+   * how fast, how far that reaches ahead of the blade, and how packed it can get. Returns how much it
+   * moved (m³).
    */
   doze(
     at: { x: number; z: number },
@@ -595,12 +604,14 @@ export class SnowField {
     roll: number,
     crest: number,
     wall: { wide: number; pack: number; churn: number },
+    went: number,
+    firm: { perM: number; reachM: number; most: number; evens: number },
     next: () => number,
   ): number {
     const sin = Math.sin(yaw);
     const cos = Math.cos(yaw);
     const { byAdd } = this.#snow.churn;
-    const load: [number, number, number, number, number, number][] = [];
+    const load: [number, number, number, number, number, number, number][] = [];
     let moved = 0;
     let furthest = lean;
     this.#ahead(at, yaw, w, -thick, 0, (k, side) => {
@@ -618,27 +629,31 @@ export class SnowField {
       )
         ahead += this.cell;
       furthest = Math.max(furthest, ahead);
-      load.push([k, side, ahead, has, this.wet[k] as number, this.broken[k] as number]);
+      const packed = this.pack[k] as number;
+      load.push([k, side, ahead, has, this.wet[k] as number, this.broken[k] as number, packed]);
+      this.pack[k] = 0;
     });
     this.#ahead(at, yaw, w, 0, this.cell * 1.5, (k) => {
       this.#hold(k, IN_FRONT);
     });
     if (moved <= 0) return 0;
     const thin = this.#byThin(this.#patch(at.x, at.z, furthest + w));
-    for (const [k, side, ahead, has, wet, broken] of load) {
+    for (const [k, side, ahead, has, wet, broken, packed] of load) {
       const x = at.x + cos * side + sin * ahead;
       const z = at.z + sin * side - cos * ahead;
       // Against a tall pile, more of it squeezes out toward the ends of the blade.
       const high = Math.min(1, this.depthAt(x, z) / 0.45);
-      const out = side + (side / (w / 2)) * roll * high * next();
+      const out = side + (side / (w / 2)) * roll * high * (1 - packed) * next();
       const to = { x: at.x + cos * out + sin * ahead, z: at.z + sin * out - cos * ahead };
       const by = { x: at.x + cos * side, z: at.z + sin * side };
       const open = !thin || this.#clear(by.x, by.z, to.x, to.z);
-      if (open && this.#drop(to.x, to.z, has, byAdd, wet, broken)) continue;
+      if (open && this.#drop(to.x, to.z, has, byAdd, wet, broken, packed)) continue;
       // Nowhere for it to go, up against a wall: it stays where it was.
       this.amount[k] = (this.amount[k] as number) + has;
+      this.pack[k] = packed;
       moved -= has;
     }
+    if (went > 0) this.#squeeze(at, yaw, w, went, firm);
     // The ends of the blade smooth the walls on either side as they go by, so the lane stays open.
     this.#ahead(at, yaw, w + wall.wide * 2, -thick - this.cell, this.cell, (k, side) => {
       if (Math.abs(side) <= w / 2) return;
@@ -653,6 +668,55 @@ export class SnowField {
       true,
     );
     return moved * this.cell * this.cell;
+  }
+
+  /**
+   * Squeezed between the blade and the snow ahead, a pile gets denser, most of all by the blade. It
+   * rolls over itself as it goes, so whatever sticks up gets rounded off.
+   */
+  #squeeze(
+    at: { x: number; z: number },
+    yaw: number,
+    w: number,
+    went: number,
+    firm: { perM: number; reachM: number; most: number; evens: number },
+  ): void {
+    const pile: number[] = [];
+    this.#ahead(at, yaw, w, 0, TUMBLE_M, (k, _, ahead) => {
+      if ((this.churn[k] as number) <= DUG) return;
+      const was = this.pack[k] as number;
+      const by = 1 - Math.exp(-went * firm.perM * Math.max(0, 1 - ahead / firm.reachM));
+      if (was < firm.most) this.pack[k] = was + (firm.most - was) * by;
+      this.#inPile[k] = this.#pressed[k] = 1;
+      pile.push(k);
+    });
+    const { packSquash } = this.#snow;
+    const share = 0.22 * (1 - Math.exp(-went * firm.evens));
+    for (const k of pile)
+      for (const n of [k + 1, k + this.cols]) {
+        if (!this.#inPile[n]) continue;
+        const diff = this.#top(k) - this.#top(n);
+        const [high, low] = diff > 0 ? [k, n] : [n, k];
+        const packed = this.pack[high] as number;
+        const has = this.amount[high] as number;
+        this.#shift(high, low, Math.min(has, (Math.abs(diff) * share) / (1 - packSquash * packed)));
+      }
+    for (const k of pile) this.#inPile[k] = 0;
+  }
+
+  /** Some of one square's snow goes over to the next, as packed, wet and icy as it was. */
+  #shift(from: number, to: number, move: number): void {
+    const before = this.amount[to] as number;
+    this.amount[from] = (this.amount[from] as number) - move;
+    this.amount[to] = before + move;
+    // Lumps of a packed pile stay packed as they roll down onto looser snow.
+    const packed = (this.pack[from] as number) - (this.pack[to] as number);
+    if (this.#pressed[from] && packed > 0 && move > 0) {
+      this.pack[to] = (this.pack[to] as number) + (packed * move) / (before + move);
+      this.#pressed[to] = 1;
+    }
+    if (this.icy && move > 0)
+      this.#stirIn(to, before, move, this.wet[from] as number, this.broken[from] as number);
   }
 
   #hold(k: number, where: number): void {
@@ -707,7 +771,15 @@ export class SnowField {
    * Lays a square's worth of loose snow (m) down between the squares nearest a spot, if any are open.
    * Past the edge of the grid it's off onto the road or the lawns beyond, and gone.
    */
-  #drop(x: number, z: number, depth: number, churn: number, wet = 0, broken = 0): boolean {
+  #drop(
+    x: number,
+    z: number,
+    depth: number,
+    churn: number,
+    wet = 0,
+    broken = 0,
+    packed = 0,
+  ): boolean {
     if (this.#off(x, z)) return true;
     const fi = Math.min(this.cols - 1.001, Math.max(0, x / this.cell + (this.cols - 1) / 2));
     const fj = Math.min(
@@ -733,7 +805,7 @@ export class SnowField {
       const before = this.amount[n] as number;
       if (add <= 0) continue;
       this.amount[n] = before + add;
-      this.pack[n] = ((this.pack[n] as number) * before) / (before + add);
+      this.pack[n] = ((this.pack[n] as number) * before + packed * add) / (before + add);
       this.churn[n] = Math.max(this.churn[n] as number, churn);
       if (this.icy) this.#stirIn(n, before, add, wet, broken);
     }
@@ -800,7 +872,7 @@ export class SnowField {
     });
   }
 
-  /** Marks the pile ahead of a blade, wherever moved snow stands over `overM` deep, and returns its squares. */
+  /** Marks the pile ahead of a blade, wherever over `overM` of moved snow lies, and returns its squares. */
   claim(
     at: { x: number; z: number },
     yaw: number,
@@ -811,7 +883,7 @@ export class SnowField {
   ): number[] {
     const cells: number[] = [];
     this.#ahead(at, yaw, w, 0, far, (k) => {
-      if ((this.churn[k] as number) <= DUG || this.depth(k) < overM) return;
+      if ((this.churn[k] as number) <= DUG || (this.amount[k] as number) < overM) return;
       this.#claim[k] = id;
       cells.push(k);
     });
@@ -1455,7 +1527,7 @@ export class SnowField {
     const areas = this.#sliding;
     this.#sliding = [];
     const held = this.#holding.length ? this.#held : null;
-    const { settle, slopeFresh, slopeLoose, slopeCrag, packSquash } = this.#snow;
+    const { settle, slopeFresh, slopeLoose, slopeCrag, slopePacked, packSquash } = this.#snow;
     const { slush } = this.#data.ice;
     let moved: Patch = { i0: Infinity, i1: -1, j0: Infinity, j1: -1 };
     const slide = (k: number, n: number, i: number, j: number): void => {
@@ -1471,7 +1543,9 @@ export class SnowField {
       const hold =
         stands *
         (slopeFresh +
-          (slopeLoose * (1 + slopeCrag * (this.#grip[high] as number)) - slopeFresh) * loose) *
+          (slopeLoose * (1 + slopeCrag * (this.#grip[high] as number)) - slopeFresh) * loose +
+          // Packed together, it stands steeper.
+          (this.#pressed[high] ? slopePacked * (this.pack[high] as number) * loose : 0)) *
         this.cell;
       const over = Math.abs(diff) - hold;
       if (over < settle.minM) return;
@@ -1480,16 +1554,7 @@ export class SnowField {
         (over * settle.share) / (1 - packSquash * (this.pack[high] as number)),
       );
       if (move < settle.minM * 0.1) return;
-      this.amount[high] = (this.amount[high] as number) - move;
-      this.amount[low] = (this.amount[low] as number) + move;
-      if (this.icy)
-        this.#stirIn(
-          low,
-          this.amount[low] - move,
-          move,
-          this.wet[high] as number,
-          this.broken[high] as number,
-        );
+      this.#shift(high, low, move);
       this.churn[low] = Math.max(this.churn[low] as number, loose * 0.96);
       if (i < moved.i0) moved.i0 = i;
       if (i + 1 > moved.i1) moved.i1 = i + 1;

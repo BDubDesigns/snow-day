@@ -103,6 +103,8 @@ export function clearDrive(
     const walkS = (x: number, z: number): number => Math.hypot(x - p.x, z - p.z) / 1.9;
     const swap = (tool: string): number => (p.shovel === tool ? 0 : 0.8);
     const { kgPerM3, stickKg } = snow.storm;
+    // The last of the way out gets done however little's left, or there's no finishing.
+    const bother = shut() ? 0.1 : 1;
     const zEnd = shut() ? walk.maxZ + 0.8 : z1 + 0.6;
     for (const yaw of WAYS) {
       const f = { x: Math.sin(yaw), z: -Math.cos(yaw) };
@@ -125,8 +127,8 @@ export function clearDrive(
               const at = { x: x + f.x * far, z: z + f.z * far };
               if (!open(at)) break;
               const here = worth(at);
-              // It sheds as it goes: over bare ground half of it is gone every metre and a half.
-              const shed = (m3 / 2.1) * FINE;
+              // It sheds as it goes, a little off each end: over bare ground, half of it in four metres.
+              const shed = (m3 / 5.8) * FINE;
               m3 += row(at.x, at.z, yaw, bladeW, all) * FINE - shed;
               good += (row(at.x, at.z, yaw, bladeW) * FINE - shed) * here;
               if (m3 * kgPerM3 > stickKg * 0.8) break;
@@ -138,7 +140,7 @@ export function clearDrive(
               const pace = 1.2 - 0.5 * Math.min(1, (m3 * kgPerM3) / stickKg);
               const s = walkS(go.x, go.z) + thinkS + turnS + 0.8 + long / pace + swap('pusher');
               const rate = (good - (out ? 0 : m3 * here)) / s;
-              if (rate > 0.0003)
+              if (rate > 0.0003 * bother)
                 offer({ tool: 'pusher', ...go, yaw, long, at: { x, z }, rate, key: `p${key}` });
               if (out) break;
             }
@@ -164,7 +166,7 @@ export function clearDrive(
             const s =
               before + far / 0.65 + (edge + 0.8 > tossReach(state, data) ? 3 : 0) + swap('red');
             const rate = (good * Math.min(1, most / m3)) / s;
-            if (rate > 0.0001)
+            if (rate > 0.0001 * bother)
               offer({ tool: 'red', ...go, yaw, long: far, at: { x, z }, rate, key: `r${key}` });
             if (m3 > most) break;
           }
@@ -277,14 +279,21 @@ export function clearDrive(
   };
 
   let last: { key: string; had: number } | null = null;
+  // All that's still to go, the car's way out over the sidewalk included, which the share leaves out.
+  const toGo = (): number => {
+    look();
+    return deep.reduce((sum, h) => sum + h, 0);
+  };
+  const began = toGo();
   while (!job.ready && state.elapsedS < maxS) {
     // If that did next to nothing, not there again in a hurry.
-    if (last && job.share - last.had < 0.0008) tried.set(last.key, (tried.get(last.key) ?? 0) + 4);
+    if (last && last.had - toGo() < began * 0.0008)
+      tried.set(last.key, (tried.get(last.key) ?? 0) + 4);
     const one = plan();
     if (!one) break;
     tried.set(one.key, (tried.get(one.key) ?? 0) + 1);
     const from = job.workedS;
-    last = { key: one.key, had: job.share };
+    last = { key: one.key, had: toGo() };
     s.run(thinkS);
     take(one.tool);
     turnTo(one.yaw, -0.6, turnS);

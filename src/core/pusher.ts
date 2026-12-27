@@ -201,6 +201,8 @@ function plough(state: GameState, data: GameData, reach: number, dt: number): vo
           push.rollM * snow.storm.dig.roll,
           fellM(state, data) + push.crestM,
           push.wall,
+          aside,
+          { ...push.firm, perM: push.firm.perM * snow.storm.dig.firm },
           () => state.rng.next(),
         )
       : 0;

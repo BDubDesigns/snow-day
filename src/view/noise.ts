@@ -60,3 +60,60 @@ export function noiseTexture(size = 256): THREE.DataTexture {
   tex.needsUpdate = true;
   return tex;
 }
+
+/**
+ * A tiling picture of clods of packed snow, about `across` of them wide and no two the same size: how
+ * far into the gap between two of them it is in red, a shade for each clod in green, and the slope of
+ * its rounded top in blue and alpha.
+ */
+export function clodTexture(size = 256, across = 9): THREE.DataTexture {
+  const rng = new Rng('clods');
+  const clods = Array.from({ length: across * across }, (_, n) => ({
+    x: (n % across) + 0.5 + rng.range(-0.8, 0.8),
+    y: Math.floor(n / across) + 0.5 + rng.range(-0.8, 0.8),
+    r: rng.range(0.62, 1.1),
+    shade: rng.next(),
+    tipX: rng.range(-0.35, 0.35),
+    tipY: rng.range(-0.35, 0.35),
+  }));
+  const px = new Uint8Array(size * size * 4);
+  const byte = (v: number): number => Math.max(0, Math.min(255, Math.round(v * 255)));
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const at = { x: ((x + 0.5) / size) * across, y: ((y + 0.5) / size) * across };
+      const [i, j] = [Math.floor(at.x), Math.floor(at.y)];
+      let [first, second] = [Infinity, Infinity];
+      let [shade, slopeX, slopeY] = [0, 0, 0];
+      for (let dj = -2; dj <= 2; dj++)
+        for (let di = -2; di <= 2; di++) {
+          const n = ((j + dj + across) % across) * across + ((i + di + across) % across);
+          const clod = clods[n] as (typeof clods)[number];
+          // The same clod, on whichever tile is nearest.
+          const dx = at.x - clod.x - Math.floor((i + di) / across) * across;
+          const dy = at.y - clod.y - Math.floor((j + dj) / across) * across;
+          // A little squarer than round, so they look broken off and not rolled.
+          const d = (Math.abs(dx) ** 3 + Math.abs(dy) ** 3) ** (1 / 3) / clod.r;
+          if (d < first) {
+            second = first;
+            first = d;
+            const steep = Math.min(1, d) ** 2 / Math.max(1e-6, Math.hypot(dx, dy));
+            shade = clod.shade;
+            [slopeX, slopeY] = [dx * steep + clod.tipX, dy * steep + clod.tipY];
+          } else if (d < second) second = d;
+        }
+      const gap = Math.max(0, 1 - (second - first) * 2.2);
+      px.set(
+        [byte(gap), byte(shade), byte(slopeX * 0.36 + 0.5), byte(slopeY * 0.36 + 0.5)],
+        (y * size + x) * 4,
+      );
+    }
+  }
+  const tex = new THREE.DataTexture(px, size, size, THREE.RGBAFormat);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}

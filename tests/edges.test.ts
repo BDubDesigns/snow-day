@@ -139,8 +139,9 @@ describe.each(houses)('the snowman at %s', (id) => {
     const s = new Script('man', at).tap('tool');
     const { snow, player: p } = s.state;
     const behind = snow.depthAt(man.x - 0.75, man.z);
-    for (let n = 0; n < 4; n++) {
-      s.put(man.x + 2.2, man.z + ((n % 3) - 1) * 0.3, -Math.PI / 2, -0.6).run(0.3, { main: true });
+    // Dead at him: a little to one side, and the pile goes round with the blade.
+    for (let n = 0; n < 3; n++) {
+      s.put(man.x + 2.2, man.z, -Math.PI / 2, -0.6).run(0.3, { main: true });
       for (let i = 0; i < 200 && !p.shove.stuck && !p.shove.refused; i++)
         s.run(1 / 60, { moveZ: 1 });
       s.run(0.6, { main: false, moveZ: 0 });

@@ -3,7 +3,7 @@ import { eyeOf, workSpot } from '../core/aim';
 import { leftAreas } from '../core/job';
 import type { GameEvent } from '../core/events';
 import type { GameState } from '../core/state';
-import { lookUnder } from '../core/storm';
+import { lookUnder, snowUnder } from '../core/storm';
 import type { GameData, Hour, ShovelId, Storm, Tier, WareId } from '../data';
 import { CarView } from './car/carView';
 import type { Stroke } from './clipboard/pencil';
@@ -14,11 +14,13 @@ import { Lit } from './leftover';
 import { brushGeometry } from './gear/brush';
 import { shovelGeometry } from './gear/shovel';
 import { Held } from './held';
-import { noiseTexture } from './noise';
+import { clodTexture, noiseTexture } from './noise';
+import { Clods } from './clods';
 import { type Burst, fallingSnow, glowPoints, Particles } from './particles';
 import { propMaterial, type Walls } from './propKit';
 import { makeSky } from './sky';
 import { lumpyBall, SnowmanView } from './snowmanView';
+import { Ride } from './ride';
 import { SnowMesh } from './snowMesh';
 import { buildDistance, buildYard } from './yardProps';
 
@@ -81,6 +83,11 @@ export class GameView {
   #heldKey = '';
   readonly #tier: Tier;
   readonly #noise: THREE.Texture;
+  readonly #clods = clodTexture();
+  readonly #ride = new Ride();
+  readonly #loose: Clods;
+  /** How much this storm's snow breaks into clods. */
+  #chunky = 1;
   readonly #prop: THREE.MeshLambertMaterial;
   /** For houses whose walls have a shape to them, made the first time one's needed. */
   readonly #walls = new Map<Walls, THREE.MeshLambertMaterial>();
@@ -164,7 +171,7 @@ export class GameView {
     this.#car.group.visible = !data.yard.noCar;
     scene.add(this.#car.group);
     this.#prop = prop;
-    this.#snow = new SnowMesh(state.snow, data, noise, tier.snowStep);
+    this.#snow = new SnowMesh(state.snow, data, noise, this.#clods, tier.snowStep);
     scene.add(this.#snow.group);
     this.#yard = this.#build(data);
     const far = buildDistance(data, tier);
@@ -191,6 +198,8 @@ export class GameView {
       scene.add(m);
       return m;
     };
+    this.#loose = new Clods(lumpyBall(1, 1, 0.42, 9), data.look.clods);
+    scene.add(this.#loose.mesh);
     this.#balls = many(lump(1, 2, 0.07, 4), MAX_BALLS);
     this.#clumps = many(lump(1, 2, 0.46, 6), MAX_CLUMPS);
     this.#splats = many(lump(1, 2, 0.24, 8), MAX_SPLATS);
@@ -233,7 +242,7 @@ export class GameView {
     this.#jobAt = data;
     this.#car.group.visible = !data.yard.noCar;
     this.#snow.dispose();
-    this.#snow = new SnowMesh(state.snow, data, this.#noise, this.#tier.snowStep);
+    this.#snow = new SnowMesh(state.snow, data, this.#noise, this.#clods, this.#tier.snowStep);
     this.#scene.add(this.#snow.group);
     // Its colours come with the storm, so put them on again.
     this.#storm = null;
@@ -350,7 +359,10 @@ export class GameView {
     this.#car.setLook(look, inside);
     clear(inside);
     for (const m of this.#gear) m.envMap = this.#env.texture;
-    this.#snow.setLook(look, storm.snow.depthM ?? this.#data.snow.depthM);
+    const { depthM, packSquash } = snowUnder(this.#data, storm);
+    this.#snow.setLook(look, depthM, packSquash);
+    this.#chunky = look.snow.chunky;
+    this.#loose.setLook(look.snow);
     const { share, size, fall } = look.flakes;
     this.#flakes.geometry.setDrawRange(0, Math.round(this.#tier.flakes * share));
     const { uniforms } = this.#flakes.material as THREE.ShaderMaterial;
@@ -772,6 +784,10 @@ export class GameView {
     if (this.#onShow) this.#admire(state, this.#onShow);
 
     this.#dress(state.snow.storm);
+    const went = this.#ride.update(state);
+    if (went > 0) this.#snow.setPile(this.#ride.blade, this.#ride.turn);
+    const { pusher } = this.#data.tools.shovels;
+    this.#loose.update(state, went, pusher.bladeW, this.#chunky, dt);
     if (this.#snow.update()) this.#shadowDue = true;
     if (this.#snowman.update(state, dt)) this.#shadowDue = true;
     if (this.#snow.setEye(cam.position)) this.#shadowDue = true;

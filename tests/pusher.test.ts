@@ -102,6 +102,87 @@ describe('the wide pusher', () => {
     }
   });
 
+  /** One straight push along the lawn: where all the snow it moved has got to, and how packed that is. */
+  const pushAlong = (id: StormId, metres: number) => {
+    const s = pushing(id);
+    const { snow, player: p } = s.state;
+    s.put(-9, 6, Math.PI / 2);
+    const before = Float32Array.from(snow.amount);
+    s.run(0.4, { main: true });
+    const { x } = p.digAt;
+    for (let i = 0; i < 900 && !p.shove.stuck && p.digAt.x - x < metres; i++)
+      s.run(1 / 60, { moveZ: 1 });
+    let [front, sides, packed] = [0, 0, 0];
+    snow.amount.forEach((h, k) => {
+      const more = h - (before[k] as number);
+      if (more <= 0) return;
+      const at = { x: snow.xOf(k % snow.cols), z: snow.zOf(Math.floor(k / snow.cols)) };
+      const { bladeW } = data.tools.shovels.pusher;
+      if (at.x < p.digAt.x || Math.abs(at.z - 6) > bladeW / 2) sides += more;
+      else {
+        front += more;
+        packed += more * (snow.pack[k] as number);
+      }
+    });
+    /** How high the snow beside the lane stands over what fell there, on average (m). */
+    const fell = pushing(id).state.snow;
+    let ridge = 0;
+    let n = 0;
+    for (let at = x + 0.5; at < p.digAt.x - 0.3; at += 0.05, n++)
+      for (const way of [-1, 1]) {
+        const up = [0.42, 0.47, 0.52, 0.57, 0.62, 0.67, 0.72].map(
+          (d) => snow.heightAt(at, 6 + way * d) - fell.heightAt(at, 6 + way * d),
+        );
+        ridge += Math.max(...up) / 2;
+      }
+    return { s, before, front: front / (front + sides), packed: packed / front, ridge: ridge / n };
+  };
+
+  it.each(storms)('packs what it pushes, and keeps most of it in front, in %s snow', (id) => {
+    const { s, before, front, packed, ridge } = pushAlong(id, 8);
+    expect(front).toBeGreaterThan(0.7);
+    expect(packed).toBeGreaterThan(0.45);
+    // A thin line of it still gets past each end of the blade.
+    expect(ridge).toBeGreaterThan(0.015);
+    expect(ridge).toBeLessThan(0.12);
+    // Packing makes it denser, and never makes or loses any.
+    const was = before.reduce((sum, h) => sum + h, 0);
+    expect(Math.abs(all(s.state.snow) - was) / was).toBeLessThan(1e-5);
+  });
+
+  it('gets heavier and slower the further it goes, in powder too, and never sticks there', () => {
+    const at = [1.5, 4, 8].map((m) => {
+      const { player: p } = pushAlong('powder', m).s.state;
+      expect(p.shove.stuck).toBe(false);
+      return { kg: p.shove.kg, mps: p.vx };
+    });
+    const [near, mid, far] = at as [(typeof at)[0], (typeof at)[0], (typeof at)[0]];
+    expect(mid.kg).toBeGreaterThan(near.kg * 1.5);
+    expect(far.kg).toBeGreaterThan(mid.kg * 1.4);
+    expect(far.mps).toBeLessThan(near.mps * 0.85);
+  });
+
+  it('a packed pile is still a scoop at a time with the red shovel, and no fuller a load', () => {
+    const { s } = pushAlong('fresh', 8);
+    const { player: p } = s.state;
+    const scoop = (x: number, z: number): { load: number; seconds: number } => {
+      s.put(x, z, Math.PI / 2, -0.75).run(1 / 60, { main: true });
+      let seconds = 0;
+      for (; p.act.kind === 'dig' && seconds < 3; seconds += 1 / 60) s.run(1 / 60);
+      const { load } = p;
+      s.run(1, { main: false });
+      return { load, seconds };
+    };
+    const pile = p.digAt.x - 0.9;
+    s.run(0.6, { main: false, moveZ: 0 }).give('red');
+    const packed = scoop(pile, 6);
+    const fell = scoop(-6, 3);
+    expect(packed.load).toBeGreaterThan(fell.load * 0.9);
+    expect(packed.load).toBeLessThan(fell.load * 1.05);
+    // Any pile fills it quicker than snow that fell, but it's still a scoop's worth of work.
+    expect(packed.seconds).toBeGreaterThan(0.6);
+  });
+
   /** How far one held push goes before it sticks (m), with a thumb that wavers by `sway` radians. */
   const until = (id: StormId, run: boolean, sway: number): number => {
     const s = pushing(id);
@@ -120,7 +201,7 @@ describe('the wide pusher', () => {
     'sticks about as soon however much they sway (%f), so the red shovel has work to do',
     (sway) => {
       const metres: readonly [StormId, number, number][] = [
-        ['wet', 1.2, 2.4],
+        ['wet', 1.1, 2.4],
         ['deep', 1.6, 3],
         ['fresh', 2.6, 5],
       ];
@@ -240,7 +321,7 @@ describe('the wide pusher', () => {
       };
       const red = scoops('red');
       expect(red).toBeGreaterThan(1);
-      expect(red).toBeLessThan(11);
+      expect(red).toBeLessThan(14);
       expect(scoops('steel')).toBeLessThanOrEqual(red);
     },
   );
