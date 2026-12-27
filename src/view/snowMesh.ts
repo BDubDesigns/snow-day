@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Bumps, deepOf, fallenDepth, walkLegs } from '../core/ground';
 import { REDRAW, type Patch, type SnowField } from '../core/snowField';
 import type { GameData, Look } from '../data';
+import { BRICKWORK } from './propKit';
 
 type Uniforms = Record<string, THREE.IUniform>;
 
@@ -131,6 +132,27 @@ float split = abs(texture2D(uNoise, vAt.xz * .17 + (near.ba - .5) * .05).a - .5)
 hard *= 1. - .5 * smoothstep(.007, .002, split) * smoothstep(.45, .6, near.b);
 hard = mix(hard, vec3(.82, .88, .95), smoothstep(.002, .03, field.g) * .6);`;
 
+/**
+ * A walk laid in brick: rows across it, and a course on end down each side to hold them in. The joints
+ * keep a line of snow after the faces of the bricks are clean, and the brick goes dark where it's wet.
+ */
+const BRICK_WALK = /* glsl */ `
+if (laid > .5) {
+  bool edging = edgeIn < .205;
+  vec2 lie = edging ? edgeAt.yx : edgeAt;
+  float px = fwidth(vAt.x) + fwidth(vAt.z);
+  vec4 b = brickAt(lie, vec2(.2, .1), px * .7);
+  float seen = 1. - smoothstep(.03, .1, px);
+  slabCol = brickRed(uBrick, mix(.5, b.x, seen), texture2D(uNoise, vAt.xz * 6.1));
+  slabCol = mix(slabCol, slabCol * vec3(.56, .52, .56), smoothstep(.46, .7, wide.a * .5 + near.a * .5) * .8);
+  slabCol = mix(slabCol, vec3(.15, .13, .12), b.y * (.3 + .5 * seen));
+  slabCol = mix(slabCol, vec3(.15, .13, .12), smoothstep(.012, .004, abs(edgeIn - .205)) * .75 * seen);
+  slabCol = mix(slabCol, vec3(.82, .88, .95), smoothstep(.002, .03, field.g) * .55);
+  slabCol = mix(slabCol, vec3(.86, .91, .97), b.y * seen * smoothstep(.0004, .006, field.g) * .8);
+  vec2 tip = (edging ? b.wz : b.zw) * .45 * seen * bare;
+  nW = normalize(nW + (legAcross ? vec3(tip.y, 0., tip.x) : vec3(tip.x, 0., tip.y)));
+}`;
+
 /** What the yard's snow and the snow beyond the fence share: colour, soft bumps, and sparkle. */
 function snowMaterial(
   uniforms: Uniforms,
@@ -138,6 +160,7 @@ function snowMaterial(
   legs: number,
   sidewalk: boolean,
   tarmac: boolean,
+  bricks: number,
 ): THREE.MeshLambertMaterial {
   const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
   mat.onBeforeCompile = (shader) => {
@@ -187,6 +210,7 @@ function snowMaterial(
         ${yard ? 'uniform sampler2D uField; uniform vec2 uTexel; uniform float uCell; uniform vec2 uHalf;' : ''}
         ${yard ? ICE_PARTS : ''}
         ${!yard && sidewalk ? 'uniform vec2 uWalk;' : ''}
+        ${bricks ? `uniform vec3 uBrick; ${BRICKWORK}` : ''}
         ${SPARKLE}`,
       )
       .replace(
@@ -212,6 +236,7 @@ function snowMaterial(
         // Each leg of the walk: whether this is on it, how far in from its edge, and how far along it.
         float onPath = 0., rimmed = -9., slab = 0.;
         vec2 grainWay = vAt.xz;
+        ${bricks ? 'float laid = 0., edgeIn = 9.; vec2 edgeAt = vec2(0.); bool legAcross = false;' : ''}
         for (int i = 0; i < ${legs}; i++) {
           vec4 leg = uPathAt[i];
           vec2 in2 = leg.zw - abs(vAt.xz - leg.xy);
@@ -221,6 +246,18 @@ function snowMaterial(
           bool across = leg.z > leg.w;
           slab = (across ? vAt.x - leg.x + leg.z : vAt.z - leg.y + leg.w) / 1.28;
           grainWay = across ? vAt.zx : vAt.xz;
+          ${
+            bricks
+              ? `if (i < ${bricks}) {
+            // Across the walk, from its edge, and along it.
+            legAcross = across;
+            vec2 at = vAt.xz - leg.xy + leg.zw;
+            edgeAt = across ? at.yx : at;
+            edgeIn = across ? in2.y : in2.x;
+            laid = 1.;
+          }`
+              : ''
+          }
         }
         // Grass pokes through ragged. Concrete shows clean, right up to where a spot counts as clear.
         float ragged = mix(1., .3, onPath);
@@ -247,6 +284,7 @@ function snowMaterial(
         slabCol = mix(slabCol, slabCol * vec3(.62, .66, .74), smoothstep(.5, .72, wide.a * .5 + near.a * .5) * .75);
         slabCol = mix(slabCol, slabCol * .38, max(smoothstep(.014, .005, seam), smoothstep(.012, .004, abs(rimmed - .045)) * .7));
         slabCol = mix(slabCol, vec3(.82, .88, .95), smoothstep(.002, .03, field.g) * .6);
+        ${bricks ? BRICK_WALK : ''}
         hard = mix(hard, slabCol, onPath);
         vec3 floorCol = mix(turf, hard, max(onDrive, onPath));
         ${yard ? ICE_LOOK : ''}
@@ -275,7 +313,7 @@ function snowMaterial(
       );
   };
   mat.customProgramCacheKey = () =>
-    `${yard ? 'snow-yard' : 'snow-far'}-${legs}${sidewalk ? '-sidewalk' : ''}${tarmac ? '-tarmac' : ''}`;
+    `${yard ? 'snow-yard' : 'snow-far'}-${legs}${sidewalk ? '-sidewalk' : ''}${tarmac ? '-tarmac' : ''}${bricks ? `-brick${bricks}` : ''}`;
   return mat;
 }
 
@@ -304,6 +342,8 @@ export class SnowMesh {
   readonly #legs: number;
   /** Whether the driveway is the job, and so worth a proper look once it's bare. */
   readonly #tarmac: boolean;
+  /** How many of those legs, from the first, are laid in brick. */
+  readonly #bricks: number;
   /** How deep the far snow was built for. */
   readonly #builtM: number;
 
@@ -327,9 +367,16 @@ export class SnowMesh {
     const { look } = data;
     const { driveway, sidewalk } = data.yard;
     // Everything paved in concrete: the walk, and any sidewalk it comes in from.
-    const legs = [...walkLegs(data.yard), ...(sidewalk ? [sidewalk] : [])];
+    const edging = 0.16;
+    const laid = [
+      ...walkLegs(data.yard),
+      // The last bit of ground beside a raised floor is paved too, so there's no grass in the crack.
+      ...data.yard.decks.map((d) => ({ ...d, w: d.w + edging, d: d.d + edging })),
+    ];
+    const legs = [...laid, ...(sidewalk ? [sidewalk] : [])];
     this.#legs = legs.length;
     this.#tarmac = data.jobs[0].area === 'driveway';
+    this.#bricks = data.yard.paving === 'brick' ? laid.length : 0;
     const { car } = data.yard.boxes;
     this.#uniforms = {
       uField: { value: this.#tex },
@@ -344,7 +391,10 @@ export class SnowMesh {
       uWalk: { value: new THREE.Vector2(sidewalk?.z ?? 0, (sidewalk?.d ?? 0) / 2) },
       uLift: { value: 0 },
       uSteps: { value: new THREE.Vector4(0, 0, -1, -1) },
-      uCarAt: { value: new THREE.Vector4(car.x, car.z, car.w / 2, car.d / 2) },
+      // Off past everything when there's no car, so nothing is in its shade.
+      uCarAt: {
+        value: new THREE.Vector4(data.yard.noCar ? 1e4 : car.x, car.z, car.w / 2, car.d / 2),
+      },
       uNoise: { value: noise },
       uSun: { value: new THREE.Vector3(look.sun.x, look.sun.y, look.sun.z).normalize() },
       uEye: { value: new THREE.Vector3() },
@@ -355,6 +405,7 @@ export class SnowMesh {
       uGrassDark: c(look.ground.grassDark),
       uDrive: c(look.ground.drive),
       uPath: c(look.ground.path),
+      uBrick: c(look.ground.brick),
       uSparkle: { value: look.snow.sparkle },
       uCold: { value: this.#cold },
       uCracks: { value: this.#cracks },
@@ -429,7 +480,7 @@ export class SnowMesh {
     geo.setIndex(index);
     const mesh = new THREE.Mesh(
       geo,
-      snowMaterial(this.#uniforms, true, this.#legs, false, this.#tarmac),
+      snowMaterial(this.#uniforms, true, this.#legs, false, this.#tarmac, this.#bricks),
     );
     // three.js reads the geometry's own flat shape for these, so tell it the real one.
     mesh.frustumCulled = false;
@@ -511,7 +562,7 @@ export class SnowMesh {
     geo.computeVertexNormals();
     const mesh = new THREE.Mesh(
       geo,
-      snowMaterial(this.#uniforms, false, this.#legs, data.yard.sidewalk !== undefined, false),
+      snowMaterial(this.#uniforms, false, this.#legs, data.yard.sidewalk !== undefined, false, 0),
     );
     mesh.receiveShadow = true;
     return mesh;

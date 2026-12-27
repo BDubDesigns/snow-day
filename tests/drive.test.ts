@@ -30,11 +30,12 @@ describe('the driveway', () => {
     }
   });
 
-  it("is only in Career, so Arcade's list stays as it was", () => {
+  it("is only in Career, and isn't on Arcade's list", () => {
     expect(data.houses.filter((h) => h.arcade).map((h) => h.id)).toEqual([
       'short',
       'steps',
       'single',
+      'hall',
     ]);
   });
 

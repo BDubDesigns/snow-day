@@ -288,6 +288,7 @@ export function sweep(state: GameState, data: GameData, dt: number): boolean {
 export function stepCar(state: GameState, data: GameData): void {
   const { car } = state;
   const { shape } = car;
+  if (shape.gone) return;
   if (state.player.act.kind !== 'sweep') car.letGo();
   car.settle();
   if (state.carDone && car.finishing) car.finish();

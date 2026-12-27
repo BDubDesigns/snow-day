@@ -113,4 +113,59 @@ export const houses = [
       snowman: { x: -7.1, z: -1.4, yawDeg: 16 },
     },
   },
+  {
+    id: 'hall',
+    name: 'Town hall',
+    // The grandest house in town: two tall floors, four columns and a balcony. Brick walks go to both its
+    // porches. The roof keeps the snow off those, so they're bare already, and nobody has to do them.
+    yard: {
+      seed: 'snow-day-yard',
+      style: 'hall',
+      walk: { minX: -11.35, maxX: 11.35, minZ: -9, maxZ: 9 },
+      spawn: { x: -0.7, z: 8.7, yawDeg: 5, pitchDeg: -3 },
+      boxes: {
+        // The tall part.
+        house: { x: 1.5, z: -9.55, w: 7.8, d: 10.3, h: 11.3 },
+        car: { x: 7.3, z: -2.5, w: 1.72, d: 4.3, h: 1.37 },
+      },
+      blocks: [
+        // The wing, the bay window, and the bench by the front windows.
+        { x: -5.9, z: -9.4, w: 7, d: 6.4, h: 9.2, on: 'wall' },
+        { x: 5.92, z: -6.9, w: 1.05, d: 3.4, h: 3.9, on: 'wall' },
+        { x: 1.5, z: -3.98, w: 1.5, d: 0.56, h: 0.8, on: 'wood' },
+      ],
+      decks: [
+        { x: 1.52, z: -3.175, w: 8.05, d: 2.45, h: 0.32 },
+        { x: -5.875, z: -5.25, w: 7.05, d: 1.9, h: 0.17 },
+      ],
+      noCar: true,
+      posts: [
+        { kind: 'column', x: -2, z: -2.31, r: 0.29, h: 5.68 },
+        { kind: 'column', x: 0.333, z: -2.31, r: 0.29, h: 5.68 },
+        { kind: 'column', x: 2.667, z: -2.31, r: 0.29, h: 5.68 },
+        { kind: 'column', x: 5, z: -2.31, r: 0.29, h: 5.68 },
+        // The wing's own are half as tall.
+        { kind: 'column', x: -9.2, z: -4.62, r: 0.22, h: 2.85 },
+        { kind: 'column', x: -6.5, z: -4.62, r: 0.22, h: 2.85 },
+        { kind: 'column', x: -3.4, z: -4.62, r: 0.22, h: 2.85 },
+        { kind: 'flagpole', x: -3.9, z: 2.9, r: 0.075, h: 8.4 },
+        { kind: 'marker', x: -4.6, z: 7.3, r: 0.09, h: 1.5 },
+        { kind: 'birch', x: -9.4, z: 1.7, r: 0.24, h: 7.6 },
+        { kind: 'bush', x: 9.2, z: 0.6, r: 1.25, h: 2.3 },
+      ],
+      driveway: { x: 0, z: 40, w: 1, d: 1, lessM: 0 },
+      paving: 'brick',
+      path: { x: -0.7, z: 3.18, w: 1.3, d: 9.54 },
+      // Off to the left at the top, and up to the wing's own door.
+      legs: [
+        { x: -3.25, z: -0.35, w: 3.8, d: 1.1 },
+        { x: -4.6, z: -2.6, w: 1.1, d: 3.4 },
+      ],
+      steps: { x: -1.07, z: -1.59, w: 2.9, rises: 1, riseM: 0.16, treadM: 0.36, topM: 0.36 },
+      sidewalk: { x: 0, z: 8.6, w: 190, d: 1.3, leftM: 0.02 },
+      shovelSpots: [],
+      snowman: { x: 6.3, z: 3.6, yawDeg: -14 },
+    },
+    iceAt: { x: -0.7, z: 5.3 },
+  },
 ] satisfies GameDataInput['houses'];

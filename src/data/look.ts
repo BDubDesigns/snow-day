@@ -43,7 +43,13 @@ export const look = {
   exposure: 1.02,
   snow: { fresh: 0xf4f7ff, churned: 0xe3ebf8, deep: 0x7fa3dc, sparkle: 2.4 },
   car: { paint: 0x1d4a4f },
-  ground: { grass: 0xa09a5c, grassDark: 0x6c7040, drive: 0x747882, path: 0xb4b1aa },
+  ground: {
+    grass: 0xa09a5c,
+    grassDark: 0x6c7040,
+    drive: 0x747882,
+    path: 0xb4b1aa,
+    brick: 0x96594a,
+  },
   flakes: { share: 1, size: 1, fall: 1 },
   fov: { uprightDeg: 80, sidewaysDeg: 58, wideDeg: 66, acrossDeg: 104 },
   show: {

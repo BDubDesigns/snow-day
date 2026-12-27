@@ -289,6 +289,8 @@ export function newGame(
   const brought = tools.filter((t): t is ShovelId => t in data.tools.shovels);
   const yaw = (spawn.yawDeg * Math.PI) / 180;
   const pitch = (spawn.pitchDeg * Math.PI) / 180;
+  // It's the same car from yard to yard, and in some of them it isn't there.
+  car.shape.gone = data.yard.noCar;
   return {
     elapsedS: 0,
     ticks: 0,
