@@ -45,6 +45,9 @@ describe('the playtest log', () => {
       { name: data.jobs[0].name, storm: 'fresh', icy: false, using: 'touch' },
     ]);
 
+    // The clipboard's part in it: when each check came, and when they looked.
+    expect(s.of('clip.checked')).toEqual([{ line: 'path' }]);
+    expect([s.of('clip.up'), s.of('clip.ready')].map((l) => l.length)).toEqual([1, 1]);
     const [end, ...more] = s.of('job.cleared');
     expect(more).toEqual([]);
     expect(end?.['percent']).toBeGreaterThanOrEqual(data.jobs[0].doneShare * 100);

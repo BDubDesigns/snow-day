@@ -221,6 +221,17 @@ export class PlayLog {
       case 'carClear':
         log.log('car.cleared', { brushS: tenth(this.#brush.s) });
         break;
+      case 'checked':
+      case 'erased':
+        log.log(`clip.${e.type}`, { line: e.line });
+        break;
+      case 'board':
+        if (e.up) log.log('clip.up');
+        break;
+      case 'ready':
+      case 'shut':
+        log.log(`clip.${e.type}`);
+        break;
       case 'bump':
         log.log('tool.bump');
         break;
