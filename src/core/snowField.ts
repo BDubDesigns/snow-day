@@ -83,8 +83,8 @@ export class SnowField {
   readonly broken: Float32Array;
   /** There's an icy patch this morning. Without one, none of the four above are ever touched. */
   icy = false;
-  /** What the last bit of snow a blade took was like. */
-  took = { wet: 0, broken: 0 };
+  /** What the last bit of snow a blade took was like, and which side of it that was on (-1 to 1). */
+  took = { wet: 0, broken: 0, side: 0 };
   /** Which plate of ice each square belongs to, and the middle of every plate. */
   readonly #plate: Int16Array;
   readonly plates: { x: number; z: number }[] = [];
@@ -789,6 +789,7 @@ export class SnowField {
     const share = Math.min(1, most / want);
     let wet = 0;
     let broken = 0;
+    let across = 0;
     for (let j = p.j0; j <= p.j1; j++) {
       for (let i = p.i0; i <= p.i1; i++) {
         const k = j * this.cols + i;
@@ -797,10 +798,13 @@ export class SnowField {
         this.amount[k] = (this.amount[k] as number) - t;
         wet += t * (this.wet[k] as number);
         broken += t * (this.broken[k] as number);
+        across += t * ((this.xOf(i) - mx) * cos + (this.zOf(j) - mz) * sin);
         this.churn[k] = Math.max(this.churn[k] as number, churn.byShave);
       }
     }
-    this.took = { wet: (wet * area) / (want * share), broken: (broken * area) / (want * share) };
+    const each = area / (want * share);
+    const side = Math.max(-1, Math.min(1, (across * each) / (w / 2)));
+    this.took = { wet: wet * each, broken: broken * each, side };
     this.#touch(p, true);
     return want * share;
   }

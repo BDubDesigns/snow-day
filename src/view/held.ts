@@ -113,6 +113,8 @@ export class Held {
   #since = 0;
   #shovel: ShovelId | null = null;
   #fill = 0;
+  /** Which side of the blade it lies on (-1 to 1). */
+  #lean = 0;
   /** How far above where it should be the blade was, the moment it was in (m). */
   #landed: number | null = null;
   /** The height the blade is heading for as it goes in, from the eye (m). */
@@ -739,6 +741,8 @@ export class Held {
     const want = p.load / bladeOf(state, this.#data).liftM3;
     if (p.load <= 0) this.#fill = 0;
     else this.#fill += (want - this.#fill) * (1 - Math.exp(-26 * dt));
+    if (this.#fill < 0.03) this.#lean = p.lean;
+    else this.#lean += (p.lean - this.#lean) * (1 - Math.exp(-12 * dt));
     if (p.act.kind === 'dig') this.#slide = p.scoop.pushed;
   }
 
@@ -1000,6 +1004,10 @@ export class Held {
     const wide = mix(0.26, 0.95, f ** 0.45);
     const backTo = (digging ? 0 : mix(0.16, 0.02, v)) + mix(0.14, 0.9, v);
     const front = digging ? 0 : mix(0.16, 0.02, v);
+    // It lies on the side that caught it, and spreads across from there. A full load covers the blade.
+    const lean = Math.abs(this.#lean) < 0.08 ? 0 : this.#lean - Math.sign(this.#lean) * 0.08;
+    const room = 0.96 - wide;
+    const sideways = Math.max(-room, Math.min(room, lean));
     // Ice lies there in plates, with only the crumbs of it heaped up underneath.
     const ice = p.load > 0 ? p.broken : 0;
     this.#heap.shape(
@@ -1009,7 +1017,12 @@ export class Held {
       backTo,
       f > 0 ? mix(0.035, id === 'steel' ? 0.2 : 0.15, f ** 0.8) * (1 - 0.8 * ice) : 0,
       this.#slide,
-      { floor: (x, y) => shape.floor(x * wide, y), coat: 1 - f },
+      {
+        floor: (x, y) => shape.floor(x * wide, y),
+        coat: 1 - f,
+        over: sideways / wide,
+        tilt: lean * (1 - f ** 2),
+      },
     );
     this.#slabs.show(f * ice, shape.w, shape.l, shape.floor, dt);
     this.#slabs.mesh.matrix.copy(mesh.matrix);

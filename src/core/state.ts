@@ -91,6 +91,8 @@ export interface Player {
   salting: boolean;
   /** Snow on the shovel or in the arms (m³). */
   load: number;
+  /** Which side of the blade the load came on, on average: -1 is the left end, 0 even, 1 the right. */
+  lean: number;
   /** How much of the load is slush, and how much broken ice (0 to 1). */
   wet: number;
   broken: number;
@@ -114,6 +116,8 @@ export interface Player {
     pushed: number;
     /** What the blade cut on its way in and has yet to ride up onto it (m³). */
     entry?: number;
+    /** Which side of the blade that's on (-1 to 1). */
+    entryLean?: number;
     spill: number;
     yaw: number;
     pitch: number;
@@ -309,6 +313,7 @@ export function newGame(
       brush: false,
       salting: false,
       load: 0,
+      lean: 0,
       wet: 0,
       broken: 0,
       ball: false,

@@ -105,4 +105,35 @@ describe('filling the red shovel', () => {
     expect(most).toBeLessThan(full * 0.3);
     expect(snow.total()).toBeCloseTo(all, 3);
   });
+
+  /** Shovels along a line with bare ground on one side of it, so only part of the blade catches snow. */
+  const along = (caught: number, yaw = 0) => {
+    const s = morning('fresh', 'side').give('red').put(-3, 4, yaw, -0.86);
+    const { snow, player: p } = s.state;
+    const w = data.tools.shovels.red.bladeW;
+    // From here on over, toward the right for a catch on the left.
+    const from = Math.sign(-caught) * (Math.abs(caught) - 0.5) * w;
+    const way = Math.sign(-caught);
+    if (caught) snow.wipe({ x: p.x + Math.cos(yaw) * (from + way), z: p.z, w: 2, d: 8 });
+    const all = snow.total();
+    s.run(0.6, { main: true });
+    // Some is still on its way up the blade, or about to roll off it.
+    const held = p.load + p.scoop.spill + (p.scoop.entry ?? 0);
+    return { p, share: p.load / full, lost: all - snow.total() - held };
+  };
+
+  it('lies on the side of the blade that caught it, whichever way they face', () => {
+    const [left, right, back] = [along(-0.3), along(0.3), along(-0.3, Math.PI)];
+    expect(left.share).toBeGreaterThan(0.05);
+    expect(left.p.lean).toBeLessThan(-0.5);
+    expect(right.p.lean).toBeGreaterThan(0.5);
+    expect(back.p.lean).toBeLessThan(-0.5);
+    for (const one of [left, right, back]) expect(one.lost).toBeCloseTo(0, 6);
+  });
+
+  it('lies in the middle when the whole blade catches it, and nearer it the more of it does', () => {
+    const even = along(0);
+    expect(Math.abs(even.p.lean)).toBeLessThan(0.08);
+    expect(Math.abs(along(-0.6).p.lean)).toBeLessThan(Math.abs(along(-0.3).p.lean));
+  });
 });
