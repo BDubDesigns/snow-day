@@ -6,7 +6,6 @@ import { newGame } from '../../src/core/state';
 import { SnowField } from '../../src/core/snowField';
 import { CarSnow } from '../../src/core/carSnow';
 import { stormOf } from '../../src/core/storm';
-import { placeOf } from '../../src/core/town';
 import { loadGameData } from '../../src/data';
 import { GameView } from '../../src/view/gameView';
 import { SnowMesh } from '../../src/view/snowMesh';
@@ -47,10 +46,7 @@ for (const id of process.argv.slice(2)) {
   time('newGame', () => newGame(at, 'x', field, car));
   const noise = noiseTexture();
   const ride = new THREE.DataTexture(new Uint8Array(4), 1, 1);
-  const mesh = time(
-    'SnowMesh',
-    () => new SnowMesh(field, at, noise, ride, ride, 3, placeOf(at, id)),
-  );
+  const mesh = time('SnowMesh', () => new SnowMesh(field, at, noise, ride, ride, 3));
   console.log(mesh.group.children.map((c) => tris(c)).join(', '));
   const y = time('buildYard', () => buildYard(at));
   console.log(tris(new THREE.Mesh(y.solid)), tris(new THREE.Mesh(y.lit)));
@@ -66,6 +62,9 @@ for (const id of process.argv.slice(2)) {
     view.move(state, at);
   });
   const r = new THREE.WebGLRenderer({ canvas: gl, context: ctx });
-  console.log(tris(time('CarView', () => new CarView(car, at, r, noise, prop)).group));
+  console.log(tris(time('CarView', () => new CarView(car, at, noise, prop)).group));
 }
-time('TownView', () => new TownView(data, data.look.tiers.phone, () => new THREE.MeshBasicMaterial()));
+time(
+  'TownView',
+  () => new TownView(data, data.look.tiers.phone, () => new THREE.MeshBasicMaterial()),
+);

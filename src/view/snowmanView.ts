@@ -182,7 +182,7 @@ export class SnowmanView {
   }
 
   /** Returns true while his shape is changing, so the shadows keep up. */
-  update(state: GameState, dt: number): boolean {
+  update(state: Pick<GameState, 'snowman' | 'bodies'>, dt: number): boolean {
     const man: Snowman = state.snowman;
     this.group.position.set(man.x, 0, man.z);
     this.group.rotation.y = man.yaw;

@@ -1,0 +1,206 @@
+import * as THREE from 'three';
+import type { CarSnow } from '../core/carSnow';
+import { houseIn } from '../core/house';
+import type { SnowField } from '../core/snowField';
+import type { GameState } from '../core/state';
+import { type Place, placeOf, turned } from '../core/town';
+import type { GameData, House, Look, Tier } from '../data';
+import { CarView } from './car/carView';
+import { surroundings } from './car/paint';
+import { Flags } from './flag';
+import { glowPoints } from './particles';
+import type { Walls } from './propKit';
+import { Ride } from './ride';
+import { makeSky } from './sky';
+import { SnowmanView } from './snowmanView';
+import { type Detail, SnowMesh } from './snowMesh';
+import { townFrame } from './townView';
+import { wireMaterial } from './wireFence';
+import { buildYard } from './yardProps';
+
+/** What every yard is drawn with. */
+export interface Kit {
+  renderer: THREE.WebGLRenderer;
+  /** What takes the pictures that shiny things reflect. */
+  taker: THREE.PMREMGenerator;
+  noise: THREE.Texture;
+  clods: THREE.Data3DTexture;
+  gear: THREE.Material;
+  tier: Tier;
+  /** What solid things are drawn with. Walls with a shape to them have one of their own. */
+  prop: (walls?: Walls) => THREE.Material;
+}
+
+/** What a yard's drawing goes by: its snow, its car and its snowman. */
+export type Lies = Pick<GameState, 'snow' | 'car' | 'snowman'>;
+
+/** One yard close up, where it is in the town: the house, all that stands round it, and its own snow. */
+export class YardView {
+  readonly group = new THREE.Group();
+  readonly id: House['id'];
+  readonly data: GameData;
+  readonly place: Place;
+  readonly glows: THREE.Points;
+  readonly chimney: THREE.Vector3;
+  /** The breeze as it blows across this yard. It's the same all over town, but every yard faces its own way. */
+  readonly wind: Look['wind'];
+  readonly #flags: Flags | null;
+  readonly #kit: Kit;
+  /** The house and what stands round it, and whatever goes with those. */
+  readonly #props = new THREE.Group();
+  readonly #snowman: SnowmanView;
+  /** Its snow, once some has been laid, and how that's been carried about. */
+  snow: SnowMesh | null = null;
+  ride: Ride | null = null;
+  car: CarView | null = null;
+  /** They've been in it, so its snow may not be as it fell. */
+  trodden = false;
+  #field: SnowField | null = null;
+  #carSnow: CarSnow | null = null;
+  #env: THREE.WebGLRenderTarget | null = null;
+  readonly #frame: THREE.Matrix4;
+
+  constructor(data: GameData, kit: Kit) {
+    this.data = data;
+    this.#kit = kit;
+    this.id = houseIn(data).id;
+    this.place = placeOf(data, this.id);
+    this.#frame = townFrame(this.place);
+    this.group.matrixAutoUpdate = false;
+    this.group.matrix.copy(this.#frame);
+    this.wind = windAt(data, this.place);
+
+    const { solid: shape, lit: shine, glows, flags, chimney, walls, wire } = buildYard(data);
+    const solid = new THREE.Mesh(shape, kit.prop(walls));
+    solid.castShadow = solid.receiveShadow = true;
+    this.glows = glowPoints(glows);
+    this.#props.add(solid, new THREE.Mesh(shine, SHINE), this.glows);
+    if (wire) this.#props.add(new THREE.Mesh(wire, wireMaterial(kit.noise)));
+    this.#flags = flags.length ? new Flags(flags, this.wind) : null;
+    if (this.#flags) this.#props.add(this.#flags.mesh);
+    this.chimney = chimney;
+    this.#snowman = new SnowmanView(data, kit.prop());
+    this.#props.add(this.#snowman.group, ...this.#snowman.looseParts);
+    this.group.add(this.#props);
+  }
+
+  /** Puts this snow in it, all at once. */
+  lay(lies: Lies, look: Look, packSquash: number): void {
+    const steps = this.raising(lies);
+    while (!steps.next().done);
+    this.snow?.update();
+    this.car?.update(Infinity);
+    this.#snowman.update({ snowman: lies.snowman, bodies: [] }, 0);
+    this.dress(look, packSquash);
+  }
+
+  /** Makes what this snow and this car are drawn with, a little at a time, unless that's been done. */
+  *raising({ snow, car }: Pick<Lies, 'snow' | 'car'>): Generator<void> {
+    const { noise, clods, tier, gear } = this.#kit;
+    if (snow !== this.#field) {
+      this.snow?.dispose();
+      this.snow?.group.removeFromParent();
+      this.#field = snow;
+      this.ride = new Ride(snow);
+      this.snow = new SnowMesh(snow, this.data, noise, clods, this.ride.tex, tier.snowStep);
+      this.group.add(this.snow.group);
+      this.snow.group.visible = false;
+      yield;
+    }
+    if (car !== this.#carSnow && !this.data.yard.noCar) {
+      this.#carSnow = car;
+      this.car?.group.removeFromParent();
+      this.car = new CarView(car, this.data, noise, gear);
+      this.car.group.visible = this.#props.visible;
+      this.group.add(this.car.group);
+      yield;
+    }
+  }
+
+  /** Shows what's just been laid in it, a little at a time, while they're busy in another yard. */
+  *laying({ snowman }: Lies, look: Look, packSquash: number): Generator<void> {
+    if (!this.snow) return;
+    yield* this.snow.drawing();
+    this.snow.setLook(this.#here(look), packSquash);
+    this.car?.update(Infinity);
+    this.#snowman.update({ snowman, bodies: [] }, 0);
+    yield;
+    this.#reflect(look);
+    yield;
+    // Sent over one by one, or they'd all go the first time it's seen.
+    for (const tex of [...this.snow.pictures, ...(this.car?.pictures ?? [])]) {
+      this.#kit.renderer.initTexture(tex);
+      yield;
+    }
+  }
+
+  /** Takes on this storm, at this hour: the light on the snow and in the car's paint. The sun is where it is over the town. */
+  dress(look: Look, packSquash: number): void {
+    this.snow?.setLook(this.#here(look), packSquash);
+    this.#reflect(look);
+  }
+
+  #here(look: Look): Look {
+    return { ...look, sun: { ...look.sun, ...turned(this.place, look.sun) } };
+  }
+
+  #reflect(look: Look): void {
+    if (!this.car) return;
+    const sky = makeSky(this.#here(look), this.#kit.noise);
+    this.#env?.dispose();
+    this.#env = this.#kit.taker.fromScene(surroundings(sky), 0.004, 0.1, 500);
+    sky.geometry.dispose();
+    (sky.material as THREE.Material).dispose();
+    this.car.setLook(this.#here(look), this.#env.texture);
+  }
+
+  /** How much of it is to be seen: what stands in it, and its snow, or null for the town's own in its place. */
+  show(props: boolean, snow: Detail | null): void {
+    this.#props.visible = props;
+    if (this.car) this.car.group.visible = props;
+    if (!this.snow) return;
+    this.snow.group.visible = snow !== null;
+    if (snow) this.snow.detail(snow);
+  }
+
+  get shown(): { props: boolean; snow: boolean } {
+    return { props: this.#props.visible, snow: this.snow?.group.visible ?? false };
+  }
+
+  /** What's changed since the last frame, in the yard they're in. Returns true if the shadows are due. */
+  update(state: GameState, dt: number): boolean {
+    const snow = this.snow?.update() ?? false;
+    const man = this.#snowman.update(state, dt);
+    const car = this.car?.update(dt) ?? false;
+    return snow || man || car;
+  }
+
+  /** The flags keep flying, whoever's yard they're in. */
+  blow(dt: number): void {
+    if (this.#props.visible) this.#flags?.update(dt);
+  }
+
+  /** `eye` is in this yard's own metres. Returns true if the shadows are due. */
+  setEye(eye: THREE.Vector3): boolean {
+    this.car?.setEye(eye);
+    return this.snow?.setEye(eye) ?? false;
+  }
+
+  /** How far they are from its ground, given where they are in its own metres (0 on it). */
+  outside({ x, z }: { x: number; z: number }): number {
+    const { cols, rows, cellM, midZM } = this.data.snow;
+    const end = this.#field?.endZ ?? Infinity;
+    const [hx, hz] = [((cols - 1) * cellM) / 2, ((rows - 1) * cellM) / 2];
+    const across = Math.max(0, Math.abs(x) - hx);
+    const down = Math.max(0, midZM - hz - z, z - Math.min(midZM + hz, end));
+    return Math.hypot(across, down);
+  }
+}
+
+const SHINE = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+
+function windAt({ look: { wind } }: GameData, place: Place): Look['wind'] {
+  const a = (wind.headingDeg * Math.PI) / 180;
+  const { x, z } = turned(place, { x: Math.cos(a), z: Math.sin(a) });
+  return { ...wind, headingDeg: (Math.atan2(z, x) * 180) / Math.PI };
+}

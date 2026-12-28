@@ -100,6 +100,17 @@ export class Particles {
     }
   }
 
+  /** Goes on in another yard's metres: `by` takes a spot from the old ones to the new. */
+  move(by: THREE.Matrix4): void {
+    const v = new THREE.Vector3();
+    for (const p of this.#live) {
+      ({ x: p.x, y: p.y, z: p.z } = v.set(p.x, p.y, p.z).applyMatrix4(by));
+      const speed = Math.hypot(p.vx, p.vy, p.vz);
+      v.set(p.vx, p.vy, p.vz).transformDirection(by).multiplyScalar(speed);
+      ({ x: p.vx, y: p.vy, z: p.vz } = v);
+    }
+  }
+
   update(dt: number): void {
     let n = 0;
     for (let i = this.#live.length - 1; i >= 0; i--) {

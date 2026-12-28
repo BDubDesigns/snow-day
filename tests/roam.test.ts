@@ -89,6 +89,13 @@ describe('walking through the town', () => {
     expect(w.at.x).toBeGreaterThan(-9.5);
   });
 
+  it('goes next door by walking sideways along the sidewalk', () => {
+    const w = new Walker('short').ready('brick');
+    // Back out of the gate, and along.
+    w.run(0.8, { moveZ: -1 }).run(9, { moveX: -1 });
+    expect(w.been).toEqual(['brick']);
+  });
+
   it('comes in facing the way they were going, with everything in the air still going its own way', () => {
     const w = new Walker('hall').ready('brick');
     w.to(1.4, -21);

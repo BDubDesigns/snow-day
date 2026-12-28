@@ -88,14 +88,16 @@ export function ready(
   snow: SnowField,
   car: CarSnow,
   everyYard: boolean,
-): void {
+): Kept | null {
   const { town } = state;
-  if (!town) return;
+  if (!town) return null;
   const { id } = houseIn(data);
   const fresh = theirs(newGame(data, `yard-${id}`, snow, car, state.tools));
   fresh.job.off = !everyYard;
-  town.kept.set(id, { ...fresh, data, visited: false });
+  const kept = { ...fresh, data, visited: false };
+  town.kept.set(id, kept);
   open(snow, town, placeOf(data, id));
+  return kept;
 }
 
 /** Whose yard they've walked into, if it isn't the one they were in. Their hands have to be free first. */

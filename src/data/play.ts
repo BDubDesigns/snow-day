@@ -188,4 +188,6 @@ export const snowman = {
 export const timing = {
   maxStepS: 0.1,
   tickS: 1 / 60,
+  // Getting the next yards ready takes this much of a frame, and more of it behind a menu.
+  readyMs: { playing: 2, waiting: 9, share: 0.15 },
 } satisfies GameDataInput['timing'];

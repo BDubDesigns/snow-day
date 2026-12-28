@@ -1,5 +1,6 @@
 import { atHouse, houseOf } from './core/house';
 import { arcadeJob, type Mode } from './core/recipe';
+import { cross, crossing, letOut, townOf } from './core/roam';
 import { newGame, restart, type GameState } from './core/state';
 import { SnowField } from './core/snowField';
 import { step } from './core/step';
@@ -15,6 +16,7 @@ import { Install, keepOffline } from './view/install';
 import { Playtest } from './view/playtest';
 import { Sound } from './view/sound';
 import { WideScreen } from './view/wideScreen';
+import { Yards } from './yards';
 
 // From the very start, since the browser may only offer once.
 const install = new Install();
@@ -106,6 +108,18 @@ function start(): void {
   /** What's being played, for the log. */
   let mode: Mode | undefined;
   let house = houseOf(data, saved.house).id;
+  const yards = new Yards(data, view, { data: here, snow: state.snow, car: state.car }, house);
+  const town = townOf(data);
+  /** Whose job it is, for the clipboard. */
+  const heading = (): void => {
+    // Test hook, like the one for the view.
+    document.body.dataset['yard'] = house;
+    const who = data.career.neighbors.find((n) => n.house === house)?.name;
+    view.title({
+      who: who ?? houseOf(data, house).name,
+      what: `Overnight: ${state.snow.storm.name.toLowerCase()}`,
+    });
+  };
   /** Lays out a job in the yard, whichever way of playing it came from. */
   const play = (from: Mode, job: Recipe): void => {
     mode = from;
@@ -115,26 +129,37 @@ function start(): void {
     const storm = stormOf(data, job.storm);
     const next = atHouse(data, house);
     if (next.yard !== here.yard) {
-      here = next;
-      const snow = new SnowField(here, storm);
+      const { snow, car, data: at } = yards.take(house, storm);
+      here = at;
       snow.fall(storm, icy);
-      Object.assign(state, newGame(here, 'snow-day', snow, state.car, tools));
-      state.car.fall(storm);
+      car.fall(storm);
+      Object.assign(state, newGame(here, 'snow-day', snow, car, tools));
       view.move(state, here);
     }
     // Nothing to lay down again if they haven't touched the one that's there.
     const same =
       storm === state.snow.storm && icy === state.snow.icy && tools.join() === state.tools.join();
     if (!same || state.ticks > 0) restart(state, here, 'snow-day', storm, icy, tools);
+    letOut(state, here, town);
+    yards.begin(house, { storm, icy, everyYard: from === 'arcade' });
     sound.snow = storm.sound;
     controls.clear();
     controls.face(state.player.yaw, state.player.pitch);
     // The clipboard says whose job it is, whichever way of playing it came from.
-    const who = data.career.neighbors.find((n) => n.house === house)?.name;
-    view.title({
-      who: who ?? houseOf(data, house).name,
-      what: `Overnight: ${storm.name.toLowerCase()}`,
-    });
+    heading();
+  };
+
+  /** Walks them on into the next yard, once they've stepped over into it. */
+  const walkOn = (): void => {
+    const to = crossing(state, here);
+    const gone = to === null ? null : cross(state, to);
+    if (!gone) return;
+    here = gone.data;
+    house = gone.to;
+    view.cross(gone);
+    controls.face(state.player.yaw, state.player.pitch);
+    // In a career they keep the clipboard they came with.
+    if (mode === 'arcade') heading();
   };
 
   const hud = new Hud(element('hud'), data, saved, new Desk(data, notes), {
@@ -246,6 +271,12 @@ function start(): void {
     } else if (!shopper && !controls.paused) step(state, input, dt, here);
     const events = state.events.splice(0);
     view.react(events);
+    if (!shopper && !controls.paused) walkOn();
+    const { playing, waiting, share } = data.timing.readyMs;
+    yards.work(
+      state,
+      Math.max(controls.paused || shopper ? waiting : playing, share * Math.min(dt, 0.1) * 1000),
+    );
     view.render(state, Math.min(dt, data.timing.maxStepS));
     sound.react(events, dt);
     const { ready: due, done, signed } = state.job;

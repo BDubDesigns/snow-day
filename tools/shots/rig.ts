@@ -13,7 +13,7 @@ export const data = loadGameData();
 
 export class Rig {
   readonly state: GameState;
-  readonly data: GameData;
+  data: GameData;
   readonly view: GameView;
   readonly #gl: WebGL2RenderingContext;
   input: Input;

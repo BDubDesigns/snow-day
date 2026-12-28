@@ -66,11 +66,11 @@ export function distToBox(box: Omit<Box, 'h'>, x: number, z: number): number {
 }
 
 /** A road ploughed further than this to each side is wide enough to have a side each (m). */
-const WIDE_M = 4;
+export const WIDE_M = 4;
 /** How far in from its edge a yard's snow starts to lie as the rest of the town's does (m). */
 const JOIN_M = 2;
 /** This many rows of it fall at a time, when there's no hurry. */
-const ROWS = 6;
+const ROWS = 2;
 
 /** A block of a packed pile that's about to let go, and the hole it's going into. */
 interface Loosened {
@@ -421,6 +421,7 @@ export class SnowField {
         this.churn[k] = Math.max(dug * (1 - swept), swept * 0.7);
       }
     }
+    yield;
     this.#freeze();
     this.#sliding = [];
     this.#changed = [{ i0: 0, i1: this.cols - 1, j0: 0, j1: this.rows - 1 }];
@@ -465,13 +466,19 @@ export class SnowField {
       // It froze on the concrete, or the asphalt. On the lawn it would have soaked away.
       const onWalk = Math.abs(x - path.x) < path.w / 2 + 0.01;
       this.ice[k] = on > 0.12 && onWalk ? patch.thickM * (0.45 + 0.55 * on) : 0;
+      // None further than two squares of the grid away can be the nearest.
+      const a = Math.round((x - patch.x) / plateM + (across - 1) / 2);
+      const b = Math.round((z - patch.z) / plateM + (down - 1) / 2);
       let near = Infinity;
-      this.plates.forEach((p, n) => {
-        const d = Math.hypot(p.x - x, p.z - z);
-        if (d >= near) return;
-        near = d;
-        this.#plate[k] = n;
-      });
+      for (let j = Math.max(0, b - 2); j <= Math.min(down - 1, b + 2); j++)
+        for (let i = Math.max(0, a - 2); i <= Math.min(across - 1, a + 2); i++) {
+          const n = j * across + i;
+          const p = this.plates[n] as { x: number; z: number };
+          const d = Math.hypot(p.x - x, p.z - z);
+          if (d >= near) continue;
+          near = d;
+          this.#plate[k] = n;
+        }
       if (!this.ice[k]) return;
       this.#began++;
       this.iced[k] = 1;

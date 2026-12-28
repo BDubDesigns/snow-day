@@ -5,10 +5,10 @@ import type { GameEvent } from '../core/events';
 import type { GameState } from '../core/state';
 import type { Shopper } from '../core/store';
 import { houseIn } from '../core/house';
+import type { Crossed } from '../core/roam';
 import { lookUnder, snowUnder } from '../core/storm';
-import { NOWHERE, type Place, placeOf, turned } from '../core/town';
-import type { GameData, Hour, Look, ShovelId, Storm, Tier, WareId } from '../data';
-import { CarView } from './car/carView';
+import { toTown, turned, toYard } from '../core/town';
+import type { GameData, Hour, House, Look, ShovelId, Storm, Tier, WareId } from '../data';
 import type { Stroke } from './clipboard/pencil';
 import type { Spot } from './clipboard/scrawl';
 import { asGear, gearMaterial, SNOW } from './gear/material';
@@ -18,19 +18,16 @@ import { shovelGeometry } from './gear/shovel';
 import { Held } from './held';
 import { clodBlock, noiseTexture } from './noise';
 import { Clods } from './clods';
-import { type Burst, fallingSnow, glowPoints, Particles } from './particles';
-import { propMaterial, type Walls } from './propKit';
+import { type Burst, fallingSnow, Particles } from './particles';
+import { propMaterial, TOWN_FRAME, type Walls } from './propKit';
 import { makeSky } from './sky';
-import { lumpyBall, SnowmanView } from './snowmanView';
-import { Flags } from './flag';
-import type { SnowField } from '../core/snowField';
-import { Ride } from './ride';
-import { SnowMesh } from './snowMesh';
+import { lumpyBall } from './snowmanView';
 import { StoreView } from './store/storeView';
-import { wireMaterial } from './wireFence';
+import { GroundView } from './groundView';
 import { Hills } from './hills';
-import { TownView } from './townView';
-import { buildYard } from './yardProps';
+import { townFrame, TownView } from './townView';
+import { Tracks } from './tracks';
+import { type Kit, type Lies, YardView } from './yardView';
 
 const MAX_BALLS = 24;
 const MAX_CLUMPS = 160;
@@ -56,17 +53,13 @@ interface Visit {
   left: readonly WareId[];
 }
 
-/** What stands in a yard, on the screen. */
-interface Yard {
-  solid: THREE.Mesh;
-  lit: THREE.Mesh;
-  glows: THREE.Points;
-  /** Whatever's flying from a pole here or over the road. */
-  flags: Flags | null;
-  /** The wire in a chain-link fence. */
-  wire: THREE.Mesh<THREE.BufferGeometry, THREE.Material> | null;
-  chimney: THREE.Vector3;
-}
+/** A yard this near (m from the edge of its ground) is drawn close up, and nearer still so is snow they've dug. */
+const CLOSE_M = 10;
+const FINE_M = 4;
+/** They're this far off the ground of the one they were last in before it's drawn any simpler (m). */
+const OFF_M = 3;
+/** The shadows cover this much ground either side of them (m), and move along in steps, so they don't shimmer. */
+const SHADE = { x: 16.5, z: 13.5, insideM: 9, stepM: 2 };
 
 /** Draws the game. It reads the state and never changes it. */
 export class GameView {
@@ -74,13 +67,18 @@ export class GameView {
   readonly #renderer: THREE.WebGLRenderer;
   readonly #scene = new THREE.Scene();
   readonly #camera = new THREE.PerspectiveCamera(70, 1, 0.05, 400);
-  #snow: SnowMesh;
-  /** The game's data at that house, and where in the town it is. */
-  #jobAt: GameData;
-  #place: Place = NOWHERE;
+  /** The yards that have been drawn so far, and the one they're in. Everything's drawn in that one's metres. */
+  readonly #yards = new Map<House['id'], YardView>();
+  readonly #kit: Kit;
+  #at: YardView;
+  /** The other yards whose snow is down, and ready to be seen. */
+  readonly #laid = new Set<House['id']>();
+  readonly #compiled = new Set<House['id']>();
   readonly #town: TownView;
-  readonly #car: CarView;
-  readonly #snowman: SnowmanView;
+  readonly #ground: GroundView;
+  readonly #tracks = new Tracks();
+  /** What's over the town rather than in it, which only turns: the sky and the mountains. */
+  readonly #over = new THREE.Group();
   readonly #held: Held;
   readonly #particles = new Particles(520);
   readonly #flakes: THREE.Points;
@@ -102,14 +100,12 @@ export class GameView {
   readonly #tier: Tier;
   readonly #noise: THREE.Texture;
   readonly #clods = clodBlock();
-  readonly #ride: Ride;
   readonly #loose: Clods;
   /** How much this storm's snow breaks into clods. */
   #chunky = 1;
   readonly #prop: THREE.MeshLambertMaterial;
   /** For houses whose walls have a shape to them, made the first time one's needed. */
   readonly #walls = new Map<Walls, THREE.MeshLambertMaterial>();
-  #yard: Yard;
   #store: StoreView | null = null;
   #inside: Visit | null = null;
   readonly #sun: THREE.DirectionalLight;
@@ -120,6 +116,8 @@ export class GameView {
   #dome: THREE.Mesh | null = null;
   #env: THREE.WebGLRenderTarget | null = null;
   #storm: Storm | null = null;
+  /** How it looks under that, with the sun where it is over the town. */
+  #look: Look;
   /** The time of day in Career. Arcade hasn't one. */
   #hour: Hour | undefined;
   #fall = 1;
@@ -135,9 +133,9 @@ export class GameView {
     context?: WebGL2RenderingContext,
   ) {
     this.#data = data;
-    this.#jobAt = data;
     this.#tier = tier;
     const { look } = data;
+    this.#look = look;
     this.#lit = new Lit(look.left);
     this.#renderer = new THREE.WebGLRenderer({
       canvas,
@@ -163,10 +161,10 @@ export class GameView {
     sun.castShadow = true;
     sun.shadow.mapSize.setScalar(tier.shadowPx);
     Object.assign(sun.shadow.camera, {
-      left: -16.5,
-      right: 16.5,
-      top: 13.5,
-      bottom: -13.5,
+      left: -SHADE.x,
+      right: SHADE.x,
+      top: SHADE.z,
+      bottom: -SHADE.z,
       near: 8,
       far: 72,
     });
@@ -179,26 +177,31 @@ export class GameView {
       look.ambient.ground,
       look.ambient.strength,
     );
-    scene.add(sun, this.#sky);
+    scene.add(sun, sun.target, this.#sky);
     const gear = gearMaterial(noise);
     const cloth = gearMaterial(noise);
     cloth.defines = { GEAR_REST: '' };
     this.#gear = [gear, cloth];
-    this.#car = new CarView(state.car, data, r, noise, gear);
-    this.#car.group.visible = !data.yard.noCar;
-    scene.add(this.#car.group);
     this.#prop = prop;
     this.#town = new TownView(data, tier, (walls) => this.#propFor(walls));
+    this.#ground = new GroundView(data, noise);
     this.#hills = new Hills(noise);
-    scene.add(this.#town.group, this.#hills.mesh);
-    this.#settle(data);
-    this.#ride = new Ride(state.snow);
-    this.#snow = this.#cover(state.snow, data);
-    scene.add(this.#snow.group);
-    this.#yard = this.#build(data);
-
-    this.#snowman = new SnowmanView(data, prop);
-    scene.add(this.#snowman.group, ...this.#snowman.looseParts);
+    this.#over.add(this.#hills.mesh);
+    scene.add(this.#town.group, this.#over);
+    this.#town.group.add(this.#ground.group, this.#tracks.mesh);
+    this.#flakes = fallingSnow(tier.flakes);
+    const kit: Kit = {
+      renderer: r,
+      taker: new THREE.PMREMGenerator(r),
+      noise,
+      clods: this.#clods,
+      gear,
+      tier,
+      prop: (walls) => this.#propFor(walls),
+    };
+    this.#kit = kit;
+    this.#at = this.#yardOf(data);
+    this.#settle();
 
     this.#shovels = state.shovels.map(({ id }) => {
       const mesh = new THREE.Mesh(shovelGeometry(id, data), gear);
@@ -224,22 +227,63 @@ export class GameView {
 
     this.#held = new Held(data, gear, cloth);
     scene.add(this.#held.group);
-    this.#flakes = fallingSnow(tier.flakes);
     scene.add(this.#particles.points, this.#flakes);
     this.#dress(state.snow.storm);
+    this.#lay(state);
   }
 
-  /** Lays the snow in a yard. */
-  #cover(snow: SnowField, data: GameData): SnowMesh {
-    return new SnowMesh(
-      snow,
-      data,
-      this.#noise,
-      this.#clods,
-      this.#ride.tex,
-      this.#tier.snowStep,
-      this.#place,
-    );
+  /** A yard close up, drawn the first time it's wanted. */
+  #yardOf(data: GameData): YardView {
+    const { id } = houseIn(data);
+    let yard = this.#yards.get(id);
+    if (!yard) {
+      yard = new YardView(data, this.#kit);
+      yard.show(false, null);
+      this.#yards.set(id, yard);
+      this.#town.group.add(yard.group);
+      this.#scale();
+    }
+    return yard;
+  }
+
+  /** Puts down the snow in the yard they're in. */
+  #lay(state: GameState): void {
+    const { packSquash } = snowUnder(this.#data, state.snow.storm);
+    this.#at.lay(state, this.#look, packSquash);
+    this.#shadowDue = true;
+  }
+
+  /**
+   * Gets another yard ready to be walked into, a little at a time: all that stands in it, and what its snow
+   * and its car are drawn with.
+   */
+  *raise(data: GameData, lies: Pick<Lies, 'snow' | 'car'>): Generator {
+    const yard = this.#yardOf(data);
+    yield;
+    yield* yard.raising(lies);
+    if (this.#compiled.has(yard.id)) return;
+    // Whatever draws it is made ready now, or the first sight of it would hold everything up.
+    const drawn = { ready: false };
+    void this.#renderer.compileAsync(yard.group, this.#camera, this.#scene).then(() => {
+      drawn.ready = true;
+    });
+    while (!drawn.ready) yield 'wait';
+    this.#compiled.add(yard.id);
+  }
+
+  /** The same, for what's been laid on it since. From then on it's there to be seen. */
+  *spread(data: GameData, lies: Lies): Generator<void> {
+    const yard = this.#yardOf(data);
+    const { packSquash } = snowUnder(this.#data, lies.snow.storm);
+    yield* yard.laying(lies, this.#look, packSquash);
+    this.#laid.add(yard.id);
+  }
+
+  /** A new morning, so every other yard's snow is yet to come. */
+  dawn(): void {
+    this.#laid.clear();
+    for (const yard of this.#yards.values()) yard.trodden = false;
+    this.#tracks.clear();
   }
 
   /** What solid things are drawn with. Walls with a shape to them have one of their own, made the first time. */
@@ -250,72 +294,94 @@ export class GameView {
     return own;
   }
 
-  /** Lays the town out round the yard they're in. */
-  #settle(data: GameData): void {
-    const { id } = houseIn(data);
-    this.#place = placeOf(data, id);
+  /** Turns the town, and all that's over it, so the yard they're in is where that yard always is. */
+  #settle(): void {
+    const { place, id } = this.#at;
     this.#town.move(id);
-    const { x, z } = this.#place.faces;
-    this.#hills.mesh.rotation.y = -Math.atan2(x, z);
+    TOWN_FRAME.value.copy(townFrame(place));
+    const turn = -Math.atan2(place.faces.x, place.faces.z);
+    this.#over.rotation.y = turn;
+    for (const m of this.#gear) m.envMapRotation.y = turn;
+    for (const { car, place: p } of this.#yards.values())
+      car?.turn(turn + Math.atan2(p.faces.x, p.faces.z));
+    this.#aimSun();
+    this.#shadowDue = true;
   }
 
-  /** Puts up the house, the fence and the trees. */
-  #build(data: GameData): Yard {
-    const {
-      solid: shape,
-      lit: shine,
-      glows: lights,
-      flags: hoists,
-      chimney,
-      walls,
-      wire: holes,
-    } = buildYard(data);
-    const solid = new THREE.Mesh(shape, this.#propFor(walls));
-    solid.castShadow = solid.receiveShadow = true;
-    const lit = new THREE.Mesh(
-      shine,
-      new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }),
-    );
-    const glows = glowPoints(lights);
-    this.#scene.add(solid, lit, glows);
-    const wire = holes ? new THREE.Mesh(holes, wireMaterial(this.#noise)) : null;
-    if (wire) this.#scene.add(wire);
-    const flags = hoists.length ? new Flags(hoists, this.#windHere()) : null;
-    if (flags) this.#scene.add(flags.mesh);
-    return { solid, lit, glows, chimney, wire, flags };
+  /** The sun is where it is over the town, whichever way they're facing. Its shadows go along with them. */
+  #aimSun(): void {
+    const { target, position } = this.#sun;
+    const { x, z } = turned(this.#at.place, this.#look.sun);
+    position.set(x, this.#look.sun.y, z).setLength(40).add(target.position);
   }
 
-  /** The breeze as it blows across this yard. It's the same all over town, but every yard faces its own way. */
-  #windHere(): Look['wind'] {
-    const { wind } = this.#data.look;
-    const a = (wind.headingDeg * Math.PI) / 180;
-    const { x, z } = turned(this.#place, { x: Math.cos(a), z: Math.sin(a) });
-    return { ...wind, headingDeg: (Math.atan2(z, x) * 180) / Math.PI };
+  /** Keeps the shadows where they are. Within a yard they cover all of it. */
+  #shade({ x, z }: THREE.Vector3): void {
+    const off = (v: number): number => {
+      const past = v - Math.min(SHADE.insideM, Math.max(-SHADE.insideM, v));
+      return Math.round(past / SHADE.stepM) * SHADE.stepM;
+    };
+    const { position } = this.#sun.target;
+    const [to, down] = [off(x), off(z)];
+    if (position.x === to && position.z === down) return;
+    position.set(to, 0, down);
+    this.#aimSun();
+    this.#shadowDue = true;
   }
 
-  /** Moves to another house: its yard, its snow, and all that stands in it. The car stays. */
-  move(state: GameState, data: GameData): void {
-    const { solid, lit, glows, wire, flags } = this.#yard;
-    flags?.dispose();
-    wire?.material.dispose();
-    for (const old of [solid, lit, glows, ...(wire ? [wire] : [])]) {
-      old.removeFromParent();
-      old.geometry.dispose();
+  /** Shows each yard as finely as it's worth from here, and the town's own snow and houses wherever it isn't. */
+  #sight(eye: THREE.Vector3): void {
+    const at = toTown(this.#at.place, eye);
+    this.#town.seenFrom(at);
+    this.#ground.setEye(new THREE.Vector3(at.x, eye.y, at.z));
+    for (const yard of this.#yards.values()) {
+      const there = toYard(yard.place, at);
+      const off = yard.outside(there);
+      const mine = yard === this.#at;
+      const laid = mine || this.#laid.has(yard.id);
+      const { props, snow } = yard.shown;
+      // It takes a little further to go back, so standing on the line doesn't flicker.
+      const close = laid && off < CLOSE_M + (props ? 2 : 0);
+      const fine = (mine || yard.trodden) && off < FINE_M + (snow ? 1 : 0);
+      const how = mine && off < OFF_M ? 'full' : fine ? 'near' : 'rest';
+      const show = laid && (close || mine || yard.trodden);
+      if (close !== props || show !== snow) this.#shadowDue = true;
+      yard.show(close, show ? how : null);
+      this.#town.closeUp(yard.id, close);
+      this.#ground.uncover(yard.id, show);
+      if (yard.setEye(new THREE.Vector3(there.x, eye.y, there.z)) && mine) this.#shadowDue = true;
     }
-    (lit.material as THREE.Material).dispose();
-    (glows.material as THREE.Material).dispose();
-    this.#settle(data);
-    this.#yard = this.#build(data);
-    this.#jobAt = data;
-    this.#car.group.visible = !data.yard.noCar;
-    this.#snow.dispose();
-    this.#snow = this.#cover(state.snow, data);
-    this.#scene.add(this.#snow.group);
+  }
+
+  /** Moves to another house, with the snow and the car that are there now. */
+  move(state: GameState, data: GameData): void {
+    this.#at = this.#yardOf(data);
+    this.#settle();
     // Its colours come with the storm, so put them on again.
     this.#storm = null;
     this.#dress(state.snow.storm);
-    this.#shadowDue = true;
-    this.resize(this.#size.w, this.#size.h, this.#ratio);
+    this.#lay(state);
+  }
+
+  /** They've walked into another yard. Nothing moves but what everything's measured from. */
+  cross({ data }: Crossed): void {
+    const was = this.#at;
+    was.snow?.setSpot(null, 0);
+    was.snow?.light([], 0);
+    was.car?.light(0);
+    was.trodden = true;
+    this.#at = this.#yardOf(data);
+    this.#laid.add(was.id);
+    const by = townFrame(this.#at.place).invert().multiply(townFrame(was.place));
+    this.#particles.move(by);
+    const m = new THREE.Matrix4();
+    for (let i = 0; i < this.#splats.count; i++) {
+      this.#splats.getMatrixAt(i, m);
+      this.#splats.setMatrixAt(i, m.premultiply(by));
+    }
+    this.#splats.instanceMatrix.needsUpdate = true;
+    this.#sun.target.position.applyMatrix4(by);
+    this.#settle();
   }
 
   /**
@@ -382,10 +448,9 @@ export class GameView {
   #dress(storm: Storm): void {
     if (storm === this.#storm) return;
     this.#storm = storm;
-    const sky = lookUnder(this.#data, storm, this.#hour);
-    // The sun is where it is over the town, whichever way they're facing.
-    const look = { ...sky, sun: { ...sky.sun, ...turned(this.#place, sky.sun) } };
-    this.#sun.position.set(look.sun.x, look.sun.y, look.sun.z).setLength(40);
+    const look = lookUnder(this.#data, storm, this.#hour);
+    this.#look = look;
+    this.#aimSun();
     this.#sun.color.set(look.sun.colour);
     this.#sun.intensity = look.sun.strength;
     this.#sky.color.set(look.ambient.sky);
@@ -405,20 +470,18 @@ export class GameView {
     };
     if (this.#dome) clear(this.#dome);
     this.#dome = makeSky(look, this.#noise);
-    this.#scene.add(this.#dome);
+    this.#over.add(this.#dome);
     // Close-up things reflect the sky: a tiny picture of it, taken once.
     const around = new THREE.Scene();
     const inside = makeSky(look, this.#noise);
     around.add(inside);
-    const taker = new THREE.PMREMGenerator(this.#renderer);
     this.#env?.dispose();
-    this.#env = taker.fromScene(around, 0, 0.1, 500);
-    taker.dispose();
-    this.#car.setLook(look, inside);
+    this.#env = this.#kit.taker.fromScene(around, 0, 0.1, 500);
     clear(inside);
     for (const m of this.#gear) m.envMap = this.#env.texture;
-    const { depthM, packSquash } = snowUnder(this.#data, storm);
-    this.#snow.setLook(look, depthM, packSquash);
+    const snow = snowUnder(this.#data, storm);
+    this.#ground.setLook(look, snow);
+    for (const yard of this.#yards.values()) yard.dress(look, snow.packSquash);
     this.#chunky = look.snow.chunky;
     this.#loose.setLook(look.snow);
     const { share, size, fall } = look.flakes;
@@ -459,9 +522,15 @@ export class GameView {
     this.#camera.fov = fovFor(w, h, this.#data);
     this.#camera.updateProjectionMatrix();
     this.#upright = h >= w;
-    const pxPerM = (h * this.#ratio) / 2 / Math.tan((this.#camera.fov * Math.PI) / 360);
+    this.#scale();
+  }
+
+  /** Tells everything drawn as dots how big a metre is on the screen. */
+  #scale(): void {
+    const pxPerM = (this.#size.h * this.#ratio) / 2 / Math.tan((this.#camera.fov * Math.PI) / 360);
     this.#particles.setScale(pxPerM);
-    for (const p of [this.#flakes, this.#yard.glows, ...this.#town.glows]) {
+    const glows = [...this.#yards.values()].map((y) => y.glows);
+    for (const p of [this.#flakes, ...glows, ...this.#town.glows]) {
       ((p.material as THREE.ShaderMaterial).uniforms['uScale'] as THREE.IUniform<number>).value =
         pxPerM;
     }
@@ -573,6 +642,12 @@ export class GameView {
           break;
         }
         case 'step':
+          if (this.#at.outside(e) > 0) {
+            const { x, z } = toTown(this.#at.place, e);
+            const { faces } = this.#at.place;
+            const yaw = -this.#camera.rotation.y - Math.atan2(faces.x, faces.z);
+            this.#tracks.add({ x, y: e.y, z }, yaw);
+          }
           this.#puff({
             at: e,
             n: e.deep > 0.06 ? 4 : 1,
@@ -859,27 +934,26 @@ export class GameView {
 
     this.#dress(state.snow.storm);
     const { pusher } = this.#data.tools.shovels;
-    const went = this.#ride.update(state, pusher.bladeW);
+    const at = this.#at;
+    const went = at.ride?.update(state, pusher.bladeW) ?? 0;
     this.#loose.update(state, went, pusher.bladeW, this.#chunky, dt);
-    if (this.#snow.update()) this.#shadowDue = true;
-    if (this.#snowman.update(state, dt)) this.#shadowDue = true;
-    if (this.#snow.setEye(cam.position)) this.#shadowDue = true;
-    this.#car.setEye(cam.position);
-    if (this.#car.update(dt)) this.#shadowDue = true;
+    if (at.update(state, dt)) this.#shadowDue = true;
+    this.#sight(cam.position);
+    this.#shade(cam.position);
     const spot = p.board ? null : workSpot(state, this.#data);
     this.#spotOn += ((spot ? 1 : 0) - this.#spotOn) * (1 - Math.exp(-14 * dt));
-    this.#snow.setSpot(spot, this.#spotOn * (p.act.kind === 'dig' ? 0.35 : 0.8));
+    at.snow?.setSpot(spot, this.#spotOn * (p.act.kind === 'dig' ? 0.35 : 0.8));
 
     const { job } = state;
     this.#lit.update(p.board, job.done, dt);
     const { on } = this.#lit;
-    this.#snow.light(on > 0 ? leftAreas(state, this.#jobAt) : [], on);
-    this.#car.light(job.lines.some((l) => l.id === 'car') ? on : 0);
+    at.snow?.light(on > 0 ? leftAreas(state, at.data) : [], on);
+    at.car?.light(job.lines.some((l) => l.id === 'car') ? on : 0);
 
     this.#placeShovels(state);
     this.#placeBodies(state);
     this.#air(dt, cam);
-    this.#yard.flags?.update(dt);
+    for (const yard of this.#yards.values()) yard.blow(dt);
     this.#town.update(dt);
     this.#particles.update(dt);
     const flakes = (this.#flakes.material as THREE.ShaderMaterial).uniforms;
@@ -904,9 +978,8 @@ export class GameView {
     cam.fov = fovDeg;
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
-    this.#snow.setEye(cam.position);
-    this.#car.setEye(cam.position);
-    this.#snow.setSpot(null, 0);
+    this.#sight(cam.position);
+    this.#at.snow?.setSpot(null, 0);
     const mine = [this.#held.group, this.#flakes, this.#particles.points];
     for (const m of mine) m.visible = false;
     this.#renderer.shadowMap.needsUpdate = true;
@@ -1001,9 +1074,9 @@ export class GameView {
     this.#smoke -= dt;
     if (this.#smoke < 0) {
       this.#smoke = 0.42;
-      const wind = (this.#windHere().headingDeg * Math.PI) / 180;
+      const wind = (this.#at.wind.headingDeg * Math.PI) / 180;
       this.#particles.burst({
-        at: this.#yard.chimney,
+        at: this.#at.chimney,
         n: 1,
         dir: { x: Math.cos(wind) * 0.9, y: 2.6, z: Math.sin(wind) * 0.9 },
         spread: 0.15,

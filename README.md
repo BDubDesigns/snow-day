@@ -8,6 +8,9 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   yard keeps its own metres, with its house to the north, and `src/core/town.ts` turns those into the town's and
   back. `src/view/townView.ts` builds the whole town once, simply, and turns it so the yard they're in is in the
   middle. The sun and the wind are the town's too, so they come from the same way at every house
+- `src/core/roam.ts` walking out of one yard and into another: the rules play one yard at a time, and the rest keep
+  what was done to them. `src/yards.ts` gets the next ones ready a sliver of each frame at a time, `src/view/yardView.ts`
+  is one yard close up, and `src/view/groundView.ts` the snow everywhere in between
 - `src/core/` the rules, with no drawing code: the snow grid, digging, sliding, throwing, hits. They
   run in fixed ticks from one `Input` per tick, so a bot or a server could drive them later
 - `src/core/carShape.ts` the parked car as one shape, which both the drawing and the bumping use.

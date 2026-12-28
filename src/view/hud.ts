@@ -3,7 +3,7 @@ import { inHand } from '../core/belt';
 import { buttonsFor, type ButtonIcon } from '../core/buttons';
 import { affordable, hourOf, type Offer, payFor, type Worked } from '../core/career';
 import type { GameEvent } from '../core/events';
-import { shareToSay } from '../core/job';
+import { type Job, shareToSay } from '../core/job';
 import { powerLeft } from '../core/player';
 import type { Mode } from '../core/recipe';
 import type { GameState, Input } from '../core/state';
@@ -222,6 +222,9 @@ export class Hud {
   #ready = false;
   /** How far along it is, and what they were paid for it in Career. */
   #share = 0;
+  /** The job they're on, wherever they've wandered off to, and the one they've just finished. */
+  #job: Job | null = null;
+  #cleared: Job | null = null;
   #paid: Worked | null = null;
   readonly #saved: Saved;
   readonly #hooks: MenuHooks;
@@ -606,6 +609,7 @@ export class Hud {
     this.#save();
     this.#shown = '';
     this.#share = 0;
+    this.#job = null;
     // Whatever else they were out on, they've left it, and it's still waiting.
     this.#desk.drop();
     this.closeFinish();
@@ -1007,13 +1011,14 @@ export class Hud {
   }
 
   closeFinish(): void {
+    this.#cleared = null;
     this.#finishIn = 0;
     this.#el.finish.hidden = true;
   }
 
   /** The wind has taken the last scraps: say how it went, and let them carry on or go again. */
-  #finish(state: GameState): void {
-    const { job } = state;
+  #finish(job: Job, storm: Storm): void {
+    this.#cleared = null;
     const box = this.#el.finish;
     const paid = this.#paid;
     box.classList.toggle('paid', paid !== null);
@@ -1027,7 +1032,6 @@ export class Hud {
         : '';
     const m = Math.floor(job.workedS / 60);
     const s = String(Math.floor(job.workedS % 60)).padStart(2, '0');
-    const storm: Storm = state.snow.storm;
     const pounds = Math.max(10, Math.round((job.liftedM3 * storm.kgPerM3 * 2.2) / 10) * 10);
     (box.querySelector('h2') as HTMLElement).textContent = 'All clear!';
     (box.querySelector('p') as HTMLElement).textContent =
@@ -1058,16 +1062,21 @@ export class Hud {
   update(state: GameState, using: DeviceKind, kept: boolean, input: Input, dt: number): void {
     const p = state.player;
     const { main, second, grab, source, tool, left, right } = this.parts;
-    this.#salted(this.#saltLb, state.job.saltLb);
-    this.#saltLb = state.job.saltLb;
+    // Off in a yard that's not the job, the job is still however they left it.
+    const job = state.job.off ? this.#job : state.job;
+    if (job !== this.#job) this.#saltLb = job?.saltLb ?? 0;
+    this.#job = job;
+    const salt = job?.saltLb ?? 0;
+    this.#salted(this.#saltLb, salt);
+    this.#saltLb = salt;
     const b = buttonsFor(state, this.#data);
     this.#tools = this.#hints.tools = state.tools;
     this.#hints.holding(inHand(state));
-    this.#done = state.job.done;
-    this.#ready = state.job.ready && !state.job.done;
-    this.#mini.update(state.job, p.board);
+    this.#done = job?.done ?? false;
+    this.#ready = !!job && job.ready && !job.done;
+    if (job) this.#mini.update(job, p.board);
     this.#root.classList.toggle('reading', p.board);
-    this.#share = state.job.share;
+    this.#share = job?.share ?? 0;
     if (using !== this.#using) {
       this.#using = using;
       for (const kind of ['touch', 'keys', 'pad'] as const)
@@ -1183,7 +1192,7 @@ export class Hud {
     this.#el.stamina.classList.toggle('low', powerLeft(p, this.#data) < 1);
 
     // Once the wind has been through, a stray flake in a corner shouldn't hold it at 99.
-    const { name, share, done, ready } = state.job;
+    const { name, share, done, ready } = job ?? state.job;
     const finishing = this.#finishIn > 0 || !this.#el.finish.hidden;
     const walk = this.#ringTimer.update(share, done, finishing, dt);
     const car = this.#carTimer.update(state.carShare, state.carDone, false, dt);
@@ -1198,8 +1207,9 @@ export class Hud {
     }
     this.#ring.el.classList.toggle('on', onCar ? car : walk);
     if (this.#finishIn > 0) {
+      this.#cleared ??= state.job;
       this.#finishIn -= dt;
-      if (this.#finishIn <= 0) this.#finish(state);
+      if (this.#finishIn <= 0) this.#finish(this.#cleared, state.snow.storm);
     } else if (!this.#el.finish.hidden && (this.#openS += dt) > FINISH_S && !this.#paid)
       // In Career it's the way on, so it waits for them.
       this.closeFinish();

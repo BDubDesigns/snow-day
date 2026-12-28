@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { atHouse } from '../core/house';
-import { lotAt, type Place, placeOf } from '../core/town';
+import { lotAt, type Place, placeOf, type Spot } from '../core/town';
 import { type Pine, plant } from '../core/woods';
 import type { GameData, House, Tier } from '../data';
 import { Flags } from './flag';
@@ -11,6 +11,9 @@ import { buildYard, house, pine } from './yardProps';
 
 /** Plain houses this close together (m) are one mesh. */
 const BLOCK_M = 70;
+
+/** They have to go this far (m) before what's in sight is worked out again. */
+const STEP_M = 8;
 
 /** Something standing in the town. */
 interface Standing {
@@ -36,8 +39,8 @@ export function townFrame({ x, z, faces: f }: Place): THREE.Matrix4 {
 
 /**
  * The whole town, as it looks from any yard in it. It's built once, in the town's own metres, and then
- * turned and moved so the yard they're in is where that yard always is. The house there steps aside for
- * the real one.
+ * turned and moved so the yard they're in is where that yard always is. A house steps aside for the real
+ * one (view/yardView.ts) while they're near it.
  */
 export class TownView {
   readonly group = new THREE.Group();
@@ -46,6 +49,9 @@ export class TownView {
   readonly #all: Standing[] = [];
   readonly #trees: Pine[];
   readonly #pines: THREE.InstancedMesh;
+  /** Where what's in sight was last worked out for. */
+  #from: Spot | null = null;
+  readonly #close = new Set<House['id']>();
 
   constructor(data: GameData, tier: Tier, material: (walls?: Walls) => THREE.Material) {
     this.#data = data;
@@ -130,17 +136,36 @@ export class TownView {
 
   /** Puts a yard at the middle of things, with the rest of the town round it. */
   move(id: House['id']): void {
-    const here = placeOf(this.#data, id);
-    this.group.matrix.copy(townFrame(here)).invert();
+    this.group.matrix.copy(townFrame(placeOf(this.#data, id))).invert();
     this.group.matrixWorldNeedsUpdate = true;
+  }
+
+  /** Whether a yard's being drawn close up, so the house that stands for it from further off isn't wanted. */
+  closeUp(id: House['id'], on: boolean): void {
+    if (on === this.#close.has(id)) return;
+    if (on) this.#close.add(id);
+    else this.#close.delete(id);
+    this.#sort();
+  }
+
+  #sort(): void {
     const { seenM } = this.#data.town;
+    const from = this.#from;
+    if (!from) return;
     for (const s of this.#all) {
-      const on = s.id !== id && Math.hypot(s.x - here.x, s.z - here.z) < seenM;
+      const on = !(s.id && this.#close.has(s.id)) && Math.hypot(s.x - from.x, s.z - from.z) < seenM;
       s.group.visible = on;
       if (s.flags) s.flags.mesh.visible = on;
     }
+  }
+
+  /** Picks what's near enough to be seen from a spot in the town. */
+  seenFrom(at: Spot): void {
+    if (this.#from && Math.hypot(at.x - this.#from.x, at.z - this.#from.z) < STEP_M) return;
+    this.#from = { x: at.x, z: at.z };
+    this.#sort();
     const near = this.#trees
-      .map((t) => ({ ...t, off: Math.hypot(t.x - here.x, t.z - here.z) }))
+      .map((t) => ({ ...t, off: Math.hypot(t.x - at.x, t.z - at.z) }))
       .sort((a, b) => a.off - b.off)
       .slice(0, this.#tier.farPines);
     const m = new THREE.Matrix4();

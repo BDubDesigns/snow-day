@@ -751,6 +751,11 @@ export const timingSchema = z.object({
   maxStepS: positive,
   /** The rules always run in steps of this length, so the same input plays out the same way. */
   tickS: positive,
+  /**
+   * How much of each frame goes on getting other yards ready to walk into (ms). When frames come slowly
+   * it's this much of one (0 to 1) instead, or it would take forever.
+   */
+  readyMs: z.object({ playing: positive, waiting: positive, share }),
 });
 
 /** The playtest log, kept on the player's device (src/view/playtest.ts). */

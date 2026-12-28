@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { Bumps, crossroads, deepOf, fallenDepth, walkLegs } from '../core/ground';
-import { type Lane, lanesRound, padsRound, type Place, sidewalksRound } from '../core/town';
+import { deepOf, walkLegs } from '../core/ground';
+import type { Lane } from '../core/town';
 import { REDRAW, type Patch, type SnowField } from '../core/snowField';
 import type { GameData, Look } from '../data';
 import { BRICKWORK } from './propKit';
@@ -10,7 +10,7 @@ import { LEFT_PARTS, type LeftUniforms, leftUniforms, setLeft, throughSheet } fr
 import type { Left } from '../core/job';
 import { TILE, Tiles } from './tiles';
 
-type Uniforms = Record<string, THREE.IUniform>;
+export type Uniforms = Record<string, THREE.IUniform>;
 
 export const SPARKLE = /* glsl */ `
 float hash13(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
@@ -39,22 +39,29 @@ float sparkle(vec3 at, vec3 view, float away) {
  * `uFine` is the patch's middle and half its size; a vertex with y = 1 belongs to the patch. Steps get a
  * little sheet of their own at 5 cm, which stays put (y = 2, `uSteps`), so their edges are always crisp.
  * Piles further off get tiles at 5 cm too (y = 3, view/tiles.ts), and `uTiles` says where those are.
+ * `uAtRest` is 1 with only the wide sheet and the steps to be seen, and 2 for one plain sheet and no more.
  */
 const PLACE = /* glsl */ `
-uniform vec4 uSteps; uniform float uMidZ; uniform sampler2D uTiles; uniform vec2 uTileUv;
+uniform vec4 uSteps; uniform float uMidZ, uEndZ, uAtRest; uniform sampler2D uTiles; uniform vec2 uTileUv;
 #ifdef TILED
 attribute vec2 aTile;
 vec2 placed(vec3 p) { return p.xz + aTile; }
 #else
-vec2 placed(vec3 p) { return p.xz + step(.5, p.y) * step(p.y, 1.5) * uFine.xy; }
+// None of it goes over the middle of a wide road, where the yard across from it starts.
+vec2 placed(vec3 p) {
+  vec2 at = p.xz + step(.5, p.y) * step(p.y, 1.5) * uFine.xy;
+  return vec2(at.x, min(at.y, uEndZ));
+}
 #endif
 float tiled(vec2 at) { return texture2D(uTiles, (at - vec2(0., uMidZ) + uHalf) * uTileUv).r; }
 vec2 fieldUv(vec2 at) { return (at - vec2(0., uMidZ) + uHalf) / (2. * uHalf + uCell) + uTexel * .5; }
 float sunk(vec3 p) {
   vec2 d = abs(p.xz - uFine.xy);
   vec2 e = abs(p.xz - uSteps.xy) - uSteps.zw;
-  float under = max(step(max(d.x, d.y), uFine.z - uCell * 1.5), step(max(e.x, e.y), -uCell * 1.5));
-  if (p.y > .5) return 0.;
+  if (p.y > .5 || uAtRest > 1.5) return 0.;
+  float steps = step(max(e.x, e.y), -uCell * 1.5);
+  if (uAtRest > .5) return steps * .5;
+  float under = max(step(max(d.x, d.y), uFine.z - uCell * 1.5), steps);
   vec2 o = vec2(uCell * 1.5, -uCell * 1.5);
   float four = min(min(tiled(p.xz + o.xx), tiled(p.xz + o.xy)), min(tiled(p.xz + o.yx), tiled(p.xz + o.yy)));
   return max(under, step(.5, four)) * .5;
@@ -296,8 +303,52 @@ if (onRoad > 0.) {
   hard = mix(hard, mix(driven, wetRoad, worn * .8), onRoad);
 }`;
 
+/** What the snow everywhere is drawn from: its colours, the light on it, and what the ground under it is like. */
+export function snowUniforms({ look, street, snow }: GameData, noise: THREE.Texture): Uniforms {
+  const c = (hex: number): THREE.IUniform => ({ value: new THREE.Color(hex) });
+  return {
+    uLift: { value: 0 },
+    uShoulder: { value: street.shoulderM },
+    uSteps: { value: new THREE.Vector4(0, 0, -1, -1) },
+    uNoise: { value: noise },
+    uSun: { value: new THREE.Vector3(look.sun.x, look.sun.y, look.sun.z).normalize() },
+    uEye: { value: new THREE.Vector3() },
+    uFresh: c(look.snow.fresh),
+    uChurned: c(look.snow.churned),
+    uDeep: c(look.snow.deep),
+    uGrass: c(look.ground.grass),
+    uGrassDark: c(look.ground.grassDark),
+    uDrive: c(look.ground.drive),
+    uPath: c(look.ground.path),
+    uBrick: c(look.ground.brick),
+    uSparkle: { value: look.snow.sparkle },
+    uSquash: { value: snow.packSquash },
+    uChunky: { value: look.snow.chunky },
+    uSkyTop: c(look.sky.middle),
+    uSkyLow: c(look.sky.low),
+    uSpot: { value: new THREE.Vector4() },
+    uSpotOn: { value: 0 },
+  };
+}
+
+/** Takes on the colours of a new storm, or a new hour. */
+export function dressSnow(uniforms: Uniforms, { snow, sky, sun }: Look, packSquash: number): void {
+  const set = (name: string, hex: number): void => {
+    (uniforms[name] as THREE.IUniform<THREE.Color>).value.set(hex);
+  };
+  set('uFresh', snow.fresh);
+  set('uChurned', snow.churned);
+  set('uDeep', snow.deep);
+  set('uSkyTop', sky.middle);
+  set('uSkyLow', sky.low);
+  (uniforms['uSparkle'] as THREE.IUniform<number>).value = snow.sparkle;
+  (uniforms['uChunky'] as THREE.IUniform<number>).value = snow.chunky;
+  (uniforms['uSquash'] as THREE.IUniform<number>).value = packSquash;
+  (uniforms['uSun'] as THREE.IUniform<THREE.Vector3>).value.set(sun.x, sun.y, sun.z).normalize();
+}
+
 /** What the yard's snow and the snow beyond the fence share: colour, soft bumps, and sparkle. */
-function snowMaterial(
+export function snowMaterial(
   uniforms: Uniforms,
   yard: boolean,
   legs: number,
@@ -344,7 +395,8 @@ function snowMaterial(
         `#include <common>
         varying vec3 vAt;
         varying vec4 vSnow;
-                uniform vec4 uDriveAt, uPathAt[${legs}];
+        uniform mat3 normalMatrix;
+        uniform vec4 uDriveAt, uPathAt[${legs}];
         uniform sampler2D uNoise; uniform float uShoulder; uniform vec4 uLanes[${lanes}];
         uniform vec3 uSun, uFresh, uChurned, uDeep, uGrass, uGrassDark, uDrive, uPath, uEye;
         uniform float uSparkle;
@@ -461,7 +513,7 @@ function snowMaterial(
       )
       .replace(
         '#include <normal_fragment_begin>',
-        `vec3 normal = normalize((viewMatrix * vec4(nW, 0.)).xyz);
+        `vec3 normal = normalize(normalMatrix * nW);
          vec3 nonPerturbedNormal = normal;`,
       )
       .replace(
@@ -484,10 +536,19 @@ function snowMaterial(
   return mat;
 }
 
+/** How finely a yard's snow is drawn: all of it, without the fine bits, or as one plain sheet. */
+export type Detail = 'full' | 'near' | 'rest';
+const HOW = { full: 0, near: 1, rest: 2 } as const;
+
+/** How many snow squares go to one of the sheet's in a yard they're not in. */
+const REST_STEP = 6;
+/** How many rows of it are drawn at a go, when there's no hurry. */
+const ROWS = 3;
 /** Half the fine patch, in snow squares. It divides by 2 and by 3, so its corners land on the wide sheet's. */
 const FINE = 72;
 
-const asLane = ({ alongX, at, from, to, halfM }: Lane): THREE.Vector4 =>
+/** A street as the snow's shader wants it. */
+export const asLane = ({ alongX, at, from, to, halfM }: Lane): THREE.Vector4 =>
   new THREE.Vector4(at, from, to, alongX ? halfM : -halfM);
 
 interface Rect {
@@ -535,7 +596,12 @@ export class SnowMesh {
   /** The light on what's left to clear, and the part of it that shows through things. */
   readonly #lit: LeftUniforms;
   #through: THREE.Mesh | null = null;
-  readonly #far: THREE.Mesh;
+  /** All of it in big squares, for when they're off in another yard. */
+  readonly #plain: THREE.Mesh;
+  readonly #sheets: THREE.Mesh;
+  /** How much of the main sheet there is without the fine patch. */
+  #coarse = 0;
+  #detail: Detail = 'full';
   /** Piles away from the player, at full detail: which tiles those are, and one square of them drawn many times. */
   readonly #tiles: Tiles;
   readonly #tilesTex: THREE.DataTexture;
@@ -547,8 +613,6 @@ export class SnowMesh {
   /** How many of those, from the first, are laid in brick, and how many after that are worn concrete. */
   readonly #bricks: number;
   readonly #worn: number;
-  /** How deep the far snow was built for. */
-  readonly #builtM: number;
 
   constructor(
     field: SnowField,
@@ -557,7 +621,6 @@ export class SnowMesh {
     clods: THREE.Data3DTexture,
     carried: THREE.Texture,
     wideStep: number,
-    place: Place,
   ) {
     this.#field = field;
     this.#data = data;
@@ -579,7 +642,6 @@ export class SnowMesh {
       this.#allDue = false;
     };
     this.#tex.magFilter = this.#tex.minFilter = THREE.LinearFilter;
-    const c = (hex: number): THREE.IUniform => ({ value: new THREE.Color(hex) });
     const { look } = data;
     const { driveway, sidewalk, apron } = data.yard;
     // Everything paved in concrete: the walk, and any sidewalk it comes in from.
@@ -601,9 +663,10 @@ export class SnowMesh {
     const { car } = data.yard.boxes;
     // The driveway, and the end of it past the sidewalk if that's been opened up.
     const north = driveway.z - driveway.d / 2;
-    const { z: road, halfM, shoulderM } = data.street;
+    const { z: road, halfM } = data.street;
     const south = apron ? road - halfM : driveway.z + driveway.d / 2;
     this.#uniforms = {
+      ...snowUniforms(data, noise),
       uField: { value: this.#tex },
       uTexel: { value: new THREE.Vector2(1 / cols, 1 / rows) },
       uCell: { value: cell },
@@ -618,32 +681,19 @@ export class SnowMesh {
         ),
       },
       uPathAt: { value: legs.map((l) => new THREE.Vector4(l.x, l.z, l.w / 2, l.d / 2)) },
-      uLift: { value: 0 },
-      uShoulder: { value: shoulderM },
       // Only its own goes through a yard. The rest of the town has them all.
       uLanes: { value: [asLane({ alongX: true, at: road, from: -1e3, to: 1e3, halfM })] },
       uMidZ: { value: field.midZ },
+      uEndZ: { value: field.endZ },
+      uAtRest: { value: 0 },
       uTiles: { value: this.#tilesTex },
       uTileUv: {
         value: new THREE.Vector2(1 / (across * TILE * cell), 1 / (down * TILE * cell)),
       },
-      uSteps: { value: new THREE.Vector4(0, 0, -1, -1) },
       // Off past everything when there's no car, so nothing is in its shade.
       uCarAt: {
         value: new THREE.Vector4(data.yard.noCar ? 1e4 : car.x, car.z, car.w / 2, car.d / 2),
       },
-      uNoise: { value: noise },
-      uSun: { value: new THREE.Vector3(look.sun.x, look.sun.y, look.sun.z).normalize() },
-      uEye: { value: new THREE.Vector3() },
-      uFresh: c(look.snow.fresh),
-      uChurned: c(look.snow.churned),
-      uDeep: c(look.snow.deep),
-      uGrass: c(look.ground.grass),
-      uGrassDark: c(look.ground.grassDark),
-      uDrive: c(look.ground.drive),
-      uPath: c(look.ground.path),
-      uBrick: c(look.ground.brick),
-      uSparkle: { value: look.snow.sparkle },
       uCold: { value: this.#cold },
       uCracks: { value: this.#cracks },
       uPlates: { value: null },
@@ -651,18 +701,13 @@ export class SnowMesh {
       uIcy: { value: 0 },
       uClods: { value: clods },
       uCarried: { value: carried },
-      uSquash: { value: data.snow.packSquash },
-      uChunky: { value: look.snow.chunky },
-      uSkyTop: c(look.sky.middle),
-      uSkyLow: c(look.sky.low),
-      uSpot: { value: new THREE.Vector4() },
-      uSpotOn: { value: 0 },
       ...this.#lit,
     };
-    this.#builtM = data.snow.depthM;
-    this.#far = this.#beyond(data, place);
     this.#piles = this.#tile();
-    this.#meshes = [this.#yard(wideStep), this.#piles, this.#far];
+    this.#sheets = this.#yard(wideStep);
+    this.#plain = this.#sheet(this.#wide(REST_STEP));
+    this.#plain.visible = this.#plain.castShadow = false;
+    this.#meshes = [this.#sheets, this.#piles, this.#plain];
     this.group.add(...this.#meshes);
     this.update();
   }
@@ -695,8 +740,6 @@ export class SnowMesh {
       every(f.rows, (j) => f.zOf(j)),
       0,
     );
-    const line = Array.from({ length: FINE * 2 + 1 }, (_, i) => (i - FINE) * f.cell);
-    sheet(line, line, 1);
     const { steps } = this.#data.yard;
     if (steps) {
       // Its corners land on the wide sheet's, whichever of the two sizes that is.
@@ -717,11 +760,41 @@ export class SnowMesh {
         (z1 - z0) / 2,
       );
     }
+    this.#coarse = index.length;
+    // Last, so it can be left out.
+    const line = Array.from({ length: FINE * 2 + 1 }, (_, i) => (i - FINE) * f.cell);
+    sheet(line, line, 1);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(pos.length).fill(1), 3));
     geo.setIndex(index);
     return this.#sheet(geo);
+  }
+
+  /** One flat sheet over the whole yard, a corner to every `step` squares. */
+  #wide(step: number): THREE.BufferGeometry {
+    const f = this.#field;
+    const pos: number[] = [];
+    const index: number[] = [];
+    const every = (n: number): number[] => {
+      const out = Array.from({ length: Math.ceil(n / step) }, (_, i) => i * step);
+      return (n - 1) % step ? [...out, n - 1] : out;
+    };
+    const [across, down] = [every(f.cols), every(f.rows)];
+    down.forEach((j, b) => {
+      across.forEach((i, a) => {
+        pos.push(f.xOf(i), 0, f.zOf(j));
+        if (a === across.length - 1 || b === down.length - 1) return;
+        const k = b * across.length + a;
+        const n = k + across.length;
+        index.push(k, n, k + 1, k + 1, n, n + 1);
+      });
+    });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(pos.length).fill(1), 3));
+    geo.setIndex(index);
+    return geo;
   }
 
   /** One tile's worth of fine squares, to be drawn wherever there's a pile. */
@@ -762,8 +835,10 @@ export class SnowMesh {
       this.#worn,
     );
     const mesh = new THREE.Mesh(geo, mat);
-    // three.js reads the geometry's own flat shape for these, so tell it the real one.
-    mesh.frustumCulled = false;
+    // three.js would go by the geometry's own flat shape for whether it's in view, so tell it the real one.
+    const f = this.#field;
+    const [w, d] = [(f.cols * f.cell) / 2, (f.rows * f.cell) / 2];
+    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.6, f.midZ), Math.hypot(w, d) + 1);
     mesh.receiveShadow = true;
     mesh.castShadow = true;
     const depth = new THREE.MeshDepthMaterial();
@@ -787,102 +862,6 @@ export class SnowMesh {
     return mesh;
   }
 
-  /** The rest of the town's snow, out to the haze: its streets, their banks and its sidewalks, round the yard. */
-  #beyond(data: GameData, place: Place): THREE.Mesh {
-    const bumps = new Bumps(data.yard.seed);
-    const { cell, cols, rows } = this.#field;
-    const hx = ((cols - 1) * cell) / 2 - 0.15;
-    const north = this.#field.zOf(0) + 0.15;
-    const south = this.#field.zOf(rows - 1) - 0.15;
-    const far = data.town.seenM;
-    const { street, snow } = data;
-    const every = lanesRound(data.town, place);
-    const lanes = every.filter(({ at, from, to }) => Math.abs(at) < far && from < far && to > -far);
-    const walks = [...sidewalksRound(data.town, place), ...padsRound(data.town, place)];
-    const pos: number[] = [];
-    const dug: number[] = [];
-    const index: number[] = [];
-    const put = (x: number, z: number): void => {
-      // Everywhere it sits a little under the yard's own snow, so there's no gap where they meet.
-      const { road, bank } = crossroads(street, lanes, bumps, x, z);
-      let y = fallenDepth(snow, bumps, x, z) + bank;
-      y += (street.leftM * (1 - snow.packSquash) - y) * road - 0.03;
-      const walked = walks.some(
-        (w) => Math.abs(x - w.x) < w.w / 2 + 0.01 && Math.abs(z - w.z) < w.d / 2 + 0.01,
-      );
-      if (walked) y = 0.01;
-      pos.push(x, y, z);
-      dug.push(walked ? 1 : road);
-    };
-    const sheet = (xs: number[], zs: number[]): void => {
-      const base = pos.length / 3;
-      for (const z of zs) for (const x of xs) put(x, z);
-      const w = xs.length;
-      for (let j = 0; j < zs.length - 1; j++)
-        for (let i = 0; i < w - 1; i++) {
-          const k = base + j * w + i;
-          index.push(k, k + w, k + 1, k + 1, k + w, k + w + 1);
-        }
-    };
-    const spread = (a: number, b: number, n: number, bias: number): number[] =>
-      Array.from({ length: n + 1 }, (_, i) => a + (b - a) * (i / n) ** bias);
-    // Close together where a road, its banks and its sidewalks rise and fall, and far apart in between.
-    const profile = [0, street.shoulderM];
-    for (const n of [-0.45, 0, 0.45, 1, 1.6]) profile.push(street.bank.offM + n);
-    const lines = (alongX: boolean): number[] => [
-      ...lanes
-        .filter((l) => l.alongX === alongX)
-        .flatMap((l) => profile.flatMap((o) => [l.at - l.halfM - o, l.at + l.halfM + o])),
-      ...walks
-        // Down both sides of a sidewalk, and all round anything squarer.
-        .filter((w) => w.w > w.d === alongX || Math.max(w.w, w.d) < 12)
-        .flatMap((w) => {
-          const [at, half] = alongX ? [w.z, w.d / 2] : [w.x, w.w / 2];
-          return [-half - 0.2, -half, half, half + 0.2].map((o) => at + o);
-        }),
-    ];
-    /** Those and an even spread, in order, with none so close together that it's wasted. */
-    const between = (a: number, b: number, even: number[], extra: number[]): number[] => {
-      const out = [a];
-      for (const v of [...even, ...extra].sort((p, q) => p - q))
-        if (v > (out.at(-1) as number) + 0.04 && v < b - 0.04) out.push(v);
-      return [...out, b];
-    };
-    const [byX, byZ] = [lines(false), lines(true)];
-    const xs = [
-      ...between(-far, -hx, spread(-hx, -far, 26, 1.7), byX).slice(0, -1),
-      ...spread(-hx, hx, 40, 1),
-      ...between(hx, far, spread(hx, far, 26, 1.7), byX).slice(1),
-    ];
-    const middle = between(north, south, spread(north, south, 20, 1), byZ);
-    sheet(xs, between(south, far, spread(south, far, 30, 1.7), byZ));
-    sheet(xs, between(-far, north, spread(north, -far, 30, 1.7), byZ));
-    sheet(
-      xs.filter((x) => x > hx - 1e-6),
-      middle,
-    );
-    sheet(
-      xs.filter((x) => x < 1e-6 - hx),
-      middle,
-    );
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    geo.setAttribute('aDug', new THREE.Float32BufferAttribute(dug, 1));
-    geo.setIndex(index);
-    geo.computeVertexNormals();
-    // Every one of them, wherever they are, so it's the same shader at every house. Never none.
-    const legs = walks.map((l) => new THREE.Vector4(l.x, l.z, l.w / 2, l.d / 2));
-    if (!legs.length) legs.push(new THREE.Vector4(1e4, 0, 0, 0));
-    const roads = every.map(asLane);
-    const paved = { ...this.#uniforms, uPathAt: { value: legs }, uLanes: { value: roads } };
-    const mesh = new THREE.Mesh(
-      geo,
-      snowMaterial(paved, false, legs.length, roads.length, false, 0, 0),
-    );
-    mesh.receiveShadow = true;
-    return mesh;
-  }
-
   /** Lets go of everything it had on the graphics chip. */
   dispose(): void {
     this.group.removeFromParent();
@@ -898,25 +877,23 @@ export class SnowMesh {
     (this.#uniforms['uPlates'] as THREE.IUniform<THREE.Texture | null>).value?.dispose();
   }
 
-  /** Takes on the colours of a new storm, and brings the snow past the fence up or down to its depth. */
-  setLook({ snow, sky, sun }: Look, depthM: number, packSquash: number): void {
-    const set = (name: string, hex: number): void => {
-      (this.#uniforms[name] as THREE.IUniform<THREE.Color>).value.set(hex);
-    };
-    set('uFresh', snow.fresh);
-    set('uChurned', snow.churned);
-    set('uDeep', snow.deep);
-    set('uSkyTop', sky.middle);
-    set('uSkyLow', sky.low);
-    (this.#uniforms['uSparkle'] as THREE.IUniform<number>).value = snow.sparkle;
-    (this.#uniforms['uChunky'] as THREE.IUniform<number>).value = snow.chunky;
-    (this.#uniforms['uSquash'] as THREE.IUniform<number>).value = packSquash;
-    (this.#uniforms['uSun'] as THREE.IUniform<THREE.Vector3>).value
-      .set(sun.x, sun.y, sun.z)
-      .normalize();
-    const lift = depthM - this.#builtM;
-    this.#far.position.y = lift;
-    (this.#uniforms['uLift'] as THREE.IUniform<number>).value = lift;
+  /** All of it, or simpler the further off they are. */
+  detail(to: Detail): void {
+    if (to === this.#detail) return;
+    this.#detail = to;
+    this.#plain.visible = to === 'rest';
+    this.#sheets.visible = to !== 'rest';
+    // Nobody's close enough to miss the shadows in it.
+    this.#sheets.castShadow = to === 'full';
+    this.#sheets.geometry.setDrawRange(0, to === 'near' ? this.#coarse : Infinity);
+    this.#piles.visible = to === 'full' && this.#piles.geometry.instanceCount > 0;
+    if (this.#through) this.#through.visible = false;
+    (this.#uniforms['uAtRest'] as THREE.IUniform<number>).value = HOW[to];
+  }
+
+  /** Takes on the colours of a new storm. */
+  setLook(look: Look, packSquash: number): void {
+    dressSnow(this.#uniforms, look, packSquash);
   }
 
   /** The soft ring on the snow where the next scoop or toss goes, or null for none. */
@@ -941,7 +918,7 @@ export class SnowMesh {
         this.group.add(this.#through);
       }
     }
-    if (this.#through) this.#through.visible = on > 0;
+    if (this.#through) this.#through.visible = on > 0 && this.#detail === 'full';
   }
 
   /**
@@ -987,15 +964,45 @@ export class SnowMesh {
         if (on[b * cols + a] && !covered(a, b)) spots.setXY(n++, f.xOf(a * TILE), f.zOf(b * TILE));
     spots.needsUpdate = true;
     geometry.instanceCount = n;
-    this.#piles.visible = n > 0;
+    this.#piles.visible = n > 0 && this.#detail === 'full';
     return any;
+  }
+
+  /** Does what `update` does for snow that's all new, a little at a time, for a yard they're not in. */
+  *drawing(): Generator<void> {
+    const f = this.#field;
+    f.takeChanged();
+    const cold = f.icy || this.#wasIcy;
+    if (f.icy && !this.#wasIcy) {
+      yield* this.#drawPlates();
+    }
+    (this.#uniforms['uIcy'] as THREE.IUniform<number>).value = f.icy ? 1 : 0;
+    this.#wasIcy = f.icy;
+    this.#allDue = true;
+    this.#tex.clearUpdateRanges();
+    this.#cold.clearUpdateRanges();
+    for (let j = 0; j < f.rows; j += ROWS) {
+      this.#writeRows(j, Math.min(f.rows, j + ROWS) - 1, 0, f.cols - 1, cold);
+      yield;
+    }
+    this.#tiles.changed([{ i0: 0, i1: f.cols - 1, j0: 0, j1: f.rows - 1 }]);
+    this.#tex.needsUpdate = true;
+    if (cold) this.#cold.needsUpdate = true;
+  }
+
+  /** The pictures it's drawn from, to be sent to the graphics chip one by one. */
+  get pictures(): THREE.Texture[] {
+    return [this.#tex, this.#cold, this.#cracks];
   }
 
   /** Copies whatever part of the snow changed. Returns true if anything did. */
   update(): boolean {
     const changed = this.#field.takeChanged();
     if (!changed.length) return false;
-    if (this.#field.icy && !this.#wasIcy) this.#drawPlates();
+    if (this.#field.icy && !this.#wasIcy) {
+      const steps = this.#drawPlates();
+      while (!steps.next().done);
+    }
     (this.#uniforms['uIcy'] as THREE.IUniform<number>).value = this.#field.icy ? 1 : 0;
     const cold = this.#field.icy || this.#wasIcy;
     this.#wasIcy = this.#field.icy;
@@ -1007,7 +1014,7 @@ export class SnowMesh {
   }
 
   /** Works out the lines the ice breaks along, once, at about a centimetre. */
-  #drawPlates(): void {
+  *#drawPlates(): Generator<void> {
     const { plates } = this.#field;
     const xs = plates.map((p) => p.x);
     const zs = plates.map((p) => p.z);
@@ -1017,6 +1024,7 @@ export class SnowMesh {
     const px = new Uint8Array(w * h * 4);
     const near = (0.6 * (x1 - x0)) / 2;
     for (let j = 0; j < h; j++) {
+      if (j % 8 === 7) yield;
       const z = z0 + ((j + 0.5) / h) * (z1 - z0);
       const row = plates.map((p, i) => ({ ...p, i })).filter((p) => Math.abs(p.z - z) < near);
       for (let i = 0; i < w; i++) {
@@ -1070,11 +1078,18 @@ export class SnowMesh {
 
   #writePatch(p: Patch, cold: boolean): void {
     const f = this.#field;
+    this.#writeRows(
+      Math.max(0, p.j0 - REDRAW),
+      Math.min(f.rows - 1, p.j1 + REDRAW),
+      Math.max(0, p.i0 - REDRAW),
+      Math.min(f.cols - 1, p.i1 + REDRAW),
+      cold,
+    );
+  }
+
+  #writeRows(j0: number, j1: number, i0: number, i1: number, cold: boolean): void {
+    const f = this.#field;
     const half = (v: number): number => THREE.DataUtils.toHalfFloat(v);
-    const j0 = Math.max(0, p.j0 - REDRAW);
-    const j1 = Math.min(f.rows - 1, p.j1 + REDRAW);
-    const i0 = Math.max(0, p.i0 - REDRAW);
-    const i1 = Math.min(f.cols - 1, p.i1 + REDRAW);
     for (let j = j0; j <= j1; j++) {
       if (!this.#allDue) {
         this.#tex.addUpdateRange((j * f.cols + i0) * 4, (i1 - i0 + 1) * 4);
