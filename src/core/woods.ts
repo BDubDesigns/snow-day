@@ -1,6 +1,6 @@
 import type { Town } from '../data';
 import { Rng } from './rng';
-import { lotAt } from './town';
+import { lotAt, toTown } from './town';
 
 /** A tree standing somewhere in the town. */
 export interface Pine {
@@ -18,6 +18,9 @@ export function plant(town: Town): Pine[] {
     ...homes.map((h) => ({ ...lotAt(town, h), r: 19 })),
     ...others.map((o) => ({ ...lotAt(town, o), r: 9.5 })),
     ...landmarks.map((l) => ({ ...lotAt(town, l), r: Math.max(l.w, l.d) / 2 + 3 })),
+    ...landmarks.flatMap((l) =>
+      l.posts.map((p) => ({ ...toTown(lotAt(town, l), p), r: p.r + 2.5 })),
+    ),
   ];
   const trees: Pine[] = [];
   areas.forEach(({ x: midX, z: midZ, w, d, perHa, beltZ = Infinity, beltPerHa = perHa }, a) => {

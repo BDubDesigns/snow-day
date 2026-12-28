@@ -25,6 +25,7 @@ import { makeSky } from './sky';
 import { lumpyBall } from './snowmanView';
 import { StoreView } from './store/storeView';
 import { GroundView } from './groundView';
+import { HAZE } from './haze';
 import { Hills } from './hills';
 import { townFrame, TownView } from './townView';
 import { Tracks } from './tracks';
@@ -57,8 +58,12 @@ interface Visit {
 /** A yard this near (m from the edge of its ground) is drawn close up, and nearer still so is snow they've dug. */
 const CLOSE_M = 10;
 const FINE_M = 4;
+/** From this far off its own snow is there, in big squares, in place of the town's (m). */
+const LAID_M = 45;
 /** They're this far off the ground of the one they were last in before it's drawn any simpler (m). */
 const OFF_M = 3;
+/** How many times a second the shadows are drawn again while snow's only melting. */
+const MELT_HZ = 6;
 /** How far the shadows go at a time in the car (m). */
 const DRIVE_SHADE_M = 6;
 /** The shadows cover this much ground either side of them (m), and move along in steps, so they don't shimmer. */
@@ -103,6 +108,10 @@ export class GameView {
   #spotOn = 0;
   readonly #lit: Lit;
   #shadowDue = true;
+  /** How long since the shadows were last drawn (s). */
+  #shadeS = Infinity;
+  /** How long since anything was dug, pushed or thrown (s). */
+  #calmS = 0;
   #heldKey = '';
   readonly #tier: Tier;
   readonly #noise: THREE.Texture;
@@ -190,7 +199,7 @@ export class GameView {
     cloth.defines = { GEAR_REST: '' };
     this.#gear = [gear, cloth];
     this.#prop = prop;
-    this.#town = new TownView(data, tier, (walls) => this.#propFor(walls));
+    this.#town = new TownView(data, tier, noise, (walls) => this.#propFor(walls));
     this.#ground = new GroundView(data, noise);
     this.#hills = new Hills(noise);
     this.#over.add(this.#hills.mesh);
@@ -341,8 +350,9 @@ export class GameView {
   /** Shows each yard as finely as it's worth from here, and the town's own snow and houses wherever it isn't. */
   #sight(eye: THREE.Vector3): void {
     const at = toTown(this.#at.place, eye);
-    this.#town.seenFrom(at);
-    this.#ground.setEye(new THREE.Vector3(at.x, eye.y, at.z));
+    // There's no use in drawing what the haze hides.
+    const seenM = Math.min(this.#data.town.seenM, this.#fog.far);
+    this.#ground.setEye(new THREE.Vector3(at.x, eye.y, at.z), seenM);
     for (const yard of this.#yards.values()) {
       const there = toYard(yard.place, at);
       const off = yard.outside(there);
@@ -353,13 +363,15 @@ export class GameView {
       const close = laid && off < CLOSE_M + (props ? 2 : 0);
       const fine = (mine || yard.trodden) && off < FINE_M + (snow ? 1 : 0);
       const how = mine && off < OFF_M ? 'full' : fine ? 'near' : 'rest';
-      const show = laid && (close || mine || yard.trodden);
-      if (close !== props || show !== snow) this.#shadowDue = true;
-      yard.show(close, show ? how : null);
+      // Its own snow has banks and drifts the town's hasn't, so it's there before anyone can tell.
+      const show = laid && (close || mine || yard.trodden || off < LAID_M + (snow ? 2 : 0));
+      if (close !== props || (show !== snow && off < CLOSE_M)) this.#shadowDue = true;
+      yard.show(close, show ? how : null, off < seenM);
       this.#town.closeUp(yard.id, close);
       this.#ground.uncover(yard.id, show);
       if (yard.setEye(new THREE.Vector3(there.x, eye.y, there.z)) && mine) this.#shadowDue = true;
     }
+    this.#town.seenFrom(at, seenM);
   }
 
   /** Moves to another house, with the snow and the car that are there now. */
@@ -412,11 +424,18 @@ export class GameView {
     const { shopper, left } = this.#inside as Visit;
     if (store.update(shopper, left, dt, this.#camera)) this.#shadowDue = true;
     this.#frame++;
-    if (this.#shadowDue && this.#frame % this.#tier.shadowEvery === 0) {
-      this.#renderer.shadowMap.needsUpdate = true;
-      this.#shadowDue = false;
-    }
+    this.#castShadows(dt);
     if (draw) this.#renderer.render(store.scene, this.#camera);
+  }
+
+  /** Draws the shadows again if something has moved, as often as this device can take. */
+  #castShadows(dt: number, mostHz = this.#tier.shadowHz): void {
+    this.#shadeS += dt;
+    // A frame that comes out a little short of the time still counts. Stills are always drawn as they are.
+    if (!this.#shadowDue || (dt && this.#shadeS < 1 / mostHz - dt * 0.4)) return;
+    this.#renderer.shadowMap.needsUpdate = true;
+    this.#shadowDue = false;
+    this.#shadeS = 0;
   }
 
   /** Where the room for a name is on the screen, while the clipboard is up (px). */
@@ -468,6 +487,7 @@ export class GameView {
     this.#fog.color.set(look.fog.colour);
     this.#fog.near = look.fog.nearM;
     this.#fog.far = look.fog.farM;
+    HAZE.value.set(look.fog.nearM, look.fog.farM);
     // The mountains are painted for the usual light, so any other goes over them as a tint.
     const usual = new THREE.Color(this.#data.look.fog.colour);
     const { r, g, b } = this.#fog.color;
@@ -996,10 +1016,11 @@ export class GameView {
     (flakes['uEye'] as THREE.IUniform<THREE.Vector3>).value.copy(cam.position);
 
     this.#frame++;
-    if (this.#shadowDue && this.#frame % this.#tier.shadowEvery === 0) {
-      this.#renderer.shadowMap.needsUpdate = true;
-      this.#shadowDue = false;
-    }
+    // Once they've stopped work, all that's left is snow melting under salt, far too slowly to see.
+    const { kind } = p.act;
+    const calm = (kind === 'none' || kind === 'salt') && !state.bodies.length && !drives;
+    this.#calmS = calm ? this.#calmS + dt : 0;
+    this.#castShadows(dt, this.#calmS > 1 ? MELT_HZ : this.#tier.shadowHz);
     if (draw) this.#renderer.render(this.#scene, cam);
   }
 

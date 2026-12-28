@@ -66,5 +66,11 @@ for (const id of process.argv.slice(2)) {
 }
 time(
   'TownView',
-  () => new TownView(data, data.look.tiers.phone, () => new THREE.MeshBasicMaterial()),
+  () =>
+    new TownView(
+      data,
+      data.look.tiers.phone,
+      noiseTexture(),
+      () => new THREE.MeshLambertMaterial(),
+    ),
 );

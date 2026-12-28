@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { HAZE } from './haze';
 
 const VERT = `attribute vec4 aLook; varying vec4 vLook; uniform float uScale;
 void main() { vLook = aLook; vec4 mv = modelViewMatrix * vec4(position, 1.);
@@ -205,9 +206,11 @@ export function glowPoints(
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
-    uniforms: { uScale: { value: 500 } },
-    vertexShader: `attribute vec3 aTint; attribute float aSize; varying vec3 vTint; uniform float uScale;
-      void main() { vTint = aTint; vec4 mv = modelViewMatrix * vec4(position, 1.);
+    uniforms: { uScale: { value: 500 }, uHaze: HAZE },
+    // A light carries further through the haze than what it's on, but not out the far side.
+    vertexShader: `attribute vec3 aTint; attribute float aSize; varying vec3 vTint; uniform float uScale; uniform vec2 uHaze;
+      void main() { vec4 mv = modelViewMatrix * vec4(position, 1.);
+        vTint = aTint * sqrt(1. - smoothstep(uHaze.x, uHaze.y, length(mv.xyz)));
         gl_PointSize = clamp(aSize * uScale / max(-mv.z, .1), 0., 220.); gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `varying vec3 vTint; void main() { vec2 q = gl_PointCoord * 2. - 1.; float d = 1. - dot(q, q);
       if (d < 0.) discard; gl_FragColor = vec4(vTint, d * d * d * .5);

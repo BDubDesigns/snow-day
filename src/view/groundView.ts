@@ -30,7 +30,6 @@ export class GroundView {
   readonly #uniforms: Uniforms;
   /** Where each square is, and all there is of it. */
   readonly #squares: { x: number; z: number; group: THREE.Group }[] = [];
-  readonly #seenM: number;
   readonly #patches = new Map<string, THREE.Object3D[]>();
   /** How deep the snow was when it was built (m). */
   readonly #builtM: number;
@@ -39,7 +38,6 @@ export class GroundView {
     const lies = new TownSnow(data);
     const { town, street, snow } = data;
     this.#builtM = snow.depthM;
-    this.#seenM = town.seenM;
     const legs = lies.swept.map((l) => new THREE.Vector4(l.x, l.z, l.w / 2, l.d / 2));
     const roads = lies.lanes.map(asLane);
     this.#uniforms = {
@@ -193,8 +191,8 @@ export class GroundView {
   }
 
   /** Where the eyes are, in the town's own metres. What's lost in the haze from there isn't drawn. */
-  setEye(eye: THREE.Vector3): void {
-    const far = this.#seenM + SQUARE_M * 0.72;
+  setEye(eye: THREE.Vector3, seenM: number): void {
+    const far = seenM + SQUARE_M * 0.72;
     for (const { x, z, group } of this.#squares)
       group.visible = Math.hypot(x - eye.x, z - eye.z) < far;
     (this.#uniforms['uEye'] as THREE.IUniform<THREE.Vector3>).value.copy(eye);
