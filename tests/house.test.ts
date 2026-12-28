@@ -37,6 +37,25 @@ it('every mailbox stands out by the street, where a person walking the yard neve
   }
 });
 
+it('there is room to walk in behind the car and shovel there, wherever it is up by a garage', () => {
+  for (const { id } of data.houses) {
+    const here = atHouse(data, id);
+    const { car, garage } = here.yard.boxes;
+    if (here.yard.noCar || !garage) continue;
+    const [door, tail] = [garage.z + garage.d / 2, car.z - car.d / 2];
+    expect(tail - door, id).toBeGreaterThan(1.6);
+    const s = new Script('test', here);
+    const { player: p } = s.state;
+    const mid = (door + tail) / 2;
+    s.put(car.x - car.w / 2 - 0.8, mid, Math.PI / 2).run(1.6, { moveZ: 1 });
+    expect(p.x, id).toBeGreaterThan(car.x + 0.4);
+    expect(Math.abs(p.z - mid), id).toBeLessThan(0.1);
+    // The driveway goes all the way in, so what's behind the car is part of the job.
+    const { driveway } = here.yard;
+    expect(driveway.z - driveway.d / 2 - door, id).toBeLessThan(0.25);
+  }
+});
+
 describe('porch steps', () => {
   it('have snow lying on every one, and hold it there', () => {
     const { snow } = new Script('steps', next).state;

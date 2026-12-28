@@ -16,7 +16,7 @@ export const houses = [
       boxes: {
         house: { x: -4.4, z: -10.75, w: 13.4, d: 6.5, h: 5.9 },
         porch: { x: -6.2, z: -6.65, w: 4.6, d: 1.7, h: 0.64 },
-        garage: { x: 7.25, z: -9.6, w: 6.5, d: 7.2, h: 3.9 },
+        garage: { x: 7.25, z: -9.9, w: 6.5, d: 7.2, h: 3.9 },
         car: { x: 7.3, z: -2.5, w: 1.72, d: 4.3, h: 1.37 },
         fenceWest: { x: -11.9, z: 0, w: 0.12, d: 19.2, h: 1.35 },
         fenceEast: { x: 11.9, z: 0, w: 0.12, d: 19.2, h: 1.35 },
@@ -31,7 +31,7 @@ export const houses = [
         { kind: 'bare', x: -4.2, z: 5, r: 0.2, h: 5.8 },
         { kind: 'mailbox', x: 4.2, z: 9.4, r: 0.12, h: 1.2 },
       ],
-      driveway: { x: 7.25, z: 1.8, w: 5, d: 15.6, lessM: 0.02 },
+      driveway: { x: 7.25, z: 1.65, w: 5, d: 15.9, lessM: 0.02 },
       path: { x: -0.6, z: 4.3, w: 1.3, d: 7.2 },
       legs: [
         { x: -3.4, z: 1.35, w: 6.9, d: 1.3 },
@@ -92,8 +92,8 @@ export const houses = [
       boxes: {
         house: { x: -3.9, z: -10.3, w: 14.3, d: 7.4, h: 5.4 },
         porch: { x: -4.2, z: -5.75, w: 4.4, d: 1.7, h: 0.32 },
-        // Near enough to the car's tail that there's no walking in behind it.
-        garage: { x: 6.9, z: -8.55, w: 6.5, d: 7.2, h: 3.9 },
+        // Far enough from the car's tail to walk in behind it with a shovel or the brush.
+        garage: { x: 6.9, z: -9.9, w: 6.5, d: 7.2, h: 3.9 },
         car: { x: 7.3, z: -2.5, w: 1.72, d: 4.3, h: 1.37 },
         fenceWest: { x: -11.9, z: -0.5, w: 0.12, d: 16.8, h: 1.35 },
         fenceEast: { x: 11.9, z: -0.5, w: 0.12, d: 16.8, h: 1.35 },
@@ -105,7 +105,7 @@ export const houses = [
         // Across the sidewalk, by the street.
         { kind: 'mailbox', x: 3.7, z: 9.75, r: 0.12, h: 1.2 },
       ],
-      driveway: { x: 6.6, z: 1.6, w: 3.4, d: 12.7, lessM: 0.02 },
+      driveway: { x: 6.6, z: 0.925, w: 3.4, d: 14.05, lessM: 0.02 },
       apron: { x: 6.6, z: 10.35, w: 3.4, d: 2.2, leftM: 0.02, toZ: 10.6 },
       path: { x: -4.2, z: 1.525, w: 1.3, d: 12.85 },
       sidewalk: { x: 0, z: 8.6, w: 190, d: 1.3, leftM: 0.02 },

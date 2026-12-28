@@ -9,7 +9,8 @@ export const yard = {
   boxes: {
     house: { x: -3.75, z: -10.3, w: 14.5, d: 7.4, h: 5.4 },
     porch: { x: -3, z: -5.75, w: 5, d: 1.7, h: 0.32 },
-    garage: { x: 7.25, z: -9.6, w: 6.5, d: 7.2, h: 3.9 },
+    // There's room to walk in behind the car, and shovel there.
+    garage: { x: 7.25, z: -9.9, w: 6.5, d: 7.2, h: 3.9 },
     car: { x: 7.3, z: -2.5, w: 1.72, d: 4.3, h: 1.37 },
     fenceWest: { x: -11.9, z: 0, w: 0.12, d: 19.2, h: 1.35 },
     fenceEast: { x: 11.9, z: 0, w: 0.12, d: 19.2, h: 1.35 },
@@ -25,7 +26,7 @@ export const yard = {
     // Outside the fence, by the street.
     { kind: 'mailbox', x: 4.2, z: 9.4, r: 0.12, h: 1.2 },
   ],
-  driveway: { x: 7.25, z: 1.8, w: 5, d: 15.6, lessM: 0.02 },
+  driveway: { x: 7.25, z: 1.65, w: 5, d: 15.9, lessM: 0.02 },
   path: { x: -3, z: 1.5, w: 1.3, d: 12.8 },
   plowBank: { x: 7.25, z: 9.1, w: 5.2, d: 1.5, extraM: 0.62 },
   // Shovels lying about to pick up. None for now: each job hands you one.
