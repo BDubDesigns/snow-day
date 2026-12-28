@@ -340,6 +340,25 @@ describe('the wide pusher', () => {
     expect(s.saw('stuck')).toBe(1);
   });
 
+  it.each(sticky)('stops them where they stand when they press into it again, in %s snow', (id) => {
+    const s = stick(id);
+    const { player: p, snow } = s.state;
+    s.run(0.6, { main: false, moveZ: 0 });
+    for (const run of [false, true])
+      for (let n = 0; n < 3; n++) {
+        const { x } = p;
+        const was = Float32Array.from(snow.amount);
+        s.run(1.2, { main: true, moveZ: 1, run });
+        expect(p.shove.refused).toBe(true);
+        expect(p.x - x).toBeLessThan(0.01);
+        expect(p.shove.shoved).toEqual({ x: 0, z: 0 });
+        expect(
+          snow.amount.reduce((most, h, k) => Math.max(most, Math.abs(h - (was[k] as number))), 0),
+        ).toBeLessThan(0.001);
+        s.run(0.5, { main: false, moveZ: 0 });
+      }
+  });
+
   it.each(sticky)('never traps them behind a stuck pile, in %s snow', (id) => {
     const away: readonly [number, number][] = [
       [0, -1],

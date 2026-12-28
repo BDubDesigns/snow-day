@@ -66,10 +66,26 @@ const ahead = (p: { x: number; z: number; yaw: number }, r: number): { x: number
   z: p.z - Math.cos(p.yaw) * r,
 });
 
-/** How far ahead it comes down: at arm's length, or just short of a pile that's nearer than that. */
+/** How far ahead the near side of a pile that's stuck is, within reach of their arms, or null for none. */
+function stuckAhead(state: GameState, data: GameData): number | null {
+  const p = state.player;
+  const { tool, push } = pushOf(state, data);
+  if (!state.stuckPiles.list.size) return null;
+  const half = state.snow.cell / 2;
+  for (let r = CLOSE_M; r <= push.nearM + tool.strokeM + half; r += half)
+    if (atStuck(state, data, ahead(p, r), p.yaw, tool.bladeW)) return Math.max(CLOSE_M, r - half);
+  return null;
+}
+
+/**
+ * How far ahead it comes down: at arm's length, or just short of a pile that's nearer than that. A pile
+ * that's stuck gets the blade right up against it, so there's no walking on into it first.
+ */
 function landing(state: GameState, data: GameData): number {
   const p = state.player;
   const { tool, push } = pushOf(state, data);
+  const stuck = stuckAhead(state, data);
+  if (stuck !== null) return stuck;
   const high = piledM(state, data);
   for (let r = FEET_M; r < push.nearM; r += ROW_M)
     if (state.snow.ahead(ahead(p, r), p.yaw, tool.bladeW, ROW_M).dugM > high)
@@ -128,10 +144,13 @@ function weigh(state: GameState, data: GameData, at: { x: number; z: number }): 
 /**
  * How much a pile right in front of them holds them back with the button up (0 to 1), as heavy as it
  * would be to push. They go round it or step back, and never walk through it to push on from there.
+ * `pressed` is the button going down: with a stuck pile in reach, that's as far as they get.
  */
-export function inTheWay(state: GameState, data: GameData): number {
+export function inTheWay(state: GameState, data: GameData, pressed: boolean): number {
   const p = state.player;
   const { tool } = pushOf(state, data);
+  const stuck = stuckAhead(state, data);
+  if (stuck !== null && (pressed || stuck < CLOSE_M + ROW_M)) return 1;
   const high = piledM(state, data);
   let m3 = 0;
   let close = false;
@@ -145,6 +164,13 @@ export function inTheWay(state: GameState, data: GameData): number {
   const heavy = (m3 * state.snow.storm.kgPerM3) / state.snow.storm.stickKg;
   return clamp(heavy / WADE, 0, 1);
 }
+
+/** Whether a blade this far out has a stuck pile right in front of it. A hair's breadth off it still counts. */
+const upAgainst = (state: GameState, data: GameData, reach: number): boolean => {
+  const p = state.player;
+  const at = ahead(p, reach + state.snow.cell);
+  return atStuck(state, data, at, p.yaw, bladeOf(state, data).bladeW);
+};
 
 /** Puts the pusher down in front of them. */
 export function startShove(state: GameState, data: GameData): void {
@@ -164,11 +190,10 @@ export function startShove(state: GameState, data: GameData): void {
     stuckM: 0,
     ran: false,
     beat: null,
+    shoved: { x: 0, z: 0 },
   };
   // A pile that's right there is in the way from the start.
-  p.shove.strain = atStuck(state, data, at, p.yaw, bladeOf(state, data).bladeW)
-    ? 1
-    : weigh(state, data, at);
+  p.shove.strain = upAgainst(state, data, at.reach) ? 1 : weigh(state, data, at);
   p.shove.worst = p.shove.strain;
   p.digAt = { x: at.x, y: state.snow.heightAt(at.x, at.z), z: at.z };
   state.job.started = true;
@@ -181,12 +206,13 @@ function plough(state: GameState, data: GameData, reach: number, dt: number): vo
   const { tool, push } = pushOf(state, data);
   const { snow } = state;
   const at = edgeAt(state, data, reach);
-  if (atStuck(state, data, at, p.yaw, tool.bladeW)) {
+  if (upAgainst(state, data, at.reach)) {
     holdBack(state, data, reach);
     return;
   }
   const went = (at.x - p.digAt.x) * Math.sin(p.yaw) - (at.z - p.digAt.z) * Math.cos(p.yaw);
-  const aside = Math.hypot(at.x - p.digAt.x, at.z - p.digAt.z);
+  const by = { x: at.x - p.digAt.x, z: at.z - p.digAt.z };
+  const aside = Math.hypot(by.x, by.z);
   p.shove.reach = at.reach;
   p.digAt = { x: at.x, y: lowAt(state, data, at), z: at.z };
   // Dragged back, it slides over the top and moves nothing.
@@ -207,6 +233,10 @@ function plough(state: GameState, data: GameData, reach: number, dt: number): vo
         )
       : 0;
   p.shove.moved += moved;
+  if (moved > 0) {
+    p.shove.shoved.x += by.x;
+    p.shove.shoved.z += by.z;
+  }
   p.shove.wentM += aside;
   const now = weigh(state, data, at);
   // Swinging a loaded blade round is hard work, so shedding the pile by zigzagging gains nothing.
@@ -269,7 +299,7 @@ export function shove(
   if (!act.done) {
     p.shove.reach = landing(state, data);
     const at = edgeAt(state, data, p.shove.reach);
-    p.shove.strain = atStuck(state, data, at, p.yaw, tool.bladeW)
+    p.shove.strain = upAgainst(state, data, at.reach)
       ? 1
       : Math.max(weigh(state, data, at), at.step);
     p.digAt = { x: at.x, y: state.snow.heightAt(at.x, at.z), z: at.z };

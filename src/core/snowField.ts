@@ -728,6 +728,11 @@ export class SnowField {
     return pile.sort((a, b) => a[0] - b[0]);
   }
 
+  /** Whether a square is part of a pile that's stuck, so nothing moves it along. */
+  stuckAt(k: number): boolean {
+    return this.#claim[k] !== 0;
+  }
+
   /** The squares of the pile ahead of a blade, up to `far` from it, for the view to move along. */
   pile(at: { x: number; z: number }, yaw: number, w: number, far: number): number[] {
     return this.#pileAhead(at, yaw, w + this.cell * 2, far).map(([k]) => k);
