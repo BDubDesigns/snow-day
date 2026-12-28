@@ -307,7 +307,12 @@ export class Held {
       return out;
     };
 
-    const wrote = this.board.update(state, dt, p.board && this.#boardUp > 0.9);
+    const wrote = this.board.update(
+      state,
+      dt,
+      p.board && this.#boardUp > 0.9,
+      p.board || this.#boardUp > 0,
+    );
     this.#boardUp = clamp01(this.#boardUp + (p.board ? dt : -dt * 1.4) / BOARD_S);
     const boarding = this.#boardUp > 0;
     this.board.group.visible = this.board.pencil.visible = boarding;

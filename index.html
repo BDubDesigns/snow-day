@@ -565,7 +565,19 @@
         display: flex;
         align-items: center;
         gap: 5px;
-        height: 25px;
+        height: 35px;
+      }
+      /* How far along it is, in pencil under its name. */
+      .clip li i {
+        display: block;
+        margin-top: -4px;
+        color: #62656e;
+        font-size: 13px;
+        font-weight: 400;
+        line-height: 15px;
+      }
+      .clip li i:empty {
+        display: none;
       }
       .clip li svg {
         width: 30px;

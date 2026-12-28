@@ -1,5 +1,5 @@
 import type { Job } from '../../core/job';
-import { noteFor } from './sheet';
+import { noteFor, percentFor } from './sheet';
 
 const BOX = `<svg viewBox="0 0 30 26" fill="none" stroke="#2c3a4e" stroke-width="1.7" aria-hidden="true"><rect x="2" y="7" width="17" height="17" rx="1.5"/><path class="ghost" d="M5 15c2 1 3 3 5 6 3-7 6-12 13-17"/><path class="check" pathLength="1" d="M5 15c2 1 3 3 5 6 3-7 6-12 13-17"/></svg>`;
 
@@ -7,8 +7,8 @@ const BOX = `<svg viewBox="0 0 30 26" fill="none" stroke="#2c3a4e" stroke-width=
 const CLIP = `<svg class="jaw" viewBox="0 0 46 14" fill="#c9ced4" stroke="#7f8791" aria-hidden="true"><rect x="13" y="0" width="20" height="7" rx="2.5"/><rect x="3" y="4" width="40" height="9" rx="2.5"/></svg>`;
 
 /**
- * The clipboard as a little card at the side of the screen: each part of the job, and whether it's got its
- * check. A tap on it brings the real one up. It draws nothing between changes.
+ * The clipboard as a little card at the side of the screen: each part of the job, how far along it is, and
+ * whether it's got its check. A tap on it brings the real one up. It draws nothing between changes.
  */
 export class Mini {
   readonly el = document.createElement('button');
@@ -26,7 +26,7 @@ export class Mini {
       this.#job = job;
       this.#shown = '';
       this.el.innerHTML = `${CLIP}<ul>${job.lines
-        .map(({ label }) => `<li>${BOX}<span>${label}</span></li>`)
+        .map(({ label }) => `<li>${BOX}<span>${label}<i></i></span></li>`)
         .join('')}</ul><b>Sign it</b>`;
     }
     const key = job.lines.map((l) => `${String(l.checked)}${String(l.before)}${noteFor(l)}`).join();
@@ -39,8 +39,11 @@ export class Mini {
       if (!line) return;
       li.classList.toggle('checked', line.checked);
       li.classList.toggle('before', line.before);
+      (li.querySelector('i') as HTMLElement).textContent = percentFor(line);
     });
-    const said = job.lines.map((l) => `${l.label}${l.checked ? ' done' : ''}`).join(', ');
+    const said = job.lines
+      .map((l) => `${l.label} ${l.checked ? 'done' : percentFor(l)}`)
+      .join(', ');
     this.el.setAttribute('aria-label', `Clipboard: ${said}${job.ready ? '. Sign it' : ''}`);
   }
 }

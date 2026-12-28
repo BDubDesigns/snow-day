@@ -146,7 +146,7 @@ test('with the brush, a driveway comes with a car to clear, and pays more', asyn
   await expect(drive).toContainText('$75');
   await expect(drive).toContainText('Clear the car too');
   await drive.tap();
-  await expect(page.getByRole('button', { name: 'Clipboard: Car, Driveway' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Clipboard: Car 0%, Driveway 0%' })).toBeVisible();
   await picture(page, 'car-job');
 });
 
