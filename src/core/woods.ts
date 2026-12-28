@@ -13,7 +13,7 @@ export interface Pine {
 /** Where the trees are: scattered about, clear of every road and yard, and thick along the river. */
 export function plant(town: Town): Pine[] {
   const { seed, areas, clearM, lawns } = town.woods;
-  const { streets, others, landmarks, homes } = town;
+  const { streets, others, landmarks, homes, pads } = town;
   const kept = [
     ...homes.map((h) => ({ ...lotAt(town, h), r: 19 })),
     ...others.map((o) => ({ ...lotAt(town, o), r: 9.5 })),
@@ -38,6 +38,8 @@ export function plant(town: Town): Pine[] {
       });
       if (onRoad || kept.some((k) => Math.hypot(x - k.x, z - k.z) < k.r)) continue;
       if (lawns.some((l) => Math.abs(x - l.x) < l.w / 2 && Math.abs(z - l.z) < l.d / 2)) continue;
+      if (pads.some((p) => Math.abs(x - p.x) < p.w / 2 + 3 && Math.abs(z - p.z) < p.d / 2 + 3))
+        continue;
       trees.push({ x, z, h, turn });
     }
   });

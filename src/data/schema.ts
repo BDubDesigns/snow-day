@@ -231,8 +231,22 @@ export const townSchema = z.object({
       posts: z.array(z.object({ x: z.number(), z: z.number(), r: positive })).default([]),
     }),
   ),
-  /** Concrete somebody keeps clear, out as far as the road. */
-  pads: z.array(patch).default([]),
+  /** Concrete somebody keeps clear, out as far as the road, and how high the snow off it is heaped round the edge. */
+  pads: z.array(patch.extend({ heapM: z.number().min(0).default(0) })).default([]),
+  /**
+   * Cars left at the side of a street when the plough came. Their middles are `inM` in from its edge, and it
+   * went round them, `roundM` further in than usual, with this much more of a bank up against them.
+   */
+  parked: z
+    .array(
+      lotSchema.omit({ at: true }).extend({
+        at: z.array(z.number()).min(1),
+        inM: positive,
+        roundM: positive,
+        heapM: positive,
+      }),
+    )
+    .default([]),
   /** What stands in a row between a road's edge and its sidewalk, `offM` out, at each of these places. */
   poles: rowSchema,
   /** More poles, out along other roads. */

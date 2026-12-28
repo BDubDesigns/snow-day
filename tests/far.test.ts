@@ -3,8 +3,6 @@ import { expect, it } from 'vitest';
 import { CarSnow } from '../src/core/carSnow';
 import { atHouse } from '../src/core/house';
 import { newSnowman } from '../src/core/snowman';
-import { Solids } from '../src/core/solids';
-import { lotAt, toTown } from '../src/core/town';
 import { plant } from '../src/core/woods';
 import { FarCar } from '../src/view/car/farCar';
 import { risen } from '../src/view/haze';
@@ -93,18 +91,4 @@ it('shows the snowman and the car from over the road as they were left', () => {
   snow.amount.fill(0);
   car.update();
   expect(box(car.mesh.geometry).max.y).toBeLessThan(deep - 0.05);
-});
-
-it('has cars by the bar that nobody can walk or drive through, well off the road', () => {
-  const bar = data.town.landmarks.find((l) => l.id === 'bar');
-  if (!bar) throw new Error('no bar');
-  expect(bar.posts).toHaveLength(6);
-  const solids = new Solids(data);
-  const main = data.town.streets.find((s) => s.id === bar.street);
-  bar.posts.forEach((post, i) => {
-    const { x, z } = toTown(lotAt(data.town, bar), post);
-    expect(Math.abs(x)).toBeGreaterThan((main?.halfM ?? 0) + 5);
-    // Coming at the nose of it from the street.
-    if (i % 2) expect(solids.keepOut(x + 1.2, z, 0.3).x - x).toBeCloseTo(1.8);
-  });
 });

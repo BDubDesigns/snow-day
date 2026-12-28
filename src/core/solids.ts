@@ -1,6 +1,6 @@
 import type { GameData } from '../data';
 import { atHouse } from './house';
-import { lotAt, type Place, rowOf, toTown } from './town';
+import { lotAt, parkedIn, type Place, rowOf, toTown } from './town';
 import { plant } from './woods';
 import { rails, solidBoxes } from './world';
 
@@ -24,6 +24,8 @@ const SQUARE_M = 16;
 const TRUNK = 0.045;
 /** How far round the car a body keeps, on top of its own size (m). */
 const CAR_M = 0.12;
+/** Half as wide as a buried car and the snow packed round it (m). */
+const STUCK_M = 1.2;
 
 /**
  * Everything in the town that stops a person: the houses, their fences and trees, and what stands along the
@@ -59,6 +61,8 @@ export class Solids {
     for (const mark of town.landmarks)
       for (const { x, z, r } of mark.posts)
         this.#add({ ...toTown(lotAt(town, mark), { x, z }), r });
+    for (const at of parkedIn(town))
+      for (const x of [-1.25, 1.25]) this.#add({ ...toTown(at, { x, z: 0 }), r: STUCK_M });
     for (const pile of town.closed) this.#add(pile);
     for (const row of [town.poles, town.lamps, ...town.lines])
       for (const { x, z } of rowOf(town, row)) this.#add({ x, z, r: 0.17 });
