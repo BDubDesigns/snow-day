@@ -62,6 +62,20 @@ export class CarShape {
     this.beltX = this.halfW - 0.01 - this.data.shoulderM;
   }
 
+  /**
+   * Measures the car as if it were parked here, even in a yard where it isn't. It's built once and goes
+   * from yard to yard, so where that first happened mustn't show.
+   */
+  parked<T>(measure: () => T): T {
+    const { gone } = this;
+    this.gone = false;
+    try {
+      return measure();
+    } finally {
+      this.gone = gone;
+    }
+  }
+
   /** How far outside the car's outline a spot is, seen from above. Negative inside. */
   outside(x: number, z: number, inset = 0): number {
     if (this.gone) return FAR_M;
