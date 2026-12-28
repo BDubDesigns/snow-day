@@ -21,7 +21,8 @@ import {
 } from './propKit';
 import { barrel, besideBrick, birdhouse, brickPorch, maple } from './brickPorch';
 import { singleWide } from './singleWide';
-import { birch, bush, flagpole, marker, townHall } from './townHall';
+import type { Hoist } from './flag';
+import { birch, bush, flagpole, hoistOn, marker, townHall } from './townHall';
 import { Wire, wireFence, wireGate } from './wireFence';
 
 const PINE = 0x2c5240;
@@ -35,6 +36,8 @@ export interface YardModels {
   lit: THREE.BufferGeometry;
   glows: Glow[];
   chimney: THREE.Vector3;
+  /** Where any flags fly. */
+  flags: Hoist[];
   /** The wire in any chain-link fence. */
   wire?: THREE.BufferGeometry;
   /** What its walls are, if they need a material of their own. */
@@ -607,6 +610,7 @@ function opposite(
   p: Pieces,
   lit: Pieces,
   glows: Glow[],
+  flags: Hoist[],
 ): void {
   const { yard } = atHouse(data, id);
   if (yard.style !== 'hall' && yard.style !== 'brick') return;
@@ -617,8 +621,12 @@ function opposite(
   WHOLE[yard.style](solid, shine, yard, own);
   for (const t of yard.posts) {
     solid.frame = new THREE.Matrix4().setPosition(t.x, 0, t.z);
-    if (t.kind === 'flagpole') flagpole(solid, t.h, t.r, data.snow.depthM);
-    else if (t.kind === 'bush')
+    if (t.kind === 'flagpole') {
+      flagpole(solid, t.h, t.r, data.snow.depthM);
+      const { y, r } = hoistOn(t.h, t.r);
+      const { x, z } = new THREE.Vector3(t.x, 0, t.z).applyMatrix4(m);
+      flags.push({ x, y, z, r });
+    } else if (t.kind === 'bush')
       solid.ball(1, {
         colour: 0x2c4a30,
         snow: 1,
@@ -645,6 +653,7 @@ export function buildYard(data: GameData): YardModels {
   const p = new Pieces();
   const lit = new Pieces();
   const glows: Glow[] = [];
+  const flags: Hoist[] = [];
   const bumps = new Bumps(data.yard.seed);
   const place = (x: number, y: number, z: number, turn = 0): THREE.Matrix4 =>
     new THREE.Matrix4().makeRotationY(turn).setPosition(x, y, z);
@@ -752,8 +761,10 @@ export function buildYard(data: GameData): YardModels {
       else if (t.kind === 'maple') maple(p, t.h, t.r);
       else if (t.kind === 'barrel') barrel(p, t.h, t.r);
       else if (t.kind === 'birdhouse') birdhouse(p, t.h);
-      else if (t.kind === 'flagpole') flagpole(p, t.h, t.r, deep);
-      else if (t.kind === 'marker') marker(p, t.h, t.r);
+      else if (t.kind === 'flagpole') {
+        flagpole(p, t.h, t.r, deep);
+        flags.push({ x: t.x, z: t.z, ...hoistOn(t.h, t.r) });
+      } else if (t.kind === 'marker') marker(p, t.h, t.r);
       else if (t.kind === 'mailbox') mailbox(p, deep);
       // Columns come with the building they hold up.
     });
@@ -792,7 +803,7 @@ export function buildYard(data: GameData): YardModels {
     [24.5, -10.4, 0, { wall: 0xcbb68e, door: 0x37506e, roof: 0x4f4a48, seed: 'e', detail: false }],
   ];
   const { across } = data.yard;
-  if (across) opposite(data, across, p, lit, glows);
+  if (across) opposite(data, across, p, lit, glows, flags);
   for (const [x, z, turn, how] of far) {
     // Not where something else already stands.
     if (across && z > 0 && Math.abs(x - across.x) < 17) continue;
@@ -809,6 +820,7 @@ export function buildYard(data: GameData): YardModels {
     solid: p.geometry(),
     lit: lit.geometry(),
     glows,
+    flags,
     chimney,
     ...(mesh && { wire: mesh }),
     ...(walls && { walls }),

@@ -1084,9 +1084,7 @@ export function townHall(p: Pieces, lit: Pieces, yard: Yard, glows: Glow[]): THR
   return new THREE.Vector3(wl + 2.7, wing.h + 1.15, wing.z - 0.1);
 }
 
-const FLAG = { long: 1.85, tall: 1.05, red: 0xb22a35, white: 0xf0f1f2, blue: 0x2a3a68 };
-
-/** A tall steel pole with the flag up, stirring in the wind. */
+/** A tall steel pole for a flag. */
 export function flagpole(p: Pieces, h: number, r: number, deep: number): void {
   p.post(r, r * 0.45, h, { colour: STEEL, at: [0, h / 2, 0] }, 14);
   p.post(r * 1.75, r * 1.6, 0.05, { colour: STEEL, at: [0, deep * 0.5 + 0.06, 0] }, 14);
@@ -1098,48 +1096,13 @@ export function flagpole(p: Pieces, h: number, r: number, deep: number): void {
   p.box(0.03, 0.17, 0.03, { colour: 0x6f777f, at: [r + 0.02, 1.36, 0] });
   // Snow blown up against the foot of it.
   p.ball(0.34, { colour: WHITE, at: [-0.03, deep - 0.06, 0.02], scale: [1, 0.4, 1] }, 18);
-  const top = h - 0.18;
-  const { long, tall } = FLAG;
-  /** Where a spot on the cloth is: it sags a bit further out, and ripples. */
-  const at = (u: number, v: number): THREE.Vector3 =>
-    new THREE.Vector3(
-      r * 0.5 + 0.03 + u * long * (1 - 0.1 * u),
-      top - v * tall - 0.42 * u ** 1.6 - 0.03 * Math.sin(u * 7 + v * 2),
-      0.15 * u ** 0.7 * Math.sin(u * 7.4 - v * 1.7 + 0.4) + 0.12 * u,
-    );
-  const cloth = (u0: number, u1: number, v0: number, v1: number, colour: number, out = 0): void => {
-    const n = Math.max(1, Math.round((u1 - u0) * 22));
-    for (const side of [1, -1]) {
-      const pos: number[] = [];
-      const index: number[] = [];
-      for (let i = 0; i <= n; i++)
-        for (const v of [v0, v1]) {
-          const q = at(u0 + ((u1 - u0) * i) / n, v);
-          pos.push(q.x, q.y, q.z + side * (0.002 + out));
-        }
-      for (let i = 0; i < n; i++) {
-        const k = i * 2;
-        if (side > 0) index.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
-        else index.push(k, k + 2, k + 1, k + 1, k + 2, k + 3);
-      }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      g.setIndex(index);
-      g.computeVertexNormals();
-      p.add(g, { colour });
-    }
-  };
-  const canton = 0.4;
-  for (let i = 0; i < 13; i++)
-    cloth(i < 7 ? canton : 0, 1, i / 13, (i + 1) / 13, i % 2 ? FLAG.white : FLAG.red);
-  cloth(0, canton, 0, 7 / 13, FLAG.blue);
-  for (let row = 0; row < 9; row++)
-    for (let i = 0; i < (row % 2 ? 5 : 6); i++) {
-      const u = ((i + (row % 2 ? 1 : 0.5)) / 6) * canton;
-      const v = ((row + 0.7) / 9.4) * (7 / 13);
-      cloth(u - 0.009, u + 0.009, v - 0.014, v + 0.014, FLAG.white, 0.004);
-    }
 }
+
+/** Where the flag's tied on to one of those (view/flag.ts draws it). */
+export const hoistOn = (h: number, r: number): { y: number; r: number } => ({
+  y: h - 0.18,
+  r: r * 0.5 + 0.03,
+});
 
 /** One of the little painted posts that stand along the street, with something to read on it. */
 export function marker(p: Pieces, h: number, r: number): void {

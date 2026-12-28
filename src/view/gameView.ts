@@ -20,6 +20,7 @@ import { type Burst, fallingSnow, glowPoints, Particles } from './particles';
 import { propMaterial, type Walls } from './propKit';
 import { makeSky } from './sky';
 import { lumpyBall, SnowmanView } from './snowmanView';
+import { Flags } from './flag';
 import { Ride } from './ride';
 import { SnowMesh } from './snowMesh';
 import { StoreView } from './store/storeView';
@@ -55,6 +56,8 @@ interface Yard {
   solid: THREE.Mesh;
   lit: THREE.Mesh;
   glows: THREE.Points;
+  /** Whatever's flying from a pole here or over the road. */
+  flags: Flags | null;
   /** The wire in a chain-link fence. */
   wire: THREE.Mesh<THREE.BufferGeometry, THREE.Material> | null;
   chimney: THREE.Vector3;
@@ -224,6 +227,7 @@ export class GameView {
       solid: shape,
       lit: shine,
       glows: lights,
+      flags: hoists,
       chimney,
       walls,
       wire: holes,
@@ -241,12 +245,15 @@ export class GameView {
     this.#scene.add(solid, lit, glows);
     const wire = holes ? new THREE.Mesh(holes, wireMaterial(this.#noise)) : null;
     if (wire) this.#scene.add(wire);
-    return { solid, lit, glows, chimney, wire };
+    const flags = hoists.length ? new Flags(hoists, data.look.wind) : null;
+    if (flags) this.#scene.add(flags.mesh);
+    return { solid, lit, glows, chimney, wire, flags };
   }
 
   /** Moves to another house: its yard, its snow, and all that stands in it. The car stays. */
   move(state: GameState, data: GameData): void {
-    const { solid, lit, glows, wire } = this.#yard;
+    const { solid, lit, glows, wire, flags } = this.#yard;
+    flags?.dispose();
     wire?.material.dispose();
     for (const old of [solid, lit, glows, ...(wire ? [wire] : [])]) {
       old.removeFromParent();
@@ -814,6 +821,7 @@ export class GameView {
     this.#placeShovels(state);
     this.#placeBodies(state);
     this.#air(dt, cam);
+    this.#yard.flags?.update(dt);
     this.#particles.update(dt);
     const flakes = (this.#flakes.material as THREE.ShaderMaterial).uniforms;
     this.#drift += dt * this.#fall;

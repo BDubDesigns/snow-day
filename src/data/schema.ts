@@ -729,6 +729,17 @@ export const lookSchema = z.object({
   /** What's still coming down: the share of a tier's flakes, how big, and how fast. */
   flakes: z.object({ share, size: positive, fall: positive }),
   /**
+   * The breeze: which way it blows (0 is along the street, to the right as you face the house), how far it
+   * swings each way, how long a gust takes to come round again (s), and how many ripples run off a flag's
+   * end each second.
+   */
+  wind: z.object({
+    headingDeg: z.number(),
+    swingDeg: z.number().min(0),
+    gustS: positive,
+    ripplesPerS: z.number().min(0),
+  }),
+  /**
    * Up-and-down field of view: a phone upright, a phone on its side, and a PC. The side-to-side view
    * never passes `acrossDeg`.
    */
