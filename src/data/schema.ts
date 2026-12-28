@@ -341,8 +341,17 @@ export const toolsSchema = z.object({
     aheadM: positive,
   }),
   /** A pile the pusher is stuck in: the share of its weight left when it will push again, and how near
-   * a blade has to be, over how much of its width, to be up against it. */
-  stuckPile: z.object({ lightShare: share, touchM: positive, touch: share }),
+   * a blade has to be, over how much of its width, to be up against it. What's within `frontM` ahead can be let
+   * go by itself, once it's cut off from the rest by snow under `apartM` deeper than what fell (m) and
+   * weighs under `cutShare` of what sticks. */
+  stuckPile: z.object({
+    lightShare: share,
+    cutShare: share,
+    touchM: positive,
+    touch: share,
+    frontM: positive,
+    apartM: positive,
+  }),
   /** A tossed load flies as clumps of about m3Each, and each lands as a mound spreadM wide. */
   clump: z.object({ m3Each: positive, max: count, scatterM: positive, spreadM: positive }),
   grabM: positive,

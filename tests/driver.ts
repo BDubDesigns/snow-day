@@ -282,10 +282,16 @@ export function clearDrive(
           x += h * snow.xOf(k % snow.cols);
           z += h * snow.zOf(Math.floor(k / snow.cols));
         }
-        return { x: x / m, z: z / m };
+        // One that shuts the car in has to go, wherever the middle of it is.
+        const lid =
+          shut() &&
+          cells.some((k) => wayOut(snow.xOf(k % snow.cols), snow.zOf(Math.floor(k / snow.cols))));
+        return { x: x / m, z: z / m, lid };
       });
       const away = (a: { x: number; z: number }): number => Math.hypot(a.x - p.x, a.z - p.z);
-      const [pile] = middles.filter((a) => onIt(a.x, a.z)).sort((a, b) => away(a) - away(b));
+      const [pile] = middles
+        .filter((a) => a.lid || onIt(a.x, a.z))
+        .sort((a, b) => away(a) - away(b));
       if (!pile) break;
       const { x, z } = pile;
       const far = Math.hypot(x - p.x, z - p.z);

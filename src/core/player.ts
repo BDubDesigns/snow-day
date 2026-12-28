@@ -56,7 +56,7 @@ export function walk(state: GameState, data: GameData, input: Input, dt: number)
   // It's still in front of them as the pusher comes up.
   if (pusher && (p.act.kind === 'shove' || p.act.kind === 'heave'))
     speed *= 1 - (1 - pusher.walkShare * (1 - p.shove.strain)) * Math.max(0, input.moveZ);
-  else if (pusher && input.moveZ > 0) speed *= 1 - inTheWay(state, data) * input.moveZ;
+  else if (pusher && input.moveZ > 0) speed *= 1 - inTheWay(state, data, input.main) * input.moveZ;
 
   const here = state.snow.heightAt(p.x, p.z, true);
   if (push > 0) {

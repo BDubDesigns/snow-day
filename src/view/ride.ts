@@ -60,18 +60,19 @@ export class Ride {
     return this.#px.subarray(k * 4, k * 4 + 4).every((v) => v === 255);
   }
 
-  /** Takes in where the blade has got to. Returns how far it pushed since the last time (m). */
+  /** Takes in how far the snow has been pushed. Returns how much of that is since the last time (m). */
   update(state: GameState, bladeW: number): number {
-    const { act, digAt, yaw } = state.player;
+    const { act, digAt, yaw, shove } = state.player;
     if (act.kind !== 'shove' || !act.done) {
       this.#from = null;
       return 0;
     }
     const { snow } = state;
     const from = this.#from;
-    this.#from = { x: digAt.x, z: digAt.z };
+    // Only what the snow did counts. Held back by a stuck pile, the blade can shift and move none.
+    this.#from = { ...shove.shoved };
     if (!from) this.#met = false;
-    const [dx, dz] = from ? [digAt.x - from.x, digAt.z - from.z] : [0, 0];
+    const [dx, dz] = from ? [shove.shoved.x - from.x, shove.shoved.z - from.z] : [0, 0];
     const went = dx * Math.sin(yaw) - dz * Math.cos(yaw);
     if (!this.#met) {
       // Nothing moves until the blade gets to it.
@@ -84,7 +85,9 @@ export class Ride {
     pile.x = share(pile.x + dx / CARRY_M);
     pile.z = share(pile.z + dz / CARRY_M);
     this.#farM = Math.max(this.#farM, snow.shovedM);
-    this.#mark(snow.pile(digAt, yaw, bladeW, this.#farM), state);
+    // Scraps can be pushed up against a pile that's stuck, and that one stays where it is.
+    const moving = snow.pile(digAt, yaw, bladeW, this.#farM).filter((k) => !snow.stuckAt(k));
+    this.#mark(moving, state);
     return went;
   }
 
