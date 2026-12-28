@@ -973,6 +973,75 @@ export class SnowField {
     return all ? mine / all : 0;
   }
 
+  /**
+   * The part of a stuck pile that's right in front of a blade, up to `far` ahead of it: its `piece`, all of
+   * what stands `tall` or more that hangs together with that, and `all`, that and the low snow round it that
+   * is nearer to it than to the rest of the pile. `whole` is when there is no rest.
+   */
+  pieceAhead(
+    at: { x: number; z: number },
+    yaw: number,
+    w: number,
+    far: number,
+    tall: number,
+    id: number,
+    cells: readonly number[],
+  ): { piece: number[]; all: number[]; whole: boolean } {
+    const stands = (k: number): boolean => (this.amount[k] as number) >= tall;
+    const near: number[] = [];
+    const front: [number, number][] = [];
+    this.#ahead(at, yaw, w, -this.cell, far, (k, _, ahead) => {
+      if (this.#claim[k] !== id) return;
+      near.push(k);
+      if (stands(k)) front.push([k, ahead]);
+    });
+    // Only as far as the first gap right across the blade.
+    front.sort((a, b) => a[1] - b[1]);
+    const gap = front.findIndex(
+      ([, ahead], n) => n > 0 && ahead - (front[n - 1] as [number, number])[1] > this.cell * 1.6,
+    );
+    const first = (gap < 0 ? front : front.slice(0, gap)).map(([k]) => k);
+    /** Every square that's been reached, and whether it goes with the piece in front. */
+    const mine = new Map<number, boolean>();
+    const spread = (
+      from: readonly number[],
+      ours: boolean,
+      over: (k: number) => boolean,
+    ): number[] => {
+      const got: number[] = [];
+      const next = [...from];
+      for (const k of from) mine.set(k, ours);
+      for (let k = next.pop(); k !== undefined; k = next.pop()) {
+        got.push(k);
+        for (const n of [k - 1, k + 1, k - this.cols, k + this.cols]) {
+          if (this.#claim[n] !== id || mine.has(n) || !over(n)) continue;
+          mine.set(n, ours);
+          next.push(n);
+        }
+      }
+      return got;
+    };
+    const piece = spread(first, true, stands);
+    // Out from everything that stands, a square at a time, the low snow goes with whichever gets there first.
+    let edge = cells.filter((k) => {
+      if (this.#claim[k] === id && stands(k) && !mine.has(k)) mine.set(k, false);
+      return mine.has(k);
+    });
+    const whole = edge.length === piece.length;
+    while (edge.length) {
+      const next: number[] = [];
+      for (const k of edge)
+        for (const n of [k - 1, k + 1, k - this.cols, k + this.cols]) {
+          if (this.#claim[n] !== id || mine.has(n)) continue;
+          mine.set(n, mine.get(k) as boolean);
+          next.push(n);
+        }
+      edge = next;
+    }
+    for (const k of near) if (!mine.has(k)) mine.set(k, true);
+    return { piece, all: [...mine].flatMap(([k, ours]) => (ours ? [k] : [])), whole };
+  }
+
   /** Takes a pile's marks off again. */
   unclaim(cells: readonly number[], id: number): void {
     for (const k of cells) if (this.#claim[k] === id) this.#claim[k] = 0;

@@ -2,7 +2,7 @@ import type { GameData, Tool } from '../data';
 import { bladeOf } from './aim';
 import { begin, fitBlade } from './player';
 import type { GameState } from './state';
-import { atStuck, keepStuck } from './stuckPiles';
+import { atStuck, freeLight, keepStuck } from './stuckPiles';
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
@@ -175,6 +175,8 @@ const upAgainst = (state: GameState, data: GameData, reach: number): boolean => 
 /** Puts the pusher down in front of them. */
 export function startShove(state: GameState, data: GameData): void {
   const p = state.player;
+  const near = stuckAhead(state, data);
+  if (near !== null) freeLight(state, data, ahead(p, near), p.yaw, bladeOf(state, data).bladeW);
   const at = edgeAt(state, data, landing(state, data));
   p.shove = {
     reach: at.reach,
@@ -206,6 +208,9 @@ function plough(state: GameState, data: GameData, reach: number, dt: number): vo
   const { tool, push } = pushOf(state, data);
   const { snow } = state;
   const at = edgeAt(state, data, reach);
+  // Just got to it: a light bit that's been cut off from the rest can still be pushed.
+  if (!p.shove.refused && !p.shove.stuck && upAgainst(state, data, at.reach))
+    freeLight(state, data, at, p.yaw, tool.bladeW);
   if (upAgainst(state, data, at.reach)) {
     holdBack(state, data, reach);
     return;
