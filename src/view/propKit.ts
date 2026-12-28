@@ -13,6 +13,8 @@ export const RIBS = 7;
 /** Narrow painted clapboard and laid brick, for the old-boards material only. */
 export const BOARDS = 8;
 export const LAID = 9;
+/** Wide painted shingles with a wavy bottom edge, for the same one. */
+export const WAVY = 10;
 
 export const WHITE = 0xf2f6ff;
 export const TRIM = 0xe9edf2;
@@ -47,7 +49,28 @@ export class Pieces {
   /** Moves everything added after it, for building at the origin and placing later. */
   frame = new THREE.Matrix4();
 
+  /** With `far`, anything too small to make out from over the road is left off, and round things have fewer sides. */
+  constructor(readonly far = false) {}
+
+  /** Everything another one has, moved. */
+  join(other: Pieces, m: THREE.Matrix4): this {
+    const base = this.#pos.length / 3;
+    const normal = new THREE.Matrix3().getNormalMatrix(m);
+    const v = new THREE.Vector3();
+    for (let i = 0; i < other.#pos.length; i += 3) {
+      v.fromArray(other.#pos, i).applyMatrix4(m);
+      this.#pos.push(v.x, v.y, v.z);
+      v.fromArray(other.#norm, i).applyMatrix3(normal).normalize();
+      this.#norm.push(v.x, v.y, v.z);
+    }
+    for (const c of other.#col) this.#col.push(c);
+    for (const k of other.#kind) this.#kind.push(k);
+    for (const i of other.#index) this.#index.push(base + i);
+    return this;
+  }
+
   add(geo: THREE.BufferGeometry, o: PieceOptions): this {
+    if (this.far && speck(geo)) return this;
     const m = new THREE.Matrix4();
     const s = o.scale ?? 1;
     const at = o.at ?? [0, 0, 0];
@@ -87,14 +110,18 @@ export class Pieces {
 
   /** A box with rounded edges: snow caps, mittens, the car. */
   soft(w: number, h: number, d: number, r: number, o: PieceOptions, steps = 5): this {
-    return this.add(softBox(w, h, d, r, steps), o);
+    return this.add(softBox(w, h, d, r, this.far ? 2 : steps), o);
   }
 
   post(r0: number, r1: number, h: number, o: PieceOptions, sides = 10): this {
-    return this.add(new THREE.CylinderGeometry(r1, r0, h, sides), o);
+    return this.add(
+      new THREE.CylinderGeometry(r1, r0, h, this.far ? Math.min(sides, 8) : sides),
+      o,
+    );
   }
 
-  ball(r: number, o: PieceOptions, detail = 16): this {
+  ball(r: number, o: PieceOptions, sides = 16): this {
+    const detail = this.far ? Math.min(sides, 8) : sides;
     return this.add(new THREE.SphereGeometry(r, detail, Math.ceil(detail * 0.7)), o);
   }
 
@@ -107,6 +134,14 @@ export class Pieces {
     g.setIndex(this.#index);
     return g;
   }
+}
+
+/** Whether a shape is thinner than a finger both ways, or smaller than a hand. */
+function speck(geo: THREE.BufferGeometry): boolean {
+  geo.computeBoundingBox();
+  const size = (geo.boundingBox as THREE.Box3).getSize(new THREE.Vector3()).toArray();
+  const [, middle, long] = size.sort((a, b) => a - b);
+  return middle < 0.028 || long < 0.14;
 }
 
 /** A box whose edges are rounded to `r`, by pulling a finely cut box in and pushing it back out. */
@@ -266,7 +301,29 @@ const OLD_BOARDS = /* glsl */ `
     float streak = smoothstep(.5, .85, texture2D(uNoise, vec2(along * .8, vWorld.y * .07)).a);
     diffuseColor.rgb *= 1. - .07 * streak - .16 * (1. - smoothstep(.1, .8, vWorld.y)) * (.5 + streak);
     lean = (sideways ? vec3(0., upLean, sideLean) : vec3(sideLean, upLean, 0.)) * seen;
-  } else if (kind > 8.5) {
+  } else if (kind > 9.5 && flat3.y < .5) {
+    // Two courses to a sheet. Each is cut wavy along the bottom, and hangs over the one under it.
+    float sway = texture2D(uNoise, vec2(along * .31, floor(vWorld.y / .265) * .37)).r - .5;
+    float run = (vWorld.y + sway * .035) / .265;
+    float wide = max(fwidth(run), .001);
+    float seen = 1. - smoothstep(.2, .6, wide);
+    float row = floor(run);
+    float lip = boardBand(run, .0, .055, wide);
+    float under = boardBand(run, .93, .07, wide);
+    float shade = 1. - .46 * under - .08 * lip;
+    float end = along / 1.22 + .5 * mod(row, 2.) + .13 * fract(sin(row * 12.9898) * 43758.5);
+    float gap = (fract(end) - .5) * 1.22;
+    float px = max(fwidth(along) * 1.5, .003);
+    shade *= 1. - .3 * (1. - smoothstep(px * .5, px, abs(gap))) * smoothstep(.03, .006, fwidth(along));
+    float tone = fract(sin(dot(vec2(floor(end), row), vec2(12.98, 78.2))) * 43758.5);
+    diffuseColor.rgb *= .95 + .08 * tone;
+    // Pressed to look like grain, running up and down.
+    float grain = texture2D(uNoise, vec2(along * 9., vWorld.y * .8 + tone)).r - .5;
+    diffuseColor.rgb *= shade * (1. + .1 * grain * smoothstep(.012, .002, fwidth(along)));
+    diffuseColor.rgb *= 1. - .14 * (1. - smoothstep(.2, .8, vWorld.y));
+    float upLean = .06 - .9 * lip * seen;
+    lean = (sideways ? vec3(0., upLean, grain * .3) : vec3(grain * .3, upLean, 0.)) * seen;
+  } else if (kind > 8.5 && kind < 9.5) {
     // A floor shows whole bricks lying flat. An edge shows the ends of the ones laid across it.
     bool floor_ = flat3.y > .5;
     vec2 p = floor_ ? vWorld.xz : vec2(along, vWorld.y);

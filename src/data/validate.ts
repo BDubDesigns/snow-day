@@ -48,6 +48,9 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
     const same = (Object.keys(car) as (keyof typeof car)[]).every(
       (k) => car[k] === data.yard.boxes.car[k],
     );
+    if (yard.across && !data.houses.some((h) => h.id === yard.across?.house)) {
+      issue(['houses', i, 'yard', 'across', 'house'], 'There is no house with this id');
+    }
     if (!same) issue(['houses', i, 'yard', 'boxes', 'car'], 'The car has to stay where it is');
   });
   if (data.snow.slopeLoose >= data.snow.slopeFresh) {

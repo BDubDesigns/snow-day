@@ -23,6 +23,7 @@ import { lumpyBall, SnowmanView } from './snowmanView';
 import { Ride } from './ride';
 import { SnowMesh } from './snowMesh';
 import { StoreView } from './store/storeView';
+import { wireMaterial } from './wireFence';
 import { buildDistance, buildYard } from './yardProps';
 
 const MAX_BALLS = 24;
@@ -54,6 +55,8 @@ interface Yard {
   solid: THREE.Mesh;
   lit: THREE.Mesh;
   glows: THREE.Points;
+  /** The wire in a chain-link fence. */
+  wire: THREE.Mesh<THREE.BufferGeometry, THREE.Material> | null;
   chimney: THREE.Vector3;
 }
 
@@ -217,7 +220,14 @@ export class GameView {
 
   /** Puts up the house, the fence and the trees. */
   #build(data: GameData): Yard {
-    const { solid: shape, lit: shine, glows: lights, chimney, walls } = buildYard(data);
+    const {
+      solid: shape,
+      lit: shine,
+      glows: lights,
+      chimney,
+      walls,
+      wire: holes,
+    } = buildYard(data);
     // Only a house with walls like that pays for them.
     if (walls && !this.#walls.has(walls))
       this.#walls.set(walls, propMaterial(this.#noise, { walls }));
@@ -229,13 +239,16 @@ export class GameView {
     );
     const glows = glowPoints(lights);
     this.#scene.add(solid, lit, glows);
-    return { solid, lit, glows, chimney };
+    const wire = holes ? new THREE.Mesh(holes, wireMaterial(this.#noise)) : null;
+    if (wire) this.#scene.add(wire);
+    return { solid, lit, glows, chimney, wire };
   }
 
   /** Moves to another house: its yard, its snow, and all that stands in it. The car stays. */
   move(state: GameState, data: GameData): void {
-    const { solid, lit, glows } = this.#yard;
-    for (const old of [solid, lit, glows]) {
+    const { solid, lit, glows, wire } = this.#yard;
+    wire?.material.dispose();
+    for (const old of [solid, lit, glows, ...(wire ? [wire] : [])]) {
       old.removeFromParent();
       old.geometry.dispose();
     }

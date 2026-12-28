@@ -53,12 +53,14 @@ const stepsSchema = spot.extend({
   riseM: positive,
   treadM: positive,
   topM: positive,
+  /** Which sides have a handrail. */
+  rails: z.enum(['west', 'both']).default('west'),
 });
 
 export const yardSchema = z.object({
   seed: z.string().min(1),
   /** Which way the view builds the house. */
-  style: z.enum(['gold', 'blue', 'single', 'red', 'hall']).default('gold'),
+  style: z.enum(['gold', 'blue', 'single', 'red', 'hall', 'brick']).default('gold'),
   /** Where the player can walk. */
   walk: z.object({ minX: z.number(), maxX: z.number(), minZ: z.number(), maxZ: z.number() }),
   spawn: spot.extend({ yawDeg: z.number(), pitchDeg: z.number() }),
@@ -74,15 +76,31 @@ export const yardSchema = z.object({
     fenceSouth: boxSchema.optional(),
     fenceSouthEast: boxSchema.optional(),
   }),
+  /** What the fences are: wooden pickets and boards, or low chain link. */
+  fence: z.enum(['wood', 'wire']).default('wood'),
   /** Whatever else is solid: the rest of a big building, or a bench. */
   blocks: z.array(boxSchema.extend({ on: z.enum(['wall', 'wood']) })).default([]),
   /** Raised floors with a roof over them, open at the sides. You can walk on them, and no snow falls there. */
   decks: z.array(boxSchema).default([]),
   /** Nobody has parked here today. The `car` box is still where it would be. */
   noCar: z.boolean().default(false),
+  /** The house across the street, if it's one of the others here. `x` is where its yard's middle comes. */
+  across: z.object({ house: z.string().min(1), x: z.number() }).optional(),
   posts: z.array(
     spot.extend({
-      kind: z.enum(['pine', 'bare', 'mailbox', 'birch', 'bush', 'column', 'flagpole', 'marker']),
+      kind: z.enum([
+        'pine',
+        'bare',
+        'mailbox',
+        'birch',
+        'bush',
+        'maple',
+        'barrel',
+        'birdhouse',
+        'column',
+        'flagpole',
+        'marker',
+      ]),
       r: positive,
       h: positive,
     }),
