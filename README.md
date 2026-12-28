@@ -68,8 +68,8 @@ Everything you see and hear is made in code, except the shape of the hands (see 
 ## Playtest log
 
 The game keeps a log on the player's own device: which controls, each scoop and throw, how far along
-the walk is every 10 seconds, how long it took, the frame rate, and the browser and screen size. It
-never leaves by itself. `src/view/playLog.ts` writes the lines, and `src/data/logs.ts` has its numbers.
+the walk is every 10 seconds, how long it took, how each drive went (speeds, road and snow, slides), the
+frame rate, and the browser and screen size. It never leaves by itself. `src/view/playLog.ts` writes the lines, and `src/data/logs.ts` has its numbers.
 
 Settings has two buttons for it:
 

@@ -12,6 +12,8 @@ import { data } from './play';
 
 const town = townOf(data);
 const TICK = data.timing.tickS + 1e-6;
+/** One mile an hour, in m/s. */
+const MPS = 0.44704;
 
 /** A morning in the town with their car somewhere in it, and them at the wheel. */
 class Trip {
@@ -122,11 +124,13 @@ describe('getting in and out', () => {
 });
 
 describe('the car on the road', () => {
-  it('pulls away hard, and gets well past any limit', () => {
-    const t = new Trip(-150, -535, 90).go(3, { gas: 1 });
-    expect(t.speed).toBeGreaterThan(15);
-    t.go(6, { gas: 1 });
-    expect(t.speed).toBeGreaterThan(26);
+  it('takes its time pulling away, and does about 40 mph flat out', () => {
+    const t = new Trip(-300, -535, 90).go(3, { gas: 1 });
+    expect(t.speed / MPS).toBeGreaterThan(18);
+    expect(t.speed / MPS).toBeLessThan(26);
+    t.go(20, { gas: 1 });
+    expect(t.speed / MPS).toBeGreaterThan(37);
+    expect(t.speed / MPS).toBeLessThan(42);
     expect(Math.abs(t.car.z + 535)).toBeLessThan(0.5);
   });
 
@@ -154,6 +158,36 @@ describe('the car on the road', () => {
     expect(Math.abs(slid.car.spin)).toBeLessThan(0.3);
   });
 
+  it('lets go at the back at any speed, and holds it with the gas down and the stick left where it is', () => {
+    const slip = ({ vx, vz, yaw }: Trip['car']): number => {
+      const [s, c] = [Math.sin(yaw), Math.cos(yaw)];
+      return (Math.atan2(-(vx * c + vz * s), vx * s - vz * c) * 180) / Math.PI;
+    };
+    for (const mph of [18, 25, 33]) {
+      const t = new Trip(-100, -372, 90);
+      // The middle of a car park the size of the county: only the car's own numbers.
+      const around = t.state.town;
+      if (!around) throw new Error('No town');
+      const flat = { at: () => ({ deep: 0, road: 1, swept: false }) };
+      const empty = { keepOut: (x: number, z: number) => ({ x, z }) };
+      t.state.town = Object.assign({}, around, {
+        snow: Object.assign(Object.create(around.snow) as typeof around.snow, flat),
+        solids: Object.assign(Object.create(around.solids) as typeof around.solids, empty),
+      });
+      t.state.snow.heightAt = () => 0;
+      t.car.vx = mph * MPS;
+      t.go(0.7, { gas: 1, moveX: 1, slide: true });
+      expect(slip(t.car), String(mph)).toBeGreaterThan(15);
+      t.go(3, { gas: 1, moveX: 1 }, () => {
+        expect(slip(t.car), String(mph)).toBeGreaterThan(9);
+        expect(slip(t.car), String(mph)).toBeLessThan(75);
+      });
+      expect(t.speed / MPS).toBeGreaterThan(12);
+      t.go(2, {});
+      expect(Math.abs(slip(t.car)), String(mph)).toBeLessThan(5);
+    }
+  });
+
   it('turns right with the stick to the right, and left with it to the left', () => {
     for (const way of [-1, 1]) {
       const t = new Trip(-100, -535, 90);
@@ -176,10 +210,10 @@ describe('the car on the road', () => {
     expect(t.follow(block, 14)).toBeLessThan(110);
     const out: [number, number][] = [
       [0, -210],
-      [60, -210],
-      [60, -535],
-      [262, -537],
-      [262, -550],
+      [-80, -210],
+      [-80, -535],
+      [-263, -537],
+      [-263, -550],
     ];
     expect(t.follow(out, 20)).toBeLessThan(110);
   });
@@ -188,27 +222,32 @@ describe('the car on the road', () => {
 describe('off the road', () => {
   it('can always get itself out, however deep it is', () => {
     for (const storm of data.storms) {
-      const t = new Trip(200, -400, 0, storm.id).go(6, { gas: 1 });
+      const t = new Trip(60, -400, 0, storm.id).go(6, { gas: 1 });
       expect(t.car.z, storm.id).toBeLessThan(-404);
     }
   });
 
   it('is held back by deep snow', () => {
-    const field = new Trip(200, -300, 0, 'deep').go(6, { gas: 1 });
-    const road = new Trip(-150, -535, 90, 'deep').go(6, { gas: 1 });
-    expect(field.speed).toBeLessThan(road.speed * 0.85);
+    const mph = (storm: string): number =>
+      new Trip(60, -260, 0, storm).go(12, { gas: 1 }).speed / MPS;
+    const [powder, fresh, deep] = [mph('powder'), mph('fresh'), mph('deep')];
+    expect(powder).toBeLessThan(31);
+    expect(fresh).toBeLessThan(25);
+    expect(fresh).toBeGreaterThan(14);
+    expect(deep).toBeLessThan(8);
+    expect(deep).toBeGreaterThan(3);
   });
 
   it('never goes through anything, or past the piles where the roads are shut', () => {
     const shut: [number, number, number][] = [
-      [400, -225, 180],
-      [-170, -210, 270],
-      [450, -210, 90],
-      [-170, -535, 270],
-      [450, -535, 90],
+      [340, -225, 180],
+      [-308, -210, 270],
+      [390, -210, 90],
+      [-308, -535, 270],
+      [390, -535, 90],
     ];
     for (const [x, z, yaw] of shut) {
-      const t = new Trip(x, z, yaw).go(4, { gas: 1 });
+      const t = new Trip(x, z, yaw).go(8, { gas: 1 });
       const { car } = t;
       expect(Math.hypot(car.x - x, car.z - z)).toBeLessThan(36);
       expect(t.speed).toBeLessThan(4);

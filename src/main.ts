@@ -18,6 +18,7 @@ import { Hud, type Saved } from './view/hud';
 import { Install, keepOffline } from './view/install';
 import { Playtest } from './view/playtest';
 import { Sound } from './view/sound';
+import { Sharpness } from './view/sharpness';
 import { Tuning } from './view/tuning';
 import { WideScreen } from './view/wideScreen';
 import { Yards } from './yards';
@@ -273,6 +274,7 @@ function start(): void {
   /** How much of the name was written last frame. */
   let wrote = 0;
   const rate = { frames: 0, s: 0, settled: 0 };
+  const sharpness = new Sharpness(data.look.sharp);
 
   function frame(now: number): void {
     const dt = Math.max(0, (now - last) / 1000);
@@ -345,7 +347,8 @@ function start(): void {
       const fps = rate.frames / rate.s;
       hud.frameRate(fps, view.pixelRatio);
       // The first few seconds are shaders compiling, not how it plays.
-      if (++rate.settled > 4 && fps < data.look.slowFps && fps > 5) view.soften();
+      if (++rate.settled > 4)
+        view.pixelRatio = sharpness.next(fps, view.pixelRatio, view.fullRatio);
       rate.frames = rate.s = 0;
     }
     // Test hook: where they are in the yard, to the nearest metre.

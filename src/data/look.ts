@@ -76,8 +76,19 @@ export const look = {
       antialias: true,
     },
   },
-  slowFps: 42,
-  minPixelRatio: 0.9,
+  // The picture softens a step after two slow seconds, and tries a step sharper after 20 easy ones. It keeps
+  // that if it cost no more than a frame in twenty.
+  sharp: {
+    slowFps: 42,
+    slowS: 2,
+    least: 0.9,
+    step: 0.85,
+    easyFps: 55,
+    afterS: 20,
+    trialS: 6,
+    keeps: 0.95,
+    longestS: 320,
+  },
   // What's still to clear lights up while the clipboard's out, and for a few seconds after. It shows
   // `through` as strongly where the house or the snowman is in the way.
   left: { colour: 0xff7000, lingerS: 4, fadeS: 1.2, through: 0.34 },

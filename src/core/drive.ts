@@ -30,6 +30,8 @@ export interface Motor {
   aside: number;
   /** How deep the snow it's in is (m), less what it goes over without noticing. */
   deep: number;
+  /** How much of what it's on is road, or ground somebody has cleared (0 to 1). */
+  road: number;
   /** They have to let go of the button before it does the next thing. */
   spent: boolean;
 }
@@ -58,7 +60,7 @@ export function parkedAt(data: GameData, house: string): Motor {
 export function standing({ x, z }: Spot, yaw: number): Motor {
   return {
     ...{ x, z, yaw, vx: 0, vz: 0, spin: 0, steer: 0, y: 0, pitch: 0, roll: 0 },
-    ...{ on: false, gas: 0, slide: false, rolled: 0, aside: 0, deep: 0, spent: true },
+    ...{ on: false, gas: 0, slide: false, rolled: 0, aside: 0, deep: 0, road: 1, spent: true },
   };
 }
 
@@ -270,6 +272,7 @@ function roll(state: GameState, data: GameData, m: Motor, turn: number, dt: numb
       y: m.y + 0.3,
     });
   m.deep = depth;
+  m.road = bare ? 1 : road;
 
   const [a = 0, b = 0, c = 0, e = 0] = high;
   const ride = 1 - Math.exp(-d.ridePerS * dt);

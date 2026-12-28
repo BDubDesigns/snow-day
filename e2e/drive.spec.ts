@@ -34,7 +34,7 @@ test('getting in the car by the road, and driving it to the yard next door', asy
   // A change from away gets to them behind the wheel.
   sent.push({ n: 1, what: 'drive.pullMps2', value: 20, ago: 1 });
   await page.keyboard.press('KeyL');
-  await expect(page.locator('.tune-news')).toContainText('Acceleration: 20 mph/s, was 15.7 mph/s');
+  await expect(page.locator('.tune-news')).toContainText('Acceleration: 20 mph/s, was 8.9 mph/s');
   // It's pointing toward next door.
   await page.keyboard.down('KeyW');
   await expect(body).toHaveAttribute('data-yard', 'brick', { timeout: 60_000 });

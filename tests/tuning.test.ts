@@ -99,7 +99,7 @@ describe('turning them', () => {
     if (!dial) throw new Error('No dial');
     tuner.set({ [SPEED]: 500 }, 'away', 1000);
     // The first touch of a slider can be right where it already is.
-    [85, 80, 70, 60].forEach((v, i) => {
+    [48, 45, 50, 60].forEach((v, i) => {
       tuner.set({ [TOP]: v }, 'here', 1100 + i * 50);
     });
     expect(tuner.line).toHaveLength(3);
@@ -108,7 +108,7 @@ describe('turning them', () => {
     tuner.undo('here', 3100);
     expect(tuner.turned).toEqual({});
     expect(tuner.canUndo).toBe(false);
-    expect(tuner.now(dial)).toBe(85);
+    expect(tuner.now(dial)).toBe(48);
   });
 
   it('goes back to how it was at some time, and that can be undone', () => {
@@ -393,7 +393,7 @@ describe('the car, tuned', () => {
   };
 
   it('really tops out where the panel says it does', () => {
-    for (const turned of [{}, { [TOP]: 40 }, { 'drive.pullMps2': 30 }, { 'drive.windPerM': 8 }]) {
+    for (const turned of [{}, { [TOP]: 40 }, { 'drive.pullMps2': 20 }, { 'drive.windPerM': 8 }]) {
       const data = loadGameData();
       const tuner = new Tuner(data, data.tuning.groups, 10);
       tuner.on = true;
@@ -411,7 +411,7 @@ describe('the car, tuned', () => {
       steeringSpeed: with_({ [SPEED]: 900 }),
       slowSteering: with_({ [SPEED]: 60 }),
       smallPushes: with_({ 'drive.steer.nudge': 2 }),
-      swingWeight: with_({ 'drive.twist': 0.8 }),
+      swingWeight: with_({ 'drive.twist': 0.4 }),
       tireBite: with_({ 'drive.grip.stiff': 14 }),
       frontGrip: with_({ 'drive.grip.front': 9 }),
       atSpeed: with_({ 'drive.steer.halfAtMps': 70 }),

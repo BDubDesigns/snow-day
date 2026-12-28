@@ -93,7 +93,7 @@ go(0.8, { gas: 1, moveX: 1, slide: true });
 shoot('slide');
 go(0.7, { gas: 1, moveX: 0.4 });
 shoot('drift');
-put(150, -535, 90);
+put(-60, -535, 270);
 go(3.5, { gas: 1 });
 shoot('highway');
 go(1.2, { gas: 1, moveX: -0.5 });

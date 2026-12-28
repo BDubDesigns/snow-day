@@ -4,6 +4,7 @@ import type { Job } from '../core/job';
 import type { Mode } from '../core/recipe';
 import type { GameState } from '../core/state';
 import type { GameData } from '../data';
+import { DriveLog } from './driveLog';
 import type { DeviceKind } from './input/moves';
 
 /** What the player has in their hands and in front of them this frame. */
@@ -30,6 +31,7 @@ const percent = (share: number): number => tenth(share * 100);
 export class PlayLog {
   readonly #log: Log;
   readonly #data: GameData;
+  readonly #drive: DriveLog;
   #scene: Scene | null = null;
   #job: Job | null = null;
   #started = false;
@@ -45,6 +47,7 @@ export class PlayLog {
   constructor(log: Log, data: GameData) {
     this.#log = log;
     this.#data = data;
+    this.#drive = new DriveLog(log, data.logs.drive);
   }
 
   /** Every frame, with what happened in it. `dt` is 0 while the yard waits. */
@@ -61,6 +64,7 @@ export class PlayLog {
       });
     }
     for (const e of events) this.#react(e);
+    this.#drive.frame(state.motor, dt);
     this.#brushing(state, scene, dt);
     if (!job.started) return;
     if (events.some((e) => e.type === 'cleared')) this.#log.log('job.cleared', this.#sums(job));

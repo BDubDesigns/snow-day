@@ -129,6 +129,42 @@ describe('the town', () => {
     expect(moved('poles', -141)).toThrow('in the way');
   });
 
+  it('goes left, right and left from the brick porch, and the store is there on the right', () => {
+    const street = (id: string): (typeof town.streets)[number] => {
+      const found = town.streets.find((s) => s.id === id);
+      if (!found) throw new Error(id);
+      return found;
+    };
+    const route = ['main', 'top', 'link', 'highway'].map(street);
+    expect(route.every((s) => !s.snowed)).toBe(true);
+    const store = lotAt(town, landmark('store'));
+    // Out of the gate and north, then along each road as far as the next one, and on to the store.
+    const corners = [
+      { x: route[0]?.at ?? 0, z: placeOf(data, 'brick').z },
+      ...route.slice(1).map((next, i) => {
+        const [a, b] = [route[i], next] as [typeof next, typeof next];
+        for (const [on, off] of [
+          [a, b],
+          [b, a],
+        ] as const)
+          expect(on.at >= off.from && on.at <= off.to, `${a.id} and ${b.id} meet`).toBe(true);
+        return a.runs === 'east' ? { x: b.at, z: a.at } : { x: a.at, z: b.at };
+      }),
+      { x: store.x, z: route[3]?.at ?? 0 },
+      store,
+    ];
+    const turns = corners.slice(2).map((c, i) => {
+      const [a, b] = [corners[i], corners[i + 1]] as [typeof c, typeof c];
+      const side = (b.x - a.x) * (c.z - b.z) - (b.z - a.z) * (c.x - b.x);
+      return side > 0 ? 'right' : 'left';
+    });
+    expect((corners[1]?.z ?? 0) < (corners[0]?.z ?? 0)).toBe(true);
+    expect(turns).toEqual(['left', 'right', 'left', 'right']);
+    // The other road out is on the other side of town, and so is the loop that's snowed in.
+    expect(street('farLink').at).toBeGreaterThan(street('back').at);
+    expect(street('spur').at).toBeGreaterThan(street('farLink').at);
+  });
+
   it('has a main street wide enough to turn round in, and the same yards beside it', () => {
     for (const id of ['hall', 'brick', 'short', 'steps']) {
       const { street, yard } = atHouse(data, id);

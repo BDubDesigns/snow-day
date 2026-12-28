@@ -11,7 +11,7 @@ interface Engine {
 }
 
 /** How fast it's going at the top of each gear (m/s). */
-const GEARS = [7, 13, 21, 40];
+const GEARS = [5, 9, 14, 24];
 
 /** Every sound is made here from noise and a few tones, so there are no files to load. */
 export class Sound {
@@ -160,7 +160,7 @@ export class Sound {
     e.low.frequency.setTargetAtTime(170 + 260 * revs + 420 * pull * (0.4 + revs), t, 0.08);
     e.gain.gain.setTargetAtTime(0.05 + 0.055 * pull + 0.03 * revs, t, 0.08);
     const { pitch, loud } = this.snow;
-    const rush = Math.min(1, speed / 26);
+    const rush = Math.min(1, speed / 20);
     e.tyres.band.frequency.setTargetAtTime((260 + 900 * rush) * pitch, t, 0.08);
     e.tyres.gain.gain.setTargetAtTime(
       (0.13 * rush + Math.min(0.12, m.deep * speed * 0.06)) * loud,

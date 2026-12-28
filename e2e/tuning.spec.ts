@@ -43,11 +43,11 @@ test('tuning the car by thumb and from away, and leaving it just as it shipped',
   await sign.tap();
   await expect(panel).toBeVisible();
   const top = panel.locator('.dial').filter({ hasText: 'Top speed' });
-  await expect(top.locator('output')).toHaveText('85 mph');
+  await expect(top.locator('output')).toHaveText('48 mph');
   await expect(panel.getByRole('button', { name: 'Undo' })).toBeDisabled();
   await top.getByRole('slider').fill('50');
   await expect(top.locator('output')).toHaveText('50 mph');
-  await expect(top.locator('.own')).toHaveText('Was 85 mph');
+  await expect(top.locator('.own')).toHaveText('Was 48 mph');
   await panel.getByRole('button', { name: 'Top speed up' }).tap();
   await expect(top.locator('output')).toHaveText('51 mph');
   await expect(panel.locator('.note').first()).toContainText(
@@ -88,7 +88,7 @@ test('tuning the car by thumb and from away, and leaving it just as it shipped',
   await settings.getByRole('button', { name: 'Car tuning' }).tap();
   await expect(top.locator('output')).toHaveText('51 mph');
   await panel.getByRole('button', { name: 'Reset all' }).tap();
-  await expect(top.locator('output')).toHaveText('85 mph');
+  await expect(top.locator('output')).toHaveText('48 mph');
   await panel.getByRole('button', { name: 'Undo' }).tap();
   await expect(top.locator('output')).toHaveText('51 mph');
   await panel.getByRole('button', { name: 'Done' }).tap();

@@ -32,7 +32,7 @@ describe('the map', () => {
       }
       expect(reached(data, m)).toBe(id);
     }
-    expect(reached(data, { ...stopAt(data, 'hall'), x: 200, z: -400 })).toBeNull();
+    expect(reached(data, { ...stopAt(data, 'hall'), x: 60, z: -400 })).toBeNull();
   });
 
   it('takes them there in the car, with their hands free', () => {

@@ -892,6 +892,13 @@ export const logsSchema = z.object({
     perDay: count.max(1000),
     waitS: count,
   }),
+  /** Driving: how often a drive gets a line, and how far round, how fast and how long makes a slide. */
+  drive: z.object({
+    everyS: positive,
+    slideDeg: positive,
+    slideMps: positive,
+    slideS: positive,
+  }),
   /** Frame rates (qc-kit's RecorderRules): a line at most every sampleS, skipping gaps over pauseMs. */
   frames: z.object({ sampleS: positive, minS: positive, slowMs: positive, pauseMs: positive }),
 });
@@ -979,9 +986,21 @@ export const lookSchema = z.object({
   }),
   /** Tiers change only what's drawn, never the rules. */
   tiers: z.object({ phone: tier, pc: tier }),
-  /** Below this frame rate the picture gets a little softer, down to minPixelRatio. */
-  slowFps: positive,
-  minPixelRatio: positive,
+  /** How the picture softens when frames come slowly, and sharpens again. src/view/sharpness.ts uses these. */
+  sharp: z.object({
+    /** Slower than this for `slowS` seconds and it goes down by `step`, never below `least`. */
+    slowFps: positive,
+    slowS: z.number().int().positive(),
+    least: positive,
+    step: z.number().min(0.5).max(0.95),
+    /** Faster than this for `afterS` seconds and it goes back up a step, to try for `trialS`. */
+    easyFps: positive,
+    afterS: positive,
+    trialS: z.number().int().min(2),
+    /** The share of the frame rate that has to be left for it to stay, and the longest wait between tries. */
+    keeps: share,
+    longestS: positive,
+  }),
   /** The light on what's left to clear: its colour, how long it lasts (s), and how much shows through things. */
   left: z.object({ colour, lingerS: positive, fadeS: positive, through: share }),
   screen: z.object({

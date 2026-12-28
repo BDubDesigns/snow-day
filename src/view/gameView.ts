@@ -139,6 +139,8 @@ export class GameView {
   #fall = 1;
   #drift = 0;
   #ratio = 1;
+  #full = 1;
+  #next: number | null = null;
   #size = { w: 1, h: 1 };
 
   constructor(
@@ -545,7 +547,7 @@ export class GameView {
     const w = Math.max(1, width);
     const h = Math.max(1, height);
     this.#size = { w, h };
-    this.#ratio = Math.min(ratio, this.#tier.maxPixelRatio);
+    this.#ratio = this.#full = Math.min(ratio, this.#tier.maxPixelRatio);
     this.#renderer.setPixelRatio(this.#ratio);
     this.#renderer.setSize(w, h, false);
     this.#camera.aspect = w / h;
@@ -566,12 +568,24 @@ export class GameView {
     }
   }
 
-  /** Draws a little softer when frames come slowly, and never below the floor in the data. */
-  soften(): boolean {
-    const next = Math.max(this.#data.look.minPixelRatio, this.#ratio * 0.85);
-    if (next >= this.#ratio) return false;
-    this.resize(this.#size.w, this.#size.h, next);
-    return true;
+  /** As sharp as it goes on this screen. */
+  get fullRatio(): number {
+    return this.#full;
+  }
+
+  /** Draws it softer or sharper than that, when `Sharpness` says so, starting with the next frame. */
+  set pixelRatio(ratio: number) {
+    this.#next = ratio;
+  }
+
+  /** Changing it wipes the canvas, so it's done right before a frame and never after one. */
+  #sharpen(): void {
+    const { w, h } = this.#size;
+    const [ratio, full] = [this.#next, this.#full];
+    this.#next = null;
+    if (ratio === null || ratio === this.#ratio) return;
+    this.resize(w, h, ratio);
+    this.#full = full;
   }
 
   /** Turns what just happened into flying snow. */
@@ -959,6 +973,7 @@ export class GameView {
 
   /** One frame. `draw` false moves everything on without painting it, for the tools that take pictures. */
   render(state: GameState, dt: number, draw = true): void {
+    this.#sharpen();
     if (this.#store && this.#inside) {
       this.#indoors(this.#store, dt, draw);
       return;
@@ -1075,7 +1090,9 @@ export class GameView {
     this.#renderer.shadowMap.needsUpdate = true;
     this.#renderer.render(this.#scene, cam);
     for (const m of mine) m.visible = true;
+    const full = this.#full;
     this.resize(this.#size.w, this.#size.h, this.#ratio);
+    this.#full = full;
   }
 
   #placeShovels(state: GameState): void {

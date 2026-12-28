@@ -17,7 +17,7 @@ const { map } = data.town;
 // Everything's to be seen from up there, with no haze in between.
 Object.assign(data.look.fog, { nearM: 5000, farM: 6000 });
 for (const s of data.storms) if (s.look.fog) Object.assign(s.look.fog, { nearM: 5000, farM: 6000 });
-data.town.seenM = 420;
+data.town.seenM = 700;
 const tier = { ...data.look.tiers.pc, farPines: 6000, maxPixelRatio: 1 };
 // Its house faces south, so its metres run the same way as the town's.
 const at = atHouse(data, 'single');

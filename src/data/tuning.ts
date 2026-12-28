@@ -52,8 +52,8 @@ export const tuning = {
           name: 'Top speed',
           says: 'Air drag takes a little of it back off',
           ...mph,
-          min: 15,
-          max: 140,
+          min: 10,
+          max: 100,
           step: 1,
         },
         {
@@ -61,8 +61,8 @@ export const tuning = {
           name: 'Acceleration',
           says: 'How hard it pulls away',
           ...perSecond,
-          min: 3,
-          max: 45,
+          min: 2,
+          max: 30,
           step: 0.5,
         },
         {
@@ -267,7 +267,7 @@ export const tuning = {
           name: 'Snow drag',
           says: 'How hard deep snow holds it back',
           min: 0.5,
-          max: 60,
+          max: 80,
           step: 0.5,
         },
         {
