@@ -117,6 +117,16 @@ export const HINTS: readonly Hint[] = [
     tool: 'pusher',
   },
   {
+    id: 'drive',
+    say: {
+      touch: 'Left thumb goes and steers, back is brake. Hold Drift in a turn to slide',
+      keys: 'W goes, S brakes, A and D steer. Hold Space in a turn to slide',
+      pad: '{gas} goes, {brake} brakes. Hold {slide} in a turn to slide',
+    },
+    when: (e) => e.type === 'gotIn',
+    done: (e) => e.type === 'gotOut',
+  },
+  {
     id: 'ice',
     has: 'salt',
     say: 'Ice! Chop it, or shake salt on it',
@@ -258,6 +268,9 @@ export interface Label {
   does: string;
 }
 
+/** A frame longer than this is something loading, and nobody's reading labels meanwhile (s). */
+const LONGEST_S = 0.1;
+
 /** How often each label has been used, and how long it's been up (s), by button and job together. */
 export type Learned = Record<string, { uses: number; s: number }>;
 
@@ -296,7 +309,7 @@ export class Labels {
       if (!l) return;
       const mine = this.#of(l);
       const before = this.known(l);
-      mine.s += dt;
+      mine.s += Math.min(dt, LONGEST_S);
       // "Let go" is used by letting go.
       if (l.does === 'Let go' ? was && !is : is && !was) mine.uses++;
       if (!before && this.known(l)) this.#save();

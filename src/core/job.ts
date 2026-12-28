@@ -44,6 +44,8 @@ export interface Job {
   saltLb: number;
   /** How far the wind has got with the last scraps (s), once it's done. */
   sweptS: number;
+  /** Nobody's asked for this yard. They can dig here all the same. */
+  off: boolean;
   /** Quarters already called out. */
   quarters: number;
 }
@@ -75,6 +77,7 @@ export function newJob(data: GameData, tools: readonly ToolId[], index = 0): Job
     liftedM3: 0,
     saltLb: 0,
     sweptS: 0,
+    off: false,
     quarters: 0,
   };
 }
@@ -101,12 +104,13 @@ export type Left = Area & { overM: number };
 
 /** Where to look for what's left: everything the job measures, and the car's way out to the road. */
 export function leftAreas(state: GameState, data: GameData): Left[] {
-  const { area, clearM, out } = jobData(state, data);
+  const { area, clearM, insetM, out } = jobData(state, data);
   const all = jobAreas(state, data).map((a) => ({ ...a, overM: clearM }));
   const { apron, driveway } = data.yard;
   if (area !== 'driveway' || !apron) return all;
   const { car } = data.yard.boxes;
-  const from = driveway.z + driveway.d / 2;
+  // From where the driveway stops being measured, a little short of its end, so nothing in between is missed.
+  const from = driveway.z + driveway.d / 2 - insetM;
   const w = car.w + out.spareM * 2;
   const d = roadEdge(data) - from;
   return [...all, { x: car.x, z: from + d / 2, w, d, overM: out.openM }];
@@ -183,6 +187,7 @@ export function sign(state: GameState, more: number): void {
 /** One tick: measure what's clear, mark the clipboard, and once it's signed let the wind take what's left. */
 export function stepJob(state: GameState, data: GameData, dt: number): void {
   const { job, snow } = state;
+  if (job.off) return;
   const j = jobData(state, data);
   const areas = jobAreas(state, data);
   if (job.started && !job.ready && !job.done) job.workedS += dt;

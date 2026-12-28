@@ -332,6 +332,7 @@
       .tips li,
       .toast,
       .fps,
+      .tune-news span,
       .home :is(h1, button),
       .board :is(h2, .day, .purse, .news, button),
       .store :is(.purse, .news, button) {
@@ -666,6 +667,9 @@
         height: 34px;
         margin: -17px;
       }
+      .driving .aim {
+        display: none;
+      }
       .aim i {
         position: absolute;
         inset: 14px;
@@ -781,6 +785,15 @@
         width: 48px;
         height: 48px;
       }
+      .to-map {
+        left: calc(max(12px, env(safe-area-inset-left)) + 58px);
+        top: max(12px, env(safe-area-inset-top));
+        width: 48px;
+        height: 48px;
+      }
+      .to-map:not([hidden]) ~ .fps {
+        left: calc(var(--left) + 130px);
+      }
       .fps {
         position: absolute;
         left: calc(var(--left) + 72px);
@@ -893,6 +906,125 @@
           display: block;
         }
       }
+      /* The map: the town from above, and beside it everywhere they can go. */
+      .chart {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 6px 20px;
+        width: fit-content;
+        max-width: calc(100% - 24px);
+        padding: 14px 18px 14px 14px;
+      }
+      .above {
+        position: relative;
+        width: min(calc(100vh - 56px), 52vw, 560px);
+        aspect-ratio: 1;
+        border-radius: 14px;
+        overflow: hidden;
+      }
+      .above img {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      .above i,
+      .goals i {
+        display: grid;
+        flex: none;
+        place-items: center;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        background: #7c8aa3;
+        color: #fff;
+        font-size: 12px;
+        font-style: normal;
+        font-weight: 600;
+        line-height: 1;
+      }
+      .above i {
+        position: absolute;
+        width: 17px;
+        height: 17px;
+        translate: -50% -50%;
+        font-size: 10.5px;
+        box-shadow: 0 0 0 1.5px #fff;
+      }
+      .above i.known,
+      .goals button:enabled i {
+        background: var(--ink);
+      }
+      /* Them, pointing the way they're facing. */
+      .above b {
+        position: absolute;
+        border: 7px solid transparent;
+        border-top: 0;
+        border-bottom: 17px solid var(--red);
+        translate: -50% -50%;
+        filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1.5px #fff);
+      }
+      .goals p {
+        max-width: 240px;
+        font-size: 14px;
+      }
+      .goals ul {
+        display: grid;
+        gap: 4px;
+        margin: 8px 0;
+        padding: 0;
+        list-style: none;
+      }
+      .goals li button {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        width: 100%;
+        min-height: 34px;
+        padding: 3px 14px 3px 7px;
+        border: 0;
+        border-radius: 17px;
+        background: #fff;
+        color: var(--ink);
+        font: inherit;
+        font-size: 15px;
+        text-align: left;
+      }
+      .goals li button:disabled {
+        background: none;
+        opacity: 0.6;
+      }
+      /* On a phone held sideways the list goes two by two, so it's all there with nothing to scroll. */
+      @media (max-height: 520px) {
+        .goals h2 {
+          margin-bottom: 2px;
+        }
+        .goals p {
+          max-width: none;
+          margin: 0;
+        }
+        .goals ul {
+          grid-template-columns: 1fr 1fr;
+          margin: 6px 0;
+        }
+        .goals li button {
+          min-height: 31px;
+        }
+        .goals .acts {
+          margin-top: 4px;
+        }
+      }
+      @media (max-width: 620px) {
+        .chart {
+          grid-template-columns: 1fr;
+        }
+        .above {
+          width: min(calc(100vw - 60px), 46vh);
+          margin: auto;
+        }
+        .goals ul {
+          grid-template-columns: 1fr 1fr;
+        }
+      }
       .guide {
         font-size: 14px;
       }
@@ -931,6 +1063,279 @@
         font-weight: 600;
         text-align: right;
       }
+      /* Live tuning: the sign that it's on, with this device's code, and word of what's just changed. */
+      .tune-sign {
+        left: calc(max(12px, env(safe-area-inset-left)) + 116px);
+        top: calc(max(12px, env(safe-area-inset-top)) + 2px);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 14px;
+        white-space: nowrap;
+      }
+      .to-map[hidden] ~ .tune-sign,
+      #hud:has(.to-map[hidden]) .tune-sign {
+        left: calc(max(12px, env(safe-area-inset-left)) + 58px);
+      }
+      .tune-sign kbd {
+        margin: 0;
+      }
+      .touch .tune-sign kbd,
+      .pad .tune-sign kbd {
+        display: none;
+      }
+      .lamp {
+        flex: none;
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: #8a97ad;
+      }
+      .lamp[data-is='listening'] {
+        background: #1f9d55;
+      }
+      .lamp[data-is='offline'] {
+        background: #e08a00;
+      }
+      .tuning .fps,
+      .tuning .to-map:not([hidden]) ~ .fps {
+        left: auto;
+        right: calc(var(--gap) + 120px);
+      }
+      .tune-news {
+        position: absolute;
+        left: 50%;
+        top: calc(max(12px, env(safe-area-inset-top)) + 58px);
+        display: grid;
+        justify-items: center;
+        gap: 4px;
+        width: max-content;
+        max-width: calc(100% - 340px);
+        margin: 0;
+        transform: translateX(-50%);
+        opacity: 0;
+        transition: opacity 0.3s;
+      }
+      .tune-news.on {
+        opacity: 1;
+        pointer-events: auto;
+      }
+      .tune-news span {
+        padding: 2px 12px 4px;
+        font-size: 15px;
+        line-height: 20px;
+      }
+      /* Down one side, so the car's still in sight, and what the view does shows at once. */
+      .tuner {
+        inset: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+          max(8px, env(safe-area-inset-bottom)) auto;
+        display: grid;
+        grid-template-rows: auto auto minmax(0, 1fr) auto;
+        gap: 8px;
+        width: min(480px, 62%);
+        height: auto;
+        max-height: none;
+        margin: 0;
+        padding: 12px 14px;
+        overflow: hidden;
+      }
+      .tuner header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .tuner h2 {
+        margin: 0;
+        font-size: 20px;
+        line-height: 1.1;
+      }
+      .tuner header p {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin: 3px 0 0;
+        font-size: 13px;
+        line-height: 1.15;
+      }
+      .tuner header b {
+        flex: none;
+        font-weight: 600;
+      }
+      .tuner button {
+        border-radius: 20px;
+        background: #dbe7f7;
+        font-weight: 600;
+        font-size: 14px;
+      }
+      .tuner button:disabled {
+        opacity: 0.45;
+      }
+      .tuner .load {
+        flex: none;
+        min-height: 40px;
+        padding: 0 14px;
+      }
+      .tabs {
+        display: flex;
+        gap: 4px;
+      }
+      .tabs button {
+        flex: 1 1 auto;
+        position: relative;
+        min-height: 36px;
+        padding: 0 4px;
+        background: none;
+      }
+      .tabs [aria-pressed='true'] {
+        background: var(--ink);
+        color: #fff;
+      }
+      /* Something on that page isn't as it shipped, and orange when it's only just come in. */
+      .tabs .turned::after {
+        content: '';
+        position: absolute;
+        right: 5px;
+        top: 5px;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--red);
+      }
+      .tabs .fresh::after {
+        background: #ffb743;
+      }
+      .dials {
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        touch-action: pan-y;
+      }
+      .dials ul {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .dials .note {
+        padding: 2px 4px 8px;
+        font-size: 13px;
+      }
+      .dial {
+        display: flex;
+        flex-wrap: wrap;
+        margin-bottom: 6px;
+        padding: 6px 10px 2px;
+        border-radius: 14px;
+        background: #fff;
+      }
+      .dial.fresh {
+        box-shadow: inset 0 0 0 2.5px #ffb743;
+      }
+      .dial > div:first-child {
+        flex: 1 1 0;
+        min-width: 0;
+        padding-right: 10px;
+      }
+      .dial b {
+        display: block;
+        font-size: 16px;
+        font-weight: 600;
+        line-height: 1.2;
+      }
+      .dial small {
+        display: block;
+        font-size: 12.5px;
+        line-height: 1.2;
+      }
+      .dial .value {
+        text-align: right;
+      }
+      .dial output {
+        display: block;
+        font-size: 18px;
+        font-weight: 600;
+        line-height: 1.15;
+        font-variant-numeric: tabular-nums;
+      }
+      .dial.turned output {
+        color: #b5231c;
+      }
+      .dial .own {
+        margin-top: 1px;
+        padding: 2px 9px 3px;
+        font-size: 12.5px;
+        line-height: 1.2;
+        white-space: nowrap;
+      }
+      .slide {
+        flex: 0 0 100%;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .slide .nudge {
+        flex: none;
+        width: 44px;
+        height: 36px;
+        background: none;
+        font-size: 24px;
+        line-height: 1;
+      }
+      /* Wide enough for a thumb, with a mark where the game has it. Up and down still scrolls. */
+      .menu .slide input {
+        --thumb: 30px;
+        appearance: none;
+        flex: 1;
+        min-width: 0;
+        height: 44px;
+        margin: 0;
+        background: none;
+        touch-action: pan-y;
+      }
+      .slide input::-webkit-slider-runnable-track {
+        height: 10px;
+        border-radius: 5px;
+        background:
+          linear-gradient(var(--ink), var(--ink)) no-repeat
+            calc(var(--thumb) / 2 + var(--own) * (100% - var(--thumb))) 0 / 3px 100%,
+          #c9d6ea;
+      }
+      .slide input::-moz-range-track {
+        height: 10px;
+        border-radius: 5px;
+        background:
+          linear-gradient(var(--ink), var(--ink)) no-repeat
+            calc(var(--thumb) / 2 + var(--own) * (100% - var(--thumb))) 0 / 3px 100%,
+          #c9d6ea;
+      }
+      .slide input::-webkit-slider-thumb {
+        appearance: none;
+        width: var(--thumb);
+        height: var(--thumb);
+        margin-top: -10px;
+        border-radius: 50%;
+        background: var(--red);
+        box-shadow: 0 2px 5px rgb(23 51 92 / 35%);
+      }
+      .slide input::-moz-range-thumb {
+        width: var(--thumb);
+        height: var(--thumb);
+        border: 0;
+        border-radius: 50%;
+        background: var(--red);
+      }
+      .tuner .acts {
+        gap: 6px;
+        margin: 0;
+      }
+      .tuner .acts button {
+        min-height: 40px;
+        padding: 0 4px;
+        font-size: 14px;
+      }
+      .tuner .acts .back {
+        background: var(--ink);
+      }
       /* What fell overnight: four cards in a row on a wide phone, two by two on a narrow one. */
       .storms {
         width: min(800px, calc(100% - 32px));
@@ -954,8 +1359,22 @@
         }
       }
       /* Nothing peeks out from behind it. */
-      #hud:has(:is(.storms, .home, .board, .night, .ask):not([hidden]))
-        :is(.hint, .tips, .round, .grab, .source, .stick, .aim, .toast, .finish, .ring, .clip) {
+      #hud:has(:is(.storms, .home, .board, .night, .ask, .tuner):not([hidden]))
+        :is(
+          .hint,
+          .tips,
+          .round,
+          .grab,
+          .source,
+          .stick,
+          .aim,
+          .toast,
+          .finish,
+          .ring,
+          .clip,
+          .tune-sign,
+          .tune-news
+        ) {
         visibility: hidden;
       }
       #hud:has(.home:not([hidden])) .gear {
@@ -1281,7 +1700,18 @@
       }
       /* The yard's own buttons and hints wait outside, and a menu covers the store's. */
       .in-store
-        :is(.hint, .tips, .round:not(.gear), .grab, .source, .finish, .ring, .clip, .stamina),
+        :is(
+          .hint,
+          .tips,
+          .round:not(.gear),
+          .grab,
+          .source,
+          .finish,
+          .ring,
+          .clip,
+          .stamina,
+          .tune-sign
+        ),
       #hud:has(.menu:not([hidden])) .store {
         display: none;
       }

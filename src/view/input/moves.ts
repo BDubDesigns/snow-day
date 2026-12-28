@@ -25,6 +25,9 @@ export interface Moves {
   dumpRight: boolean;
   /** The clipboard, up or away. */
   board: boolean;
+  /** In the car: go or stop (-1 to 1), and let the back of it slide. */
+  gas: number;
+  slide: boolean;
 }
 
 export const STILL: Moves = {
@@ -43,6 +46,8 @@ export const STILL: Moves = {
   dumpLeft: false,
   dumpRight: false,
   board: false,
+  gas: 0,
+  slide: false,
 };
 
 export type DeviceKind = 'touch' | 'keys' | 'pad';
@@ -85,6 +90,16 @@ export function walk(
     Math.sign(off) * Math.max(0, ((Math.abs(off) - snap) / (quarter / 2 - snap)) * (quarter / 2));
   const way = near + eased;
   return { moveX: Math.sin(way) * speed, moveZ: Math.cos(way) * speed, run: push > runAt };
+}
+
+/**
+ * One thumb on a stick drives too: how far it's pushed is the gas, most of the way round, so a hard turn
+ * keeps the wheels pulling. Only pulled back does it stop, and then back up.
+ */
+export function gasOf({ moveX, moveZ }: Pick<Moves, 'moveX' | 'moveZ'>): number {
+  const push = Math.hypot(moveX, moveZ);
+  if (push === 0) return 0;
+  return push * Math.max(-1, Math.min(1, (moveZ / push + 0.42) * 5));
 }
 
 /** How hard a spot near the edge of the screen pushes past it, from -1 to 1. */

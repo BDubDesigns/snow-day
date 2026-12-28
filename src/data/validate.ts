@@ -1,7 +1,121 @@
 import { z } from 'zod';
+import { lotAt, rowOf, toTown } from '../core/town';
+import { dialProblems } from '../tuning/dials';
 import { gameDataShape, type GameData, type Yard } from './schema';
 
 type Path = (string | number)[];
+
+/** Whether every house has a place in the town, on a street, with nothing else standing there. */
+function checkTown(data: GameData, issue: (path: Path, message: string) => void): void {
+  const { town, street, snow } = data;
+  const runs = (id: string): string | undefined => town.streets.find((s) => s.id === id)?.runs;
+  const bad: Path[] = [];
+  const lot = (at: Path, l: { street: string; side: string }): void => {
+    const way = runs(l.street);
+    const good = l.side === 'north' || l.side === 'south' ? 'east' : 'south';
+    if (way === good) return;
+    bad.push(at);
+    issue(
+      [...at, 'side'],
+      way ? 'That street has no such side' : 'There is no street with this id',
+    );
+  };
+  town.homes.forEach((h, i) => {
+    lot(['town', 'homes', i], h);
+  });
+  town.others.forEach((o, i) => {
+    lot(['town', 'others', i], o);
+  });
+  town.landmarks.forEach((l, i) => {
+    lot(['town', 'landmarks', i], l);
+  });
+  data.houses.forEach(({ id, yard = data.yard }, i) => {
+    const homes = town.homes.filter((h) => h.house === id);
+    const [home] = homes;
+    if (!home || homes.length > 1) {
+      issue(['houses', i, 'id'], 'It has to have one place in the town');
+      return;
+    }
+    const { halfM = street.halfM } = town.streets.find((s) => s.id === home.street) ?? {};
+    if (yard === data.yard && (home.frontM !== street.z || halfM !== street.halfM)) {
+      issue(['town', 'homes'], "The first house's street is not the one its yard has");
+    }
+    const { sidewalk } = yard;
+    if (sidewalk && Math.abs(home.frontM - halfM - town.sidewalk.offM - sidewalk.z) > 1e-6) {
+      issue(['houses', i, 'yard', 'sidewalk'], 'It is out of line with the rest of the street');
+    }
+  });
+  if (bad.length) return;
+  // The ground each takes up, in the town's metres: all of a yard, or a plain house.
+  const halfX = ((snow.cols - 1) * snow.cellM) / 2;
+  const back = snow.midZM - ((snow.rows - 1) * snow.cellM) / 2;
+  const ground = [
+    ...town.homes.map((h, i) => {
+      const place = lotAt(town, h);
+      // Up to its side of the road. The snow on that is everybody's.
+      const { halfM = 0 } = town.streets.find((s) => s.id === h.street) ?? {};
+      const front = h.frontM - halfM;
+      const mid = toTown(place, { x: 0, z: (back + front) / 2 });
+      return {
+        ...mid,
+        w: halfX,
+        d: (front - back) / 2,
+        place,
+        on: h.street,
+        at: ['town', 'homes', i] as Path,
+      };
+    }),
+    ...(['others', 'landmarks'] as const).flatMap((kind) =>
+      town[kind].map((o, i) => {
+        const place = lotAt(town, o);
+        const { x, z } = place;
+        return {
+          x,
+          z,
+          w: o.w / 2,
+          d: o.d / 2,
+          place,
+          on: o.street,
+          at: ['town', kind, i] as Path,
+        };
+      }),
+    ),
+  ].map((g) => (g.place.faces.x ? { ...g, w: g.d, d: g.w } : g));
+  const rows: [Path, typeof town.poles][] = [
+    [['town', 'poles'], town.poles],
+    [['town', 'lamps'], town.lamps],
+    ...town.lines.map((l, i): [Path, typeof l] => [['town', 'lines', i], l]),
+  ];
+  for (const [path, row] of rows) {
+    lot(path, row);
+    if (bad.length) return;
+    rowOf(town, row).forEach(({ x, z }, i) => {
+      const at = [...path, 'at', i];
+      if (ground.some((g) => Math.abs(x - g.x) < g.w && Math.abs(z - g.z) < g.d))
+        issue(at, "It stands in somebody's yard");
+      const pad = town.pads.some((p) => Math.abs(x - p.x) < p.w / 2 && Math.abs(z - p.z) < p.d / 2);
+      const crossing = town.streets.some(({ runs: way, at: mid, from, to, halfM }) => {
+        const [off, along] = way === 'east' ? [z - mid, x] : [x - mid, z];
+        return Math.abs(off) < halfM + street.bank.offM && along > from && along < to;
+      });
+      if (pad || crossing) issue(at, 'It stands in the way');
+    });
+  }
+  const bankM = street.bank.offM + street.bank.wideM;
+  ground.forEach((a, i) => {
+    const under = ground.slice(0, i).some((b) => {
+      return Math.abs(a.x - b.x) < a.w + b.w && Math.abs(a.z - b.z) < a.d + b.d;
+    });
+    if (under) issue(a.at, 'Something else already stands there');
+    const inRoad = town.streets.some(({ id, runs: way, at, from, to, halfM }) => {
+      if (id === a.on) return false;
+      const [off, half, along] = way === 'east' ? [a.z - at, a.d, a.x] : [a.x - at, a.w, a.z];
+      const long = way === 'east' ? a.w : a.d;
+      return Math.abs(off) < half + halfM + bankM && along + long > from && along - long < to;
+    });
+    if (inRoad) issue(a.at, 'It stands in the road');
+  });
+}
 
 /**
  * Checks across data files that one field's schema can't: things stand inside the snow grid, and
@@ -11,6 +125,8 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
   const issue = (path: Path, message: string): void => {
     ctx.addIssue({ code: 'custom', path, message });
   };
+  for (const problem of dialProblems(data, data.tuning.groups))
+    issue(['tuning', 'groups'], problem);
   const halfX = ((data.snow.cols - 1) * data.snow.cellM) / 2;
   const halfZ = ((data.snow.rows - 1) * data.snow.cellM) / 2;
   const { midZM } = data.snow;
@@ -30,7 +146,13 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
       if (!inWalk(s)) issue([...at, 'shovelSpots', i], 'This shovel is out of reach');
     });
     if (yard.apron && yard.apron.toZ - midZM > halfZ - data.tools.reachM / 2) {
-      issue([...at, 'apron', 'toZ'], 'The player could walk out onto the road');
+      issue([...at, 'apron', 'toZ'], 'The player could push snow off the far side of the road');
+    }
+    if (
+      yard.onRoad &&
+      Math.max(-yard.onRoad.minX, yard.onRoad.maxX) > halfX - data.tools.reachM - 0.5
+    ) {
+      issue([...at, 'onRoad'], 'The player could push snow off the end of the road');
     }
     if (yard.steps && yard.steps.riseM >= data.player.climbM) {
       issue([...at, 'steps', 'riseM'], 'The steps are too tall to climb');
@@ -48,11 +170,9 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
     const same = (Object.keys(car) as (keyof typeof car)[]).every(
       (k) => car[k] === data.yard.boxes.car[k],
     );
-    if (yard.across && !data.houses.some((h) => h.id === yard.across?.house)) {
-      issue(['houses', i, 'yard', 'across', 'house'], 'There is no house with this id');
-    }
     if (!same) issue(['houses', i, 'yard', 'boxes', 'car'], 'The car has to stay where it is');
   });
+  checkTown(data, issue);
   if (data.snow.slopeLoose >= data.snow.slopeFresh) {
     issue(['snow', 'slopeLoose'], 'Dug snow must slide more easily than fresh snow');
   }

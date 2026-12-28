@@ -1,5 +1,17 @@
+import type { Motor } from '../core/drive';
 import type { GameEvent } from '../core/events';
 import type { Storm } from '../data';
+
+interface Engine {
+  hums: { o: OscillatorNode; by: number }[];
+  low: BiquadFilterNode;
+  gain: GainNode;
+  tyres: { gain: GainNode; band: BiquadFilterNode };
+  slide: { gain: GainNode; band: BiquadFilterNode };
+}
+
+/** How fast it's going at the top of each gear (m/s). */
+const GEARS = [5, 9, 14, 24];
 
 /** Every sound is made here from noise and a few tones, so there are no files to load. */
 export class Sound {
@@ -11,6 +23,7 @@ export class Sound {
   #digFor = 0;
   #brush: { gain: GainNode; band: BiquadFilterNode } | null = null;
   #pencil: { gain: GainNode; band: BiquadFilterNode } | null = null;
+  #engine: Engine | null = null;
   /** How loud the bristles are, and how long until they go quiet (s). */
   #sweeping = { loud: 0, s: 0 };
   muted = false;
@@ -39,6 +52,7 @@ export class Sound {
       this.#dig = this.#scrunch(ctx, out, buf);
       this.#brush = this.#scrunch(ctx, out, buf);
       this.#pencil = this.#scrunch(ctx, out, buf);
+      this.#engine = this.#motor(ctx, out, buf);
     } catch {
       // No sound on this device. The game plays on without it.
       this.#ctx = null;
@@ -90,6 +104,72 @@ export class Sound {
     gain.gain.value = 0;
     this.#loop(ctx, buf).connect(band).connect(gain).connect(out);
     return { gain, band };
+  }
+
+  /** The car: a low burble that climbs with the revs, and its tyres on the snow. */
+  #motor(ctx: AudioContext, out: GainNode, buf: AudioBuffer): Engine {
+    const low = ctx.createBiquadFilter();
+    low.type = 'lowpass';
+    low.frequency.value = 300;
+    low.Q.value = 1.1;
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    low.connect(gain).connect(out);
+    const hums = (
+      [
+        ['sawtooth', 1, 0.5],
+        ['square', 0.5, 0.34],
+        ['triangle', 2.01, 0.3],
+      ] as const
+    ).map(([type, by, much]) => {
+      const o = ctx.createOscillator();
+      o.type = type;
+      const g = ctx.createGain();
+      g.gain.value = much;
+      o.connect(g).connect(low);
+      o.start();
+      return { o, by };
+    });
+    const tyres = this.#scrunch(ctx, out, buf);
+    tyres.band.Q.value = 0.5;
+    const slide = this.#scrunch(ctx, out, buf);
+    slide.band.Q.value = 1.1;
+    return { hums, low, gain, tyres, slide };
+  }
+
+  /** How the car sounds right now, or with null, nothing. */
+  drive(m: Motor | null): void {
+    const [ctx, e] = [this.#ctx, this.#engine];
+    if (!ctx || !e) return;
+    const t = ctx.currentTime;
+    if (!m?.on || this.muted) {
+      for (const { gain } of [e, e.tyres, e.slide]) gain.gain.setTargetAtTime(0, t, 0.12);
+      return;
+    }
+    const speed = Math.hypot(m.vx, m.vz);
+    // It climbs through each gear and drops into the next.
+    let gear = 0;
+    while (gear < GEARS.length - 1 && speed > (GEARS[gear] as number)) gear++;
+    const [from, to] = [gear ? (GEARS[gear - 1] as number) * 0.62 : 0, GEARS[gear] as number];
+    const pull = Math.abs(m.gas);
+    // With the wheels spinning it revs on past the speed it's doing.
+    const loose = Math.min(0.5, Math.abs(m.aside) * 0.035 + (m.slide ? 0.12 : 0)) * pull;
+    const revs = Math.min(1.15, Math.max(0, (speed - from) / (to - from)) + loose);
+    const hz = 34 + 64 * revs + 5 * pull;
+    for (const { o, by } of e.hums) o.frequency.setTargetAtTime(hz * by, t, 0.07);
+    e.low.frequency.setTargetAtTime(170 + 260 * revs + 420 * pull * (0.4 + revs), t, 0.08);
+    e.gain.gain.setTargetAtTime(0.05 + 0.055 * pull + 0.03 * revs, t, 0.08);
+    const { pitch, loud } = this.snow;
+    const rush = Math.min(1, speed / 20);
+    e.tyres.band.frequency.setTargetAtTime((260 + 900 * rush) * pitch, t, 0.08);
+    e.tyres.gain.gain.setTargetAtTime(
+      (0.13 * rush + Math.min(0.12, m.deep * speed * 0.06)) * loud,
+      t,
+      0.09,
+    );
+    const skid = Math.min(1, Math.abs(m.aside) / 9) + (m.slide ? 0.25 * rush : 0);
+    e.slide.band.frequency.setTargetAtTime((1250 + 900 * rush) * pitch, t, 0.05);
+    e.slide.gain.gain.setTargetAtTime(0.24 * Math.min(1, skid) * loud, t, 0.06);
   }
 
   /** One puff of filtered noise: most of what snow sounds like. */
@@ -323,6 +403,25 @@ export class Sound {
           // The page flaps, and the clip ticks.
           this.#puff(e.up ? 1500 : 1900, 0.8, 0.07, 0.03, 0.12, 0, e.up ? 2600 : 900);
           this.#tone(e.up ? 1250 : 900, e.up ? 1100 : 760, 0.018, 0.05, 'triangle', 0.06);
+          break;
+        case 'gotIn':
+          // The door, and it catches on the second turn.
+          this.#tone(150, 70, 0.2, 0.11, 'triangle');
+          this.#puff(700, 1, 0.16, 0.003, 0.07);
+          for (let i = 0; i < 4; i++) this.#puff(330 + i * 12, 3, 0.1, 0.02, 0.06, 0.22 + i * 0.1);
+          break;
+        case 'gotOut':
+          this.#tone(150, 70, 0.2, 0.11, 'triangle');
+          this.#puff(700, 1, 0.16, 0.003, 0.07);
+          break;
+        case 'knock': {
+          const hard = Math.min(1, e.speed / 12);
+          this.#tone(130, 48, 0.2 + 0.3 * hard, 0.16, 'triangle');
+          this.#puff(520, 0.8, 0.16 + 0.3 * hard, 0.003, 0.12, 0, 200);
+          break;
+        }
+        case 'plough':
+          this.#flump(360, 0.5, 0.2 + Math.min(0.3, e.speed * 0.02), 0.01, 0.4, 150);
           break;
         case 'ready':
           for (const [i, f] of [587, 784].entries())

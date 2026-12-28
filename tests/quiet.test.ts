@@ -108,6 +108,14 @@ describe('button labels', () => {
     }
   };
 
+  it('are not learned from one long frame, with a yard still loading', () => {
+    const labels = new Labels(t, {}, () => undefined);
+    for (let i = 0; i < 5; i++) labels.update([shovel], [false], t.labelS);
+    expect(labels.known(shovel)).toBe(false);
+    for (let s = 0; s < t.labelS; s += DT) labels.update([shovel], [false], DT);
+    expect(labels.known(shovel)).toBe(true);
+  });
+
   it('go once used a few times, and a new job for the button shows again', () => {
     const learned: Learned = {};
     const labels = new Labels(t, learned, () => undefined);

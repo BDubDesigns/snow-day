@@ -1,0 +1,185 @@
+import type { GameData } from '../data';
+import type { CarSnow } from './carSnow';
+import { atHouse, houseIn } from './house';
+import { Solids } from './solids';
+import type { SnowField } from './snowField';
+import { type GameState, newGame } from './state';
+import { lotAt, type Place, placeOf, toTown, toYard, turned } from './town';
+import { TownSnow } from './townSnow';
+
+// Walking out of one yard, through the town and into another. The rules only ever play one yard at a time,
+// in that yard's own metres. The rest keep whatever was done to them, and out in between nothing can be dug.
+
+/** What belongs to a yard, and stays there when they walk off. */
+type Theirs = Pick<
+  GameState,
+  'snow' | 'car' | 'carShare' | 'carDone' | 'byCar' | 'snowman' | 'stuckPiles' | 'ice' | 'job'
+>;
+
+/** Another yard, just as they left it, or as it lay this morning. */
+export interface Kept extends Theirs {
+  data: GameData;
+  /** They've been in it, so something may have changed. */
+  visited: boolean;
+}
+
+/** The town round the yard they're in. */
+export interface Around {
+  /** Whose yard it is, and where that is. */
+  house: string;
+  place: Place;
+  readonly snow: TownSnow;
+  readonly solids: Solids;
+  /** The yards that are ready to walk into, but for the one they're in. */
+  readonly kept: Map<string, Kept>;
+}
+
+/** What's come of walking into another yard, for whatever holds on to where they are. */
+export interface Crossed {
+  from: string;
+  to: string;
+  data: GameData;
+  /** How far round their own directions have turned (radians). */
+  turn: number;
+}
+
+function theirs(from: Theirs): Theirs {
+  const { snow, car, carShare, carDone, byCar, snowman, stuckPiles, ice, job } = from;
+  return { snow, car, carShare, carDone, byCar, snowman, stuckPiles, ice, job };
+}
+
+/** The town as it stands this morning. It takes a moment, and it's the same whichever yard it's asked from. */
+export function townOf(data: GameData): Pick<Around, 'snow' | 'solids'> {
+  return { snow: new TownSnow(data), solids: new Solids(data) };
+}
+
+/** Opens the gate: from now on they can walk out of the yard they're in. */
+export function letOut(
+  state: GameState,
+  data: GameData,
+  { snow, solids }: Pick<Around, 'snow' | 'solids'>,
+): void {
+  const { id } = houseIn(data);
+  state.town = { house: id, place: placeOf(data, id), snow, solids, kept: new Map() };
+  open(state.snow, state.town, state.town.place);
+}
+
+/** Tells a yard's snow what lies past its edge: the next yard's, or the town's own. */
+function open(snow: SnowField, town: Around, place: Place): void {
+  snow.beyond = (x, z, packed) => {
+    const at = toTown(place, { x, z });
+    for (const [, k] of town.kept) {
+      const there = toYard(placeOf(k.data, houseIn(k.data).id), at);
+      if (k.snow !== snow && k.snow.holds(there.x, there.z))
+        return k.snow.heightAt(there.x, there.z, packed);
+    }
+    const { deep, road, swept } = town.snow.at(snow.under, at.x, at.z);
+    return packed && !swept ? deep * (1 - snow.under.packSquash * (1 - road)) : deep;
+  };
+}
+
+/**
+ * Another yard is ready to be walked into, with this snow on it. In a career only one of them is the job, so
+ * without `everyYard` nobody's marking a clipboard there.
+ */
+export function ready(
+  state: GameState,
+  data: GameData,
+  snow: SnowField,
+  car: CarSnow,
+  everyYard: boolean,
+): Kept | null {
+  const { town } = state;
+  if (!town) return null;
+  const { id } = houseIn(data);
+  const fresh = theirs(newGame(data, `yard-${id}`, snow, car, state.tools));
+  fresh.job.off = !everyYard;
+  const kept = { ...fresh, data, visited: false };
+  town.kept.set(id, kept);
+  open(snow, town, placeOf(data, id));
+  return kept;
+}
+
+/** Whose yard they've walked into, if it isn't the one they were in. Their hands have to be free first. */
+export function crossing(state: GameState, data: GameData): string | null {
+  const { town, player: p } = state;
+  if (!town || p.act.kind !== 'none' || state.snow.holds(p.x, p.z)) return null;
+  const at = toTown(town.place, p);
+  for (const home of data.town.homes) {
+    if (home.house === town.house) continue;
+    const there = toYard(lotAt(data.town, home), at);
+    if (inYard(data, home, there)) return home.house;
+  }
+  return null;
+}
+
+/** Whether a spot in a yard's own metres is on its ground: up to the middle of a wide road, or all across a narrow one. */
+function inYard(data: GameData, home: { frontM: number }, { x, z }: { x: number; z: number }) {
+  const { cols, rows, cellM, midZM } = data.snow;
+  const half = ((rows - 1) * cellM) / 2;
+  return (
+    Math.abs(x) < ((cols - 1) * cellM) / 2 &&
+    z > midZM - half &&
+    z < Math.min(midZM + half, home.frontM)
+  );
+}
+
+/** How far it is to the nearest ground of another yard (m, in the town), for getting that one ready in time. */
+export function yardsNear(state: GameState, data: GameData): { house: string; m: number }[] {
+  const { town, player: p } = state;
+  if (!town) return [];
+  const at = toTown(town.place, p);
+  return data.town.homes
+    .filter((h) => h.house !== town.house)
+    .map((h) => {
+      const { x, z } = lotAt(data.town, h);
+      return { house: h.house, m: Math.hypot(x - at.x, z - at.z) };
+    })
+    .sort((a, b) => a.m - b.m);
+}
+
+/**
+ * Walks them into a yard that's been got ready: puts away the one they were in, and carries over them,
+ * whatever's in their hands, and anything still in the air.
+ */
+export function cross(state: GameState, to: string): Crossed | null {
+  const { town } = state;
+  const next = town?.kept.get(to);
+  if (!town || !next) return null;
+  const from = town.house;
+  const was = town.place;
+  const { data } = next;
+  town.kept.set(from, { ...theirs(state), data: atHouse(data, from), visited: true });
+  town.kept.delete(to);
+  town.house = to;
+  town.place = placeOf(data, to);
+  Object.assign(state, theirs(next));
+  const now = town.place;
+  const spot = <T extends { x: number; z: number }>(at: T): T =>
+    Object.assign(at, toYard(now, toTown(was, at)));
+  /** The same way, as this yard has it. */
+  const way = (x: number, z: number): { x: number; z: number } =>
+    turned(now, {
+      x: x * was.faces.z + z * was.faces.x,
+      z: z * was.faces.z - x * was.faces.x,
+    });
+  const north = way(0, -1);
+  const turn = Math.atan2(north.x, -north.z);
+  const p = state.player;
+  for (const at of [p, p.digAt, p.tossTo]) spot(at);
+  ({ x: p.vx, z: p.vz } = way(p.vx, p.vz));
+  p.yaw += turn;
+  p.scoop.yaw += turn;
+  p.shove.refused = false;
+  state.last = { ...state.last, yaw: state.last.yaw + turn };
+  for (const b of state.bodies) {
+    spot(b);
+    ({ x: b.vx, z: b.vz } = way(b.vx, b.vz));
+    Object.assign(b, (({ x, z }) => ({ fromX: x, fromZ: z }))(spot({ x: b.fromX, z: b.fromZ })));
+  }
+  for (const s of state.shovels) {
+    spot(s);
+    s.yaw += turn;
+  }
+  return { from, to, data: atHouse(data, to), turn };
+}

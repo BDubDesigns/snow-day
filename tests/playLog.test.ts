@@ -1,7 +1,9 @@
 import { MemorySink } from '@qcfailed/kit/logs';
 import { describe, expect, it } from 'vitest';
+import { standing } from '../src/core/drive';
 import { restart } from '../src/core/state';
 import { stormOf } from '../src/core/storm';
+import { DriveLog } from '../src/view/driveLog';
 import { PlayLog, type Scene } from '../src/view/playLog';
 import { data, Script } from './play';
 import { clearWalk } from './walker';
@@ -191,5 +193,61 @@ describe('the playtest log', () => {
     for (const [seq, l] of s.lines.entries()) await sink.append({ seq, t: 0, session: 'x', ...l });
     const kept = await sink.readAll();
     expect(JSON.parse(JSON.stringify(kept))).toEqual(kept);
+  });
+});
+
+describe('a drive in the log', () => {
+  const MPS = 0.44704;
+  /** A car that does what it's told, and what the log made of it. */
+  const drive = (
+    legs: { s: number; mph: number; slipDeg?: number; road?: number; deep?: number }[],
+  ): Map<string, Record<string, unknown>[]> => {
+    const lines = new Map<string, Record<string, unknown>[]>();
+    const log = new DriveLog(
+      { log: (type, line = {}) => lines.set(type, [...(lines.get(type) ?? []), { ...line }]) },
+      data.logs.drive,
+    );
+    const m = standing({ x: 0, z: 0 }, 0);
+    log.frame(m, DT);
+    m.on = true;
+    for (const { s, mph, slipDeg = 0, road = 1, deep = 0 } of legs)
+      for (let i = 0; i < Math.round(s / DT); i++) {
+        const slip = (slipDeg * Math.PI) / 180;
+        m.vz = -mph * MPS * Math.cos(slip);
+        m.vx = m.aside = mph * MPS * Math.sin(slip);
+        Object.assign(m, { road, deep });
+        log.frame(m, DT);
+        // Nothing counts while it's paused.
+        log.frame(m, 0);
+      }
+    m.on = false;
+    log.frame(m, DT);
+    log.frame(m, DT);
+    return lines;
+  };
+
+  it('says how fast, how far, where, and how many slides', () => {
+    const lines = drive([
+      { s: 5, mph: 0 },
+      { s: 10, mph: 30 },
+      { s: 2, mph: 25, slipDeg: 35 },
+      // A moment straight in the middle of it is still the one slide.
+      { s: 0.2, mph: 25 },
+      { s: 1, mph: 25, slipDeg: -30 },
+      { s: 4, mph: 25 },
+      { s: 0.2, mph: 25, slipDeg: 30 },
+      { s: 4, mph: 25 },
+      { s: 0.8, mph: 20, slipDeg: 20 },
+      { s: 10, mph: 12, road: 0, deep: 0.1 },
+    ]);
+    expect(lines.get('drive.in')).toHaveLength(1);
+    expect(lines.get('drive.progress')).toHaveLength(1);
+    const [out, ...more] = lines.get('drive.out') ?? [];
+    expect(more).toEqual([]);
+    expect(out).toMatchObject({ s: 37, topMph: 30, roadS: 22, snowS: 10, slides: 2, mostDeg: 35 });
+    expect(out?.['longestSlideS']).toBeCloseTo(3.2, 1);
+    expect(out?.['slidS']).toBeCloseTo(4, 1);
+    expect(out?.['averageMph']).toBeGreaterThan(20);
+    expect(out?.['averageMph']).toBeLessThan(25);
   });
 });

@@ -712,7 +712,7 @@ export function maple(p: Pieces, h: number, r: number): void {
     const at = from.clone().lerp(to, 0.5);
     const turn: At = [e.x, e.y, e.z];
     const o = { colour: 0x6b6058, snow: 0.85, pattern: BARK, turn };
-    p.post(
+    p.twig(
       thick,
       thick * 0.72,
       len * 1.05,
@@ -720,7 +720,7 @@ export function maple(p: Pieces, h: number, r: number): void {
       deep > 3 ? 9 : deep > 1 ? 5 : 3,
     );
     if (deep > 1 && way.y < 0.85)
-      p.post(
+      p.twig(
         thick * 0.8,
         thick * 0.55,
         len * 0.95,
@@ -762,11 +762,12 @@ export function maple(p: Pieces, h: number, r: number): void {
       4,
     );
   }
-  const leaf = new THREE.CircleGeometry(0.034, 5);
-  for (let i = 0; i < 420; i++) {
+  const leaf = p.far ? new THREE.CircleGeometry(0.075, 3) : new THREE.CircleGeometry(0.034, 5);
+  for (let i = 0; i < (p.far ? 140 : 420); i++) {
     const t = rng.pick(tips);
     p.add(leaf, {
       colour: [0x7a2320, 0x8f2f25, 0x5f1c1f, 0xa03e2b][i % 4] as number,
+      keep: true,
       at: [
         t.x + rng.range(-0.16, 0.16),
         t.y + rng.range(-0.18, 0.05),

@@ -4,6 +4,18 @@ A cozy first-person snow shoveling game. One front walk, one little red shovel, 
 push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-starter. Design and status live in Notion (QC Failed, Snow Day).
 
 - `src/data/` every number: snow, yard plan, tools, throws, snowman, look, controls
+- `src/data/town.ts` the town from above: the streets, and which street, side and spot every house is on. Each
+  yard keeps its own metres, with its house to the north, and `src/core/town.ts` turns those into the town's and
+  back. `src/view/townView.ts` builds the whole town once, simply, and turns it so the yard they're in is in the
+  middle. The sun and the wind are the town's too, so they come from the same way at every house
+- `src/core/roam.ts` walking out of one yard and into another: the rules play one yard at a time, and the rest keep
+  what was done to them. `src/yards.ts` gets the next ones ready a sliver of each frame at a time, `src/view/yardView.ts`
+  is one yard close up, and `src/view/groundView.ts` the snow everywhere in between
+- `src/core/drive.ts` their own car, with its numbers in `src/data/drive.ts`: two axles that each hold on sideways only so
+  hard, so it slides. It's always in the town's metres, whichever yard they're in. `src/view/driving.ts` draws it, its
+  tracks and the snow it throws up, and swings the view out behind it
+- `src/core/places.ts` everywhere on the map, and where the car stops for it. `src/view/map/` is the map itself. Its
+  picture is taken from the game by `tools/shots/map.ts` and `map.py`, so retake it when the town changes
 - `src/core/` the rules, with no drawing code: the snow grid, digging, sliding, throwing, hits. They
   run in fixed ticks from one `Input` per tick, so a bot or a server could drive them later
 - `src/core/carShape.ts` the parked car as one shape, which both the drawing and the bumping use.
@@ -46,7 +58,8 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   all (`tools/cards/`), so run it after changing a house, the snow or the light. `npm run cards -- drive` does one house
 - `tests/` Vitest rules tests. `tests/walker.ts` clears the walk and the car like a person would, to time it,
   and `tests/driver.ts` does the driveway
-- `tools/shots/` draws the game with no browser (needs the `gl` package, not installed by default)
+- `tools/shots/` draws the game with no browser (needs the `gl` package, not installed by default). `town.ts` looks all
+  round from a yard, and `cards.ts` retakes the job cards' pictures where there's no Chromium
 - `e2e/` Playwright tests on a phone-sized screen: the main screen and both modes, a Career day, the yard loads, the big
   button scoops and throws, and Settings saves the playtest log
 
@@ -55,8 +68,8 @@ Everything you see and hear is made in code, except the shape of the hands (see 
 ## Playtest log
 
 The game keeps a log on the player's own device: which controls, each scoop and throw, how far along
-the walk is every 10 seconds, how long it took, the frame rate, and the browser and screen size. It
-never leaves by itself. `src/view/playLog.ts` writes the lines, and `src/data/logs.ts` has its numbers.
+the walk is every 10 seconds, how long it took, how each drive went (speeds, road and snow, slides), the
+frame rate, and the browser and screen size. It never leaves by itself. `src/view/playLog.ts` writes the lines, and `src/data/logs.ts` has its numbers.
 
 Settings has two buttons for it:
 
@@ -71,6 +84,39 @@ the environment and never in this repo:
 ```bash
 CLOUDFLARE_API_TOKEN=… CLOUDFLARE_ACCOUNT_ID=… LOGS_NAMESPACE_ID=… npx qc-read-log K7QX
 ```
+
+## Live tuning
+
+Settings, **Live tuning** turns on sliders for the car that change it while the game runs, and lets somebody
+else change it from away. It's off for everyone until they switch it on. Off, the game is just as it shipped
+and asks nobody for anything.
+
+- **By thumb:** press the sign with the device's code on it (or G), or Settings, Car tuning. Undo takes back
+  one change, whoever made it
+- **From away:** the game asks `/api/tuning` for changes to its code every 5 seconds while the page is
+  showing, and right away with **Load the latest**, L, or both sticks pressed in on a controller
+- **Every change is a row of its own** in the D1 table in `src/tuning/tuning.sql`, bound to the Pages project
+  as `TUNING`. No row is ever changed. The site can only read it, so nobody can turn a dial through the site
+- **Every change is in the playtest log** (`tune.change`), and `tune.drive` says how the car was set each time
+  they got in
+- **To keep some numbers,** put them in `src/data/drive.ts`. Copy, in the panel, writes them out both ways
+
+`src/tuning/` knows nothing about this game, so it can move into qc-kit. A game needs a list of dials
+(`src/data/tuning.ts`), a place for the panel (`src/view/tuning.ts`) and one endpoint
+(`functions/api/tuning.ts`). To add a dial, add a line to the list: its id is where the number lives in the data.
+
+A change is sent with Cloudflare's API, never through the site. `code` is what the device shows, in lower case
+with a dash (Moose 42 is `moose-42`), and `value` is in the units on the screen:
+
+```sql
+INSERT INTO tuning (game, code, what, value, why) VALUES ('snow-day', 'moose-42', 'drive.twist', 1.1, 'turns late');
+INSERT INTO tuning (game, code, what) VALUES ('snow-day', 'moose-42', 'undo');        -- the last change
+INSERT INTO tuning (game, code, what, value) VALUES ('snow-day', 'moose-42', 'back', 5); -- 5 minutes ago
+INSERT INTO tuning (game, code, what) VALUES ('snow-day', 'moose-42', 'reset');       -- the game's own numbers
+```
+
+A `value` of NULL puts one dial back. Several rows in one statement are one change, so one undo takes them all
+back.
 
 ## Build and deploy
 

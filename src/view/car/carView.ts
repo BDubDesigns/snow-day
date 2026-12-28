@@ -5,7 +5,7 @@ import { asGear, SNOW } from '../gear/material';
 import { lumpyBall } from '../snowmanView';
 import { SPARKLE } from '../snowMesh';
 import { bodySkin, Shell } from './body';
-import { carMaterial, glassMaterial, surroundings } from './paint';
+import { carMaterial, glassMaterial } from './paint';
 import { fittings } from './parts';
 
 /** The parked car you see: paint, glass, wheels, and the snow the rules say is on it. */
@@ -22,11 +22,9 @@ export class CarView {
   readonly #caps: THREE.Mesh[] = [];
   readonly #eye = { value: new THREE.Vector3() };
   readonly #sun = { value: new THREE.Vector3() };
-  readonly #renderer: THREE.WebGLRenderer;
   /** What reflects the sky, and the picture of it they reflect. */
   readonly #glow = { uGlow: { value: 0 }, uGlowCol: { value: new THREE.Color() } };
   readonly #shiny: readonly THREE.MeshStandardMaterial[];
-  #env: THREE.WebGLRenderTarget | null = null;
   readonly #colours = {
     fresh: { value: new THREE.Color() },
     churned: { value: new THREE.Color() },
@@ -34,16 +32,9 @@ export class CarView {
     sparkle: { value: 1 },
   };
 
-  constructor(
-    snow: CarSnow,
-    data: GameData,
-    renderer: THREE.WebGLRenderer,
-    noise: THREE.Texture,
-    gear: THREE.Material,
-  ) {
+  constructor(snow: CarSnow, data: GameData, noise: THREE.Texture, gear: THREE.Material) {
     this.#snow = snow;
     const { shape } = snow;
-    this.#renderer = renderer;
 
     this.#shown = { amount: snow.amount.slice(), loose: snow.loose.slice() };
     const linear = (tex: THREE.DataTexture): THREE.DataTexture => {
@@ -71,23 +62,9 @@ export class CarView {
     };
     this.#glow.uGlowCol.value.set(data.look.left.colour);
     const { paint } = data.look.car;
-    const shell = new Shell();
-    const windows = shape.parked(() => {
-      bodySkin(shape, shell);
-      const n = shell.index.length;
-      fittings(shape, shell, paint);
-      return n;
-    });
-    const geo = shell.geometry();
+    const { geo, pane } = modelled(shape, paint);
     const body = new THREE.Mesh(geo, carMaterial(shape, uniforms, paint));
     body.castShadow = body.receiveShadow = true;
-    const pane = geo.clone();
-    pane.setIndex(
-      shell.index.slice(0, windows).filter((_, i, all) => {
-        const t = i - (i % 3);
-        return [0, 1, 2].some((n) => (shell.pos[(all[t + n] as number) * 3 + 1] as number) > 0.93);
-      }),
-    );
     const glass = new THREE.Mesh(pane, glassMaterial(shape, uniforms));
     glass.receiveShadow = true;
     glass.renderOrder = 1;
@@ -138,6 +115,7 @@ export class CarView {
       uNoise: { value: noise },
       uEye: this.#eye,
       uSun: this.#sun,
+      uAt: { value: new THREE.Vector3(this.#snow.shape.x, 0, this.#snow.shape.z) },
       uFresh: this.#colours.fresh,
       uChurned: this.#colours.churned,
       uDeep: this.#colours.deep,
@@ -152,7 +130,7 @@ export class CarView {
         .replace(
           '#include <common>',
           `#include <common>
-          uniform sampler2D uTop; uniform vec2 uSize; uniform float uCell; varying vec3 vAt; varying vec3 vWorldAt;`,
+          uniform sampler2D uTop; uniform vec2 uSize; uniform float uCell; uniform vec3 uAt; varying vec3 vAt; varying vec3 vWorldAt;`,
         )
         .replace(
           '#include <beginnormal_vertex>',
@@ -165,7 +143,7 @@ export class CarView {
           '#include <begin_vertex>',
           `${place}
           vec3 transformed = vec3(position.x, topAt.r, position.z);
-          vAt = transformed; vWorldAt = (modelMatrix * vec4(transformed, 1.)).xyz;`,
+          vAt = transformed; vWorldAt = transformed + uAt;`,
         );
       shader.fragmentShader = shader.fragmentShader
         .replace(
@@ -173,6 +151,7 @@ export class CarView {
           `#include <common>
           uniform sampler2D uTop, uNoise; uniform vec2 uSize; uniform float uCell, uSparkle;
           uniform vec3 uGlowCol; uniform float uGlow;
+          uniform mat3 normalMatrix;
           uniform vec3 uEye, uSun, uFresh, uChurned, uDeep;
           varying vec3 vAt; varying vec3 vWorldAt;
           ${SPARKLE}`,
@@ -203,7 +182,7 @@ export class CarView {
         )
         .replace(
           '#include <normal_fragment_begin>',
-          `vec3 normal = normalize((viewMatrix * vec4(nW, 0.)).xyz);
+          `vec3 normal = normalize(normalMatrix * nW);
           vec3 nonPerturbedNormal = normal;`,
         )
         .replace(
@@ -236,18 +215,24 @@ export class CarView {
     return mesh;
   }
 
-  /** Takes on a new day's light: the snow's colours, and the sky in the paint and glass. */
-  setLook({ snow, sun }: Look, sky: THREE.Object3D): void {
+  /** Takes on a new day's light: the snow's colours, and `env`, the sky and the yard in the paint and glass. */
+  setLook({ snow, sun }: Look, env: THREE.Texture): void {
     this.#sun.value.set(sun.x, sun.y, sun.z).normalize();
     this.#colours.fresh.value.set(snow.fresh);
     this.#colours.churned.value.set(snow.churned);
     this.#colours.deep.value.set(snow.deep);
     this.#colours.sparkle.value = snow.sparkle;
-    const taker = new THREE.PMREMGenerator(this.#renderer);
-    this.#env?.dispose();
-    this.#env = taker.fromScene(surroundings(sky), 0.004, 0.1, 500);
-    taker.dispose();
-    for (const m of this.#shiny) m.envMap = this.#env.texture;
+    for (const m of this.#shiny) m.envMap = env;
+  }
+
+  /** How far its yard is turned from the way things are drawn (radians), so what's in the paint turns with it. */
+  turn(by: number): void {
+    for (const m of this.#shiny) m.envMapRotation.y = by;
+  }
+
+  /** The pictures it's drawn from, to be sent to the graphics chip one by one. */
+  get pictures(): THREE.Texture[] {
+    return [this.#top.tex, this.#cling.tex];
   }
 
   /** Lights up the snow still on it, this brightly (0 to 1). */
@@ -255,6 +240,7 @@ export class CarView {
     this.#glow.uGlow.value = on;
   }
 
+  /** Where the eyes are, in its own yard. */
   setEye(eye: THREE.Vector3): void {
     this.#eye.value.copy(eye);
   }
@@ -338,6 +324,36 @@ export class CarView {
     tex.needsUpdate = true;
     return true;
   }
+}
+
+/** The bodywork and the panes, worked out once for each colour and shared by every car that's painted it. */
+const models = new Map<string, { geo: THREE.BufferGeometry; pane: THREE.BufferGeometry }>();
+
+export function modelled(
+  shape: CarSnow['shape'],
+  paint: number,
+  wheels = true,
+): { geo: THREE.BufferGeometry; pane: THREE.BufferGeometry } {
+  const key = `${String(paint)}${wheels ? '' : ' bare'}`;
+  const had = models.get(key);
+  if (had) return had;
+  const shell = new Shell();
+  const windows = shape.parked(() => {
+    bodySkin(shape, shell);
+    const n = shell.index.length;
+    fittings(shape, shell, paint, wheels);
+    return n;
+  });
+  const geo = shell.geometry();
+  const pane = geo.clone();
+  pane.setIndex(
+    shell.index.slice(0, windows).filter((_, i, all) => {
+      const t = i - (i % 3);
+      return [0, 1, 2].some((n) => (shell.pos[(all[t + n] as number) * 3 + 1] as number) > 0.93);
+    }),
+  );
+  models.set(key, { geo, pane });
+  return { geo, pane };
 }
 
 /** About how long the drawn snow takes to rise, and to go down where the bristles took it (s). */

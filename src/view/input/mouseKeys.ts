@@ -133,6 +133,8 @@ export class MouseKeys implements Device {
     return {
       moveX: key('KeyD') - key('KeyA'),
       moveZ: key('KeyW') - key('KeyS'),
+      gas: key('KeyW') - key('KeyS'),
+      slide: key('Space') > 0 || this.#held.size > 0,
       run: key('ShiftLeft', 'ShiftRight') > 0,
       lookX,
       lookY,

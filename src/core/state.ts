@@ -4,6 +4,8 @@ import type { GameEvent } from './events';
 import { newJob, type Job } from './job';
 import { allTools } from './recipe';
 import { Rng } from './rng';
+import type { Motor } from './drive';
+import type { Around } from './roam';
 import type { StuckPile } from './stuckPiles';
 import { newSnowman, type Snowman } from './snowman';
 import { SnowField } from './snowField';
@@ -36,6 +38,9 @@ export interface Input {
   board: boolean;
   /** They've signed it some way of their own, all in one go: with a finger, say. */
   sign: boolean;
+  /** In the car: go, or stop and back up (-1 to 1), and let the back of it slide. */
+  gas: number;
+  slide: boolean;
 }
 
 export const IDLE: Input = {
@@ -55,6 +60,8 @@ export const IDLE: Input = {
   dumpRight: false,
   board: false,
   sign: false,
+  gas: 0,
+  slide: false,
 };
 
 export type ActKind =
@@ -274,6 +281,10 @@ export interface GameState {
   /** The icy patch, as shares of what there was: ice left, ice in plain sight, and slush. */
   ice: { left: number; shown: number; slush: number; seen: boolean; told: boolean };
   job: Job;
+  /** The town round this yard, or null if the yard's all there is and they can't leave it. */
+  town: Around | null;
+  /** Their own car, somewhere in the town, if they've brought it. */
+  motor: Motor | null;
   /** Everything since the view last looked. */
   events: GameEvent[];
   last: Input;
@@ -415,6 +426,8 @@ export function newGame(
     snowman: newSnowman(data),
     ice: { left: snow.icy ? 1 : 0, shown: 0, slush: 0, seen: false, told: false },
     job: newJob(data, tools),
+    town: null,
+    motor: null,
     events: [],
     last: { ...IDLE, yaw, pitch },
   };
@@ -431,5 +444,6 @@ export function restart(
 ): void {
   state.snow.fall(storm, icy);
   state.car.fall(storm);
-  Object.assign(state, newGame(data, seed, state.snow, state.car, tools));
+  const { town, motor } = state;
+  Object.assign(state, newGame(data, seed, state.snow, state.car, tools), { town, motor });
 }

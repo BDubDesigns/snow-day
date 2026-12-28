@@ -72,7 +72,7 @@ export const storms = [
     look: {
       sun: { colour: 0xffe9c8, strength: 5.3 },
       sky: { top: 0x2467bf, middle: 0x82b9ec, low: 0xe9ecf2, glow: 0xfff3da, clear: 1 },
-      fog: { colour: 0xcfe0f2, nearM: 34, farM: 160 },
+      fog: { colour: 0xcfe0f2, nearM: 42, farM: 225 },
       snow: { fresh: 0xf7faff, churned: 0xeff5ff, deep: 0x8db2ea, sparkle: 4.6, chunky: 0.7 },
       flakes: { share: 0.45, size: 0.62, fall: 0.55 },
     },
@@ -145,7 +145,7 @@ export const storms = [
       sun: { colour: 0xf3efe8, strength: 1.75 },
       ambient: { sky: 0xaebdcd, ground: 0xb0b8c2, strength: 2.55 },
       sky: { top: 0x8b9bab, middle: 0xa9b6c3, low: 0xc9d0d6, glow: 0xe4e6e6, clear: 0 },
-      fog: { colour: 0xbfc8d0, nearM: 16, farM: 105 },
+      fog: { colour: 0xbfc8d0, nearM: 20, farM: 140 },
       snow: { fresh: 0xe6ecf3, churned: 0xcbd5e0, deep: 0x7089a6, sparkle: 0.35, chunky: 1.25 },
       flakes: { share: 0.3, size: 2, fall: 2.6 },
     },

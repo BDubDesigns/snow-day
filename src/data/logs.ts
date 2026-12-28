@@ -16,5 +16,7 @@ export const logs = {
     codeLength: 4,
     branchChars: 40,
   },
+  // A drive gets a line this often. A slide is this far round (degrees), this fast (m/s), for this long.
+  drive: { everyS: 30, slideDeg: 14, slideMps: 3, slideS: 0.35 },
   frames: { sampleS: 30, minS: 1, slowMs: 33, pauseMs: 1000 },
 } satisfies GameDataInput['logs'];

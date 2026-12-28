@@ -1,6 +1,7 @@
 import type { GameDataInput } from './schema';
 
-// The yard's floor plan (metres). x runs east, z runs south, and the house is to the north.
+// The yard's floor plan (metres), drawn as if its house faced south: x runs east, z runs south, and the
+// house is to the north. town.ts says where it really is, and which way it faces.
 // Every box and post is both what you bump into and what the view builds its models from.
 export const yard = {
   seed: 'snow-day-yard',
@@ -23,22 +24,26 @@ export const yard = {
     { kind: 'pine', x: 10.3, z: 4.6, r: 0.25, h: 5.2 },
     { kind: 'pine', x: -10.1, z: 6.6, r: 0.22, h: 4.3 },
     { kind: 'bare', x: -5.9, z: 4.4, r: 0.2, h: 5.4 },
-    // Outside the fence, by the street.
-    { kind: 'mailbox', x: 4.2, z: 9.4, r: 0.12, h: 1.2 },
+    // Outside the fence, between the sidewalk and the street.
+    { kind: 'mailbox', x: 4.2, z: 10.8, r: 0.12, h: 1.2 },
   ],
   driveway: { x: 7.25, z: 1.65, w: 5, d: 15.9, lessM: 0.02 },
   path: { x: -3, z: 1.5, w: 1.3, d: 12.8 },
-  plowBank: { x: 7.25, z: 9.1, w: 5.2, d: 1.5, extraM: 0.62 },
+  sidewalk: { x: 0, z: 9.75, w: 190, d: 1.3, leftM: 0.02 },
+  plowBank: { x: 7.25, z: 11.4, w: 5.2, d: 1.5, extraM: 0.62 },
   // Shovels lying about to pick up. None for now: each job hands you one.
   shovelSpots: [],
   snowman: { x: 1.2, z: 0.6, yawDeg: -26 },
 } satisfies GameDataInput['yard'];
 
-// The road past every yard. The snow you can move runs right up to it, over the bank the plough left.
+// The road past every yard. The snow you can move runs over the bank the plough left and right across it,
+// so whatever's pushed out there stays. What the plough left on it is driven flat, and next to nothing.
+// `z` is how far the first house is from the middle of it, and `halfM` how wide it's ploughed there. The town
+// has every other street's.
 export const street = {
-  z: 14.5,
-  halfM: 2.6,
+  z: 18.05,
+  halfM: 5,
   shoulderM: 0.6,
-  leftM: 0.07,
-  bank: { outM: 3.7, wideM: 0.55, extraM: 0.45 },
+  leftM: 0.02,
+  bank: { offM: 1.1, wideM: 0.55, extraM: 0.45 },
 } satisfies GameDataInput['street'];

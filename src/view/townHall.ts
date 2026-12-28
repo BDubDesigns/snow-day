@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Bumps } from '../core/ground';
 import { Rng } from '../core/rng';
 import type { Box, Yard } from '../data';
+import { words } from './lettering';
 import {
   type At,
   board,
@@ -342,100 +343,6 @@ function fascia(p: Pieces, x0: number, x1: number, z: number): void {
   for (const x of [x0 + 0.06, mid, x1 - 0.06])
     p.box(0.13, tall - 0.12, 0.13, { colour: TRIM, at: [x, y, z] });
   p.box(x1 - x0, 0.035, 0.125, { colour: TRIM, at: [mid, floor - 0.13, z] });
-}
-
-/** Letters as strokes in a square, bottom left to top right. */
-const LETTERS: Record<string, readonly (readonly [number, number, number, number])[]> = {
-  W: [
-    [0, 1, 0.25, 0],
-    [0.25, 0, 0.5, 0.7],
-    [0.5, 0.7, 0.75, 0],
-    [0.75, 0, 1, 1],
-  ],
-  I: [[0.5, 0, 0.5, 1]],
-  L: [
-    [0.08, 0, 0.08, 1],
-    [0.08, 0.05, 0.92, 0.05],
-  ],
-  A: [
-    [0, 0, 0.5, 1],
-    [0.5, 1, 1, 0],
-    [0.2, 0.34, 0.8, 0.34],
-  ],
-  M: [
-    [0.05, 0, 0.05, 1],
-    [0.05, 1, 0.5, 0.3],
-    [0.5, 0.3, 0.95, 1],
-    [0.95, 1, 0.95, 0],
-  ],
-  S: [
-    [0.95, 0.95, 0.08, 0.95],
-    [0.08, 0.95, 0.08, 0.52],
-    [0.08, 0.52, 0.92, 0.52],
-    [0.92, 0.52, 0.92, 0.05],
-    [0.92, 0.05, 0.05, 0.05],
-  ],
-  O: [
-    [0.08, 0, 0.08, 1],
-    [0.92, 0, 0.92, 1],
-    [0.08, 0.95, 0.92, 0.95],
-    [0.08, 0.05, 0.92, 0.05],
-  ],
-  N: [
-    [0.08, 0, 0.08, 1],
-    [0.08, 1, 0.92, 0],
-    [0.92, 0, 0.92, 1],
-  ],
-  D: [
-    [0.08, 0, 0.08, 1],
-    [0.08, 0.95, 0.6, 0.95],
-    [0.6, 0.95, 0.92, 0.7],
-    [0.92, 0.7, 0.92, 0.3],
-    [0.92, 0.3, 0.6, 0.05],
-    [0.6, 0.05, 0.08, 0.05],
-  ],
-  G: [
-    [0.95, 0.95, 0.08, 0.95],
-    [0.08, 0.95, 0.08, 0.05],
-    [0.08, 0.05, 0.92, 0.05],
-    [0.92, 0.05, 0.92, 0.48],
-    [0.92, 0.48, 0.5, 0.48],
-  ],
-  T: [
-    [0.5, 0, 0.5, 1],
-    [0, 0.95, 1, 0.95],
-  ],
-  H: [
-    [0.08, 0, 0.08, 1],
-    [0.92, 0, 0.92, 1],
-    [0.08, 0.5, 0.92, 0.5],
-  ],
-  "'": [[0.55, 1, 0.45, 0.7]],
-};
-
-/** Painted words on a board, centred on a spot. */
-function words(p: Pieces, text: string, [x, y]: Spot, tall: number, z: number): void {
-  const wide = tall * 0.66;
-  const gap = tall * 0.26;
-  const letters = Array.from(text);
-  const each = letters.map((c) =>
-    c === ' ' ? wide * 0.55 : c === 'I' || c === "'" ? wide * 0.35 : wide,
-  );
-  let at = x - (each.reduce((a, b) => a + b, 0) + gap * (each.length - 1)) / 2;
-  letters.forEach((c, i) => {
-    const w = each[i] as number;
-    for (const [x0, y0, x1, y1] of LETTERS[c] ?? [])
-      board(
-        p,
-        [at + x0 * w, y + (y0 - 0.5) * tall],
-        [at + x1 * w, y + (y1 - 0.5) * tall],
-        tall * 0.15,
-        0.008,
-        z,
-        BLACK,
-      );
-    at += w + gap;
-  });
 }
 
 /** A brick floor with nothing on it. */
@@ -807,8 +714,8 @@ export function townHall(p: Pieces, lit: Pieces, yard: Yard, glows: Glow[]): THR
   const signY = (BEAM.from + BEAM.to) / 2 - 0.02;
   p.box(3.06, 0.48, 0.04, { colour: BLACK, at: [0, signY, 0.03] });
   p.box(3, 0.42, 0.05, { colour: 0xf1efe6, at: [0, signY, 0.032] });
-  words(p, "WILLIAMSON'S LANDING", [0, signY + 0.115], 0.115, 0.06);
-  words(p, 'TOWN HALL', [0, signY - 0.085], 0.19, 0.06);
+  words(p, "WILLIAMSON'S LANDING", [0, signY + 0.115], 0.115, 0.06, BLACK);
+  words(p, 'TOWN HALL', [0, signY - 0.085], 0.19, 0.06, BLACK);
   p.frame = lit.frame = home;
   for (const s of [-1, 1]) {
     const slope: Slope = [
@@ -1154,7 +1061,7 @@ export function birch(p: Pieces, h: number, r: number): void {
       turn: [e.x, e.y, e.z] as At,
       snow: 0.8,
     };
-    p.post(r0, r1, len * 1.02, bark ? { ...o, pattern: BARK } : o, sides);
+    p.twig(r0, r1, len * 1.02, bark ? { ...o, pattern: BARK } : o, sides);
   };
   const pale = 0xc9c6bd;
   // The trunk leans one way and then the other.
@@ -1196,11 +1103,17 @@ export function birch(p: Pieces, h: number, r: number): void {
         .add(
           new THREE.Vector3(Math.sin(sway + i) * 0.09, -long / parts, Math.cos(sway + i) * 0.09),
         );
-      limb(a, b, 0.0095 - i * 0.002, 0.0075 - i * 0.002, twig, 3);
+      // From over the road the strings are drawn a little thicker, to make up for the ones left off them.
+      const fat = p.far ? 1.5 : 1;
+      limb(a, b, (0.0095 - i * 0.002) * fat, (0.0075 - i * 0.002) * fat, twig, 3);
       // Shorter ones off the side of it.
       if (rng.chance(0.7)) {
         const s = rng.range(0, 6.3);
         const c = a.clone().lerp(b, 0.4);
+        if (p.far) {
+          a = b;
+          continue;
+        }
         limb(
           c,
           c.clone().add(new THREE.Vector3(Math.sin(s) * 0.16, -long * 0.2, Math.cos(s) * 0.16)),
@@ -1262,7 +1175,7 @@ export function bush(p: Pieces, h: number, r: number): void {
       Math.sin(a) * flat * r * k,
     ];
   };
-  const [around, rows] = [44, 18];
+  const [around, rows] = p.far ? [22, 9] : [44, 18];
   const pos: number[] = [];
   const index: number[] = [];
   for (let j = 0; j <= rows; j++)
@@ -1282,14 +1195,17 @@ export function bush(p: Pieces, h: number, r: number): void {
   // Small leaves all over it, hanging down in the cold.
   const leaf = new THREE.ConeGeometry(0.042, 0.16, 3, 1, true);
   leaf.scale(1, 1, 0.4);
+  // From over the road, a clump of them is one.
+  if (p.far) leaf.scale(2.6, 1.7, 2.6);
   leaf.translate(0, 0.045, 0);
-  for (let i = 0; i < 1900; i++) {
+  for (let i = 0; i < (p.far ? 420 : 1900); i++) {
     const a = rng.range(0, Math.PI * 2);
     const e = rng.range(-0.85, 0.8);
     const colour = [0x3a5a3f, 0x47694a, 0x2f4c35, 0x587a50][i % 4] as number;
     p.add(leaf, {
       colour,
       snow: e > 0.45 ? 0.4 : 0,
+      keep: true,
       at: on(a, e, rng.range(0.99, 1.05)),
       turn: [rng.range(1.5, 2.7), Math.PI / 2 - a + rng.range(-0.9, 0.9), 0],
     });

@@ -3,6 +3,7 @@
 
 import { car } from './car';
 import { career } from './career';
+import { drive } from './drive';
 import { houses } from './houses';
 import { ice } from './ice';
 import { jobs } from './jobs';
@@ -13,6 +14,8 @@ import type { GameData, GameDataInput } from './schema';
 import { snow } from './snow';
 import { store } from './store';
 import { storms } from './storms';
+import { town } from './town';
+import { tuning } from './tuning';
 import { parseGameData } from './validate';
 import { street, yard } from './yard';
 
@@ -24,6 +27,7 @@ export const rawGameData: GameDataInput = {
   storms,
   yard,
   street,
+  town,
   houses,
   ice,
   car,
@@ -34,6 +38,8 @@ export const rawGameData: GameDataInput = {
   jobs,
   career,
   store,
+  drive,
+  tuning,
   timing,
   look,
   controls,

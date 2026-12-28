@@ -14,6 +14,11 @@ interface At {
 }
 
 export type GameEvent =
+  /** The car's met something that doesn't move, this fast (m/s), or gone into a bank of snow. */
+  | ({ type: 'knock'; speed: number } & At)
+  | ({ type: 'plough'; speed: number } & At)
+  | { type: 'gotIn' }
+  | { type: 'gotOut' }
   | ({ type: 'step'; deep: number; run: boolean } & At)
   | ({ type: 'stab'; tool: string } & At)
   /** `firm` is how much of it a pusher had packed. */
@@ -98,6 +103,9 @@ export type GameEvent =
   /** They changed what's in hand. */
   | { type: 'tool'; to: ToolId }
   | { type: 'noCar' }
+  /** They tried to dig out in the town, where nobody can yet. They asked for the clipboard in a yard that isn't the job. */
+  | { type: 'noYard' }
+  | { type: 'notMine' }
   | ({ type: 'sweep'; volume: number; speed: number; face: Face; dir: At } & At)
   /** Snow went over the car's edge. The car's all clear. A blade knocked into it. */
   | ({ type: 'shed'; volume: number } & At)

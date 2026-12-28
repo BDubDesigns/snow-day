@@ -57,7 +57,7 @@ export default tseslint.config(
   },
   {
     // Add each new rules folder here (e.g. src/<mini game>/logic/**).
-    files: ['src/core/**', 'src/data/**'],
+    files: ['src/core/**', 'src/data/**', 'src/tuning/**'],
     rules: { 'no-restricted-imports': ['error', renderingLibraries] },
   },
   prettier,

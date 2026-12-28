@@ -202,6 +202,12 @@ export class CarSnow {
 
   /** Lays the night's snow on it, over whatever was there. */
   fall(storm = this.#storm): void {
+    const steps = this.falls(storm);
+    while (!steps.next().done);
+  }
+
+  /** The same, a little at a time. */
+  *falls(storm = this.#storm): Generator<void> {
     this.#storm = storm;
     this.#slab = slabOf(this.#data, storm);
     const { varyM, lipM, mostM } = this.#data.car.snow;
@@ -234,6 +240,7 @@ export class CarSnow {
         }
       }
       far.set(next);
+      yield;
     }
     for (let j = 0; j < rows; j++) {
       for (let i = 0; i < cols; i++) {
@@ -253,6 +260,7 @@ export class CarSnow {
     }
     // Wind and weight round it over: hollows fill, ridges thin.
     for (let pass = 0; pass < 14; pass++) {
+      yield;
       const s = this.amount.map((a, k) => a + (this.base[k] as number));
       for (let j = 1; j < rows - 1; j++) {
         for (let i = 1; i < cols - 1; i++) {
@@ -271,6 +279,7 @@ export class CarSnow {
         }
       }
     }
+    yield;
     this.#fell.set(this.amount);
     this.cling.fill(0);
     for (let j = 0; j < rows; j++)

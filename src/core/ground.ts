@@ -1,4 +1,5 @@
 import type { Box, GameData, Steps, Yard } from '../data';
+import type { Lane } from './town';
 import { Rng } from './rng';
 
 /** Smooth, repeatable bumps: the same seed and spot always give the same height. */
@@ -56,15 +57,48 @@ export function roadside(
   x: number,
   z: number,
 ): { road: number; bank: number } {
-  const { halfM, shoulderM } = street;
-  const { outM, wideM, extraM } = street.bank;
-  const off = Math.abs(z - street.z);
-  const road = 1 - Math.min(1, Math.max(0, off - halfM) / shoulderM);
+  const { road, bank } = plowed(street, Math.abs(z - street.z) - street.halfM);
   const { apron } = yard;
   const beside = apron && z < street.z ? (Math.abs(x - apron.x) - apron.w / 2) / GAP_EDGE_M : 1;
   const gap = Math.min(1, Math.max(0, beside));
-  const ragged = 0.8 + 0.4 * bumps.at(x, z);
-  return { road, bank: extraM * Math.exp(-(((off - outM) / wideM) ** 2)) * ragged * gap };
+  return { road, bank: bank * ragged(bumps, x, z) * gap };
+}
+
+/** The same this far past the edge of any road, before the bank is made ragged. */
+function plowed({ shoulderM, bank }: GameData['street'], pastM: number) {
+  return {
+    road: 1 - Math.min(1, Math.max(0, pastM) / shoulderM),
+    bank: bank.extraM * Math.exp(-(((pastM - bank.offM) / bank.wideM) ** 2)),
+  };
+}
+
+export const ragged = (bumps: Bumps, x: number, z: number): number => 0.8 + 0.4 * bumps.at(x, z);
+
+/**
+ * The same again for the rest of the town's streets. Where two cross, the plough went through both ways,
+ * so neither has a bank over the other.
+ */
+export function crossroads(
+  street: GameData['street'],
+  lanes: readonly Lane[],
+  bumps: Bumps,
+  x: number,
+  z: number,
+): { road: number; bank: number } {
+  const near = lanes.map(({ alongX, at, from, to, halfM }) => {
+    const [along, off] = alongX ? [x, z - at] : [z, x - at];
+    // It turns the corner at the end, the same as down the side.
+    const pastM = Math.hypot(Math.max(0, from - along, along - to), off) - halfM;
+    const clear = (pastM - street.shoulderM) / GAP_EDGE_M;
+    return { ...plowed(street, pastM), clear: Math.min(1, Math.max(0, clear)) };
+  });
+  let [road, bank] = [0, 0];
+  near.forEach((one, i) => {
+    road = Math.max(road, one.road);
+    const open = near.reduce((least, o, j) => (i === j ? least : Math.min(least, o.clear)), 1);
+    bank = Math.max(bank, one.bank * open);
+  });
+  return { road, bank: bank * ragged(bumps, x, z) };
 }
 
 /** How far to each side of a gap the plough's bank takes to reach its full height (m). */

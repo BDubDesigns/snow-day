@@ -275,7 +275,7 @@ describe('the town hall', () => {
 
 describe('the brick porch', () => {
   const brick = atHouse(data, 'brick');
-  const { decks, posts, path, steps: flight, sidewalk, across, boxes } = brick.yard;
+  const { decks, posts, path, steps: flight, sidewalk, boxes } = brick.yard;
   const [porch] = decks;
   const { fenceSouthWest: before, fenceSouth: beyond } = boxes;
   if (!porch || !flight || !sidewalk || !before || !beyond) throw new Error('something is missing');
@@ -349,9 +349,5 @@ describe('the brick porch', () => {
         r + data.player.radiusM - 0.02,
       );
     }
-  });
-
-  it('looks over the road at the town hall', () => {
-    expect(across?.house).toBe('hall');
   });
 });

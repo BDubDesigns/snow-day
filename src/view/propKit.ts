@@ -37,6 +37,8 @@ export interface PieceOptions {
   at?: [number, number, number];
   turn?: [number, number, number];
   scale?: [number, number, number] | number;
+  /** It shows from over the road, however small it is. */
+  keep?: boolean;
 }
 
 /** Collects simple shapes into one mesh, so a whole house is a single draw. */
@@ -70,7 +72,7 @@ export class Pieces {
   }
 
   add(geo: THREE.BufferGeometry, o: PieceOptions): this {
-    if (this.far && speck(geo)) return this;
+    if (this.far && !o.keep && speck(geo)) return this;
     const m = new THREE.Matrix4();
     const s = o.scale ?? 1;
     const at = o.at ?? [0, 0, 0];
@@ -118,6 +120,13 @@ export class Pieces {
       new THREE.CylinderGeometry(r1, r0, h, this.far ? Math.min(sides, 8) : sides),
       o,
     );
+  }
+
+  /** A branch, a twig or a stake. From over the road it's a tube with as few sides as it can have. */
+  twig(r0: number, r1: number, h: number, o: PieceOptions, sides: number): this {
+    if (!this.far) return this.post(r0, r1, h, o, sides);
+    const few = sides > 8 ? 5 : 3;
+    return this.add(new THREE.CylinderGeometry(r1, r0, h, few, 1, true), { ...o, keep: true });
   }
 
   ball(r: number, o: PieceOptions, sides = 16): this {
@@ -337,6 +346,12 @@ const OLD_BOARDS = /* glsl */ `
     lean = (floor_ ? vec3(b.z, 0., b.w) : sideways ? vec3(0., b.w, b.z) : vec3(b.z, b.w, 0.)) * .5 * seen;
   }`;
 
+/**
+ * From the metres things are drawn in to the town's own. Whatever's patterned goes by the town, so a plank is
+ * the same plank whichever yard it's seen from.
+ */
+export const TOWN_FRAME = { value: new THREE.Matrix4() };
+
 /** Walls that aren't drawn flat: a mobile home's vinyl, or an old house's boards and brick. */
 export type Walls = 'vinyl' | 'boards';
 
@@ -353,19 +368,20 @@ export function propMaterial(
   const { walls } = extra;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms['uNoise'] = { value: noise };
+    shader.uniforms['uTown'] = TOWN_FRAME;
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
         `#include <common>
-        attribute vec2 aKind; varying vec2 vKind; varying vec3 vUpN; varying vec3 vWorld; varying vec3 vLocal;`,
+        uniform mat4 uTown; attribute vec2 aKind; varying vec2 vKind; varying vec3 vUpN; varying vec3 vWorld; varying vec3 vLocal;`,
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         vKind = aKind; vLocal = position;
-        mat4 toWorld = modelMatrix;
+        mat4 toWorld = uTown * modelMatrix;
         #ifdef USE_INSTANCING
-          toWorld = modelMatrix * instanceMatrix;
+          toWorld = toWorld * instanceMatrix;
         #endif
         vUpN = mat3(toWorld) * objectNormal;
         vWorld = (toWorld * vec4(position, 1.)).xyz;`,
@@ -374,7 +390,7 @@ export function propMaterial(
       .replace(
         '#include <common>',
         `#include <common>
-        varying vec2 vKind; varying vec3 vUpN; varying vec3 vWorld; varying vec3 vLocal; uniform sampler2D uNoise;${walls === 'boards' ? BRICKWORK + BOARD_BAND : ''}`,
+        varying vec2 vKind; varying vec3 vUpN; varying vec3 vWorld; varying vec3 vLocal; uniform sampler2D uNoise; uniform mat4 uTown;${walls === 'boards' ? BRICKWORK + BOARD_BAND : ''}`,
       )
       .replace(
         '#include <color_fragment>',
@@ -418,7 +434,7 @@ export function propMaterial(
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
-        normal = normalize(normal + mat3(viewMatrix) * lean);`,
+        normal = normalize(normal + mat3(viewMatrix) * (lean * mat3(uTown)));`,
       );
   };
   mat.customProgramCacheKey = () => `prop-${snowy ? 'snowy' : 'bare'}${walls ? `-${walls}` : ''}`;

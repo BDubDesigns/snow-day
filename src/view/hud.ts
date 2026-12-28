@@ -3,7 +3,7 @@ import { inHand } from '../core/belt';
 import { buttonsFor, type ButtonIcon } from '../core/buttons';
 import { affordable, hourOf, type Offer, payFor, type Worked } from '../core/career';
 import type { GameEvent } from '../core/events';
-import { shareToSay } from '../core/job';
+import { type Job, shareToSay } from '../core/job';
 import { powerLeft } from '../core/player';
 import type { Mode } from '../core/recipe';
 import type { GameState, Input } from '../core/state';
@@ -20,10 +20,13 @@ import { AT, buttonName, noButton, type PadAction, yesButton } from './input/pad
 import { dollars, JobBoard, NightScreen, toolName } from './jobBoard';
 import { MainScreen } from './mainScreen';
 import { PadTest } from './padTest';
+import { goalsIn } from '../core/places';
+import { type Here, TownMap } from './map/townMap';
 import { type Hint, Hints, hintsWith, type Label, type Learned, Labels, RingTimer } from './quiet';
 import { Ring } from './ring';
 import { StormPicker, type Morning } from './stormPicker';
 import { StoreScreen } from './store/storeScreen';
+import type { Tuning } from './tuning';
 
 const line = (d: string): string =>
   `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -31,6 +34,9 @@ const line = (d: string): string =>
 const ICONS: Record<ButtonIcon, string> = {
   chop: line(
     '<path d="M30 5L24 20"/><path d="M15 17l17 6-3 9-17-6z" fill="currentColor" fill-opacity=".22"/><path d="M6 41h36M20 41l-3-6M20 41l6-5"/>',
+  ),
+  drift: line(
+    '<path d="M18 9l11 4-5 14-11-4z" fill="currentColor" fill-opacity=".22"/><path d="M12 30c-1 6 2 11 8 12M21 33c0 5 3 8 8 8M36 13c4 4 5 10 3 16M39 29l-6-3M39 29l4-6"/>',
   ),
   salt: line(
     '<path d="M14 7h16l3 17H11z" fill="currentColor" fill-opacity=".22"/><path d="M30 11h7c3 0 4 3 3 6l-2 5"/><path d="M14 32v.1M22 31v.1M30 32v.1M10 39v.1M18 39v.1M26 40v.1M34 39v.1"/>',
@@ -78,6 +84,10 @@ const GEAR = line(
   '<path d="M9 15h16M35 15h4M9 33h4M23 33h16"/><circle cx="30" cy="15" r="4.5"/><circle cx="18" cy="33" r="4.5"/>',
 );
 
+const MAP = line(
+  '<path d="M6 12l12-4 12 4 12-4v28l-12 4-12-4-12 4z" fill="currentColor" fill-opacity=".2"/><path d="M18 8v28M30 12v28"/>',
+);
+
 /** The finish card tucks itself away after this long, or as soon as they dig again (s). */
 const FINISH_S = 14;
 
@@ -90,6 +100,9 @@ const KEY_NAMES: Record<Exclude<PadAction, 'menu'>, string> = {
   source: 'C',
   board: 'T',
 };
+
+/** Standing by a shovel or the car is news every time, so those never fade. */
+const NEWS = /^(Grab|Get in)/;
 
 /** The key that waves a hint away. */
 const HIDE_KEY = 'X';
@@ -122,12 +135,18 @@ export interface MenuHooks {
   sign: () => void;
   /** What a finger has drawn on it so far. */
   scrawl: (strokes: readonly Stroke[] | null) => void;
+  /** Where they are, for the map. */
+  here: () => Omit<Here, 'been'>;
+  /** They've picked somewhere on it to go to. */
+  goTo: (id: string) => void;
 }
 
 export interface Saved {
   sensitivity: number;
   muted: boolean;
   fps: boolean;
+  /** Whether live tuning is on. */
+  tuning: boolean;
   /** Whether the little clipboard stays at the side of the screen. */
   mini: boolean;
   /** Whether a tap (or a click) takes the page full screen. */
@@ -145,6 +164,8 @@ export interface Saved {
   icy: boolean;
   /** The house they picked. */
   house: string;
+  /** Everywhere they've got to in the car. */
+  been: string[];
 }
 
 /** Everything drawn over the picture: buttons, the aim dot, hints and the small menu. */
@@ -171,12 +192,17 @@ export class Hud {
     | 'board'
     | 'store'
     | 'night'
-    | 'ask',
+    | 'ask'
+    | 'chart'
+    | 'tuner'
+    | 'toMap',
     HTMLElement
   >;
   readonly #storms: StormPicker;
+  readonly #map: TownMap;
   readonly #main: MainScreen;
   readonly #desk: Desk;
+  readonly #tuning: Tuning;
   readonly #board: JobBoard;
   readonly #store: StoreScreen;
   /** They're in the store. No panel's up then, and the yard waits all the same. */
@@ -222,15 +248,26 @@ export class Hud {
   #ready = false;
   /** How far along it is, and what they were paid for it in Career. */
   #share = 0;
+  /** The job they're on, wherever they've wandered off to, and the one they've just finished. */
+  #job: Job | null = null;
+  #cleared: Job | null = null;
   #paid: Worked | null = null;
   readonly #saved: Saved;
   readonly #hooks: MenuHooks;
   readonly #save: () => void;
 
-  constructor(root: HTMLElement, data: GameData, saved: Saved, desk: Desk, hooks: MenuHooks) {
+  constructor(
+    root: HTMLElement,
+    data: GameData,
+    saved: Saved,
+    desk: Desk,
+    tuning: Tuning,
+    hooks: MenuHooks,
+  ) {
     this.#root = root;
     this.#data = data;
     this.#desk = desk;
+    this.#tuning = tuning;
     const { min, max } = data.controls.sensitivity;
     root.innerHTML = `
       <div class="aim"><i></i></div>
@@ -246,6 +283,7 @@ export class Hud {
       <div class="stick"><b></b></div>
       <div class="stamina"><i></i></div>
       <button class="round gear" aria-label="Settings">${GEAR}</button>
+      <button class="round to-map" aria-label="Map" hidden>${MAP}</button>
       <output class="fps" hidden></output>
       <button class="pill source"><small>Snow from</small><span class="name"></span><span class="pips">${'<i></i>'.repeat(data.throwing.pocket)}</span></button>
       <button class="pill grab"></button>
@@ -263,9 +301,11 @@ export class Hud {
           <label class="row full-row"><input type="checkbox" id="full" ${saved.full ? 'checked' : ''} /> Full screen</label>
           <label class="row"><input type="checkbox" id="mini" ${saved.mini ? 'checked' : ''} /> Little clipboard</label>
           <label class="row"><input type="checkbox" id="rate" ${saved.fps ? 'checked' : ''} /> Show frame rate</label>
+          <label class="row"><input type="checkbox" id="tuning" ${saved.tuning ? 'checked' : ''} /> Live tuning</label>
+          <div class="acts to-tuner"><button>${data.tuning.title}</button></div>
           <p class="share" hidden>To install it, tap your browser's Share button, then Add to Home Screen.</p>
           <div class="acts"><button class="testing">Controller test</button><button class="install" hidden>Install</button><button class="to-home">Main screen</button></div>
-          <div class="acts"><button class="fresh">New storm</button><button class="back">Back to the yard</button></div>
+          <div class="acts"><button class="fresh">New storm</button><button class="see-map" hidden>Map</button><button class="back">Back to the yard</button></div>
         </div>
         <div>
           <div class="guide"></div>
@@ -277,6 +317,8 @@ export class Hud {
           </div>
         </div>
       </section>
+      <section class="menu chart" hidden aria-label="Map"></section>
+      <section class="menu tuner" hidden aria-label="${data.tuning.title}"></section>
       <section class="menu storms" hidden aria-label="Pick your storm"></section>
       <section class="home" hidden aria-label="Main screen"></section>
       <section class="board" hidden aria-label="Job board"></section>
@@ -331,6 +373,9 @@ export class Hud {
       store: get('.store'),
       night: get('.night'),
       ask: get('.ask'),
+      chart: get('.chart'),
+      tuner: get('.tuner'),
+      toMap: get('.to-map'),
     };
     this.#el.fps.hidden = !saved.fps;
     const save = (): void => {
@@ -355,6 +400,21 @@ export class Hud {
       this.#show(null);
       hooks.goOn();
     });
+    this.#map = new TownMap(this.#el.chart, data, goalsIn(data), (id) => {
+      hooks.goTo(id);
+      this.#show(null);
+    });
+    get('.to-map').addEventListener('click', () => {
+      this.#toggleMap();
+    });
+    // A controller has no button of its own for it, so it's in Settings too.
+    get('.see-map').addEventListener('click', () => {
+      this.#show(null);
+      this.#toggleMap();
+    });
+    get('.shut').addEventListener('click', () => {
+      this.#leave();
+    });
     get('.gear').addEventListener('click', () => {
       if (menu.hidden) this.#show(menu);
       else this.#leave();
@@ -362,9 +422,22 @@ export class Hud {
     get('.back').addEventListener('click', () => {
       this.#leave();
     });
+    tuning.mount(this.#el.tuner, {
+      open: () => {
+        this.#toggleTuner();
+      },
+      close: () => {
+        this.#leave();
+      },
+      send: hooks.sendLog,
+    });
+    get('.to-tuner button').addEventListener('click', () => {
+      this.#show(this.#el.tuner);
+      this.#pick(tuning.opened());
+    });
     // First, so a menu covers it.
     this.#scrawl = new Scrawl({ draw: hooks.scrawl, signed: hooks.sign });
-    root.prepend(this.#ring.el, this.#mini.el, this.#scrawl.el);
+    root.prepend(this.#ring.el, this.#mini.el, this.#scrawl.el, tuning.sign, tuning.news);
     root.classList.toggle('no-mini', !saved.mini);
     const { screen } = data.look;
     this.#ringTimer = new RingTimer(screen);
@@ -459,6 +532,11 @@ export class Hud {
       const panel = this.#panel();
       const { storms, board, night, ask } = this.#el;
       const front = [home, storms, board, night, ask].includes(panel as HTMLElement);
+      if (e.code === 'KeyM') this.#toggleMap();
+      if (e.code === 'KeyG') this.#toggleTuner();
+      if (e.code === 'KeyL') this.loadTuning();
+      const { chart, tuner } = this.#el;
+      if ((panel === chart || panel === tuner) && e.code === 'Escape') this.#leave();
       if (e.code === 'KeyR' && !front && !this.#inStore) this.#again();
       if (!panel && this.#inStore && e.code === 'Escape') this.leaveStore();
       if (e.code === `Key${HIDE_KEY}` && !panel) this.#hints.dismiss();
@@ -495,6 +573,19 @@ export class Hud {
     get('#rate').addEventListener('change', (e) => {
       saved.fps = (e.target as HTMLInputElement).checked;
       this.#el.fps.hidden = !saved.fps;
+      save();
+    });
+    const tune = (): void => {
+      tuning.on = saved.tuning;
+      // The list of buttons has a couple more.
+      this.#shown = '';
+      get('.to-tuner').hidden = !saved.tuning;
+      root.classList.toggle('tuning', saved.tuning);
+    };
+    tune();
+    get('#tuning').addEventListener('change', (e) => {
+      saved.tuning = (e.target as HTMLInputElement).checked;
+      tune();
       save();
     });
     get('#mini').addEventListener('change', (e) => {
@@ -541,8 +632,8 @@ export class Hud {
   }
 
   #panels(): HTMLElement[] {
-    const { menu, test, lost, storms, home, board, night, ask } = this.#el;
-    return [menu, test, lost, storms, home, board, night, ask];
+    const { menu, test, lost, storms, home, board, night, ask, chart, tuner } = this.#el;
+    return [menu, test, lost, storms, home, board, night, ask, chart, tuner];
   }
 
   #panel(): HTMLElement | null {
@@ -551,13 +642,15 @@ export class Hud {
 
   /** Puts one panel up and the rest away, or all of them away for the yard. */
   #show(panel: HTMLElement | null): void {
-    const { menu } = this.#el;
+    const { menu, tuner } = this.#el;
+    if (!tuner.hidden && panel !== tuner) this.#tuning.closed();
     for (const p of this.#panels()) p.hidden = p !== panel;
     const only = (sel: string, on: boolean): void => {
       (menu.querySelector(sel) as HTMLElement).hidden = !on;
     };
     only('.to-home', !this.#atHome);
     only('.fresh', !this.#atHome);
+    only('.see-map', !this.#atHome && !this.#el.toMap.hidden);
     (menu.querySelector('.fresh') as HTMLElement).textContent =
       this.#desk.out && this.#percent() > 0 ? 'Quit this job' : this.#next();
     (menu.querySelector('.back') as HTMLElement).textContent = this.#atHome
@@ -567,6 +660,42 @@ export class Hud {
     this.#pick(null);
     (menu.querySelector('.log-said') as HTMLElement).textContent = '';
     this.#hooks.opened(panel !== null);
+  }
+
+  /** The map, up or away. There's only one with a car to go places in. */
+  #toggleMap(): void {
+    const { chart, toMap } = this.#el;
+    if (!chart.hidden) this.#leave();
+    else if (!toMap.hidden && !this.#panel()) {
+      const first = this.#map.draw({ ...this.#hooks.here(), been: this.#saved.been });
+      this.#show(chart);
+      if (this.#using === 'pad') this.#pick(first);
+    }
+  }
+
+  /** Live tuning's sliders, up or away, while it's switched on. */
+  #toggleTuner(): void {
+    const { tuner } = this.#el;
+    if (!tuner.hidden) this.#leave();
+    else if (this.#tuning.on && !this.#panel()) {
+      this.#show(tuner);
+      const first = this.#tuning.opened();
+      if (this.#using === 'pad') this.#pick(first);
+    }
+  }
+
+  /** Whatever's been tuned from away, right now. */
+  loadTuning(): void {
+    void this.#tuning.load();
+  }
+
+  /** They've got to somewhere, so from now on it can be picked. `tell`: they drove, so it's worth a word. */
+  reached(id: string, tell: boolean): void {
+    if (this.#saved.been.includes(id)) return;
+    this.#saved.been.push(id);
+    this.#save();
+    const goal = goalsIn(this.#data).find((g) => g.id === id);
+    if (tell && goal) this.#toast(`${goal.name}: on your map now`);
   }
 
   /** The main screen, where they pick how to play. */
@@ -606,6 +735,7 @@ export class Hud {
     this.#save();
     this.#shown = '';
     this.#share = 0;
+    this.#job = null;
     // Whatever else they were out on, they've left it, and it's still waiting.
     this.#desk.drop();
     this.closeFinish();
@@ -829,7 +959,7 @@ export class Hud {
       if (panel === this.#el.lost) return;
       const testing = panel === this.#el.test;
       const all = [...panel.querySelectorAll<HTMLElement>('input, button')].filter(
-        (el) => !el.closest('[hidden]'),
+        (el) => !el.closest('[hidden]') && el.tabIndex >= 0,
       );
       const at = this.#picked ? all.indexOf(this.#picked) : -1;
       if (step === 'up' || step === 'down') {
@@ -839,7 +969,8 @@ export class Hud {
       else if (step === 'left' || step === 'right') {
         const el = this.#picked;
         if (el instanceof HTMLInputElement && el.type === 'range') {
-          el.value = String(Number(el.value) + (step === 'right' ? 0.1 : -0.1));
+          const by = Number(el.dataset['by'] ?? 0.1);
+          el.value = String(Number(el.value) + (step === 'right' ? by : -by));
           el.dispatchEvent(new Event('input'));
         } else this.#pick(all[at + (step === 'right' ? 1 : -1)] ?? el);
       } else if (step === 'menu' && panel === this.#el.home) this.#show(this.#el.menu);
@@ -857,6 +988,19 @@ export class Hud {
       return first === undefined ? 'nothing yet' : buttonName(this.#pad.brand, first);
     }
     return KEY_NAMES[action];
+  }
+
+  /** What drives the car: what slides it, the gas, what gets them out, and the brake. */
+  #pedals(): string[] {
+    if (this.#using !== 'pad' || !this.#pad) return ['Space', 'W', this.#name('grab'), 'S', ''];
+    const [slide] = this.#pad.slides();
+    return [
+      slide === undefined ? 'nothing yet' : buttonName(this.#pad.brand, slide),
+      this.#name('shovel'),
+      this.#name('grab'),
+      this.#name('second'),
+      '',
+    ];
   }
 
   /** What tips a load out to one side, on whatever they're using. */
@@ -881,6 +1025,9 @@ export class Hud {
     const text = typeof say === 'string' ? say : say[this.#using ?? 'touch'];
     return text
       .replace('{main}', this.#using === 'touch' ? 'Shovel' : this.#name('shovel'))
+      .replace('{gas}', this.#name('shovel'))
+      .replace('{brake}', this.#name('second'))
+      .replace('{slide}', this.#pedals()[0] ?? '')
       .replace('{tool}', this.#name('swap'))
       .replace('{board}', this.#name('board'))
       .replace('{left}', this.#side('left'))
@@ -908,6 +1055,9 @@ export class Hud {
         }),
         ['Tip a load left', this.#side('left')],
         ['Tip a load right', this.#side('right')],
+        ...(this.#tuning.on
+          ? ([['Load the latest tuning', 'Both sticks, pressed in']] as [string, string][])
+          : []),
         hide,
       ];
     }
@@ -923,7 +1073,15 @@ export class Hud {
         ['Switch tools', putsDown ? 'Q, B or the wheel' : 'Q, E, B or the wheel'],
         ['Snow from near you or pockets', 'C'],
         ['Clipboard', 'T'],
+        ['Get in or out of the car', 'E'],
+        ['Map', 'M'],
         [this.#next(), 'R'],
+        ...(this.#tuning.on
+          ? ([
+              ['Tuning', 'G'],
+              ['Load the latest tuning', 'L'],
+            ] as [string, string][])
+          : []),
         ['Free the mouse', 'Esc'],
         hide,
       ];
@@ -987,6 +1145,8 @@ export class Hud {
       else if (e.type === 'shut') this.#toast('Nearly! Now clear the car a way out');
       else if (e.type === 'ready') this.#toast('All checked. Time to sign!');
       else if (e.type === 'noCar') this.#toast('Aim at the car to brush it');
+      else if (e.type === 'noYard') this.#toast("Save it for somebody's yard");
+      else if (e.type === 'notMine') this.#toast("This yard's not your job");
       else if (e.type === 'stuck') this.#toast('Stuck! Take it down with a shovel');
       else if (e.type === 'refused') this.#toast('Still too heavy. A shovel can take it down');
       else if (e.type === 'clunk') this.#toast('Solid ice. Chop a hole to start from');
@@ -1005,13 +1165,14 @@ export class Hud {
   }
 
   closeFinish(): void {
+    this.#cleared = null;
     this.#finishIn = 0;
     this.#el.finish.hidden = true;
   }
 
   /** The wind has taken the last scraps: say how it went, and let them carry on or go again. */
-  #finish(state: GameState): void {
-    const { job } = state;
+  #finish(job: Job, storm: Storm): void {
+    this.#cleared = null;
     const box = this.#el.finish;
     const paid = this.#paid;
     box.classList.toggle('paid', paid !== null);
@@ -1025,7 +1186,6 @@ export class Hud {
         : '';
     const m = Math.floor(job.workedS / 60);
     const s = String(Math.floor(job.workedS % 60)).padStart(2, '0');
-    const storm: Storm = state.snow.storm;
     const pounds = Math.max(10, Math.round((job.liftedM3 * storm.kgPerM3 * 2.2) / 10) * 10);
     (box.querySelector('h2') as HTMLElement).textContent = 'All clear!';
     (box.querySelector('p') as HTMLElement).textContent =
@@ -1054,18 +1214,24 @@ export class Hud {
 
   /** `dt` is 0 while the yard waits, so nothing leaves the screen behind a menu. */
   update(state: GameState, using: DeviceKind, kept: boolean, input: Input, dt: number): void {
+    this.#el.toMap.hidden = !state.motor;
     const p = state.player;
     const { main, second, grab, source, tool, left, right } = this.parts;
-    this.#salted(this.#saltLb, state.job.saltLb);
-    this.#saltLb = state.job.saltLb;
+    // Off in a yard that's not the job, the job is still however they left it.
+    const job = state.job.off ? this.#job : state.job;
+    if (job !== this.#job) this.#saltLb = job?.saltLb ?? 0;
+    this.#job = job;
+    const salt = job?.saltLb ?? 0;
+    this.#salted(this.#saltLb, salt);
+    this.#saltLb = salt;
     const b = buttonsFor(state, this.#data);
     this.#tools = this.#hints.tools = state.tools;
     this.#hints.holding(inHand(state));
-    this.#done = state.job.done;
-    this.#ready = state.job.ready && !state.job.done;
-    this.#mini.update(state.job, p.board);
+    this.#done = job?.done ?? false;
+    this.#ready = !!job && job.ready && !job.done;
+    if (job) this.#mini.update(job, p.board);
     this.#root.classList.toggle('reading', p.board);
-    this.#share = state.job.share;
+    this.#share = job?.share ?? 0;
     if (using !== this.#using) {
       this.#using = using;
       for (const kind of ['touch', 'keys', 'pad'] as const)
@@ -1078,7 +1244,11 @@ export class Hud {
       using === 'touch'
         ? ''
         : [
-            ...(['shovel', 'second', 'grab', 'source', 'swap'] as const).map((a) => this.#name(a)),
+            ...(b.drives
+              ? this.#pedals()
+              : (['shovel', 'second', 'grab', 'source', 'swap'] as const).map((a) =>
+                  this.#name(a),
+                )),
             this.#side('left'),
             this.#side('right'),
           ];
@@ -1098,7 +1268,7 @@ export class Hud {
       tool.classList.toggle('alone', !b.second);
       grab.hidden = !b.grab;
       grab.textContent = b.grab ?? '';
-      grab.classList.toggle('near', !!b.grab?.startsWith('Grab'));
+      grab.classList.toggle('near', !!b.grab && NEWS.test(b.grab));
       source.hidden = !b.source;
       this.#el.sourceName.textContent = b.source === 'carried' ? 'pockets' : 'near me';
       [...this.#el.pips.children].forEach((pip, i) => {
@@ -1108,9 +1278,10 @@ export class Hud {
       const press = names || ['Big', 'Small', 'Pill', 'Snow', 'Tool', 'Left', 'Right'];
       const label = (i: number, does: string | undefined): Label | null =>
         does ? { press: press[i] ?? '', does } : null;
+      this.#root.classList.toggle('driving', !!b.drives);
       this.#now = [
         label(0, b.main.label),
-        label(1, b.second?.label),
+        label(1, b.drives && using !== 'touch' ? 'Gas' : b.second?.label),
         // With a load up, those buttons tip it out instead.
         label(2, b.tip && using !== 'touch' ? undefined : (b.grab ?? undefined)),
         label(
@@ -1119,7 +1290,9 @@ export class Hud {
             ? b.source === 'carried'
               ? 'Snow from pockets'
               : 'Snow from near me'
-            : undefined,
+            : b.drives && using !== 'touch'
+              ? 'Brake'
+              : undefined,
         ),
         label(4, b.tip && using !== 'touch' ? undefined : b.tool?.label),
         label(5, b.tip ? 'Tip left' : undefined),
@@ -1142,10 +1315,10 @@ export class Hud {
     this.#labels.update(
       this.#now,
       [
-        input.main,
-        input.second,
+        b.drives ? input.slide : input.main,
+        b.drives ? input.gas > 0 : input.second,
         input.grab,
-        input.source,
+        b.drives ? input.gas < 0 : input.source,
         input.tool || input.swap || (!this.#data.tools.putsDown && input.grab),
         input.dumpLeft,
         input.dumpRight,
@@ -1154,7 +1327,7 @@ export class Hud {
     );
     this.#now.forEach((l, i) => {
       // Standing by a shovel is news every time.
-      const known = !!l && !l.does.startsWith('Grab') && this.#labels.known(l);
+      const known = !!l && !NEWS.test(l.does) && this.#labels.known(l);
       this.#el.tips.children[i]?.classList.toggle('known', known);
       [main, second, grab, null, tool, left, right][i]?.classList.toggle('known', known);
     });
@@ -1181,7 +1354,7 @@ export class Hud {
     this.#el.stamina.classList.toggle('low', powerLeft(p, this.#data) < 1);
 
     // Once the wind has been through, a stray flake in a corner shouldn't hold it at 99.
-    const { name, share, done, ready } = state.job;
+    const { name, share, done, ready } = job ?? state.job;
     const finishing = this.#finishIn > 0 || !this.#el.finish.hidden;
     const walk = this.#ringTimer.update(share, done, finishing, dt);
     const car = this.#carTimer.update(state.carShare, state.carDone, false, dt);
@@ -1196,8 +1369,9 @@ export class Hud {
     }
     this.#ring.el.classList.toggle('on', onCar ? car : walk);
     if (this.#finishIn > 0) {
+      this.#cleared ??= state.job;
       this.#finishIn -= dt;
-      if (this.#finishIn <= 0) this.#finish(state);
+      if (this.#finishIn <= 0) this.#finish(this.#cleared, state.snow.storm);
     } else if (!this.#el.finish.hidden && (this.#openS += dt) > FINISH_S && !this.#paid)
       // In Career it's the way on, so it waits for them.
       this.closeFinish();

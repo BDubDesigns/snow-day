@@ -1,7 +1,9 @@
 import type { GameData } from '../data';
 import type { Box, Storm } from '../data/schema';
 import { CarShape } from './carShape';
-import { Bumps, fallenDepth, fencesOf, roadside, stepAt } from './ground';
+import { Bumps, fallenDepth, fencesOf, ragged, roadside, stepAt } from './ground';
+import { houseIn } from './house';
+import { placeOf, toTown } from './town';
 import { Rng } from './rng';
 import { snowUnder, stormOf } from './storm';
 
@@ -37,6 +39,9 @@ export const REDRAW = 9;
 /** How far out the snow beside a cleared sidewalk takes to reach its full depth (m). */
 const SWEPT_EDGE_M = 0.2;
 
+/** How far inside the edge of the grid a throw at the road comes down (m). */
+const ROAD_EDGE_M = 0.7;
+
 /** What a square that takes no snow is: under a wall or a tyre, or inside something the snow lies round. */
 const WALL = 1;
 const BURIED = 2;
@@ -59,6 +64,13 @@ export function distToBox(box: Omit<Box, 'h'>, x: number, z: number): number {
   const dz = Math.max(0, Math.abs(z - box.z) - box.d / 2);
   return Math.hypot(dx, dz);
 }
+
+/** A road ploughed further than this to each side is wide enough to have a side each (m). */
+export const WIDE_M = 4;
+/** How far in from its edge a yard's snow starts to lie as the rest of the town's does (m). */
+const JOIN_M = 2;
+/** This many rows of it fall at a time, when there's no hurry. */
+const ROWS = 2;
 
 /** A block of a packed pile that's about to let go, and the hole it's going into. */
 interface Loosened {
@@ -114,6 +126,10 @@ export class SnowField {
   readonly broken: Float32Array;
   /** There's an icy patch this morning. Without one, none of the four above are ever touched. */
   icy = false;
+  /** How high the snow is past the edge of the grid, if anybody can go there. Without it, the edge just carries on. */
+  beyond: ((x: number, z: number, packed: boolean) => number) | null = null;
+  /** Where the grid's own snow stops, to the south: the middle of a wide road, since the far side is somebody else's (m). */
+  readonly endZ: number;
   /** How far ahead of its blade the last push set any snow down (m). */
   shovedM = 0;
   /**
@@ -140,6 +156,8 @@ export class SnowField {
   /** How well each square holds its slope (-1 to 1), so piles come out craggy. */
   readonly #grip: Float32Array;
   readonly #bumps: Bumps;
+  /** The lie of the snow all over town, so it carries straight on from one yard to the next. */
+  readonly #swells: Bumps;
   readonly #data: GameData;
   /** What fell last, and the snow's numbers under it. */
   #storm: Storm;
@@ -161,7 +179,8 @@ export class SnowField {
   #changed: Patch[] = [];
   #sliding: Patch[] = [];
 
-  constructor(data: GameData, storm = stormOf(data)) {
+  /** With `later`, there's nothing on it until `falling` has been through. */
+  constructor(data: GameData, storm = stormOf(data), later = false) {
     const { cols, rows, cellM, midZM } = data.snow;
     this.#data = data;
     this.#storm = storm;
@@ -170,6 +189,8 @@ export class SnowField {
     this.rows = rows;
     this.cell = cellM;
     this.midZ = midZM;
+    const { street } = data;
+    this.endZ = Math.min(this.zOf(rows - 1), street.halfM > WIDE_M ? street.z : Infinity);
     this.#fell = new Float32Array(cols * rows);
     this.amount = new Float32Array(cols * rows);
     this.pack = new Float32Array(cols * rows);
@@ -184,6 +205,7 @@ export class SnowField {
     this.lift = new Float32Array(cols * rows);
     this.#isSalted = new Uint8Array(cols * rows);
     this.#bumps = new Bumps(data.yard.seed);
+    this.#swells = new Bumps(data.town.seed);
     this.roofed = new Uint8Array(cols * rows);
     this.ground = new Float32Array(cols * rows);
     this.#held = new Uint8Array(cols * rows);
@@ -195,7 +217,7 @@ export class SnowField {
     this.#stand();
     const rng = new Rng(data.yard.seed);
     this.#grip = Float32Array.from({ length: cols * rows }, () => rng.range(-1, 1));
-    this.fall();
+    if (!later) this.fall();
   }
 
   /** Sets out the steps and any raised floors, and carries on under the porch they lead to. */
@@ -290,6 +312,16 @@ export class SnowField {
     return distToBox({ ...deck, w: w - this.cell * 2, d: d - this.cell * 2 }, x, z) < 1e-6;
   }
 
+  /** The snow's numbers under that storm. */
+  get under(): GameData['snow'] {
+    return this.#snow;
+  }
+
+  /** Whether a spot is on the grid, and so can be dug. */
+  holds(x: number, z: number): boolean {
+    return Math.abs(x) <= -this.xOf(0) && z >= this.zOf(0) && z <= this.endZ;
+  }
+
   /** The storm this snow came from. */
   get storm(): Storm {
     return this.#storm;
@@ -297,6 +329,12 @@ export class SnowField {
 
   /** Lays down the morning's untouched snow, over whatever was there. */
   fall(storm = this.#storm, icy = this.icy): void {
+    const rows = this.falling(storm, icy);
+    while (!rows.next().done);
+  }
+
+  /** The same a few rows at a time, for a yard that's got ready while they're busy in another. */
+  *falling(storm = this.#storm, icy = this.icy): Generator<void> {
     this.#storm = storm;
     this.icy = icy;
     this.#claim.fill(0);
@@ -307,6 +345,8 @@ export class SnowField {
     const { yard } = this.#data;
     const snow = this.#snow;
     const bumps = this.#bumps;
+    const halfX = this.xOf(this.cols - 1);
+    const place = placeOf(this.#data, houseIn(this.#data).id);
     const { house, porch, garage } = yard.boxes;
     const { plowBank, sidewalk, apron, blocks, decks } = yard;
     const solids = [house, porch, garage, ...blocks].filter((b) => b !== undefined);
@@ -316,6 +356,7 @@ export class SnowField {
     const inside = (p: { x: number; z: number; w: number; d: number }, x: number, z: number) =>
       smooth((p.w / 2 - Math.abs(x - p.x)) / 0.5) * smooth((p.d / 2 - Math.abs(z - p.z)) / 0.5);
     for (let j = 0; j < this.rows; j++) {
+      if (j % ROWS === ROWS - 1) yield;
       for (let i = 0; i < this.cols; i++) {
         const k = j * this.cols + i;
         const x = this.xOf(i);
@@ -332,6 +373,10 @@ export class SnowField {
           continue;
         }
         let depth = fallenDepth(snow, bumps, x, z);
+        // Near the edge it eases into how the rest of the town's lies, so it carries straight on.
+        const edge = smooth(1 - Math.min(halfX - Math.abs(x), z - this.zOf(0)) / JOIN_M);
+        const at = edge > 0 ? toTown(place, { x, z }) : null;
+        if (at) depth += (fallenDepth(snow, this.#swells, at.x, at.z) - depth) * edge;
         const byCar = car.outside(x - car.x, z - car.z);
         let near = Infinity;
         for (const wall of walls) near = Math.min(near, distToBox(wall, x, z));
@@ -340,8 +385,14 @@ export class SnowField {
         depth -= yard.driveway.lessM * inside(yard.driveway, x, z);
         const bank = plowBank ? inside(plowBank, x, z) : 0;
         if (plowBank) depth += plowBank.extraM * bank * (0.85 + 0.3 * bumps.at(x * 1.9, z * 1.9));
-        const { road, bank: thrown } = roadside(this.#data, bumps, x, z);
-        depth += thrown * (0.9 + 0.2 * bumps.at(x * 2.1, z * 2.1));
+        const side = roadside(this.#data, bumps, x, z);
+        const { road } = side;
+        let thrown = side.bank * (0.9 + 0.2 * bumps.at(x * 2.1, z * 2.1));
+        if (at) {
+          const there = (side.bank / ragged(bumps, x, z)) * ragged(this.#swells, at.x, at.z);
+          thrown += (there - thrown) * edge;
+        }
+        depth += thrown;
         // Somebody's been along the sidewalk already, and left a clean edge and a few scraps. The end of
         // a driveway that's been opened up is the same.
         let swept = 0;
@@ -370,6 +421,7 @@ export class SnowField {
         this.churn[k] = Math.max(dug * (1 - swept), swept * 0.7);
       }
     }
+    yield;
     this.#freeze();
     this.#sliding = [];
     this.#changed = [{ i0: 0, i1: this.cols - 1, j0: 0, j1: this.rows - 1 }];
@@ -414,13 +466,19 @@ export class SnowField {
       // It froze on the concrete, or the asphalt. On the lawn it would have soaked away.
       const onWalk = Math.abs(x - path.x) < path.w / 2 + 0.01;
       this.ice[k] = on > 0.12 && onWalk ? patch.thickM * (0.45 + 0.55 * on) : 0;
+      // None further than two squares of the grid away can be the nearest.
+      const a = Math.round((x - patch.x) / plateM + (across - 1) / 2);
+      const b = Math.round((z - patch.z) / plateM + (down - 1) / 2);
       let near = Infinity;
-      this.plates.forEach((p, n) => {
-        const d = Math.hypot(p.x - x, p.z - z);
-        if (d >= near) return;
-        near = d;
-        this.#plate[k] = n;
-      });
+      for (let j = Math.max(0, b - 2); j <= Math.min(down - 1, b + 2); j++)
+        for (let i = Math.max(0, a - 2); i <= Math.min(across - 1, a + 2); i++) {
+          const n = j * across + i;
+          const p = this.plates[n] as { x: number; z: number };
+          const d = Math.hypot(p.x - x, p.z - z);
+          if (d >= near) continue;
+          near = d;
+          this.#plate[k] = n;
+        }
       if (!this.ice[k]) return;
       this.#began++;
       this.iced[k] = 1;
@@ -477,7 +535,7 @@ export class SnowField {
 
   /** How deep the snow is at a spot (m). */
   depthAt(x: number, z: number): number {
-    if (!this.stepped) return this.heightAt(x, z);
+    if (!this.stepped || (this.beyond && !this.holds(x, z))) return this.heightAt(x, z);
     const k = this.#at(x, z);
     return k < 0 ? 0 : this.depth(k);
   }
@@ -495,6 +553,7 @@ export class SnowField {
 
   /** The surface at any spot, smoothed between squares. `packed` asks how high it would hold you. */
   heightAt(x: number, z: number, packed = false): number {
+    if (this.beyond && !this.holds(x, z)) return this.beyond(x, z, packed);
     const fi = Math.min(this.cols - 1.001, Math.max(0, x / this.cell + (this.cols - 1) / 2));
     const fj = Math.min(
       this.rows - 1.001,
@@ -829,19 +888,31 @@ export class SnowField {
     return left * this.cell * this.cell;
   }
 
+  /** Whether a spot is out by the road, where snow stays on the grid whatever happens to it. */
+  #byRoad(z: number): boolean {
+    const { z: road, halfM, bank } = this.#data.street;
+    return z > road - halfM - bank.offM;
+  }
+
+  /** How far a throw can go that way (m), if it's thrown at the road: always somewhere it'll still be seen. */
+  reachOver(from: { x: number; z: number }, yaw: number, far: number): number {
+    if (!this.#byRoad(from.z - Math.cos(yaw) * far)) return far;
+    const [x, z] = [-this.xOf(0) - ROAD_EDGE_M, this.endZ - ROAD_EDGE_M];
+    const along = Math.sin(yaw);
+    const over = -Math.cos(yaw);
+    const side = Math.abs(along) > 1e-6 ? (x - Math.sign(along) * from.x) / Math.abs(along) : far;
+    return Math.max(0, Math.min(far, side, over > 1e-6 ? (z - from.z) / over : far));
+  }
+
   /** Whether a spot is off the edge of the grid. */
   #off(x: number, z: number): boolean {
     const half = this.cell / 2;
-    return (
-      Math.abs(x) > -this.xOf(0) + half ||
-      z < this.zOf(0) - half ||
-      z > this.zOf(this.rows - 1) + half
-    );
+    return Math.abs(x) > -this.xOf(0) + half || z < this.zOf(0) - half || z > this.endZ + half;
   }
 
   /**
    * Lays a square's worth of loose snow (m) down between the squares nearest a spot, if any are open.
-   * Past the edge of the grid it's off onto the road or the lawns beyond, and gone.
+   * Past the edge of the grid it's off onto the lawns beyond, and gone. On the road it stops at the edge.
    */
   #drop(
     x: number,
@@ -852,10 +923,10 @@ export class SnowField {
     broken = 0,
     packed = 0,
   ): boolean {
-    if (this.#off(x, z)) return true;
+    if (this.#off(x, z) && !this.#byRoad(z)) return true;
     const fi = Math.min(this.cols - 1.001, Math.max(0, x / this.cell + (this.cols - 1) / 2));
     const fj = Math.min(
-      this.rows - 1.001,
+      (this.endZ - this.zOf(0)) / this.cell - 0.001,
       Math.max(0, (z - this.midZ) / this.cell + (this.rows - 1) / 2),
     );
     const i = Math.floor(fi);
@@ -1779,7 +1850,7 @@ export class SnowField {
     };
     // The snow goes on past the edge of the grid as it fell, so a pile there runs down onto it.
     const spill = (k: number, i: number, j: number): void => {
-      if (this.solid[k]) return;
+      if (this.solid[k] || this.#byRoad(this.zOf(j))) return;
       const over = (this.amount[k] as number) - (this.#fell[k] as number) - slopeLoose * this.cell;
       if (over < settle.minM) return;
       this.amount[k] = (this.amount[k] as number) - over * settle.share;

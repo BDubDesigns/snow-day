@@ -24,7 +24,7 @@ export const jobs = [
     // Before a driveway is done, the car has to be able to get out to the road: its own width and
     // `spareM` to each side, from `tailM` behind it, swinging over by up to `steerM` for each metre. Snow over `openM` deep is in
     // its way, all but `crumbM` of it across, and once it's had its check it takes `shutM` to lose it. The way out
-    // ends `intoM` past the edge of the road.
+    // ends `intoM` past the near edge of the road, which is most of the way over: a pile right behind it is in the way.
     out: {
       spareM: 0.05,
       tailM: 0.35,
@@ -32,7 +32,7 @@ export const jobs = [
       crumbM: 0.2,
       openM: 0.08,
       shutM: 0.16,
-      intoM: 0,
+      intoM: 5.2,
     },
     sweepS: 1.5,
     everyTicks: 6,

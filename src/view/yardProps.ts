@@ -1,9 +1,8 @@
 import * as THREE from 'three';
 import { Bumps, deepOf, fallenDepth, fencesOf } from '../core/ground';
-import { atHouse } from '../core/house';
 import { rails } from '../core/world';
 import { Rng } from '../core/rng';
-import type { Box, GameData, Steps, Tier, Yard } from '../data';
+import type { Box, GameData, Steps, Yard } from '../data';
 import {
   BARK,
   BRICK,
@@ -14,7 +13,6 @@ import {
   PLANKS,
   SHINGLES,
   SIDING,
-  softBox,
   TRIM,
   type Walls,
   WHITE,
@@ -44,7 +42,7 @@ export interface YardModels {
   walls?: Walls;
 }
 
-interface HouseLook {
+export interface HouseLook {
   wall: number;
   door: number;
   roof: number;
@@ -114,7 +112,13 @@ function windowAt(
 }
 
 /** A house facing +z, its front wall centred on the box's front. */
-function house(p: Pieces, lit: Pieces, box: Box, look: HouseLook, glows: Glow[]): THREE.Vector3 {
+export function house(
+  p: Pieces,
+  lit: Pieces,
+  box: Pick<Box, 'w' | 'd' | 'h'>,
+  look: HouseLook,
+  glows: Glow[],
+): THREE.Vector3 {
   const { w, d } = box;
   const eave = 3.1;
   const rise = box.h - eave;
@@ -149,19 +153,27 @@ function house(p: Pieces, lit: Pieces, box: Box, look: HouseLook, glows: Glow[])
   for (let x = -w / 2 - 0.3; x < w / 2 + 0.3; x += 0.42) {
     const colour = rng.pick(BULBS);
     const y = eave - 0.36 - Math.abs(Math.sin(x * 3.7)) * 0.07;
-    lit.ball(0.045, { colour, at: [x, y, z] }, 6);
+    bulb(lit, colour, [x, y, z]);
     glows.push({ x, y, z: z + 0.03, colour, size: 0.42 });
     for (let i = 0; i < 3; i++) {
       if (!rng.chance(0.55)) continue;
       const h = rng.range(0.1, 0.42);
-      p.add(new THREE.ConeGeometry(0.028, h, 5), {
+      const off = rng.range(-0.18, 0.18);
+      p.add(new THREE.ConeGeometry(0.028, h, p.far ? 3 : 5, 1, p.far), {
         colour: 0xcfe6fb,
-        at: [x + rng.range(-0.18, 0.18), eave - 0.3 - h / 2, z - 0.07],
+        keep: true,
+        at: [x + off, eave - 0.3 - h / 2, z - 0.07],
         turn: [Math.PI, 0, 0],
       });
     }
   }
   return chimney;
+}
+
+/** A bulb on a string of them. From another yard it's the least that can be round. */
+function bulb(lit: Pieces, colour: number, at: [number, number, number]): void {
+  if (lit.far) lit.add(new THREE.OctahedronGeometry(0.05), { colour, at, keep: true });
+  else lit.ball(0.045, { colour, at }, 6);
 }
 
 function garage(p: Pieces, lit: Pieces, box: Box, glows: Glow[], wall = 0x86a3b5): void {
@@ -189,7 +201,7 @@ function garage(p: Pieces, lit: Pieces, box: Box, glows: Glow[], wall = 0x86a3b5
   const rng = new Rng('garage');
   for (let x = -w / 2 - 0.3; x < w / 2 + 0.3; x += 0.42) {
     const colour = rng.pick(BULBS);
-    lit.ball(0.045, { colour, at: [x, eave - 0.32, front + 0.47] }, 6);
+    bulb(lit, colour, [x, eave - 0.32, front + 0.47]);
     glows.push({ x, y: eave - 0.32, z: front + 0.5, colour, size: 0.42 });
   }
 }
@@ -299,6 +311,13 @@ function flight(p: Pieces, data: GameData, steps: Steps): void {
 
 function fence(p: Pieces, box: Box, high: boolean): void {
   const long = Math.max(box.w, box.d);
+  if (p.far && high) {
+    // From another yard it's one long board, with snow along the top.
+    const paint = { colour: 0x8d6f53, pattern: PLANKS };
+    p.box(long, box.h * 0.97, 0.06, { ...paint, at: [0, box.h * 0.485, 0] });
+    p.box(long, 0.1, 0.13, { colour: WHITE, at: [0, box.h + 0.03, 0] });
+    return;
+  }
   const n = Math.round(long / (high ? 0.155 : 0.2));
   const rng = new Rng(`fence${box.x}${box.z}`);
   const colour = high ? 0x9a7a5c : 0xf0f3f7;
@@ -311,14 +330,10 @@ function fence(p: Pieces, box: Box, high: boolean): void {
       pattern: high ? PLANKS : PLAIN,
       at: put(a, h / 2),
     });
-    p.soft(
-      high ? 0.14 : 0.1,
-      0.07 + rng.next() * 0.05,
-      0.1,
-      0.035,
-      { colour: WHITE, at: put(a, h + 0.03) },
-      2,
-    );
+    const cap = 0.07 + rng.next() * 0.05;
+    const on = { colour: WHITE, at: put(a, h + 0.03) };
+    if (p.far) p.box(0.1, cap * 0.8, 0.09, on);
+    else p.soft(high ? 0.14 : 0.1, cap, 0.1, 0.035, on, 2);
   }
   for (const y of [0.3, 0.8]) {
     p.box(long, 0.08, 0.06, { colour, at: [0, box.h * y, 0.045] });
@@ -330,10 +345,15 @@ function fence(p: Pieces, box: Box, high: boolean): void {
   }
 }
 
+/**
+ * How finely a pine is cut: as it is from close by, from over the road, or from down the street, where nobody
+ * sees up under it. They all have the same outline, so one can take over from another.
+ */
+export type Finely = 'fine' | 'plain' | 'faint';
+
 /** A drooping skirt of branches, jagged at the hem. */
-function skirt(r: number, h: number, teeth: number, rng: Rng): THREE.BufferGeometry {
+function skirt(r: number, h: number, teeth: number, rng: Rng, how: Finely): THREE.BufferGeometry {
   const pos: number[] = [];
-  const index: number[] = [];
   const rings = 4;
   const round = teeth * 2;
   for (let j = 0; j <= rings; j++) {
@@ -346,40 +366,60 @@ function skirt(r: number, h: number, teeth: number, rng: Rng): THREE.BufferGeome
       pos.push(Math.cos(a) * rr, droop, Math.sin(a) * rr);
     }
   }
-  for (let j = 0; j < rings; j++) {
-    for (let i = 0; i < round; i++) {
-      const a = j * round + i;
-      const b = j * round + ((i + 1) % round);
-      index.push(a, b, a + round, b, b + round, a + round);
-    }
-  }
-  // Close the underside so you never see up inside it.
+  /** Bands of it, from each of these rings to the next. With `tip`, the first ring is all but a point. */
+  const bands = (at: readonly number[], tip: boolean): number[] => {
+    const out: number[] = [];
+    at.slice(1).forEach((to, n) => {
+      const from = at[n] as number;
+      const down = (to - from) * round;
+      for (let i = 0; i < round; i++) {
+        const a = from * round + i;
+        const b = from * round + ((i + 1) % round);
+        const point = tip && !n;
+        if (!point) out.push(a, b, a + down);
+        out.push(point ? a : b, b + down, a + down);
+      }
+    });
+    return out;
+  };
   const under = pos.length / 3;
   pos.push(0, -h * 0.55, 0);
+  // Closes the underside, so you never see up inside it.
+  const below: number[] = [];
   for (let i = 0; i < round; i++) {
-    index.push(rings * round + i, rings * round + ((i + 1) % round), under);
+    below.push(rings * round + i, rings * round + ((i + 1) % round), under);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setIndex(index);
+  g.setIndex([...bands([0, 1, 2, 3, 4], false), ...below]);
+  // However it's cut, it takes the light and holds the snow as it does cut finely.
   g.computeVertexNormals();
+  if (how === 'plain') g.setIndex([...bands([0, rings - 1, rings], true), ...below]);
+  if (how === 'faint') g.setIndex(bands([0, rings], true));
   return g;
 }
 
-function pine(p: Pieces, h: number, seed: string, tiers = 7, teeth = 9): void {
+export function pine(
+  p: Pieces,
+  h: number,
+  seed: string,
+  tiers = 7,
+  teeth = 9,
+  how: Finely = 'fine',
+): void {
   const rng = new Rng(seed);
   p.post(
     h * 0.035,
     h * 0.012,
     h * 0.9,
     { colour: BARK_BROWN, pattern: BARK, at: [0, h * 0.42, 0] },
-    7,
+    how === 'faint' ? 3 : 7,
   );
   for (let i = 0; i < tiers; i++) {
     const t = i / (tiers - 1);
     const r = h * (0.27 * (1 - t) ** 0.9 + 0.035);
     const tall = h * (0.24 - 0.09 * t);
-    p.add(skirt(r, tall, teeth, rng), {
+    p.add(skirt(r, tall, teeth, rng, how), {
       colour: new THREE.Color(PINE).offsetHSL(0, 0, rng.range(-0.02, 0.025)).getHex(),
       snow: 0.95,
       at: [0, h * (0.32 + 0.68 * t), 0],
@@ -388,7 +428,7 @@ function pine(p: Pieces, h: number, seed: string, tiers = 7, teeth = 9): void {
   }
 }
 
-function bareTree(p: Pieces, h: number, seed: string): void {
+export function bareTree(p: Pieces, h: number, seed: string): void {
   const rng = new Rng(seed);
   const limb = (
     from: THREE.Vector3,
@@ -401,7 +441,7 @@ function bareTree(p: Pieces, h: number, seed: string): void {
     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
     const e = new THREE.Euler().setFromQuaternion(q, 'YXZ');
     const mid = from.clone().lerp(to, 0.5);
-    p.post(
+    p.twig(
       r,
       r * 0.68,
       len * 1.03,
@@ -410,7 +450,7 @@ function bareTree(p: Pieces, h: number, seed: string): void {
     );
     if (depth > 0 && Math.abs(dir.y) < 0.86) {
       // Snow lying along the top of a branch.
-      p.post(
+      p.twig(
         r * 0.85,
         r * 0.56,
         len * 0.92,
@@ -438,7 +478,8 @@ function bareTree(p: Pieces, h: number, seed: string): void {
       );
     }
   };
-  limb(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.04, 1, 0.02).normalize(), h * 0.36, 0.17, 4);
+  const up = new THREE.Vector3(0.04, 1, 0.02).normalize();
+  limb(new THREE.Vector3(0, 0, 0), up, h * 0.36, 0.17, 4);
 }
 
 /**
@@ -481,6 +522,12 @@ function mailbox(p: Pieces, snowM: number): void {
   const wood = { colour: 0x86725e, pattern: PLANKS };
   const [r, side, long] = [0.085, 0.12, 0.48];
   const floor = 1.08;
+  if (p.far) {
+    p.box(0.09, floor, 0.09, { ...wood, at: [0, floor / 2, -0.06] });
+    p.box(r * 2, side + r, long, { colour: 0x3a5570, at: [0, floor + side * 0.8, 0] });
+    p.box(r * 2, 0.08, long, { colour: WHITE, at: [0, floor + side + r + 0.02, 0] });
+    return;
+  }
   // The post, an arm for the box to sit on, and a brace under it.
   p.box(0.09, floor - 0.04, 0.09, { ...wood, at: [0, (floor - 0.04) / 2, -0.06] });
   p.box(0.09, 0.05, 0.42, { ...wood, at: [0, floor - 0.025, 0] });
@@ -535,9 +582,9 @@ function stakes(
       const lean = new THREE.Euler(rng.range(-0.05, 0.05), rng.range(0, 6), rng.range(-0.05, 0.05));
       p.frame = new THREE.Matrix4().makeRotationFromEuler(lean).setPosition(x, 0, z);
       const h = how.highM * rng.range(0.94, 1.06);
-      p.post(0.011, 0.009, h, { colour: 0xf26a1b, at: [0, h / 2, 0] }, 6);
-      p.post(0.0125, 0.0125, 0.07, { colour: 0xf4f6f8, at: [0, h - 0.1, 0] }, 6);
-      p.post(0.0125, 0.0125, 0.03, { colour: 0xf4f6f8, at: [0, h - 0.19, 0] }, 6);
+      p.twig(0.011, 0.009, h, { colour: 0xf26a1b, at: [0, h / 2, 0] }, 6);
+      p.twig(0.0125, 0.0125, 0.07, { colour: 0xf4f6f8, at: [0, h - 0.1, 0] }, 6);
+      p.twig(0.0125, 0.0125, 0.03, { colour: 0xf4f6f8, at: [0, h - 0.19, 0] }, 6);
     }
   }
 }
@@ -603,55 +650,17 @@ const WHOLE = { hall: townHall, brick: brickPorch };
 
 const SINGLE_SHRUBS = [-9.3, -7.4, -6.6, -5.1];
 
-/** One of the other houses, over the road and facing this way, with only what can be made out from here. */
-function opposite(
-  data: GameData,
-  { house: id, x }: NonNullable<Yard['across']>,
-  p: Pieces,
-  lit: Pieces,
-  glows: Glow[],
-  flags: Hoist[],
-): void {
-  const { yard } = atHouse(data, id);
-  if (yard.style !== 'hall' && yard.style !== 'brick') return;
-  // Both yards are as far from the middle of the road as each other.
-  const m = new THREE.Matrix4().makeRotationY(Math.PI).setPosition(x, 0, data.street.z * 2);
-  const [solid, shine] = [new Pieces(true), new Pieces(true)];
-  const own: Glow[] = [];
-  WHOLE[yard.style](solid, shine, yard, own);
-  for (const t of yard.posts) {
-    solid.frame = new THREE.Matrix4().setPosition(t.x, 0, t.z);
-    if (t.kind === 'flagpole') {
-      flagpole(solid, t.h, t.r, data.snow.depthM);
-      const { y, r } = hoistOn(t.h, t.r);
-      const { x, z } = new THREE.Vector3(t.x, 0, t.z).applyMatrix4(m);
-      flags.push({ x, y, z, r });
-    } else if (t.kind === 'bush')
-      solid.ball(1, {
-        colour: 0x2c4a30,
-        snow: 1,
-        at: [0, t.h * 0.45, 0],
-        scale: [t.r, t.h / 2, t.r],
-      });
-    else if (t.kind === 'birch') bareTree(solid, t.h, 'opposite');
-  }
-  p.join(solid, m);
-  lit.join(shine, m);
-  const v = new THREE.Vector3();
-  for (const g of own) {
-    v.set(g.x, g.y, g.z).applyMatrix4(m);
-    glows.push({ ...g, x: v.x, y: v.y, z: v.z });
-  }
-}
-
-/** Everything that stands in or around the yard, built from the same floor plan the rules use. */
-export function buildYard(data: GameData): YardModels {
+/**
+ * Everything that stands in a yard, built from the same floor plan the rules use. With `far` it's the way
+ * it looks from another one: the same things in the same places, with only what can be made out from there.
+ */
+export function buildYard(data: GameData, far = false): YardModels {
   const { boxes, posts, steps } = data.yard;
   const { style } = data.yard;
   const whole = style === 'hall' || style === 'brick' ? WHOLE[style] : null;
   const front = style === 'single' || style === 'hall' || style === 'brick' ? null : FRONTS[style];
-  const p = new Pieces();
-  const lit = new Pieces();
+  const p = new Pieces(far);
+  const lit = new Pieces(far);
   const glows: Glow[] = [];
   const flags: Hoist[] = [];
   const bumps = new Bumps(data.yard.seed);
@@ -754,7 +763,7 @@ export function buildYard(data: GameData): YardModels {
     const tree = ['pine', 'bare', 'birch', 'maple'].includes(t.kind);
     at(place(t.x, 0, t.z, tree ? i * 1.7 : 0), () => {
       const deep = fallenDepth(data.snow, bumps, t.x, t.z);
-      if (t.kind === 'pine') pine(p, t.h, `pine${i}`, 8, 11);
+      if (t.kind === 'pine') pine(p, t.h, `pine${i}`, 8, 11, far ? 'plain' : 'fine');
       else if (t.kind === 'bare') bareTree(p, t.h, `bare${i}`);
       else if (t.kind === 'birch') birch(p, t.h, t.r);
       else if (t.kind === 'bush') bush(p, t.h, t.r);
@@ -783,37 +792,9 @@ export function buildYard(data: GameData): YardModels {
   for (const x of front?.shrubs ?? (style === 'single' ? SINGLE_SHRUBS : [])) {
     const r = rng.range(0.38, 0.55);
     p.ball(r, { colour: 0x37553a, snow: 1, at: [x, 0.45, by], scale: [1.1, 0.95, 0.85] }, 12);
-    p.add(softBox(r * 1.7, r * 0.7, r * 1.4, r * 0.34, 5), {
-      colour: WHITE,
-      at: [x, 0.45 + r * 0.72, by],
-    });
+    p.soft(r * 1.7, r * 0.7, r * 1.4, r * 0.34, { colour: WHITE, at: [x, 0.45 + r * 0.72, by] });
   }
 
-  // The neighbours: across the street, and either side.
-  const far: [number, number, number, HouseLook][] = [
-    [
-      -15,
-      25,
-      Math.PI,
-      { wall: 0x7f9aa8, door: 0x3a5570, roof: 0x555a66, seed: 'a', detail: false },
-    ],
-    [3, 26, Math.PI, { wall: 0xa9584a, door: 0xe7e2d5, roof: 0x4c4540, seed: 'b', detail: false }],
-    [21, 25, Math.PI, { wall: 0x8fa583, door: 0x6d2f2f, roof: 0x4b4a55, seed: 'c', detail: false }],
-    [-24.5, -9.6, 0, { wall: 0xb8bfc9, door: 0x2f5d50, roof: 0x54505c, seed: 'd', detail: false }],
-    [24.5, -10.4, 0, { wall: 0xcbb68e, door: 0x37506e, roof: 0x4f4a48, seed: 'e', detail: false }],
-  ];
-  const { across } = data.yard;
-  if (across) opposite(data, across, p, lit, glows, flags);
-  for (const [x, z, turn, how] of far) {
-    // Not where something else already stands.
-    if (across && z > 0 && Math.abs(x - across.x) < 17) continue;
-    if (style === 'brick' && x < -20) continue;
-    const y = fallenDepth(data.snow, bumps, x, z) - 0.35;
-    at(place(x, y, z, turn), (own) => {
-      house(p, lit, { x, z, w: 11, d: 7, h: 5.2 }, how, own);
-      own.push({ x: 0.5, y: 1.75, z: 3.8, colour: 0xffb765, size: 2.4 });
-    });
-  }
   const walls = style === 'single' ? 'vinyl' : whole ? 'boards' : undefined;
   const mesh = wire.geometry();
   return {
@@ -825,95 +806,4 @@ export function buildYard(data: GameData): YardModels {
     ...(mesh && { wire: mesh }),
     ...(walls && { walls }),
   };
-}
-
-/** The tree line and the mountains behind it. */
-export function buildDistance(
-  data: GameData,
-  tier: Tier,
-): { pines: THREE.InstancedMesh; hills: THREE.Mesh } {
-  const p = new Pieces();
-  pine(p, 1, 'far', 5, 6);
-  const pines = new THREE.InstancedMesh(
-    p.geometry(),
-    new THREE.MeshLambertMaterial(),
-    tier.farPines,
-  );
-  const rng = new Rng('treeline');
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const up = new THREE.Vector3(0, 1, 0);
-  const homes = [
-    [-15, 25],
-    [3, 26],
-    [21, 25],
-    [-24.5, -9.6],
-    [24.5, -10.4],
-  ] as const;
-  let n = 0;
-  while (n < tier.farPines) {
-    const a = rng.range(0, Math.PI * 2);
-    const r = rng.range(20, 62);
-    const x = Math.cos(a) * r;
-    const z = Math.sin(a) * r * 0.9;
-    if (Math.abs(z - 14.5) < 5 || (Math.abs(x) < 13 && Math.abs(z) < 15)) continue;
-    if (homes.some(([hx, hz]) => Math.abs(x - hx) < 7.6 && Math.abs(z - hz) < 6)) continue;
-    const h = rng.range(5.5, 11);
-    m.compose(
-      new THREE.Vector3(x, Math.max(0, r - 34) ** 1.35 * 0.02, z),
-      q.setFromAxisAngle(up, rng.range(0, 6)),
-      new THREE.Vector3(h * 0.95, h, h * 0.95),
-    );
-    pines.setMatrixAt(n++, m);
-  }
-  pines.frustumCulled = false;
-
-  // A ring of mountains, with one big white one, as you'd see from Bellingham.
-  const bumps = new Bumps('mountains');
-  const around = 220;
-  const pos: number[] = [];
-  const col: number[] = [];
-  const index: number[] = [];
-  const haze = new THREE.Color(data.look.fog.colour);
-  const blue = new THREE.Color(0x7f9fc6);
-  const white = new THREE.Color(0xf3f7ff);
-  const c = new THREE.Color();
-  const dist = 150;
-  for (let i = 0; i <= around; i++) {
-    const t = i / around;
-    const a = t * Math.PI * 2;
-    const loop = (f: number, s: number): number =>
-      bumps.at(Math.cos(a) * f + s, Math.sin(a) * f + s);
-    let top = 10 + loop(3, 5) * 5 + loop(9, 9) * 3 + loop(24, 3) * 1.6;
-    const big = Math.abs(((a - 5.35 + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
-    top += 27 * Math.max(0, 1 - big / 0.3) ** 1.25;
-    for (const [share, tint] of [
-      [0, 0],
-      [0.45, 0.35],
-      [1, 1],
-    ] as const) {
-      pos.push(Math.cos(a) * dist, top * share - 2, Math.sin(a) * dist);
-      c.copy(haze)
-        .lerp(blue, 0.55 * share + 0.12)
-        .lerp(white, tint * THREE.MathUtils.clamp((top - 9) / 13, 0, 0.92));
-      col.push(c.r, c.g, c.b);
-    }
-    if (i < around) {
-      for (let k = 0; k < 2; k++) {
-        const b = i * 3 + k;
-        index.push(b, b + 3, b + 1, b + 1, b + 3, b + 4);
-      }
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setIndex(index);
-  const hills = new THREE.Mesh(
-    g,
-    new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false }),
-  );
-  hills.frustumCulled = false;
-  hills.renderOrder = -9;
-  return { pines, hills };
 }

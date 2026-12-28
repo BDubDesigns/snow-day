@@ -96,8 +96,6 @@ export const yardSchema = z.object({
   decks: z.array(boxSchema).default([]),
   /** Nobody has parked here today. The `car` box is still where it would be. */
   noCar: z.boolean().default(false),
-  /** The house across the street, if it's one of the others here. `x` is where its yard's middle comes. */
-  across: z.object({ house: z.string().min(1), x: z.number() }).optional(),
   posts: z.array(
     spot.extend({
       kind: z.enum([
@@ -128,9 +126,11 @@ export const yardSchema = z.object({
   sidewalk: patch.extend({ leftM: z.number().min(0) }).optional(),
   /**
    * The end of the driveway, from the sidewalk to the road, cleared already but for a few scraps this
-   * deep. The plough's bank along the road stops either side of it, so they can walk out as far as `toZ`.
+   * deep. The plough's bank along the road stops either side of it, so they can walk out onto the road, up to `toZ`.
    */
   apron: patch.extend({ leftM: z.number().min(0), toZ: z.number() }).optional(),
+  /** How far along the road they can go each way, once they're out there past the end of the driveway. */
+  onRoad: z.object({ minX: z.number(), maxX: z.number() }).optional(),
   /** The bank the snowplough left across the end of the driveway. */
   plowBank: patch.extend({ extraM: positive }).optional(),
   shovelSpots: z.array(spot.extend({ shovel: shovelId, yawDeg: z.number() })),
@@ -139,15 +139,124 @@ export const yardSchema = z.object({
 
 /** The ploughed road past every yard, and the snow the plough threw up along both sides of it. */
 export const streetSchema = z.object({
-  /** Its middle, and how far to each side it's ploughed flat (m). */
+  /** Its middle at the first house (the town has the others'), and how far to each side it's ploughed flat (m). */
   z: z.number(),
   halfM: positive,
   /** How far out the snow beside it takes to come up to its usual depth. */
   shoulderM: positive,
   /** The snow left on it, packed hard. */
   leftM: positive,
-  /** How far from its middle the top of a bank is, how wide a bank, and how much it adds. */
-  bank: z.object({ outM: positive, wideM: positive, extraM: positive }),
+  /** How far past its edge the top of a bank is, how wide a bank, and how much it adds. */
+  bank: z.object({ offM: positive, wideM: positive, extraM: positive }),
+});
+
+const compass = z.enum(['north', 'south', 'east', 'west']);
+
+/** A spot along a street, on one side of it and facing it. `at` is how far east (or south) that is. */
+const lotSchema = z.object({
+  street: z.string().min(1),
+  side: compass,
+  at: z.number(),
+});
+
+const rowSchema = z.object({
+  street: z.string().min(1),
+  side: compass,
+  offM: positive,
+  highM: positive,
+  at: z.array(z.number()).min(1),
+});
+
+/**
+ * The town every yard is in, in metres: x runs east and z south, and the main street crosses the middle one
+ * at 0, 0. A yard's own floor plan stays in its own metres, and this says where that is.
+ */
+export const townSchema = z.object({
+  /** What the lie of the snow all over town comes from. */
+  seed: z.string().min(1),
+  name: z.string().min(1),
+  /** The square of it that's on the map. */
+  map: z.object({ minX: z.number(), minZ: z.number(), sideM: positive }),
+  /** As far as anybody can walk. */
+  walk: z.object({ minX: z.number(), maxX: z.number(), minZ: z.number(), maxZ: z.number() }),
+  streets: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        /** Which way it runs, where its middle is the other way, and where it starts and ends. */
+        runs: z.enum(['east', 'south']),
+        at: z.number(),
+        from: z.number(),
+        to: z.number(),
+        /** How far to each side of its middle it's ploughed. */
+        halfM: positive,
+        /** Which sides have a sidewalk. */
+        walks: z.array(compass).default([]),
+        /** It's there under the snow, but no plough has been along it. */
+        snowed: z.boolean().default(false),
+      }),
+    )
+    .min(1),
+  /** Piles too deep for a car or a person, where a road is shut. `faces` is the side you'd come up to it from. */
+  closed: z.array(patch.extend({ h: positive, faces: compass })).default([]),
+  /** From a street's edge to the middle of its sidewalks, and how wide those are. */
+  sidewalk: z.object({ offM: positive, wideM: positive }),
+  /** Where each of the houses is. `frontM` is from the middle of its yard to the middle of its street. */
+  homes: z.array(lotSchema.extend({ house: z.string().min(1), frontM: positive })),
+  /** Everybody else's: plain houses with no yard to play in. `frontM` is to the middle of the house. */
+  others: z.array(
+    lotSchema.extend({
+      frontM: positive,
+      w: positive,
+      d: positive,
+      h: positive,
+      wall: colour,
+      door: colour,
+      roof: colour,
+    }),
+  ),
+  /** Buildings with a look of their own, and no yard to play in. `w` is along the street. */
+  landmarks: z.array(
+    lotSchema.extend({
+      id: z.enum(['bar', 'station', 'store', 'welcome']),
+      /** What the map calls it, if it's a place to go to. */
+      name: z.string().min(1).optional(),
+      /** Where a car stops for it, from its own middle, if that isn't by the road out front. */
+      stop: spot.optional(),
+      frontM: positive,
+      w: positive,
+      d: positive,
+      h: positive,
+      /** What stands out in front of it, from its own middle. */
+      posts: z.array(z.object({ x: z.number(), z: z.number(), r: positive })).default([]),
+    }),
+  ),
+  /** Concrete somebody keeps clear, out as far as the road. */
+  pads: z.array(patch).default([]),
+  /** What stands in a row between a road's edge and its sidewalk, `offM` out, at each of these places. */
+  poles: rowSchema,
+  /** More poles, out along other roads. */
+  lines: z.array(rowSchema).default([]),
+  lamps: rowSchema,
+  /** The trees. `clearM` is how far they keep from a road's edge. */
+  woods: z.object({
+    seed: z.string().min(1),
+    /** Where they grow, and how many to a hectare. Past `beltZ` there are more of them. */
+    areas: z
+      .array(
+        patch.extend({
+          perHa: positive,
+          beltZ: z.number().optional(),
+          beltPerHa: positive.optional(),
+        }),
+      )
+      .min(1),
+    clearM: positive,
+    /** Open ground, with nothing growing on it. */
+    lawns: z.array(patch).default([]),
+  }),
+  /** How far out from the yard they're in anything is drawn. The haze has most of it by then. */
+  seenM: positive,
 });
 
 export const playerSchema = z.object({
@@ -660,11 +769,109 @@ export const carSchema = z.object({
   }),
 });
 
+/** Their own car. drive.ts says what each number does. */
+export const driveSchema = z.object({
+  paint: colour,
+  frontM: positive,
+  rearM: positive,
+  twist: positive,
+  settles: positive,
+  topMps: positive,
+  pullMps2: positive,
+  brakeMps2: positive,
+  backMps: positive,
+  rollMps2: positive,
+  windPerM: positive,
+  steer: z.object({
+    mostRad: positive,
+    perS: positive,
+    halfAtMps: positive,
+    catches: share,
+    nudge: positive,
+  }),
+  grip: z.object({
+    front: positive,
+    rear: positive,
+    onSnow: positive,
+    onBare: positive,
+    stiff: positive,
+    pullTakes: share,
+    slideLeaves: share,
+  }),
+  slideMps2: positive,
+  deep: z.object({
+    fromM: positive,
+    perM: positive,
+    creepMps2: positive,
+    creepMps: positive,
+  }),
+  sinks: share,
+  ridePerS: positive,
+  bounce: share,
+  /** It bumps into things as three circles in a row. */
+  round: z.object({ r: positive, alongM: positive }),
+  reachM: positive,
+  outMps: positive,
+  parked: z.object({ x: z.number(), offM: positive }),
+  thereM: positive,
+  camera: z.object({
+    backM: positive,
+    lookUpM: positive,
+    easePerS: positive,
+    idleS: positive,
+    fovMore: positive,
+    pitchDeg: z.number(),
+  }),
+});
+
+/** Live tuning (src/tuning): what can be turned while the game runs, and how a change gets here. */
+export const tuningSchema = z.object({
+  /** This game's name in the database every game shares. */
+  game: z.string().regex(/^[a-z][a-z-]*$/),
+  /** Where it asks, how often, and the longest it waits when there's no answer (s). */
+  url: z.string().min(1),
+  everyS: positive,
+  slowestS: positive,
+  /** How many changes it remembers, for undoing and going back. */
+  keep: count.min(2),
+  /** How long word of a change from away stays on the screen (s). */
+  newsS: positive,
+  /** A device's code is one of these and two figures, so it's easy to say on a call. */
+  words: z.array(z.string().regex(/^[a-z]{2,12}$/)).min(2),
+  title: z.string().min(1),
+  groups: z
+    .array(
+      z.object({
+        name: z.string().min(1),
+        dials: z
+          .array(
+            z.object({
+              id: z.string().min(1),
+              name: z.string().min(1),
+              says: z.string().min(1),
+              min: z.number(),
+              max: z.number(),
+              step: positive,
+              unit: z.string().default(''),
+              times: z.number().default(1),
+            }),
+          )
+          .min(1),
+      }),
+    )
+    .min(1),
+});
+
 export const timingSchema = z.object({
   /** Longest frame step the rules accept (s): a hitch or a backgrounded tab can't jump the game. */
   maxStepS: positive,
   /** The rules always run in steps of this length, so the same input plays out the same way. */
   tickS: positive,
+  /**
+   * How much of each frame goes on getting other yards ready to walk into (ms). When frames come slowly
+   * it's this much of one (0 to 1) instead, or it would take forever.
+   */
+  readyMs: z.object({ playing: positive, waiting: positive, share }),
 });
 
 /** The playtest log, kept on the player's device (src/view/playtest.ts). */
@@ -685,6 +892,13 @@ export const logsSchema = z.object({
     perDay: count.max(1000),
     waitS: count,
   }),
+  /** Driving: how often a drive gets a line, and how far round, how fast and how long makes a slide. */
+  drive: z.object({
+    everyS: positive,
+    slideDeg: positive,
+    slideMps: positive,
+    slideS: positive,
+  }),
   /** Frame rates (qc-kit's RecorderRules): a line at most every sampleS, skipping gaps over pauseMs. */
   frames: z.object({ sampleS: positive, minS: positive, slowMs: positive, pauseMs: positive }),
 });
@@ -692,8 +906,8 @@ export const logsSchema = z.object({
 const tier = z.object({
   maxPixelRatio: z.number().min(1).max(4),
   shadowPx: count,
-  /** Shadows are redrawn at most every this many frames while something moves. */
-  shadowEvery: count,
+  /** Shadows are redrawn at most this many times a second while something moves. */
+  shadowHz: positive,
   /** Snow away from the player is drawn at every 2nd or 3rd grid square. */
   snowStep: z.union([z.literal(2), z.literal(3)]),
   flakes: count,
@@ -750,7 +964,7 @@ export const lookSchema = z.object({
   /** What's still coming down: the share of a tier's flakes, how big, and how fast. */
   flakes: z.object({ share, size: positive, fall: positive }),
   /**
-   * The breeze: which way it blows (0 is along the street, to the right as you face the house), how far it
+   * The breeze: which way it blows (0 is to the east, 90 to the south), how far it
    * swings each way, how long a gust takes to come round again (s), and how many ripples run off a flag's
    * end each second.
    */
@@ -772,9 +986,21 @@ export const lookSchema = z.object({
   }),
   /** Tiers change only what's drawn, never the rules. */
   tiers: z.object({ phone: tier, pc: tier }),
-  /** Below this frame rate the picture gets a little softer, down to minPixelRatio. */
-  slowFps: positive,
-  minPixelRatio: positive,
+  /** How the picture softens when frames come slowly, and sharpens again. src/view/sharpness.ts uses these. */
+  sharp: z.object({
+    /** Slower than this for `slowS` seconds and it goes down by `step`, never below `least`. */
+    slowFps: positive,
+    slowS: z.number().int().positive(),
+    least: positive,
+    step: z.number().min(0.5).max(0.95),
+    /** Faster than this for `afterS` seconds and it goes back up a step, to try for `trialS`. */
+    easyFps: positive,
+    afterS: positive,
+    trialS: z.number().int().min(2),
+    /** The share of the frame rate that has to be left for it to stay, and the longest wait between tries. */
+    keeps: share,
+    longestS: positive,
+  }),
   /** The light on what's left to clear: its colour, how long it lasts (s), and how much shows through things. */
   left: z.object({ colour, lingerS: positive, fadeS: positive, through: share }),
   screen: z.object({
@@ -907,9 +1133,12 @@ export const gameDataShape = z.object({
   storms: z.tuple([stormSchema]).rest(stormSchema),
   yard: yardSchema,
   street: streetSchema,
+  town: townSchema,
   houses: z.tuple([houseSchema]).rest(houseSchema),
   ice: iceSchema,
   car: carSchema,
+  drive: driveSchema,
+  tuning: tuningSchema,
   player: playerSchema,
   tools: toolsSchema,
   throwing: throwingSchema,
@@ -937,6 +1166,8 @@ export type Recipe = z.output<typeof recipeSchema>;
 export type Neighbor = GameData['career']['neighbors'][number];
 export type Ware = GameData['career']['shop'][number];
 export type WareId = Ware['tool'];
+export type Town = z.output<typeof townSchema>;
+export type Home = Town['homes'][number];
 export type Yard = z.output<typeof yardSchema>;
 export type Steps = NonNullable<Yard['steps']>;
 export type Look = z.output<typeof lookSchema>;

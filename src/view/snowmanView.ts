@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Snowman } from '../core/snowman';
+import { newSnowman, type Snowman, standingParts } from '../core/snowman';
 import type { Body, GameState } from '../core/state';
 import type { GameData } from '../data';
 import { Pieces } from './propKit';
@@ -33,6 +33,142 @@ export function lumpyBall(
   return g;
 }
 
+/** What he's made of, each piece round its own middle. With `far` it's how he looks from over the road. */
+function parts(data: GameData, far: boolean): Record<'base' | 'middle' | 'head' | 'hat', Pieces> {
+  const s = data.snowman;
+  const fine = far ? 2 : 5;
+  const base = new Pieces(far);
+  base.add(lumpyBall(s.base.r, fine, 0.035, 1), { colour: SNOW });
+
+  const middle = new Pieces(far);
+  middle.add(lumpyBall(s.middle.r, fine, 0.035, 2), { colour: SNOW });
+  for (const [i, y] of [0.17, 0.02, -0.13].entries()) {
+    const z = Math.sqrt(s.middle.r ** 2 - y ** 2);
+    middle.ball(
+      0.036,
+      { colour: COAL, keep: true, at: [0.012 * (i - 1), y, z * 0.99], scale: [1, 1, 0.7] },
+      8,
+    );
+  }
+  for (const side of [-1, 1]) {
+    const arm = (from: [number, number, number], to: [number, number, number], r: number): void => {
+      const a = new THREE.Vector3(...from);
+      const b = new THREE.Vector3(...to);
+      const dir = b.clone().sub(a);
+      const e = new THREE.Euler().setFromQuaternion(
+        new THREE.Quaternion().setFromUnitVectors(
+          new THREE.Vector3(0, 1, 0),
+          dir.clone().normalize(),
+        ),
+        'YXZ',
+      );
+      middle.twig(
+        r,
+        r * 0.7,
+        dir.length(),
+        {
+          colour: STICK,
+          snow: 0.7,
+          at: a.lerp(b, 0.5).toArray(),
+          turn: [e.x, e.y, e.z],
+        },
+        6,
+      );
+    };
+    const lift = side > 0 ? 0.42 : 0.2;
+    arm([side * 0.34, 0.08, 0.03], [side * 0.86, lift, 0.12], 0.022);
+    arm([side * 0.72, lift * 0.82, 0.1], [side * 0.98, lift + 0.2, 0.05], 0.014);
+    arm([side * 0.76, lift * 0.88, 0.1], [side * 1.04, lift - 0.02, 0.2], 0.013);
+  }
+
+  const head = new Pieces(far);
+  const hr = s.head.r;
+  head.add(lumpyBall(hr, fine, 0.03, 3), { colour: SNOW });
+  for (const side of [-1, 1]) {
+    head.ball(
+      0.034,
+      { colour: COAL, keep: true, at: [side * 0.095, 0.07, hr * 0.94], scale: [1, 1.15, 0.7] },
+      8,
+    );
+  }
+  for (let i = -3; i <= 3; i++) {
+    const a = i * 0.21;
+    const y = -0.1 + Math.abs(i) ** 1.6 * 0.011;
+    head.ball(
+      0.016,
+      {
+        colour: COAL,
+        at: [Math.sin(a) * 0.17, y, Math.sqrt(hr ** 2 - y ** 2 - (Math.sin(a) * 0.17) ** 2) * 0.99],
+      },
+      6,
+    );
+  }
+  head.add(new THREE.ConeGeometry(0.036, 0.27, far ? 5 : 10), {
+    colour: 0xf07a28,
+    at: [0.005, 0.005, hr + 0.1],
+    turn: [Math.PI / 2 + 0.08, 0, 0],
+  });
+  // His scarf, with two tails.
+  const scarf = { colour: 0xc8352f };
+  head.add(new THREE.TorusGeometry(0.205, 0.058, far ? 4 : 8, far ? 10 : 24), {
+    ...scarf,
+    at: [0, -hr * 0.86, 0],
+    turn: [Math.PI / 2, 0, 0],
+    scale: [1.08, 1.08, 1],
+  });
+  head.soft(
+    0.12,
+    0.34,
+    0.045,
+    0.02,
+    { ...scarf, at: [0.13, -hr - 0.13, 0.27], turn: [-0.2, 0.3, 0.12] },
+    3,
+  );
+  head.soft(
+    0.11,
+    0.24,
+    0.045,
+    0.02,
+    { colour: 0xe7e2d5, at: [0.045, -hr - 0.09, 0.285], turn: [-0.2, 0.2, -0.14] },
+    3,
+  );
+
+  const hat = new Pieces(far);
+  hat.post(0.25, 0.25, 0.028, { colour: 0x2b2d35, snow: 0.6, at: [0, -0.115, 0] }, 24);
+  hat.post(0.155, 0.17, 0.27, { colour: 0x2b2d35, snow: 0.9, at: [0, 0.03, 0] }, 20);
+  hat.post(0.16, 0.162, 0.055, { colour: 0xc8352f, at: [0, -0.07, 0] }, 20);
+  return { base, middle, head, hat };
+}
+
+/** Him from over the road, in the yard's own metres, with whatever he still has on him. It's one small mesh. */
+export class FarSnowman {
+  readonly mesh: THREE.Mesh;
+  readonly #data: GameData;
+  /** How he was when it was last made. */
+  #was = '';
+
+  constructor(data: GameData, material: THREE.Material) {
+    this.#data = data;
+    this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), material);
+    this.update(newSnowman(data));
+  }
+
+  update(man: Snowman): void {
+    this.mesh.position.set(man.x, 0, man.z);
+    this.mesh.rotation.y = man.yaw;
+    const standing = standingParts(man, this.#data);
+    const now = standing.map(({ part }) => part).join();
+    if (now === this.#was) return;
+    this.#was = now;
+    const all = parts(this.#data, true);
+    const whole = new Pieces();
+    for (const { part, y } of standing)
+      whole.join(all[part], new THREE.Matrix4().makeTranslation(0, y, 0));
+    this.mesh.geometry.dispose();
+    this.mesh.geometry = whole.geometry();
+  }
+}
+
 /** The snowman you see: his parts, a wobble when he's hit, and a bounce as he puts himself back. */
 export class SnowmanView {
   readonly group = new THREE.Group();
@@ -50,115 +186,7 @@ export class SnowmanView {
   constructor(data: GameData, material: THREE.Material) {
     this.#data = data;
     const s = data.snowman;
-    const base = new Pieces();
-    base.add(lumpyBall(s.base.r, 5, 0.035, 1), { colour: SNOW });
-
-    const middle = new Pieces();
-    middle.add(lumpyBall(s.middle.r, 5, 0.035, 2), { colour: SNOW });
-    for (const [i, y] of [0.17, 0.02, -0.13].entries()) {
-      const z = Math.sqrt(s.middle.r ** 2 - y ** 2);
-      middle.ball(
-        0.036,
-        { colour: COAL, at: [0.012 * (i - 1), y, z * 0.99], scale: [1, 1, 0.7] },
-        8,
-      );
-    }
-    for (const side of [-1, 1]) {
-      const arm = (
-        from: [number, number, number],
-        to: [number, number, number],
-        r: number,
-      ): void => {
-        const a = new THREE.Vector3(...from);
-        const b = new THREE.Vector3(...to);
-        const dir = b.clone().sub(a);
-        const e = new THREE.Euler().setFromQuaternion(
-          new THREE.Quaternion().setFromUnitVectors(
-            new THREE.Vector3(0, 1, 0),
-            dir.clone().normalize(),
-          ),
-          'YXZ',
-        );
-        middle.post(
-          r,
-          r * 0.7,
-          dir.length(),
-          {
-            colour: STICK,
-            snow: 0.7,
-            at: a.lerp(b, 0.5).toArray(),
-            turn: [e.x, e.y, e.z],
-          },
-          6,
-        );
-      };
-      const lift = side > 0 ? 0.42 : 0.2;
-      arm([side * 0.34, 0.08, 0.03], [side * 0.86, lift, 0.12], 0.022);
-      arm([side * 0.72, lift * 0.82, 0.1], [side * 0.98, lift + 0.2, 0.05], 0.014);
-      arm([side * 0.76, lift * 0.88, 0.1], [side * 1.04, lift - 0.02, 0.2], 0.013);
-    }
-
-    const head = new Pieces();
-    const hr = s.head.r;
-    head.add(lumpyBall(hr, 5, 0.03, 3), { colour: SNOW });
-    for (const side of [-1, 1]) {
-      head.ball(
-        0.034,
-        { colour: COAL, at: [side * 0.095, 0.07, hr * 0.94], scale: [1, 1.15, 0.7] },
-        8,
-      );
-    }
-    for (let i = -3; i <= 3; i++) {
-      const a = i * 0.21;
-      const y = -0.1 + Math.abs(i) ** 1.6 * 0.011;
-      head.ball(
-        0.016,
-        {
-          colour: COAL,
-          at: [
-            Math.sin(a) * 0.17,
-            y,
-            Math.sqrt(hr ** 2 - y ** 2 - (Math.sin(a) * 0.17) ** 2) * 0.99,
-          ],
-        },
-        6,
-      );
-    }
-    head.add(new THREE.ConeGeometry(0.036, 0.27, 10), {
-      colour: 0xf07a28,
-      at: [0.005, 0.005, hr + 0.1],
-      turn: [Math.PI / 2 + 0.08, 0, 0],
-    });
-    // His scarf, with two tails.
-    const scarf = { colour: 0xc8352f };
-    head.add(new THREE.TorusGeometry(0.205, 0.058, 8, 24), {
-      ...scarf,
-      at: [0, -hr * 0.86, 0],
-      turn: [Math.PI / 2, 0, 0],
-      scale: [1.08, 1.08, 1],
-    });
-    head.soft(
-      0.12,
-      0.34,
-      0.045,
-      0.02,
-      { ...scarf, at: [0.13, -hr - 0.13, 0.27], turn: [-0.2, 0.3, 0.12] },
-      3,
-    );
-    head.soft(
-      0.11,
-      0.24,
-      0.045,
-      0.02,
-      { colour: 0xe7e2d5, at: [0.045, -hr - 0.09, 0.285], turn: [-0.2, 0.2, -0.14] },
-      3,
-    );
-
-    const hat = new Pieces();
-    hat.post(0.25, 0.25, 0.028, { colour: 0x2b2d35, snow: 0.6, at: [0, -0.115, 0] }, 24);
-    hat.post(0.155, 0.17, 0.27, { colour: 0x2b2d35, snow: 0.9, at: [0, 0.03, 0] }, 20);
-    hat.post(0.16, 0.162, 0.055, { colour: 0xc8352f, at: [0, -0.07, 0] }, 20);
-
+    const { base, middle, head, hat } = parts(data, false);
     const mesh = (p: Pieces, y: number): THREE.Mesh => {
       const m = new THREE.Mesh(p.geometry(), material);
       m.position.y = y;
@@ -182,7 +210,7 @@ export class SnowmanView {
   }
 
   /** Returns true while his shape is changing, so the shadows keep up. */
-  update(state: GameState, dt: number): boolean {
+  update(state: Pick<GameState, 'snowman' | 'bodies'>, dt: number): boolean {
     const man: Snowman = state.snowman;
     this.group.position.set(man.x, 0, man.z);
     this.group.rotation.y = man.yaw;

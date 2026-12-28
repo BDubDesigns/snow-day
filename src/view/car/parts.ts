@@ -9,8 +9,23 @@ const lathe = (rows: readonly (readonly [number, number])[], steps: number): THR
     steps,
   );
 
+/** The middles of its four wheels, the nose's two first. */
+export function hubs({
+  data: { tyre, axles },
+  halfW,
+}: CarShape): { at: [number, number, number]; side: number }[] {
+  return [...axles]
+    .sort((a, b) => b - a)
+    .flatMap((z) =>
+      [1, -1].map((side) => ({
+        at: [side * (halfW - tyre.inM - tyre.w / 2), tyre.r, z] as [number, number, number],
+        side,
+      })),
+    );
+}
+
 /** A winter wheel: a fat tyre on a dished steel rim. Its outer face looks along +y. */
-function wheel(
+export function wheel(
   shell: Shell,
   r: number,
   w: number,
@@ -87,13 +102,13 @@ function wheel(
   }
 }
 
-/** Everything bolted on to the body, and the dim cabin behind the glass. */
-export function fittings(shape: CarShape, shell: Shell, paint: number): void {
+/** Everything bolted on to the body, and the dim cabin behind the glass. Wheels that turn are made on their own. */
+export function fittings(shape: CarShape, shell: Shell, paint: number, wheels = true): void {
   const { tyre, axles, archM, clearM, mirror } = shape.data;
   const { halfW: hw, halfD: hd } = shape;
   for (const s of [1, -1]) {
     for (const z of axles) {
-      wheel(shell, tyre.r, tyre.w, [s * (hw - tyre.inM - tyre.w / 2), tyre.r, z], s);
+      if (wheels) wheel(shell, tyre.r, tyre.w, [s * (hw - tyre.inM - tyre.w / 2), tyre.r, z], s);
       // The well it turns in.
       const well = new THREE.CylinderGeometry(
         archM - 0.004,

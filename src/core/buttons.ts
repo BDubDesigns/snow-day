@@ -1,5 +1,6 @@
 import type { GameData } from '../data';
 import { inHand, nextTool, type ToolId } from './belt';
+import { atDoor } from './drive';
 import { canChop } from './ice';
 import { dumps, shovelInReach } from './player';
 import type { GameState } from './state';
@@ -19,6 +20,7 @@ export type ButtonIcon =
   | 'cancel'
   | 'sweep'
   | 'sign'
+  | 'drift'
   | 'away';
 
 /** What each button does right now, from what's in hand. The one place that decides it. */
@@ -34,8 +36,21 @@ export function buttonsFor(
   tool: { icon: ButtonIcon; label: string } | null;
   /** There's a load up that can be tipped out to either side. */
   tip: boolean;
+  /** They're in the car, so the buttons are its pedals. */
+  drives?: boolean;
 } {
   const p = state.player;
+  const door = atDoor(state, data);
+  if (state.motor?.on)
+    return {
+      main: { icon: 'drift', label: 'Drift' },
+      second: null,
+      grab: door ? 'Get out' : null,
+      source: null,
+      tool: null,
+      tip: false,
+      drives: true,
+    };
   if (p.board) {
     const { ready, done } = state.job;
     return {
@@ -48,11 +63,13 @@ export function buttonsFor(
     };
   }
   const near = shovelInReach(state, data);
-  const grab = near
-    ? `Grab ${data.tools.shovels[near.id].name.toLowerCase()}`
-    : p.shovel && data.tools.putsDown
-      ? `Put ${data.tools.shovels[p.shovel].push ? 'pusher' : 'shovel'} down`
-      : null;
+  const grab = door
+    ? 'Get in'
+    : near
+      ? `Grab ${data.tools.shovels[near.id].name.toLowerCase()}`
+      : p.shovel && data.tools.putsDown
+        ? `Put ${data.tools.shovels[p.shovel].push ? 'pusher' : 'shovel'} down`
+        : null;
   const face = (id: ToolId): { icon: ButtonIcon; label: string } => {
     if (id === 'brush') return { icon: 'sweep', label: 'Brush' };
     if (id === 'salt') return { icon: 'salt', label: 'Salt' };
@@ -66,7 +83,7 @@ export function buttonsFor(
     return {
       main: face(p.brush ? 'brush' : 'salt'),
       second: null,
-      grab: near ? grab : null,
+      grab: near || door ? grab : null,
       source: null,
       tool: next,
       tip: false,
