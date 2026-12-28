@@ -20,6 +20,8 @@ import { AT, buttonName, noButton, type PadAction, yesButton } from './input/pad
 import { dollars, JobBoard, NightScreen, toolName } from './jobBoard';
 import { MainScreen } from './mainScreen';
 import { PadTest } from './padTest';
+import { goalsIn } from '../core/places';
+import { type Here, TownMap } from './map/townMap';
 import { type Hint, Hints, hintsWith, type Label, type Learned, Labels, RingTimer } from './quiet';
 import { Ring } from './ring';
 import { StormPicker, type Morning } from './stormPicker';
@@ -81,6 +83,10 @@ const GEAR = line(
   '<path d="M9 15h16M35 15h4M9 33h4M23 33h16"/><circle cx="30" cy="15" r="4.5"/><circle cx="18" cy="33" r="4.5"/>',
 );
 
+const MAP = line(
+  '<path d="M6 12l12-4 12 4 12-4v28l-12 4-12-4-12 4z" fill="currentColor" fill-opacity=".2"/><path d="M18 8v28M30 12v28"/>',
+);
+
 /** The finish card tucks itself away after this long, or as soon as they dig again (s). */
 const FINISH_S = 14;
 
@@ -128,6 +134,10 @@ export interface MenuHooks {
   sign: () => void;
   /** What a finger has drawn on it so far. */
   scrawl: (strokes: readonly Stroke[] | null) => void;
+  /** Where they are, for the map. */
+  here: () => Omit<Here, 'been'>;
+  /** They've picked somewhere on it to go to. */
+  goTo: (id: string) => void;
 }
 
 export interface Saved {
@@ -151,6 +161,8 @@ export interface Saved {
   icy: boolean;
   /** The house they picked. */
   house: string;
+  /** Everywhere they've got to in the car. */
+  been: string[];
 }
 
 /** Everything drawn over the picture: buttons, the aim dot, hints and the small menu. */
@@ -177,10 +189,13 @@ export class Hud {
     | 'board'
     | 'store'
     | 'night'
-    | 'ask',
+    | 'ask'
+    | 'chart'
+    | 'toMap',
     HTMLElement
   >;
   readonly #storms: StormPicker;
+  readonly #map: TownMap;
   readonly #main: MainScreen;
   readonly #desk: Desk;
   readonly #board: JobBoard;
@@ -255,6 +270,7 @@ export class Hud {
       <div class="stick"><b></b></div>
       <div class="stamina"><i></i></div>
       <button class="round gear" aria-label="Settings">${GEAR}</button>
+      <button class="round to-map" aria-label="Map" hidden>${MAP}</button>
       <output class="fps" hidden></output>
       <button class="pill source"><small>Snow from</small><span class="name"></span><span class="pips">${'<i></i>'.repeat(data.throwing.pocket)}</span></button>
       <button class="pill grab"></button>
@@ -286,6 +302,7 @@ export class Hud {
           </div>
         </div>
       </section>
+      <section class="menu chart" hidden aria-label="Map"></section>
       <section class="menu storms" hidden aria-label="Pick your storm"></section>
       <section class="home" hidden aria-label="Main screen"></section>
       <section class="board" hidden aria-label="Job board"></section>
@@ -340,6 +357,8 @@ export class Hud {
       store: get('.store'),
       night: get('.night'),
       ask: get('.ask'),
+      chart: get('.chart'),
+      toMap: get('.to-map'),
     };
     this.#el.fps.hidden = !saved.fps;
     const save = (): void => {
@@ -363,6 +382,16 @@ export class Hud {
     get('.go-on').addEventListener('click', () => {
       this.#show(null);
       hooks.goOn();
+    });
+    this.#map = new TownMap(this.#el.chart, data, goalsIn(data), (id) => {
+      hooks.goTo(id);
+      this.#show(null);
+    });
+    get('.to-map').addEventListener('click', () => {
+      this.#toggleMap();
+    });
+    get('.shut').addEventListener('click', () => {
+      this.#leave();
     });
     get('.gear').addEventListener('click', () => {
       if (menu.hidden) this.#show(menu);
@@ -468,6 +497,8 @@ export class Hud {
       const panel = this.#panel();
       const { storms, board, night, ask } = this.#el;
       const front = [home, storms, board, night, ask].includes(panel as HTMLElement);
+      if (e.code === 'KeyM') this.#toggleMap();
+      if (panel === this.#el.chart && e.code === 'Escape') this.#leave();
       if (e.code === 'KeyR' && !front && !this.#inStore) this.#again();
       if (!panel && this.#inStore && e.code === 'Escape') this.leaveStore();
       if (e.code === `Key${HIDE_KEY}` && !panel) this.#hints.dismiss();
@@ -550,8 +581,8 @@ export class Hud {
   }
 
   #panels(): HTMLElement[] {
-    const { menu, test, lost, storms, home, board, night, ask } = this.#el;
-    return [menu, test, lost, storms, home, board, night, ask];
+    const { menu, test, lost, storms, home, board, night, ask, chart } = this.#el;
+    return [menu, test, lost, storms, home, board, night, ask, chart];
   }
 
   #panel(): HTMLElement | null {
@@ -576,6 +607,26 @@ export class Hud {
     this.#pick(null);
     (menu.querySelector('.log-said') as HTMLElement).textContent = '';
     this.#hooks.opened(panel !== null);
+  }
+
+  /** The map, up or away. There's only one with a car to go places in. */
+  #toggleMap(): void {
+    const { chart, toMap } = this.#el;
+    if (!chart.hidden) this.#leave();
+    else if (!toMap.hidden && !this.#panel()) {
+      const first = this.#map.draw({ ...this.#hooks.here(), been: this.#saved.been });
+      this.#show(chart);
+      if (this.#using === 'pad') this.#pick(first);
+    }
+  }
+
+  /** They've got to somewhere, so from now on it can be picked. `tell`: they drove, so it's worth a word. */
+  reached(id: string, tell: boolean): void {
+    if (this.#saved.been.includes(id)) return;
+    this.#saved.been.push(id);
+    this.#save();
+    const goal = goalsIn(this.#data).find((g) => g.id === id);
+    if (tell && goal) this.#toast(`${goal.name}: on your map now`);
   }
 
   /** The main screen, where they pick how to play. */
@@ -1082,6 +1133,7 @@ export class Hud {
 
   /** `dt` is 0 while the yard waits, so nothing leaves the screen behind a menu. */
   update(state: GameState, using: DeviceKind, kept: boolean, input: Input, dt: number): void {
+    this.#el.toMap.hidden = !state.motor;
     const p = state.player;
     const { main, second, grab, source, tool, left, right } = this.parts;
     // Off in a yard that's not the job, the job is still however they left it.

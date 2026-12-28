@@ -1,12 +1,14 @@
 import { atHouse, houseOf } from './core/house';
 import { arcadeJob, type Mode } from './core/recipe';
 import { behind, parkedAt } from './core/drive';
+import { goTo, reached } from './core/places';
 import { cross, crossing, letOut, townOf } from './core/roam';
 import { newGame, restart, type GameState } from './core/state';
 import { SnowField } from './core/snowField';
 import { step } from './core/step';
 import { enterStore, type Shopper, stepStore } from './core/store';
 import { stormOf } from './core/storm';
+import { toTown } from './core/town';
 import { loadGameData, type Recipe } from './data';
 import { Controls } from './view/controls';
 import { Desk } from './view/desk';
@@ -44,6 +46,7 @@ function settings(start: number, coarse: boolean): Saved {
     storm: '',
     icy: true,
     house: '',
+    been: [],
   };
   try {
     const old = JSON.parse(localStorage.getItem('snow-day-settings') ?? '{}') as Partial<Saved>;
@@ -55,6 +58,7 @@ function settings(start: number, coarse: boolean): Saved {
     if (typeof old.storm === 'string') saved.storm = old.storm;
     saved.icy = old.icy !== false;
     if (typeof old.house === 'string') saved.house = old.house;
+    if (Array.isArray(old.been)) saved.been = old.been.filter((b) => typeof b === 'string');
     if (typeof old.full === 'boolean') saved.full = old.full;
     if (Array.isArray(old.hints)) saved.hints = old.hints.filter((h) => typeof h === 'string');
     for (const [id, l] of Object.entries(old.labels ?? {}))
@@ -144,6 +148,7 @@ function start(): void {
     letOut(state, here, town);
     // Their own car's by the road out front. In a career they haven't bought one yet.
     state.motor = from === 'arcade' ? parkedAt(data, house) : null;
+    if (state.motor) hud.reached(house, false);
     yards.begin(house, { storm, icy, everyYard: from === 'arcade' });
     sound.snow = storm.sound;
     controls.clear();
@@ -216,6 +221,18 @@ function start(): void {
     scrawl: (strokes) => {
       view.scrawl(strokes);
     },
+    here: () => {
+      const { town: around, player, motor } = state;
+      if (!around) return { x: 0, z: 0, yaw: 0 };
+      const { faces } = around.place;
+      const at = toTown(around.place, player);
+      return { ...at, yaw: motor?.on ? motor.yaw : player.yaw - Math.atan2(faces.x, faces.z) };
+    },
+    goTo: (id) => {
+      goTo(state, data, id);
+      if (state.motor && state.town)
+        controls.face(behind(state.motor, state.town.place), state.player.pitch);
+    },
   });
   const controls = new Controls(data, hud.parts, {
     yaw: state.player.yaw,
@@ -280,7 +297,11 @@ function start(): void {
     view.react(events);
     if (!shopper && !controls.paused) {
       walkOn();
-      if (state.motor?.on && state.town) controls.follow(behind(state.motor, state.town.place), dt);
+      if (state.motor?.on && state.town) {
+        controls.follow(behind(state.motor, state.town.place), dt);
+        const there = reached(data, state.motor);
+        if (there) hud.reached(there, true);
+      }
     }
     const { playing, waiting, share } = data.timing.readyMs;
     yards.work(

@@ -2,6 +2,9 @@ import { expect, test } from '@playwright/test';
 import { openYard } from './yard';
 
 test('getting in the car by the road, and driving it to the yard next door', async ({ page }) => {
+  const picture = async (name: string): Promise<void> => {
+    await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
+  };
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await openYard(page);
@@ -22,6 +25,18 @@ test('getting in the car by the road, and driving it to the yard next door', asy
   await page.keyboard.down('KeyW');
   await expect(body).toHaveAttribute('data-yard', 'brick', { timeout: 60_000 });
   await page.keyboard.up('KeyW');
+  await expect(body).toHaveAttribute('data-main', 'Drift');
+  await picture('driving');
+
+  // They've driven to both of these, and nowhere near the store.
+  const map = page.getByRole('region', { name: 'Map' });
+  await page.keyboard.press('KeyM');
+  await expect(map).toBeVisible();
+  await expect(map.getByRole('button', { name: 'Store' })).toBeDisabled();
+  await picture('map');
+  await map.getByRole('button', { name: 'Short walk' }).tap();
+  await expect(map).toBeHidden();
+  await expect(body).toHaveAttribute('data-yard', 'short');
   await expect(body).toHaveAttribute('data-main', 'Drift');
   expect(errors).toEqual([]);
 });

@@ -14,6 +14,8 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 - `src/core/drive.ts` their own car, with its numbers in `src/data/drive.ts`: two axles that each hold on sideways only so
   hard, so it slides. It's always in the town's metres, whichever yard they're in. `src/view/driving.ts` draws it, its
   tracks and the snow it throws up, and swings the view out behind it
+- `src/core/places.ts` everywhere on the map, and where the car stops for it. `src/view/map/` is the map itself. Its
+  picture is taken from the game by `tools/shots/map.ts` and `map.py`, so retake it when the town changes
 - `src/core/` the rules, with no drawing code: the snow grid, digging, sliding, throwing, hits. They
   run in fixed ticks from one `Input` per tick, so a bot or a server could drive them later
 - `src/core/carShape.ts` the parked car as one shape, which both the drawing and the bumping use.

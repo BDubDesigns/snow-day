@@ -174,6 +174,9 @@ const rowSchema = z.object({
 export const townSchema = z.object({
   /** What the lie of the snow all over town comes from. */
   seed: z.string().min(1),
+  name: z.string().min(1),
+  /** The square of it that's on the map. */
+  map: z.object({ minX: z.number(), minZ: z.number(), sideM: positive }),
   /** As far as anybody can walk. */
   walk: z.object({ minX: z.number(), maxX: z.number(), minZ: z.number(), maxZ: z.number() }),
   streets: z
@@ -216,6 +219,10 @@ export const townSchema = z.object({
   landmarks: z.array(
     lotSchema.extend({
       id: z.enum(['bar', 'station', 'store', 'welcome']),
+      /** What the map calls it, if it's a place to go to. */
+      name: z.string().min(1).optional(),
+      /** Where a car stops for it, from its own middle, if that isn't by the road out front. */
+      stop: spot.optional(),
       frontM: positive,
       w: positive,
       d: positive,

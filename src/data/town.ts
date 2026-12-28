@@ -12,7 +12,10 @@ const along = (from: number, to: number, everyM: number): number[] =>
 
 export const town = {
   seed: 'town-snow',
+  name: "Williamson's Landing",
   walk: { minX: -212, maxX: 492, minZ: -590, maxZ: 108 },
+  // The square the map shows.
+  map: { minX: -215, minZ: -600, sideM: 710 },
   streets: [
     { id: 'main', runs: 'south', at: 0, from: -210, to: 88, halfM: 5, walks: ['east', 'west'] },
     { id: 'back', runs: 'south', at: 126, from: -124, to: 88, halfM: 2.6 },
@@ -107,12 +110,34 @@ export const town = {
   // Side by side by the corner of the upper street: one opens onto the sidewalk, and the other stands back
   // behind its concrete.
   landmarks: [
-    { id: 'bar', street: 'main', side: 'west', at: -154.5, frontM: 16.4, w: 11, d: 14, h: 5.1 },
-    { id: 'station', street: 'main', side: 'west', at: -141, frontM: 26.5, w: 12, d: 29, h: 5.5 },
+    {
+      id: 'bar',
+      name: 'Tavern',
+      street: 'main',
+      side: 'west',
+      at: -154.5,
+      frontM: 16.4,
+      w: 11,
+      d: 14,
+      h: 5.1,
+    },
+    {
+      id: 'station',
+      name: 'Fire station',
+      street: 'main',
+      side: 'west',
+      at: -141,
+      frontM: 26.5,
+      w: 12,
+      d: 29,
+      h: 5.5,
+    },
     // The store by the highway, behind its lot, with a roof out front over the pumps.
     {
       ...{
         id: 'store',
+        name: 'Store',
+        stop: { x: -5, z: 13.5 },
         street: 'highway',
         side: 'north',
         at: 265,

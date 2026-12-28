@@ -1,0 +1,65 @@
+import type { GameData } from '../data';
+import { type Motor, parkedAt, standing } from './drive';
+import { houseOf } from './house';
+import { begin } from './player';
+import type { GameState } from './state';
+import { lotAt, placeOf, type Spot, toTown, toYard } from './town';
+
+/** Somewhere worth driving to, in the town's own metres. */
+export interface Goal extends Spot {
+  id: string;
+  name: string;
+}
+
+/** Everywhere that's on the map: the houses with a job, and whatever else in town has a name. */
+export function goalsIn(data: GameData): Goal[] {
+  const { homes, landmarks } = data.town;
+  return [
+    ...homes.map(({ house }) => {
+      const { x, z } = placeOf(data, house);
+      return { id: house, name: houseOf(data, house).name, x, z };
+    }),
+    ...landmarks.flatMap((m) => {
+      const { x, z } = lotAt(data.town, m);
+      return m.name === undefined ? [] : [{ id: m.id, name: m.name, x, z }];
+    }),
+  ];
+}
+
+/** Where the car ends up in front of one of them. */
+export function stopAt(data: GameData, id: string): Motor {
+  const mark = data.town.landmarks.find((m) => m.id === id);
+  if (!mark) return parkedAt(data, id);
+  const place = lotAt(data.town, mark);
+  const { halfM = 0 } = data.town.streets.find((s) => s.id === mark.street) ?? {};
+  const at = mark.stop ?? { x: 0, z: mark.frontM - halfM + data.drive.parked.offM };
+  const spot = toTown(place, at);
+  const nose = toTown(place, { x: at.x - 1, z: at.z });
+  return standing(spot, Math.atan2(nose.x - spot.x, -(nose.z - spot.z)));
+}
+
+/** Which of them a car this far along has got to, if any. */
+export function reached(data: GameData, m: Motor): string | null {
+  let near: { id: string; far: number } | null = null;
+  for (const { id } of goalsIn(data)) {
+    const stop = stopAt(data, id);
+    const far = Math.hypot(stop.x - m.x, stop.z - m.z);
+    if (far < data.drive.thereM && far < (near?.far ?? Infinity)) near = { id, far };
+  }
+  return near?.id ?? null;
+}
+
+/** Takes them and their car straight to one of them. Whatever was on the shovel stays behind. */
+export function goTo(state: GameState, data: GameData, id: string): void {
+  const { town, player: p } = state;
+  if (!town || !state.motor) return;
+  const m = stopAt(data, id);
+  m.on = true;
+  state.motor = m;
+  begin(p, 'none');
+  p.load = 0;
+  p.board = false;
+  const at = toYard(town.place, m);
+  Object.assign(p, { x: at.x, z: at.z, y: 0, vx: 0, vz: 0 });
+  state.events.push({ type: 'gotIn' });
+}
