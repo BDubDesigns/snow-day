@@ -195,12 +195,16 @@ if (laid > .5) {
   nW = normalize(nW + (legAcross ? vec3(tip.y, 0., tip.x) : vec3(tip.x, 0., tip.y)));
 }`;
 
+/** How wide the border down each side of a worn walk is (m). */
+const BORDER_M = 0.17;
+
 /**
  * Old concrete that has weathered down to the stones in it: dark, rough and cracked, with moss in the
- * joints. The front walk was widened once, so it has a smooth pale strip down its right side.
+ * joints. A narrow buff border runs down both sides, so it's plain where the walk ends. It's warm and
+ * well short of white, since a pale one looks just like snow they missed.
  */
 const WORN_WALK = /* glsl */ `
-if (worn.z > .5 && laid < .5) {
+if (worn.y > .5 && laid < .5) {
   float px = fwidth(vAt.x) + fwidth(vAt.z);
   float seen = 1. - smoothstep(.012, .05, px);
   // Two sizes of the same noise, turned different ways, so no pattern repeats where they can see it.
@@ -212,13 +216,10 @@ if (worn.z > .5 && laid < .5) {
   old *= 1. + seen * 1.4 * (speck.b - .5);
   old = mix(old, vec3(.5, .48, .44), smoothstep(.54, .66, speck.g) * .5 * seen);
   old = mix(old, old * .5, smoothstep(.45, .34, speck.a) * .6 * seen);
-  vec3 pale = vec3(.6, .565, .49) * (.88 + .22 * (grit.a - .5) + .2 * (speck.b - .5) * seen + .14 * near.b);
-  float strip = step(worn.x, .3) * step(1.5, worn.z);
-  float each = mix(1.9, .95, strip);
-  float joint = abs(fract(worn.y / each + .5) - .5) * each;
-  float edge = min(joint, worn.z > 1.5 ? abs(worn.x - .3) : 9.);
+  vec3 buff = vec3(.37, .285, .185) * (.92 + .3 * (grit.a - .5) + .5 * (speck.b - .5) * seen);
+  float edge = min(abs(fract(worn.x / 1.9 + .5) - .5) * 1.9, abs(rimmed - ${BORDER_M.toFixed(3)}));
   edge += (grit.r - .5) * .006;
-  slabCol = mix(old, pale, strip);
+  slabCol = mix(buff, old, smoothstep(-.5, .5, (rimmed - ${BORDER_M.toFixed(3)}) / max(px, .002)));
   // A crack or two, wandering off across a slab.
   float vein = abs(texture2D(uNoise, a * .17 + .13, 3.5).r - .5) + (grit.g - .5) * .004;
   slabCol *= 1. - .6 * smoothstep(.0045, .001, vein) * smoothstep(.5, .54, wide.g) * seen;
@@ -316,8 +317,8 @@ function snowMaterial(
         vec2 grainWay = vAt.xz;
         float laid = 0.;
         ${bricks ? 'float edgeIn = 9.; vec2 edgeAt = vec2(0.); bool legAcross = false;' : ''}
-        // How far in from the right of a worn walk, how far along it, and whether it's one (2 for the front one).
-        ${worn ? 'vec3 worn = vec3(0.);' : ''}
+        // How far along a worn walk this is, and whether it's on one.
+        ${worn ? 'vec2 worn = vec2(0.);' : ''}
         for (int i = 0; i < ${legs}; i++) {
           vec4 leg = uPathAt[i];
           vec2 in2 = leg.zw - abs(vAt.xz - leg.xy);
@@ -341,8 +342,8 @@ function snowMaterial(
           }
           ${
             worn
-              ? `if (i >= ${bricks} && i < ${bricks + worn})
-            worn = vec3(across ? vAt.z - leg.y + leg.w : leg.x + leg.z - vAt.x, slab * 1.28, i == ${bricks} ? 2. : 1.);`
+              ? `if (i >= ${bricks} && i < ${bricks + worn} && worn.y < .5)
+            worn = vec2(slab * 1.28, 1.);`
               : ''
           }
         }
@@ -418,6 +419,31 @@ function snowMaterial(
 /** Half the fine patch, in snow squares. It divides by 2 and by 3, so its corners land on the wide sheet's. */
 const FINE = 72;
 
+interface Rect {
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+}
+
+/** A leg of a walk, run on a little way into whatever it meets at each end, so no border crosses there. */
+function runInto(leg: Rect, others: readonly Rect[]): Rect {
+  const along = leg.w > leg.d;
+  const on = BORDER_M * 2.3;
+  const meets = (end: number): boolean => {
+    const x = leg.x + (along ? end * (leg.w / 2 + 0.01) : 0);
+    const z = leg.z + (along ? 0 : end * (leg.d / 2 + 0.01));
+    return others.some(
+      (o) => o !== leg && Math.abs(x - o.x) < o.w / 2 && Math.abs(z - o.z) < o.d / 2,
+    );
+  };
+  const [back, ahead] = [meets(-1) ? on : 0, meets(1) ? on : 0];
+  const [longer, shift] = [back + ahead, (ahead - back) / 2];
+  return along
+    ? { ...leg, w: leg.w + longer, x: leg.x + shift }
+    : { ...leg, d: leg.d + longer, z: leg.z + shift };
+}
+
 /** Turns the snow rules' grid into something to look at. Reads the field, never changes it. */
 export class SnowMesh {
   readonly group = new THREE.Group();
@@ -475,23 +501,21 @@ export class SnowMesh {
     const { look } = data;
     const { driveway, sidewalk, apron } = data.yard;
     // Everything paved in concrete: the walk, and any sidewalk it comes in from.
-    const { decks, steps, bricks, paving } = data.yard;
+    const { decks, steps, paving } = data.yard;
     const walks = walkLegs(data.yard);
     // Raised floors and the step up to them are brick, and so is the last bit of ground beside them, so
     // there's no grass in the crack.
     const flight = decks.length && steps ? walks.splice(-1) : [];
     const edging = 0.16;
-    const laid = [
-      ...bricks,
-      ...flight,
-      ...decks.map((d) => ({ ...d, w: d.w + edging, d: d.d + edging })),
-    ];
-    const legs = [...laid, ...walks, ...(sidewalk ? [sidewalk] : [])];
+    const laid = [...flight, ...decks.map((d) => ({ ...d, w: d.w + edging, d: d.d + edging }))];
+    const others = [...laid, ...(sidewalk ? [sidewalk] : [])];
+    const worn = paving === 'worn' ? walks.map((l) => runInto(l, [...walks, ...others])) : [];
+    const legs = [...laid, ...(worn.length ? worn : walks), ...(sidewalk ? [sidewalk] : [])];
     this.#legs = legs.length;
     this.#lit = leftUniforms(look.left.colour);
     this.#tarmac = data.jobs[0].area === 'driveway';
     this.#bricks = laid.length;
-    this.#worn = paving === 'worn' ? walks.length : 0;
+    this.#worn = worn.length;
     const { car } = data.yard.boxes;
     // The driveway, and the end of it past the sidewalk if that's been opened up.
     const north = driveway.z - driveway.d / 2;
