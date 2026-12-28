@@ -50,6 +50,15 @@ export class Rig {
     return this;
   }
 
+  /** One frame of a 120 a second screen, painted. */
+  half(): this {
+    if (++this.#halves % 2) step(this.state, this.input, 1 / 60 + 1e-6, this.data);
+    this.view.react(this.state.events.splice(0));
+    this.view.render(this.state, 1 / 120);
+    return this;
+  }
+  #halves = 0;
+
   look(yawDeg: number, pitchDeg: number): this {
     this.input = {
       ...this.input,

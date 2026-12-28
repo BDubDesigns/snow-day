@@ -37,6 +37,8 @@ export interface PieceOptions {
   at?: [number, number, number];
   turn?: [number, number, number];
   scale?: [number, number, number] | number;
+  /** It shows from over the road, however small it is. */
+  keep?: boolean;
 }
 
 /** Collects simple shapes into one mesh, so a whole house is a single draw. */
@@ -70,7 +72,7 @@ export class Pieces {
   }
 
   add(geo: THREE.BufferGeometry, o: PieceOptions): this {
-    if (this.far && speck(geo)) return this;
+    if (this.far && !o.keep && speck(geo)) return this;
     const m = new THREE.Matrix4();
     const s = o.scale ?? 1;
     const at = o.at ?? [0, 0, 0];
@@ -118,6 +120,13 @@ export class Pieces {
       new THREE.CylinderGeometry(r1, r0, h, this.far ? Math.min(sides, 8) : sides),
       o,
     );
+  }
+
+  /** A branch, a twig or a stake. From over the road it's a tube with as few sides as it can have. */
+  twig(r0: number, r1: number, h: number, o: PieceOptions, sides: number): this {
+    if (!this.far) return this.post(r0, r1, h, o, sides);
+    const few = sides > 8 ? 5 : 3;
+    return this.add(new THREE.CylinderGeometry(r1, r0, h, few, 1, true), { ...o, keep: true });
   }
 
   ball(r: number, o: PieceOptions, sides = 16): this {

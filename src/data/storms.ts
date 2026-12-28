@@ -72,7 +72,7 @@ export const storms = [
     look: {
       sun: { colour: 0xffe9c8, strength: 5.3 },
       sky: { top: 0x2467bf, middle: 0x82b9ec, low: 0xe9ecf2, glow: 0xfff3da, clear: 1 },
-      fog: { colour: 0xcfe0f2, nearM: 48, farM: 260 },
+      fog: { colour: 0xcfe0f2, nearM: 42, farM: 225 },
       snow: { fresh: 0xf7faff, churned: 0xeff5ff, deep: 0x8db2ea, sparkle: 4.6, chunky: 0.7 },
       flakes: { share: 0.45, size: 0.62, fall: 0.55 },
     },

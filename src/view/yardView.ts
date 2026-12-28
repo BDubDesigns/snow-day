@@ -6,13 +6,14 @@ import type { GameState } from '../core/state';
 import { type Place, placeOf, turned } from '../core/town';
 import type { GameData, House, Look, Tier } from '../data';
 import { CarView } from './car/carView';
+import { FarCar } from './car/farCar';
 import { surroundings } from './car/paint';
 import { Flags } from './flag';
 import { glowPoints } from './particles';
 import type { Walls } from './propKit';
 import { Ride } from './ride';
 import { makeSky } from './sky';
-import { SnowmanView } from './snowmanView';
+import { FarSnowman, SnowmanView } from './snowmanView';
 import { type Detail, SnowMesh } from './snowMesh';
 import { townFrame } from './townView';
 import { wireMaterial } from './wireFence';
@@ -49,6 +50,10 @@ export class YardView {
   /** The house and what stands round it, and whatever goes with those. */
   readonly #props = new THREE.Group();
   readonly #snowman: SnowmanView;
+  /** The snowman and the car as they look from further off, where nothing else in the yard moves about. */
+  readonly #far = new THREE.Group();
+  readonly #farSnowman: FarSnowman;
+  #farCar: FarCar | null = null;
   /** Its snow, once some has been laid, and how that's been carried about. */
   snow: SnowMesh | null = null;
   ride: Ride | null = null;
@@ -57,6 +62,7 @@ export class YardView {
   trodden = false;
   #field: SnowField | null = null;
   #carSnow: CarSnow | null = null;
+  #man: Lies['snowman'] | null = null;
   #env: THREE.WebGLRenderTarget | null = null;
   readonly #frame: THREE.Matrix4;
 
@@ -81,7 +87,9 @@ export class YardView {
     this.chimney = chimney;
     this.#snowman = new SnowmanView(data, kit.prop());
     this.#props.add(this.#snowman.group, ...this.#snowman.looseParts);
-    this.group.add(this.#props);
+    this.#farSnowman = new FarSnowman(data, kit.prop());
+    this.#far.add(this.#farSnowman.mesh);
+    this.group.add(this.#props, this.#far);
   }
 
   /** Puts this snow in it, all at once. */
@@ -90,7 +98,7 @@ export class YardView {
     while (!steps.next().done);
     this.snow?.update();
     this.car?.update(Infinity);
-    this.#snowman.update({ snowman: lies.snowman, bodies: [] }, 0);
+    this.#stand(lies.snowman);
     this.dress(look, packSquash);
   }
 
@@ -114,6 +122,10 @@ export class YardView {
       this.car.group.visible = this.#props.visible;
       this.group.add(this.car.group);
       yield;
+      this.#farCar?.mesh.removeFromParent();
+      this.#farCar = new FarCar(car, this.data.look.car.paint, this.#kit.prop());
+      this.#far.add(this.#farCar.mesh);
+      yield;
     }
   }
 
@@ -123,7 +135,7 @@ export class YardView {
     yield* this.snow.drawing();
     this.snow.setLook(this.#here(look), packSquash);
     this.car?.update(Infinity);
-    this.#snowman.update({ snowman, bodies: [] }, 0);
+    this.#stand(snowman);
     yield;
     this.#reflect(look);
     yield;
@@ -132,6 +144,18 @@ export class YardView {
       this.#kit.renderer.initTexture(tex);
       yield;
     }
+  }
+
+  #stand(snowman: Lies['snowman']): void {
+    this.#man = snowman;
+    this.#snowman.update({ snowman, bodies: [] }, 0);
+    this.#farAgain();
+  }
+
+  /** Makes the ones for further off match what's there now. */
+  #farAgain(): void {
+    if (this.#man) this.#farSnowman.update(this.#man);
+    this.#farCar?.update();
   }
 
   /** Takes on this storm, at this hour: the light on the snow and in the car's paint. The sun is where it is over the town. */
@@ -154,9 +178,15 @@ export class YardView {
     this.car.setLook(this.#here(look), this.#env.texture);
   }
 
-  /** How much of it is to be seen: what stands in it, and its snow, or null for the town's own in its place. */
-  show(props: boolean, snow: Detail | null): void {
+  /**
+   * How much of it is to be seen: what stands in it, and its snow, or null for the town's own in its place.
+   * Beyond `inSight` there's nothing at all.
+   */
+  show(props: boolean, snow: Detail | null, inSight = true): void {
+    // They've just walked off, and may have brushed the car or knocked his head off first.
+    if (this.#props.visible && !props) this.#farAgain();
     this.#props.visible = props;
+    this.#far.visible = inSight && !props;
     if (this.car) this.car.group.visible = props;
     if (!this.snow) return;
     this.snow.group.visible = snow !== null;
@@ -170,6 +200,7 @@ export class YardView {
   /** What's changed since the last frame, in the yard they're in. Returns true if the shadows are due. */
   update(state: GameState, dt: number): boolean {
     const snow = this.snow?.update() ?? false;
+    this.#man = state.snowman;
     const man = this.#snowman.update(state, dt);
     const car = this.car?.update(dt) ?? false;
     return snow || man || car;

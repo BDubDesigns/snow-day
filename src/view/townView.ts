@@ -1,22 +1,22 @@
 import * as THREE from 'three';
 import { atHouse } from '../core/house';
 import { lotAt, type Place, placeOf, type Spot } from '../core/town';
-import { type Pine, plant } from '../core/woods';
+import { plant } from '../core/woods';
 import type { GameData, House, Tier } from '../data';
 import { Flags } from './flag';
+import { risen } from './haze';
 import { alongTheRoad, landmark } from './mainStreet';
 import { glowPoints } from './particles';
 import { type Glow, Pieces, type Walls } from './propKit';
-import { buildYard, house, pine } from './yardProps';
+import { TreesView } from './treesView';
+import { buildYard, house } from './yardProps';
+import { wireMaterial } from './wireFence';
 
 /** Plain houses this close together (m) are one mesh. */
 const BLOCK_M = 70;
 
-/** They have to go this far (m) before what's in sight is worked out again. */
+/** They have to go this far (m) before the nearest trees are picked again. */
 const STEP_M = 8;
-/** Trees are counted in rings this wide round them, out to where the haze has them (m). */
-const RING_M = 2;
-const RINGS = 110;
 
 /** Something standing in the town. */
 interface Standing {
@@ -24,6 +24,8 @@ interface Standing {
   id?: House['id'];
   x: number;
   z: number;
+  /** How far round its middle it goes (m), if it's more than one house. */
+  r: number;
   group: THREE.Group;
   glows: THREE.Points;
   flags: Flags | null;
@@ -48,24 +50,28 @@ export function townFrame({ x, z, faces: f }: Place): THREE.Matrix4 {
 export class TownView {
   readonly group = new THREE.Group();
   readonly #data: GameData;
-  readonly #tier: Tier;
   readonly #all: Standing[] = [];
-  readonly #trees: Pine[];
-  readonly #pines: THREE.InstancedMesh;
-  /** Where what's in sight was last worked out for. */
-  #from: Spot | null = null;
+  readonly #trees: TreesView;
+  /** Where the trees were last picked for. */
+  #from: (Spot & { seenM: number }) | null = null;
   readonly #close = new Set<House['id']>();
 
-  constructor(data: GameData, tier: Tier, material: (walls?: Walls) => THREE.Material) {
+  constructor(
+    data: GameData,
+    tier: Tier,
+    noise: THREE.Texture,
+    material: (walls?: Walls) => THREE.MeshLambertMaterial,
+  ) {
     this.#data = data;
-    this.#tier = tier;
     const { town } = data;
     this.group.matrixAutoUpdate = false;
+    const woven = wireMaterial(noise);
     for (const home of town.homes) {
-      const { solid, lit, glows, flags, walls } = buildYard(atHouse(data, home.house), true);
+      const { solid, lit, glows, flags, walls, wire } = buildYard(atHouse(data, home.house), true);
       const place = lotAt(town, home);
       const stood = this.#stand(place, solid, lit, glows, material(walls));
       stood.id = home.house;
+      if (wire) stood.group.add(new THREE.Mesh(wire, woven));
       stood.group.applyMatrix4(townFrame(place));
       if (flags.length) {
         const hoists = flags.map(({ x, y, z, r }) => {
@@ -96,8 +102,8 @@ export class TownView {
     for (const { solid, lit, glows } of blocks.values()) {
       const all = solid.geometry();
       all.computeBoundingSphere();
-      const { center } = all.boundingSphere as THREE.Sphere;
-      this.#stand({ x: center.x, z: center.z }, all, lit.geometry(), glows, material());
+      const { center, radius: r } = all.boundingSphere as THREE.Sphere;
+      this.#stand({ x: center.x, z: center.z, r }, all, lit.geometry(), glows, material());
     }
     for (const mark of town.landmarks) {
       const place = lotAt(town, mark);
@@ -110,14 +116,12 @@ export class TownView {
     const wires = new THREE.LineSegments(alongTheRoad(town, solid, lit, townFrame), WIRE);
     this.group.add(new THREE.Mesh(solid.geometry(), material()));
     this.group.add(new THREE.Mesh(lit.geometry(), SHINE), wires);
-    this.#trees = plant(town);
-    this.#pines = new THREE.InstancedMesh(farPine(), material(), tier.farPines);
-    this.#pines.frustumCulled = false;
-    this.group.add(this.#pines);
+    this.#trees = new TreesView(plant(town), tier.farPines, () => material());
+    this.group.add(this.#trees.group);
   }
 
   #stand(
-    { x, z }: { x: number; z: number },
+    { x, z, r = 0 }: { x: number; z: number; r?: number },
     solid: THREE.BufferGeometry,
     lit: THREE.BufferGeometry,
     lights: Glow[],
@@ -127,7 +131,7 @@ export class TownView {
     const glows = glowPoints(lights);
     group.add(new THREE.Mesh(solid, material), new THREE.Mesh(lit, SHINE), glows);
     this.group.add(group);
-    const stood: Standing = { x, z, group, glows, flags: null };
+    const stood: Standing = { x, z, r, group, glows, flags: null };
     this.#all.push(stood);
     return stood;
   }
@@ -148,59 +152,23 @@ export class TownView {
     if (on === this.#close.has(id)) return;
     if (on) this.#close.add(id);
     else this.#close.delete(id);
-    this.#sort();
   }
 
-  #sort(): void {
-    const { seenM } = this.#data.town;
-    const from = this.#from;
-    if (!from) return;
+  /** Shows what's near enough to be seen from a spot in the town, with the haze this thick (m). */
+  seenFrom(at: Spot, seenM: number): void {
     for (const s of this.#all) {
-      const on = !(s.id && this.#close.has(s.id)) && Math.hypot(s.x - from.x, s.z - from.z) < seenM;
+      // The furthest rise up out of the haze, so nothing's suddenly there.
+      const up = risen(Math.hypot(s.x - at.x, s.z - at.z) - s.r, seenM);
+      const on = up > 0 && !(s.id && this.#close.has(s.id));
       s.group.visible = on;
-      if (s.flags) s.flags.mesh.visible = on;
+      if (s.flags) s.flags.mesh.visible = on && up === 1;
+      if (on) s.group.scale.y = up;
     }
-  }
-
-  /**
-   * About as many of the nearest trees as may be drawn. They're counted into rings instead of sorted, since
-   * there are thousands, and from the car this comes round a few times a second.
-   */
-  #nearest(at: Spot): Pine[] {
-    const most = this.#tier.farPines;
-    const rings = new Uint16Array(RINGS);
-    const ring = (t: Pine): number => Math.floor(Math.hypot(t.x - at.x, t.z - at.z) / RING_M);
-    for (const t of this.#trees) {
-      const r = ring(t);
-      if (r < RINGS) (rings[r] as number)++;
-    }
-    let far = 0;
-    for (let n = rings[0] as number; far < RINGS - 1; n += rings[far] as number) {
-      if (n + (rings[far + 1] as number) > most) break;
-      far++;
-    }
-    return this.#trees.filter((t) => ring(t) <= far).slice(0, most);
-  }
-
-  /** Picks what's near enough to be seen from a spot in the town. */
-  seenFrom(at: Spot): void {
-    if (this.#from && Math.hypot(at.x - this.#from.x, at.z - this.#from.z) < STEP_M) return;
-    this.#from = { x: at.x, z: at.z };
-    this.#sort();
-    const near = this.#nearest(at);
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const up = new THREE.Vector3(0, 1, 0);
-    near.forEach(({ x, z, h, turn }, i) => {
-      m.compose(
-        new THREE.Vector3(x, 0, z),
-        q.setFromAxisAngle(up, turn),
-        new THREE.Vector3(h * 0.95, h, h * 0.95),
-      );
-      this.#pines.setMatrixAt(i, m);
-    });
-    this.#pines.count = near.length;
-    this.#pines.instanceMatrix.needsUpdate = true;
+    this.#trees.setEye(at, seenM);
+    const from = this.#from;
+    if (from?.seenM === seenM && Math.hypot(at.x - from.x, at.z - from.z) < STEP_M) return;
+    this.#from = { x: at.x, z: at.z, seenM };
+    this.#trees.pick(at, seenM);
   }
 
   update(dt: number): void {
@@ -211,10 +179,3 @@ export class TownView {
 const SHINE = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
 
 const WIRE = new THREE.LineBasicMaterial({ color: 0x33383f, transparent: true, opacity: 0.8 });
-
-/** One pine a metre tall, for all of them. */
-function farPine(): THREE.BufferGeometry {
-  const p = new Pieces();
-  pine(p, 1, 'far', 5, 6);
-  return p.geometry();
-}

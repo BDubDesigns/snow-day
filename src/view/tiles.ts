@@ -22,6 +22,8 @@ export class Tiles {
   readonly #step: number;
   /** Tiles where the snow has changed since they were last looked at. */
   readonly #due = new Set<number>();
+  /** They've all just been taken off, and whoever draws them hasn't been told yet. */
+  #cleared = false;
 
   constructor(field: SnowField, step: number) {
     this.#field = field;
@@ -37,6 +39,7 @@ export class Tiles {
     const { cols, rows } = this.#field;
     for (const { i0, i1, j0, j1 } of patches) {
       if (i0 <= 0 && j0 <= 0 && i1 >= cols - 1 && j1 >= rows - 1) {
+        this.#cleared ||= this.on.some(Boolean);
         this.on.fill(0);
         this.#due.clear();
         return;
@@ -53,7 +56,8 @@ export class Tiles {
    * most of the changing goes on, and they can wait till it has moved off. Returns true if any went on or off.
    */
   look(covered: (a: number, b: number) => boolean): boolean {
-    let any = false;
+    let any = this.#cleared;
+    this.#cleared = false;
     for (const n of this.#due) {
       const a = n % this.cols;
       const b = (n - a) / this.cols;

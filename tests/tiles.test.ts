@@ -69,4 +69,7 @@ it('goes back to the plain sheet once the pile is gone, or new snow falls', () =
   tiles.look(nowhere);
   tiles.changed([{ i0: 0, i1: field.cols - 1, j0: 0, j1: field.rows - 1 }]);
   expect(on()).toBe(0);
+  // Whoever draws them has to hear of it, or the holes they covered stay sunk with nothing over them.
+  expect(tiles.look(nowhere)).toBe(true);
+  expect(tiles.look(nowhere)).toBe(false);
 });

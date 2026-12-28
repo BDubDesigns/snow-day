@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Bumps } from '../core/ground';
 import { Rng } from '../core/rng';
 import { FACES, type Place, rowOf } from '../core/town';
 import type { Town } from '../data';
@@ -17,6 +18,7 @@ const STEEL = 0x9aa3ab;
 const WARM = 0xffcf87;
 
 type Landmark = Town['landmarks'][number];
+type Post = Landmark['posts'][number];
 
 /** Both sides of a roof whose ridge runs front to back, each with its snow. */
 function longRoof(
@@ -38,9 +40,9 @@ function longRoof(
 }
 
 /** Pale letters, every stroke of them however far off it's drawn. */
-function sign(p: Pieces, text: string, at: Spot, tall: number, z: number): void {
+function sign(p: Pieces, text: string, at: Spot, tall: number, z: number, colour = 0xf4f0e4): void {
   const letters = new Pieces();
-  words(letters, text, at, tall, z, 0xf4f0e4);
+  words(letters, text, at, tall, z, colour);
   p.join(letters, p.frame);
 }
 
@@ -117,7 +119,7 @@ function station(p: Pieces, lit: Pieces, glows: Glow[], { w, d, h }: Landmark): 
 }
 
 /** One floor behind a tall front that steps up in the middle, right on the sidewalk. */
-function bar(p: Pieces, lit: Pieces, glows: Glow[], { w, d, h }: Landmark): void {
+function bar(p: Pieces, lit: Pieces, glows: Glow[], { w, d, h, posts }: Landmark): void {
   const eave = 2.9;
   const front = d / 2;
   p.box(w, eave, d - 0.2, { colour: ROUGH, pattern: PLANKS, at: [0, eave / 2, -0.1] });
@@ -201,10 +203,25 @@ function bar(p: Pieces, lit: Pieces, glows: Glow[], { w, d, h }: Landmark): void
     p.box(0.05, 0.94, 0.03, { colour: DARK, at: [x, 1.55, z + 0.065] });
     glows.push({ x, y: 1.5, z: z + 0.3, colour: 0xffa54a, size: 2.2 });
   }
-  // A big wooden sign on the bare third.
-  p.box(3, 0.95, 0.08, { colour: 0x3b2a1c, at: [w * 0.33, 2.62, z + 0.03] });
-  p.soft(2.9, 0.16, 0.16, 0.07, { colour: WHITE, at: [w * 0.33, 3.12, z + 0.04] }, 3);
-  sign(p, 'TAVERN', [w * 0.33, 2.62], 0.52, z + 0.08);
+  // Its name, painted on a big board up where the front's tallest, with a line round it.
+  const name = { x: 0, y: 4.32, w: 4.06, h: 1.12 };
+  p.box(name.w, name.h, 0.1, { colour: 0x2d5b45, at: [name.x, name.y, z + 0.04] });
+  for (const s of [-1, 1]) {
+    const line = { colour: 0xe9c878, keep: true };
+    const [across, up] = [name.w / 2 - 0.09, name.h / 2 - 0.09];
+    p.box(across * 2 + 0.04, 0.04, 0.02, { ...line, at: [name.x, name.y + s * up, z + 0.09] });
+    p.box(0.04, up * 2, 0.02, { ...line, at: [name.x + s * across, name.y, z + 0.09] });
+  }
+  sign(p, 'PLOWED INN', [name.x, name.y + 0.13], 0.42, z + 0.1);
+  sign(p, 'TAVERN & ROOMS', [name.x, name.y - 0.31], 0.2, z + 0.1, 0xf3d79a);
+  // What they're pouring tonight, chalked on a slate on the bare third.
+  const slate = w * 0.335;
+  p.box(2.2, 1.62, 0.07, { colour: 0x6f5a45, at: [slate, 2.16, z + 0.03] });
+  p.box(2.02, 1.44, 0.04, { colour: 0x20262a, at: [slate, 2.16, z + 0.06] });
+  p.soft(2.16, 0.15, 0.16, 0.07, { colour: WHITE, at: [slate, 3, z + 0.04] }, 3);
+  sign(p, 'DRINK SPECIAL', [slate, 2.67], 0.13, z + 0.085, 0xd6dbd8);
+  sign(p, "GETTIN'", [slate, 2.29], 0.32, z + 0.085, 0xf1c95b);
+  sign(p, 'PLOWED', [slate, 1.8], 0.32, z + 0.085, 0xf1c95b);
   // A wagon wheel leaned on the wall, and two half barrels.
   const hub: [number, number, number] = [w * 0.36, 0.58, z + 0.16];
   p.add(new THREE.TorusGeometry(0.55, 0.045, 5, 18), {
@@ -218,6 +235,62 @@ function bar(p: Pieces, lit: Pieces, glows: Glow[], { w, d, h }: Landmark): void
     p.post(0.27, 0.33, 0.46, { colour: 0x5e4733, pattern: PLANKS, at: [x, 0.23, z + 0.42] }, 12);
     p.ball(0.32, { colour: WHITE, at: [x, 0.44, z + 0.42], scale: [1, 0.5, 1] }, 10);
   }
+  // Two spots to bump into make a car.
+  for (let i = 0; i < posts.length - 1; i += 2) {
+    const [a, b] = [posts[i], posts[i + 1]] as [Post, Post];
+    buried(p, a.x, (a.z + b.z) / 2, i / 2);
+  }
+}
+
+/** What's left to see of each car by the bar: its paint, which side the wind has bared, and what's on its aerial. */
+const STUCK = [
+  { paint: 0x9c3b32, side: -1, tag: 0xff8a2a },
+  { paint: 0xc79a3c, side: 1, tag: null },
+  { paint: 0x4d6f8c, side: -1, tag: 0xd8433a },
+] as const;
+
+/** A car that's been there since the snow began, nose to the street: a long mound with a bit of roof showing. */
+function buried(p: Pieces, x: number, z: number, i: number): void {
+  const { paint, side, tag } = STUCK[i % STUCK.length] as (typeof STUCK)[number];
+  const at = (dx: number, y: number, dz: number): [number, number, number] => [x + dx, y, z + dz];
+  p.box(1.66, 0.6, 4.1, { colour: paint, at: at(0, 0.6, 0) });
+  // The cabin leans in toward the roof, with glass all round it.
+  p.add(new THREE.CylinderGeometry(0.82, 1.08, 0.46, 4, 1).rotateY(Math.PI / 4), {
+    colour: 0x2b333c,
+    at: at(0, 1.1, -0.2),
+    scale: [1, 1, 1.55],
+  });
+  p.soft(1.2, 0.1, 1.85, 0.05, { colour: paint, at: at(0, 1.36, -0.2) }, 3);
+  p.soft(1.16, 0.26, 1.72, 0.12, { colour: WHITE, at: at(side * -0.05, 1.5, -0.24) }, 4);
+  p.box(0.2, 0.14, 0.09, { colour: paint, at: at(side * 0.95, 1, 0.62) });
+  p.soft(0.2, 0.1, 0.13, 0.04, { colour: WHITE, at: at(side * 0.95, 1.1, 0.62) }, 2);
+  const mast = { colour: 0x2a2d31, turn: [-0.12, 0, side * 0.05] as [number, number, number] };
+  p.twig(0.014, 0.009, 1.05, { ...mast, at: at(side * -0.6, 1.5, 0.95) }, 4);
+  if (tag) p.ball(0.07, { colour: tag, at: at(side * -0.625, 2.02, 0.89), keep: true }, 6);
+
+  const [across, long] = [13, 23];
+  const bumps = new Bumps(`stuck${String(i)}`);
+  const [pos, index]: [number[], number[]] = [[], []];
+  for (let b = 0; b < long; b++)
+    for (let a = 0; a < across; a++) {
+      const [u, v] = [(a / (across - 1)) * 2 - 1, (b / (long - 1)) * 2 - 1];
+      const [mx, mz] = [u * 1.75, v * 3.1];
+      const swell = (1 - Math.abs(u) ** 2.6) * (1 - v ** 4);
+      // The wind has scooped it out along one side, down to the glass and the mirror.
+      const bare = Math.exp(-(((mx - side * 0.95) / 0.5) ** 2) - ((mz - 0.2) / 1.05) ** 2);
+      // And a little of the windscreen shows from the street.
+      const glass = Math.exp(-((mx / 0.62) ** 2) - ((mz - 1.05) / 0.6) ** 2);
+      const y = swell * (1.3 + 0.16 * bumps.at(mx * 0.9, mz * 0.8) - 0.5 * bare - 0.4 * glass);
+      pos.push(mx, Math.max(0, y), mz);
+      if (a === across - 1 || b === long - 1) continue;
+      const k = b * across + a;
+      index.push(k, k + across, k + 1, k + 1, k + across, k + across + 1);
+    }
+  const mound = new THREE.BufferGeometry();
+  mound.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  mound.setIndex(index);
+  mound.computeVertexNormals();
+  p.add(mound, { colour: WHITE, at: at(0, 0, 0) });
 }
 
 /** The store: one long low front of windows under a deep roof, and a roof on posts out over the pumps. */

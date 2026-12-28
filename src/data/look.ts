@@ -40,7 +40,7 @@ export const look = {
     },
   },
   hourInCloud: 0.3,
-  fog: { colour: 0xcfdcea, nearM: 40, farM: 235 },
+  fog: { colour: 0xcfdcea, nearM: 32, farM: 215 },
   exposure: 1.02,
   snow: { fresh: 0xf4f7ff, churned: 0xe3ebf8, deep: 0x7fa3dc, sparkle: 2.4, chunky: 1 },
   clods: { max: 140, perM: 34, smallM: 0.01, bigM: 0.042, offEnds: 0.5 },
@@ -60,7 +60,7 @@ export const look = {
     phone: {
       maxPixelRatio: 1.7,
       shadowPx: 1024,
-      shadowEvery: 2,
+      shadowHz: 40,
       snowStep: 3,
       flakes: 500,
       farPines: 46,
@@ -69,7 +69,7 @@ export const look = {
     pc: {
       maxPixelRatio: 2,
       shadowPx: 2048,
-      shadowEvery: 1,
+      shadowHz: 240,
       snowStep: 2,
       flakes: 1400,
       farPines: 110,

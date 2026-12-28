@@ -899,8 +899,8 @@ export const logsSchema = z.object({
 const tier = z.object({
   maxPixelRatio: z.number().min(1).max(4),
   shadowPx: count,
-  /** Shadows are redrawn at most every this many frames while something moves. */
-  shadowEvery: count,
+  /** Shadows are redrawn at most this many times a second while something moves. */
+  shadowHz: positive,
   /** Snow away from the player is drawn at every 2nd or 3rd grid square. */
   snowStep: z.union([z.literal(2), z.literal(3)]),
   flakes: count,

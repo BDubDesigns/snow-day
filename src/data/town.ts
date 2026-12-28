@@ -112,7 +112,7 @@ export const town = {
   landmarks: [
     {
       id: 'bar',
-      name: 'Tavern',
+      name: 'Plowed Inn',
       street: 'main',
       side: 'west',
       at: -154.5,
@@ -120,6 +120,10 @@ export const town = {
       w: 11,
       d: 14,
       h: 5.1,
+      // The cars beside it haven't moved since the snow began. Two spots to bump into for each.
+      posts: [8.4, 11.7, 15.1].flatMap((x, i) =>
+        [-1.1, 1.1].map((z) => ({ x, z: 1.9 - i * 0.35 + z, r: 1.5 })),
+      ),
     },
     {
       id: 'station',

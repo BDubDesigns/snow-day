@@ -148,26 +148,32 @@ export function house(
     p.box(1, 2.05, 0.08, { colour: look.door, at: [-0.14 * w, 1.05, front + 0.02] });
     return chimney;
   }
-  // Too small to see from another yard.
-  if (p.far) return chimney;
   // Bulbs along the eave, and icicles between them.
   const z = front + 0.47;
   for (let x = -w / 2 - 0.3; x < w / 2 + 0.3; x += 0.42) {
     const colour = rng.pick(BULBS);
     const y = eave - 0.36 - Math.abs(Math.sin(x * 3.7)) * 0.07;
-    lit.ball(0.045, { colour, at: [x, y, z] }, 6);
+    bulb(lit, colour, [x, y, z]);
     glows.push({ x, y, z: z + 0.03, colour, size: 0.42 });
     for (let i = 0; i < 3; i++) {
       if (!rng.chance(0.55)) continue;
       const h = rng.range(0.1, 0.42);
-      p.add(new THREE.ConeGeometry(0.028, h, 5), {
+      const off = rng.range(-0.18, 0.18);
+      p.add(new THREE.ConeGeometry(0.028, h, p.far ? 3 : 5, 1, p.far), {
         colour: 0xcfe6fb,
-        at: [x + rng.range(-0.18, 0.18), eave - 0.3 - h / 2, z - 0.07],
+        keep: true,
+        at: [x + off, eave - 0.3 - h / 2, z - 0.07],
         turn: [Math.PI, 0, 0],
       });
     }
   }
   return chimney;
+}
+
+/** A bulb on a string of them. From another yard it's the least that can be round. */
+function bulb(lit: Pieces, colour: number, at: [number, number, number]): void {
+  if (lit.far) lit.add(new THREE.OctahedronGeometry(0.05), { colour, at, keep: true });
+  else lit.ball(0.045, { colour, at }, 6);
 }
 
 function garage(p: Pieces, lit: Pieces, box: Box, glows: Glow[], wall = 0x86a3b5): void {
@@ -195,7 +201,7 @@ function garage(p: Pieces, lit: Pieces, box: Box, glows: Glow[], wall = 0x86a3b5
   const rng = new Rng('garage');
   for (let x = -w / 2 - 0.3; x < w / 2 + 0.3; x += 0.42) {
     const colour = rng.pick(BULBS);
-    lit.ball(0.045, { colour, at: [x, eave - 0.32, front + 0.47] }, 6);
+    bulb(lit, colour, [x, eave - 0.32, front + 0.47]);
     glows.push({ x, y: eave - 0.32, z: front + 0.5, colour, size: 0.42 });
   }
 }
@@ -305,9 +311,9 @@ function flight(p: Pieces, data: GameData, steps: Steps): void {
 
 function fence(p: Pieces, box: Box, high: boolean): void {
   const long = Math.max(box.w, box.d);
-  if (p.far) {
+  if (p.far && high) {
     // From another yard it's one long board, with snow along the top.
-    const paint = { colour: high ? 0x8d6f53 : 0xd5dbe4, pattern: PLANKS };
+    const paint = { colour: 0x8d6f53, pattern: PLANKS };
     p.box(long, box.h * 0.97, 0.06, { ...paint, at: [0, box.h * 0.485, 0] });
     p.box(long, 0.1, 0.13, { colour: WHITE, at: [0, box.h + 0.03, 0] });
     return;
@@ -324,14 +330,10 @@ function fence(p: Pieces, box: Box, high: boolean): void {
       pattern: high ? PLANKS : PLAIN,
       at: put(a, h / 2),
     });
-    p.soft(
-      high ? 0.14 : 0.1,
-      0.07 + rng.next() * 0.05,
-      0.1,
-      0.035,
-      { colour: WHITE, at: put(a, h + 0.03) },
-      2,
-    );
+    const cap = 0.07 + rng.next() * 0.05;
+    const on = { colour: WHITE, at: put(a, h + 0.03) };
+    if (p.far) p.box(0.1, cap * 0.8, 0.09, on);
+    else p.soft(high ? 0.14 : 0.1, cap, 0.1, 0.035, on, 2);
   }
   for (const y of [0.3, 0.8]) {
     p.box(long, 0.08, 0.06, { colour, at: [0, box.h * y, 0.045] });
@@ -343,10 +345,15 @@ function fence(p: Pieces, box: Box, high: boolean): void {
   }
 }
 
+/**
+ * How finely a pine is cut: as it is from close by, from over the road, or from down the street, where nobody
+ * sees up under it. They all have the same outline, so one can take over from another.
+ */
+export type Finely = 'fine' | 'plain' | 'faint';
+
 /** A drooping skirt of branches, jagged at the hem. */
-function skirt(r: number, h: number, teeth: number, rng: Rng): THREE.BufferGeometry {
+function skirt(r: number, h: number, teeth: number, rng: Rng, how: Finely): THREE.BufferGeometry {
   const pos: number[] = [];
-  const index: number[] = [];
   const rings = 4;
   const round = teeth * 2;
   for (let j = 0; j <= rings; j++) {
@@ -359,40 +366,60 @@ function skirt(r: number, h: number, teeth: number, rng: Rng): THREE.BufferGeome
       pos.push(Math.cos(a) * rr, droop, Math.sin(a) * rr);
     }
   }
-  for (let j = 0; j < rings; j++) {
-    for (let i = 0; i < round; i++) {
-      const a = j * round + i;
-      const b = j * round + ((i + 1) % round);
-      index.push(a, b, a + round, b, b + round, a + round);
-    }
-  }
-  // Close the underside so you never see up inside it.
+  /** Bands of it, from each of these rings to the next. With `tip`, the first ring is all but a point. */
+  const bands = (at: readonly number[], tip: boolean): number[] => {
+    const out: number[] = [];
+    at.slice(1).forEach((to, n) => {
+      const from = at[n] as number;
+      const down = (to - from) * round;
+      for (let i = 0; i < round; i++) {
+        const a = from * round + i;
+        const b = from * round + ((i + 1) % round);
+        const point = tip && !n;
+        if (!point) out.push(a, b, a + down);
+        out.push(point ? a : b, b + down, a + down);
+      }
+    });
+    return out;
+  };
   const under = pos.length / 3;
   pos.push(0, -h * 0.55, 0);
+  // Closes the underside, so you never see up inside it.
+  const below: number[] = [];
   for (let i = 0; i < round; i++) {
-    index.push(rings * round + i, rings * round + ((i + 1) % round), under);
+    below.push(rings * round + i, rings * round + ((i + 1) % round), under);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setIndex(index);
+  g.setIndex([...bands([0, 1, 2, 3, 4], false), ...below]);
+  // However it's cut, it takes the light and holds the snow as it does cut finely.
   g.computeVertexNormals();
+  if (how === 'plain') g.setIndex([...bands([0, rings - 1, rings], true), ...below]);
+  if (how === 'faint') g.setIndex(bands([0, rings], true));
   return g;
 }
 
-export function pine(p: Pieces, h: number, seed: string, tiers = 7, teeth = 9): void {
+export function pine(
+  p: Pieces,
+  h: number,
+  seed: string,
+  tiers = 7,
+  teeth = 9,
+  how: Finely = 'fine',
+): void {
   const rng = new Rng(seed);
   p.post(
     h * 0.035,
     h * 0.012,
     h * 0.9,
     { colour: BARK_BROWN, pattern: BARK, at: [0, h * 0.42, 0] },
-    7,
+    how === 'faint' ? 3 : 7,
   );
   for (let i = 0; i < tiers; i++) {
     const t = i / (tiers - 1);
     const r = h * (0.27 * (1 - t) ** 0.9 + 0.035);
     const tall = h * (0.24 - 0.09 * t);
-    p.add(skirt(r, tall, teeth, rng), {
+    p.add(skirt(r, tall, teeth, rng, how), {
       colour: new THREE.Color(PINE).offsetHSL(0, 0, rng.range(-0.02, 0.025)).getHex(),
       snow: 0.95,
       at: [0, h * (0.32 + 0.68 * t), 0],
@@ -414,7 +441,7 @@ export function bareTree(p: Pieces, h: number, seed: string): void {
     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
     const e = new THREE.Euler().setFromQuaternion(q, 'YXZ');
     const mid = from.clone().lerp(to, 0.5);
-    p.post(
+    p.twig(
       r,
       r * 0.68,
       len * 1.03,
@@ -423,7 +450,7 @@ export function bareTree(p: Pieces, h: number, seed: string): void {
     );
     if (depth > 0 && Math.abs(dir.y) < 0.86) {
       // Snow lying along the top of a branch.
-      p.post(
+      p.twig(
         r * 0.85,
         r * 0.56,
         len * 0.92,
@@ -451,9 +478,8 @@ export function bareTree(p: Pieces, h: number, seed: string): void {
       );
     }
   };
-  // Its last twigs don't show from another yard.
   const up = new THREE.Vector3(0.04, 1, 0.02).normalize();
-  limb(new THREE.Vector3(0, 0, 0), up, h * 0.36, 0.17, p.far ? 3 : 4);
+  limb(new THREE.Vector3(0, 0, 0), up, h * 0.36, 0.17, 4);
 }
 
 /**
@@ -556,9 +582,9 @@ function stakes(
       const lean = new THREE.Euler(rng.range(-0.05, 0.05), rng.range(0, 6), rng.range(-0.05, 0.05));
       p.frame = new THREE.Matrix4().makeRotationFromEuler(lean).setPosition(x, 0, z);
       const h = how.highM * rng.range(0.94, 1.06);
-      p.post(0.011, 0.009, h, { colour: 0xf26a1b, at: [0, h / 2, 0] }, 6);
-      p.post(0.0125, 0.0125, 0.07, { colour: 0xf4f6f8, at: [0, h - 0.1, 0] }, 6);
-      p.post(0.0125, 0.0125, 0.03, { colour: 0xf4f6f8, at: [0, h - 0.19, 0] }, 6);
+      p.twig(0.011, 0.009, h, { colour: 0xf26a1b, at: [0, h / 2, 0] }, 6);
+      p.twig(0.0125, 0.0125, 0.07, { colour: 0xf4f6f8, at: [0, h - 0.1, 0] }, 6);
+      p.twig(0.0125, 0.0125, 0.03, { colour: 0xf4f6f8, at: [0, h - 0.19, 0] }, 6);
     }
   }
 }
@@ -623,18 +649,6 @@ const FRONTS: Record<
 const WHOLE = { hall: townHall, brick: brickPorch };
 
 const SINGLE_SHRUBS = [-9.3, -7.4, -6.6, -5.1];
-
-/** A parked car under its snow, as it looks from another yard. */
-function snowedIn(p: Pieces, { w, d, h }: Box, paint: number): void {
-  const sill = h * 0.52;
-  p.box(w, sill - 0.24, d, { colour: paint, at: [0, 0.24 + (sill - 0.24) / 2, 0] });
-  p.box(w * 0.86, h - sill, d * 0.5, { colour: 0x2b333c, at: [0, (sill + h) / 2, -d * 0.04] });
-  for (const x of [-1, 1])
-    for (const z of [-1, 1])
-      p.box(0.2, 0.6, 0.62, { colour: 0x1d2024, at: [x * (w / 2 - 0.08), 0.3, z * d * 0.31] });
-  p.soft(w * 1.02, 0.24, d * 1.01, 0.1, { colour: WHITE, at: [0, sill + 0.08, 0] });
-  p.soft(w * 0.92, 0.26, d * 0.52, 0.12, { colour: WHITE, at: [0, h + 0.08, -d * 0.04] });
-}
 
 /**
  * Everything that stands in a yard, built from the same floor plan the rules use. With `far` it's the way
@@ -749,16 +763,7 @@ export function buildYard(data: GameData, far = false): YardModels {
     const tree = ['pine', 'bare', 'birch', 'maple'].includes(t.kind);
     at(place(t.x, 0, t.z, tree ? i * 1.7 : 0), () => {
       const deep = fallenDepth(data.snow, bumps, t.x, t.z);
-      if (t.kind === 'pine') pine(p, t.h, `pine${i}`, far ? 5 : 8, far ? 6 : 11);
-      else if (far && (t.kind === 'birch' || t.kind === 'maple')) bareTree(p, t.h, `far${i}`);
-      else if (far && t.kind === 'bush')
-        p.ball(1, {
-          colour: 0x2c4a30,
-          snow: 1,
-          at: [0, t.h * 0.45, 0],
-          scale: [t.r, t.h / 2, t.r],
-        });
-      else if (far && (t.kind === 'marker' || t.kind === 'birdhouse')) return;
+      if (t.kind === 'pine') pine(p, t.h, `pine${i}`, 8, 11, far ? 'plain' : 'fine');
       else if (t.kind === 'bare') bareTree(p, t.h, `bare${i}`);
       else if (t.kind === 'birch') birch(p, t.h, t.r);
       else if (t.kind === 'bush') bush(p, t.h, t.r);
@@ -773,14 +778,7 @@ export function buildYard(data: GameData, far = false): YardModels {
       // Columns come with the building they hold up.
     });
   });
-  if (far) {
-    const { car } = boxes;
-    if (!data.yard.noCar)
-      at(place(car.x, 0, car.z), () => {
-        snowedIn(p, car, data.look.car.paint);
-      });
-  }
-  for (const { area, stakes: how, name } of far ? [] : data.jobs)
+  for (const { area, stakes: how, name } of data.jobs)
     stakes(
       p,
       area === 'path' ? [data.yard.path, ...data.yard.legs] : [data.yard[area]],
@@ -798,12 +796,11 @@ export function buildYard(data: GameData, far = false): YardModels {
   }
 
   const walls = style === 'single' ? 'vinyl' : whole ? 'boards' : undefined;
-  const mesh = far ? undefined : wire.geometry();
+  const mesh = wire.geometry();
   return {
     solid: p.geometry(),
     lit: lit.geometry(),
-    // From another yard only a window's light carries, and not each bulb's.
-    glows: far ? glows.filter((g) => g.size > 1) : glows,
+    glows,
     flags,
     chimney,
     ...(mesh && { wire: mesh }),
