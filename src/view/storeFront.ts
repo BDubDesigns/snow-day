@@ -12,7 +12,6 @@ import { BLOCK, type Glow, Pieces, PLANKS, SEAMS, STONES, WHITE } from './propKi
 
 type Landmark = Town['landmarks'][number];
 
-const BLOCKS = 0xe6e3da;
 const GREEN = 0x2a6b60;
 const FRAME = 0x9aa0a4;
 const DARK = 0x24282b;
@@ -67,7 +66,7 @@ export function storeFront(
   const paint = store.paints[store.paint] as GameData['store']['paints'][string];
   const [X, Z] = [w / 2, d / 2];
   const wallTop = roofAt(OUT) - 0.04;
-  const block = { colour: BLOCKS, pattern: BLOCK };
+  const block = { colour: paint.walls, pattern: BLOCK };
   const { panes, door } = gapsOf(store);
 
   // The walls. The corner by the door is hollow, so there's a real room behind the glass.
