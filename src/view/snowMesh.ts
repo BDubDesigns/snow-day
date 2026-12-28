@@ -8,6 +8,7 @@ import { CARRY_M } from './ride';
 
 import { LEFT_PARTS, type LeftUniforms, leftUniforms, setLeft, throughSheet } from './leftover';
 import type { Left } from '../core/job';
+import { TILE, Tiles } from './tiles';
 
 type Uniforms = Record<string, THREE.IUniform>;
 
@@ -37,16 +38,26 @@ float sparkle(vec3 at, vec3 view, float away) {
  * patch at the full 5 cm that follows the player, and the wide one drops out of sight beneath it.
  * `uFine` is the patch's middle and half its size; a vertex with y = 1 belongs to the patch. Steps get a
  * little sheet of their own at 5 cm, which stays put (y = 2, `uSteps`), so their edges are always crisp.
+ * Piles further off get tiles at 5 cm too (y = 3, view/tiles.ts), and `uTiles` says where those are.
  */
 const PLACE = /* glsl */ `
-uniform vec4 uSteps; uniform float uMidZ;
+uniform vec4 uSteps; uniform float uMidZ; uniform sampler2D uTiles; uniform vec2 uTileUv;
+#ifdef TILED
+attribute vec2 aTile;
+vec2 placed(vec3 p) { return p.xz + aTile; }
+#else
 vec2 placed(vec3 p) { return p.xz + step(.5, p.y) * step(p.y, 1.5) * uFine.xy; }
+#endif
+float tiled(vec2 at) { return texture2D(uTiles, (at - vec2(0., uMidZ) + uHalf) * uTileUv).r; }
 vec2 fieldUv(vec2 at) { return (at - vec2(0., uMidZ) + uHalf) / (2. * uHalf + uCell) + uTexel * .5; }
 float sunk(vec3 p) {
   vec2 d = abs(p.xz - uFine.xy);
   vec2 e = abs(p.xz - uSteps.xy) - uSteps.zw;
   float under = max(step(max(d.x, d.y), uFine.z - uCell * 1.5), step(max(e.x, e.y), -uCell * 1.5));
-  return step(p.y, .5) * under * .5;
+  if (p.y > .5) return 0.;
+  vec2 o = vec2(uCell * 1.5, -uCell * 1.5);
+  float four = min(min(tiled(p.xz + o.xx), tiled(p.xz + o.xy)), min(tiled(p.xz + o.yx), tiled(p.xz + o.yy)));
+  return max(under, step(.5, four)) * .5;
 }`;
 
 /**
@@ -525,6 +536,10 @@ export class SnowMesh {
   readonly #lit: LeftUniforms;
   #through: THREE.Mesh | null = null;
   readonly #far: THREE.Mesh;
+  /** Piles away from the player, at full detail: which tiles those are, and one square of them drawn many times. */
+  readonly #tiles: Tiles;
+  readonly #tilesTex: THREE.DataTexture;
+  readonly #piles: THREE.Mesh<THREE.InstancedBufferGeometry>;
   /** How many legs the walk has. */
   readonly #legs: number;
   /** Whether the driveway is the job, and so worth a proper look once it's bare. */
@@ -555,6 +570,11 @@ export class SnowMesh {
     this.#cracksPx = new Uint8Array(cols * rows);
     this.#cracks = new THREE.DataTexture(this.#cracksPx, cols, rows, THREE.RedFormat);
     this.#cracks.magFilter = this.#cracks.minFilter = THREE.LinearFilter;
+    this.#tiles = new Tiles(field, wideStep);
+    const { on, cols: across, rows: down } = this.#tiles;
+    this.#tilesTex = new THREE.DataTexture(on, across, down, THREE.RedFormat);
+    this.#tilesTex.unpackAlignment = 1;
+    this.#tilesTex.needsUpdate = true;
     this.#tex.onUpdate = () => {
       this.#allDue = false;
     };
@@ -603,6 +623,10 @@ export class SnowMesh {
       // Only its own goes through a yard. The rest of the town has them all.
       uLanes: { value: [asLane({ alongX: true, at: road, from: -1e3, to: 1e3, halfM })] },
       uMidZ: { value: field.midZ },
+      uTiles: { value: this.#tilesTex },
+      uTileUv: {
+        value: new THREE.Vector2(1 / (across * TILE * cell), 1 / (down * TILE * cell)),
+      },
       uSteps: { value: new THREE.Vector4(0, 0, -1, -1) },
       // Off past everything when there's no car, so nothing is in its shade.
       uCarAt: {
@@ -637,7 +661,8 @@ export class SnowMesh {
     };
     this.#builtM = data.snow.depthM;
     this.#far = this.#beyond(data, place);
-    this.#meshes = [this.#yard(wideStep), this.#far];
+    this.#piles = this.#tile();
+    this.#meshes = [this.#yard(wideStep), this.#piles, this.#far];
     this.group.add(...this.#meshes);
     this.update();
   }
@@ -696,15 +721,53 @@ export class SnowMesh {
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(pos.length).fill(1), 3));
     geo.setIndex(index);
-    const mesh = new THREE.Mesh(
-      geo,
-      snowMaterial(this.#uniforms, true, this.#legs, 1, this.#tarmac, this.#bricks, this.#worn),
+    return this.#sheet(geo);
+  }
+
+  /** One tile's worth of fine squares, to be drawn wherever there's a pile. */
+  #tile(): THREE.Mesh<THREE.InstancedBufferGeometry> {
+    const { cell } = this.#field;
+    const geo = new THREE.InstancedBufferGeometry();
+    const pos: number[] = [];
+    const index: number[] = [];
+    for (let j = 0; j <= TILE; j++)
+      for (let i = 0; i <= TILE; i++) {
+        pos.push(i * cell, 3, j * cell);
+        if (i === TILE || j === TILE) continue;
+        const k = j * (TILE + 1) + i;
+        const w = TILE + 1;
+        if ((i + j) % 2) index.push(k, k + w, k + 1, k + 1, k + w, k + w + 1);
+        else index.push(k, k + w, k + w + 1, k, k + w + 1, k + 1);
+      }
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(pos.length).fill(1), 3));
+    geo.setIndex(index);
+    const spots = new Float32Array(this.#tiles.on.length * 2);
+    geo.setAttribute('aTile', new THREE.InstancedBufferAttribute(spots, 2));
+    geo.instanceCount = 0;
+    const mesh = this.#sheet(geo, true);
+    mesh.visible = false;
+    return mesh;
+  }
+
+  /** A sheet of the yard's own snow, that takes its height from the field and throws a shadow to match. */
+  #sheet<G extends THREE.BufferGeometry>(geo: G, tiled = false): THREE.Mesh<G> {
+    const mat = snowMaterial(
+      this.#uniforms,
+      true,
+      this.#legs,
+      1,
+      this.#tarmac,
+      this.#bricks,
+      this.#worn,
     );
+    const mesh = new THREE.Mesh(geo, mat);
     // three.js reads the geometry's own flat shape for these, so tell it the real one.
     mesh.frustumCulled = false;
     mesh.receiveShadow = true;
     mesh.castShadow = true;
     const depth = new THREE.MeshDepthMaterial();
+    if (tiled) mat.defines = depth.defines = { TILED: '' };
     depth.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, this.#uniforms);
       shader.vertexShader = shader.vertexShader
@@ -829,6 +892,7 @@ export class SnowMesh {
       mesh.customDepthMaterial?.dispose();
     }
     this.#tex.dispose();
+    this.#tilesTex.dispose();
     this.#cold.dispose();
     this.#cracks.dispose();
     (this.#uniforms['uPlates'] as THREE.IUniform<THREE.Texture | null>).value?.dispose();
@@ -880,7 +944,10 @@ export class SnowMesh {
     if (this.#through) this.#through.visible = on > 0;
   }
 
-  /** Follows the player. Returns true if the fine patch moved, since its shadows move with it. */
+  /**
+   * Follows the player. Returns true if the fine patch moved, or a pile it's not on wants drawing finely,
+   * since the shadows go with them.
+   */
   setEye(eye: THREE.Vector3): boolean {
     const f = this.#field;
     const { value } = this.#uniforms['uFine'] as THREE.IUniform<THREE.Vector4>;
@@ -897,7 +964,31 @@ export class SnowMesh {
     value.x = x;
     value.y = z;
     (this.#uniforms['uEye'] as THREE.IUniform<THREE.Vector3>).value.copy(eye);
-    return moved;
+    return this.#putTiles(x, z, moved) || moved;
+  }
+
+  /** Puts a tile on every pile the fine patch, with its middle here, doesn't cover. */
+  #putTiles(x: number, z: number, moved: boolean): boolean {
+    const f = this.#field;
+    const { cols, rows, on } = this.#tiles;
+    const i0 = Math.round((x - f.xOf(0)) / f.cell) - FINE;
+    const j0 = Math.round((z - f.zOf(0)) / f.cell) - FINE;
+    const under = (v: number, from: number): boolean =>
+      v * TILE >= from && (v + 1) * TILE <= from + FINE * 2;
+    const covered = (a: number, b: number): boolean => under(a, i0) && under(b, j0);
+    const any = this.#tiles.look(covered);
+    if (any) this.#tilesTex.needsUpdate = true;
+    if (!any && !moved) return false;
+    const { geometry } = this.#piles;
+    const spots = geometry.getAttribute('aTile') as THREE.InstancedBufferAttribute;
+    let n = 0;
+    for (let b = 0; b < rows; b++)
+      for (let a = 0; a < cols; a++)
+        if (on[b * cols + a] && !covered(a, b)) spots.setXY(n++, f.xOf(a * TILE), f.zOf(b * TILE));
+    spots.needsUpdate = true;
+    geometry.instanceCount = n;
+    this.#piles.visible = n > 0;
+    return any;
   }
 
   /** Copies whatever part of the snow changed. Returns true if anything did. */
@@ -909,6 +1000,7 @@ export class SnowMesh {
     const cold = this.#field.icy || this.#wasIcy;
     this.#wasIcy = this.#field.icy;
     this.#write(changed, cold);
+    this.#tiles.changed(changed);
     this.#tex.needsUpdate = true;
     if (cold) this.#cold.needsUpdate = true;
     return true;
