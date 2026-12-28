@@ -150,6 +150,41 @@ describe('the wide pusher', () => {
     expect(Math.abs(all(s.state.snow) - was) / was).toBeLessThan(1e-5);
   });
 
+  it.each(storms)('lays no film over the walk ahead of the pile, in %s snow', (id) => {
+    for (const yaw of [0, Math.PI / 2, Math.PI]) {
+      const s = pushing(id);
+      const { snow, player: p } = s.state;
+      const way = { x: Math.sin(yaw), z: -Math.cos(yaw) };
+      const from = { x: -6.5 - way.x * 2.5, z: 5.5 - way.z * 2.5 };
+      s.put(from.x, from.z, yaw);
+      // Somebody has been up it already, and left ridges down both sides and a crumb here and there.
+      const lane: { k: number; along: number; was: number }[] = [];
+      snow.amount.forEach((_, k) => {
+        const x = snow.xOf(k % snow.cols) - from.x;
+        const z = snow.zOf(Math.floor(k / snow.cols)) - from.z;
+        const along = x * way.x + z * way.z;
+        const side = Math.abs(x * way.z - z * way.x);
+        if (along < 1.6 || along > 8 || side > 0.75) return;
+        const lumpy = Math.sin(along * 9) * Math.sin(side * 14 + along * 3);
+        const was = 0.05 * Math.max(0, lumpy + (side > 0.3 ? 0.4 : -0.55));
+        snow.amount[k] = was;
+        snow.churn[k] = 0.8;
+        snow.pack[k] = 0;
+        if (side < 0.38) lane.push({ k, along, was });
+      });
+      s.run(0.4, { main: true }).run(0, { moveZ: 1, run: true });
+      for (let i = 0; i < 12 && !p.shove.stuck; i++) {
+        s.run(1 / 6);
+        const blade = (p.digAt.x - from.x) * way.x + (p.digAt.z - from.z) * way.z;
+        const seen = lane.filter(({ along }) => along > blade + 1.4 && along < blade + 2.5);
+        const covered = seen.filter(({ k, was }) => was < 0.001 && (snow.amount[k] as number) > 0.004);
+        // It used to cover well over a third of it.
+        if (p.shove.wentM > 0.4) expect(covered.length / seen.length).toBeLessThan(0.15);
+      }
+      expect(p.shove.wentM).toBeGreaterThan(1.5);
+    }
+  });
+
   it('gets heavier and slower the further it goes, in powder too, and never sticks there', () => {
     const at = [1.5, 4, 8].map((m) => {
       const { player: p } = pushAlong('powder', m).s.state;

@@ -84,7 +84,7 @@ export const tools = {
         rollM: 0.22,
         crestM: 0.2,
         wall: { wide: 0.12, pack: 0.15, churn: 0.3 },
-        firm: { perM: 3, reachM: 0.9, most: 0.95, evens: 60 },
+        firm: { perM: 3, reachM: 0.9, most: 0.95, evens: 60, thinM: 0.03 },
         jamM: 0.3,
         pileM: 0.1,
         doneS: 0.24,

@@ -230,9 +230,15 @@ export const toolSchema = z.object({
       /**
        * The pile gets squeezed as it's pushed: how fast (a metre), how far ahead of the blade that
        * reaches (m), and how packed it can get. It rolls over itself on the way, which evens out the
-       * top of it this fast (a metre).
+       * top of it this fast (a metre). Snow thinner than `thinM` isn't part of it.
        */
-      firm: z.object({ perM: positive, reachM: positive, most: share, evens: z.number().min(0) }),
+      firm: z.object({
+        perM: positive,
+        reachM: positive,
+        most: share,
+        evens: z.number().min(0),
+        thinM: positive,
+      }),
       /** A pile this much deeper than what fell, all across the blade, has nowhere to go (m): it's up against a wall. */
       jamM: positive,
       /** Coming down on snow this much deeper than what fell means landing behind a pile (m). */

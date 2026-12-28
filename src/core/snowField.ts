@@ -605,7 +605,7 @@ export class SnowField {
     crest: number,
     wall: { wide: number; pack: number; churn: number },
     went: number,
-    firm: { perM: number; reachM: number; most: number; evens: number },
+    firm: { perM: number; reachM: number; most: number; evens: number; thinM: number },
     next: () => number,
   ): number {
     const sin = Math.sin(yaw);
@@ -679,17 +679,30 @@ export class SnowField {
     yaw: number,
     w: number,
     went: number,
-    firm: { perM: number; reachM: number; most: number; evens: number },
+    firm: { perM: number; reachM: number; most: number; evens: number; thinM: number },
   ): void {
-    const pile: number[] = [];
+    // Only what the blade is really pushing on: the scraps and ridges further up a cleared walk aren't
+    // part of the pile, and smoothing those out from here would lay a film of snow down ahead of it.
+    const near = new Map<number, number>();
+    const next: number[] = [];
     this.#ahead(at, yaw, w, 0, TUMBLE_M, (k, _, ahead) => {
-      if ((this.churn[k] as number) <= DUG) return;
+      if ((this.churn[k] as number) <= DUG || (this.amount[k] as number) < firm.thinM) return;
+      near.set(k, ahead);
+      if (ahead <= this.cell * 1.5) next.push(k);
+    });
+    const pile: number[] = [];
+    for (let k = next.pop(); k !== undefined; k = next.pop()) {
+      const ahead = near.get(k);
+      if (ahead === undefined) continue;
+      near.delete(k);
       const was = this.pack[k] as number;
       const by = 1 - Math.exp(-went * firm.perM * Math.max(0, 1 - ahead / firm.reachM));
       if (was < firm.most) this.pack[k] = was + (firm.most - was) * by;
       this.#inPile[k] = this.#pressed[k] = 1;
       pile.push(k);
-    });
+      next.push(k - 1, k + 1, k - this.cols, k + this.cols);
+    }
+    pile.sort((a, b) => a - b);
     const { packSquash } = this.#snow;
     const share = 0.22 * (1 - Math.exp(-went * firm.evens));
     for (const k of pile)
