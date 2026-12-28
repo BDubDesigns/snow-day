@@ -7,6 +7,12 @@ export const CARRY_M = 1.085;
 /** How finely that's kept: two bytes each way. */
 const FINE = 65536;
 
+/**
+ * What a square is given once the blade has gone by and left it behind. The snow in the walls either side
+ * was moved a row at a time, each a little further than the last, so clods there would show as rows of dents.
+ */
+const LEFT = FINE - 1;
+
 /** Less snow than this is bare ground (m). */
 const BARE_M = 0.02;
 /** No pile reaches further ahead of the blade than this (m). */
@@ -29,6 +35,8 @@ export class Ride {
   /** How far the pile that's being pushed has come (shares of `CARRY_M`), and how far ahead it moves (m). */
   readonly #pile = { x: 0, z: 0 };
   #farM = 0;
+  /** The squares that came along last time. */
+  #had = new Set<number>();
 
   constructor({ cols, rows }: { cols: number; rows: number }) {
     this.#cols = cols;
@@ -42,9 +50,14 @@ export class Ride {
 
   /** How far what's in a square has been carried: east, then south (m, less any whole `CARRY_M`). */
   carried(k: number): [number, number] {
-    const at = (i: number): number =>
-      (((this.#px[i] as number) * 256 + (this.#px[i + 1] as number)) / FINE) * CARRY_M;
-    return [at(k * 4), at(k * 4 + 2)];
+    const at = (i: number): number => (this.#px[i] as number) * 256 + (this.#px[i + 1] as number);
+    if (this.left(k)) return [0, 0];
+    return [(at(k * 4) / FINE) * CARRY_M, (at(k * 4 + 2) / FINE) * CARRY_M];
+  }
+
+  /** Whether a blade has gone by and left what's in a square behind, where it shows no clods. */
+  left(k: number): boolean {
+    return this.#px.subarray(k * 4, k * 4 + 4).every((v) => v === 255);
   }
 
   /** Takes in where the blade has got to. Returns how far it pushed since the last time (m). */
@@ -71,7 +84,7 @@ export class Ride {
     pile.x = share(pile.x + dx / CARRY_M);
     pile.z = share(pile.z + dz / CARRY_M);
     this.#farM = Math.max(this.#farM, snow.shovedM);
-    this.#mark(snow.pile(digAt, yaw, bladeW, this.#farM), snow.amount);
+    this.#mark(snow.pile(digAt, yaw, bladeW, this.#farM), state);
     return went;
   }
 
@@ -96,43 +109,45 @@ export class Ride {
    * Everything in these squares has come as far as the pile has. So has the bare ground right round
    * them, or the pile's steep back, which stands between the two, would lose its clods.
    */
-  #mark(squares: readonly number[], amount: ArrayLike<number>): void {
+  #mark(squares: readonly number[], { snow, player: { digAt, yaw } }: GameState): void {
     if (!squares.length) return;
-    const [x, z] = [this.#pile.x, this.#pile.z].map((v) =>
-      Math.min(FINE - 1, Math.floor(v * FINE)),
-    );
-    const bytes = [
-      (x as number) >> 8,
-      (x as number) & 255,
-      (z as number) >> 8,
-      (z as number) & 255,
-    ];
-    let [i0, i1, j0, j1] = [this.#cols, 0, this.#rows, 0];
-    for (const k of squares) {
+    const { x, z } = this.#pile;
+    const cols = this.#cols;
+    const now = new Set(squares);
+    for (const k of squares)
+      for (const by of [-1, 1, -cols, cols, -cols - 1, -cols + 1, cols - 1, cols + 1])
+        if ((snow.amount[k + by] ?? 1) < BARE_M) now.add(k + by);
+    let [i0, i1, j0, j1] = [cols, 0, this.#rows, 0];
+    const set = (k: number, bytes: readonly number[]): void => {
       this.#px.set(bytes, k * 4);
-      for (const by of [
-        -1,
-        1,
-        -this.#cols,
-        this.#cols,
-        -this.#cols - 1,
-        -this.#cols + 1,
-        this.#cols - 1,
-        this.#cols + 1,
-      ])
-        if ((amount[k + by] ?? 1) < BARE_M) this.#px.set(bytes, (k + by) * 4);
-      const i = k % this.#cols;
-      const j = (k - i) / this.#cols;
+      const i = k % cols;
+      const j = (k - i) / cols;
       [i0, i1] = [Math.min(i0, i), Math.max(i1, i)];
       [j0, j1] = [Math.min(j0, j), Math.max(j1, j)];
+    };
+    const moved = bytesOf(x, z);
+    for (const k of now) set(k, moved);
+    for (const k of this.#had) {
+      if (now.has(k)) continue;
+      const i = k % cols;
+      const [ex, ez] = [snow.xOf(i) - digAt.x, snow.zOf((k - i) / cols) - digAt.z];
+      if (ex * Math.sin(yaw) - ez * Math.cos(yaw) <= 0) set(k, GONE_BY);
     }
-    [i0, i1] = [Math.max(0, i0 - 1), Math.min(this.#cols - 1, i1 + 1)];
-    [j0, j1] = [Math.max(0, j0 - 1), Math.min(this.#rows - 1, j1 + 1)];
-    for (let j = j0; j <= j1; j++)
-      this.tex.addUpdateRange((j * this.#cols + i0) * 4, (i1 - i0 + 1) * 4);
+    this.#had = now;
+    for (let j = j0; j <= j1; j++) this.tex.addUpdateRange((j * cols + i0) * 4, (i1 - i0 + 1) * 4);
     this.tex.needsUpdate = true;
   }
 }
+
+/** How far it's come each way (shares of `CARRY_M`), as the picture keeps it. */
+function bytesOf(x: number, z: number): number[] {
+  return [x, z].flatMap((v) => {
+    const n = Math.min(LEFT - 1, Math.floor(v * FINE));
+    return [n >> 8, n & 255];
+  });
+}
+
+const GONE_BY = [255, 255, 255, 255];
 
 /** What's left of a distance once whole ones are taken off (0 to 1). */
 const share = (v: number): number => v - Math.floor(v);

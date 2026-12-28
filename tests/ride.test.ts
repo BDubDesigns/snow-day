@@ -60,6 +60,22 @@ describe('the clods in a pile', () => {
     expect(Math.max(...moved) - Math.min(...moved)).toBeLessThan(0.01);
   });
 
+  it('leave none in the walls either side once the blade has gone by, or they show as rows of dents', () => {
+    const { s, ride } = pushed(1.6);
+    const { snow, player: p } = s.state;
+    let beside = 0;
+    for (let k = 0; k < snow.amount.length; k++) {
+      const x = Math.abs(snow.xOf(k % snow.cols) - p.digAt.x);
+      const back = snow.zOf(Math.floor(k / snow.cols)) - p.digAt.z;
+      if (x > bladeW / 2 + 0.15 || back < 0.1 || back > 0.7) continue;
+      expect(ride.left(k) || ride.carried(k).every((m) => m === 0)).toBe(true);
+      if (ride.left(k)) beside++;
+    }
+    expect(beside).toBeGreaterThan(100);
+    // What's in front of it keeps its own.
+    for (const k of clods({ s, ride }).keys()) expect(ride.left(k)).toBe(false);
+  });
+
   it('are left alone by a shovel digging into them', () => {
     const push = pushed(1.6);
     const { s, ride } = push;
