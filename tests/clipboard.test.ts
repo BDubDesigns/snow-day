@@ -10,6 +10,7 @@ import { newGame } from '../src/core/state';
 import { stormOf } from '../src/core/storm';
 import { wayOut } from '../src/core/wayOut';
 import type { ToolId } from '../src/data';
+import { noteFor } from '../src/view/clipboard/sheet';
 import { Lit } from '../src/view/leftover';
 import { clearDrive } from './driver';
 import { data, Script } from './play';
@@ -47,6 +48,36 @@ const clearTo = (s: Script, share: number): Script => {
 const toggle = (s: Script): Script => s.run(0.05, { board: true }).run(0.05, { board: false });
 
 describe('the checks on the clipboard', () => {
+  it('say how far along each thing is until it gets one, and never more than it is', () => {
+    const s = at('short');
+    s.run(0.2);
+    expect(noteFor(line(s))).toBe('0%');
+    clearTo(s, 0.4);
+    const part = line(s).percent;
+    expect(part).toBeGreaterThan(10);
+    expect(part).toBeLessThan(60);
+    // It mustn't read as 95 with no check beside it.
+    clearTo(s, 0.95);
+    expect(line(s).checked).toBe(false);
+    expect(noteFor(line(s))).toBe('94%');
+    clearTo(s, 0.97);
+    expect(noteFor(line(s))).toBe('');
+    // Once it's lost, it's back to saying.
+    clearTo(s, 0.9);
+    expect(line(s).percent).toBe(Math.round(line(s).share * 100));
+    expect(noteFor(line(s))).toMatch(/^(89|90|91)%$/);
+  });
+
+  it('count up on the car as the snow comes off it', () => {
+    const s = at('drive', ['red', 'brush']);
+    const seen: number[] = [];
+    s.tap('toolBack');
+    brushCar(s, 60);
+    for (const id of ['car', 'driveway']) expect(noteFor(line(s, id))).toMatch(/^\d+%$/);
+    seen.push(line(s, 'car').percent);
+    expect(seen[0]).toBeGreaterThan(10);
+  });
+
   it('come at 95 and go under 93, and take 95 again to come back', () => {
     const s = at('short');
     clearTo(s, 0.94);

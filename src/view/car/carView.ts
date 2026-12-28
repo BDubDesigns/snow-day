@@ -72,9 +72,12 @@ export class CarView {
     this.#glow.uGlowCol.value.set(data.look.left.colour);
     const { paint } = data.look.car;
     const shell = new Shell();
-    bodySkin(shape, shell);
-    const windows = shell.index.length;
-    fittings(shape, shell, paint);
+    const windows = shape.parked(() => {
+      bodySkin(shape, shell);
+      const n = shell.index.length;
+      fittings(shape, shell, paint);
+      return n;
+    });
     const geo = shell.geometry();
     const body = new THREE.Mesh(geo, carMaterial(shape, uniforms, paint));
     body.castShadow = body.receiveShadow = true;

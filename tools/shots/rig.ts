@@ -78,6 +78,11 @@ export class Rig {
   /** Raw RGBA, bottom row first; tools/shots/png.py turns it into a picture. */
   save(name: string): this {
     this.view.render(this.state, 0);
+    return this.grab(name);
+  }
+
+  /** The same for whatever was painted last, like one of the view's stills. */
+  grab(name: string): this {
     const px = new Uint8Array(this.w * this.h * 4);
     this.#gl.readPixels(0, 0, this.w, this.h, this.#gl.RGBA, this.#gl.UNSIGNED_BYTE, px);
     writeFileSync(`/tmp/shots/${name}.${this.w}x${this.h}.raw`, px);

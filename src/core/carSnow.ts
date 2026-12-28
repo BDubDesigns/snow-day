@@ -125,6 +125,15 @@ export class CarSnow {
     this.holds = new Uint8Array(n);
     this.#glass = new Uint8Array(n);
     this.cling = new Float32Array(this.wide * this.tall);
+    shape.parked(() => {
+      this.#fit();
+    });
+    this.fall();
+  }
+
+  /** Finds which squares hold snow, and how high the car is under each one. */
+  #fit(): void {
+    const { shape } = this;
     const { from, to } = shape.cabin;
     const { crownM } = shape.data;
     for (let j = 0; j < this.rows; j++) {
@@ -161,7 +170,6 @@ export class CarSnow {
         }
       }
     }
-    this.fall();
   }
 
   #window(z: number, y: number): boolean {

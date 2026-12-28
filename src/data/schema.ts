@@ -30,6 +30,18 @@ export const snowSchema = z.object({
   /** How much steeper dug-up snow stands once it's packed right down. */
   slopePacked: z.number().min(0),
   settle: z.object({ passes: count, share: z.number().positive().max(0.25), minM: positive }),
+  /**
+   * How a scoop out of a pile that a pusher packed brings its rim down: the size of the blocks it breaks
+   * into (m), how far from the cut they go, how high over the floor of it they have to stand, how many of
+   * those do go, and how long each one hangs on, least and most (s).
+   */
+  crumble: z.object({
+    blockM: positive,
+    rimM: positive,
+    standM: positive,
+    share,
+    waitS: z.tuple([positive, positive]),
+  }),
   /** How "dug up" snow looks and behaves after each thing that touches it (0 fresh, 1 loose). */
   churn: z.object({ byCut: share, byShave: share, byAdd: share }),
 });
@@ -232,9 +244,15 @@ export const toolSchema = z.object({
       /**
        * The pile gets squeezed as it's pushed: how fast (a metre), how far ahead of the blade that
        * reaches (m), and how packed it can get. It rolls over itself on the way, which evens out the
-       * top of it this fast (a metre).
+       * top of it this fast (a metre). Snow thinner than `thinM` isn't part of it.
        */
-      firm: z.object({ perM: positive, reachM: positive, most: share, evens: z.number().min(0) }),
+      firm: z.object({
+        perM: positive,
+        reachM: positive,
+        most: share,
+        evens: z.number().min(0),
+        thinM: positive,
+      }),
       /** A pile this much deeper than what fell, all across the blade, has nowhere to go (m): it's up against a wall. */
       jamM: positive,
       /** Coming down on snow this much deeper than what fell means landing behind a pile (m). */
@@ -724,6 +742,17 @@ export const lookSchema = z.object({
   }),
   /** What's still coming down: the share of a tier's flakes, how big, and how fast. */
   flakes: z.object({ share, size: positive, fall: positive }),
+  /**
+   * The breeze: which way it blows (0 is along the street, to the right as you face the house), how far it
+   * swings each way, how long a gust takes to come round again (s), and how many ripples run off a flag's
+   * end each second.
+   */
+  wind: z.object({
+    headingDeg: z.number(),
+    swingDeg: z.number().min(0),
+    gustS: positive,
+    ripplesPerS: z.number().min(0),
+  }),
   /**
    * Up-and-down field of view: a phone upright, a phone on its side, and a PC. The side-to-side view
    * never passes `acrossDeg`.

@@ -14,12 +14,14 @@ import { heapColour } from './gear/heap';
 import { Lit } from './leftover';
 import { shovelGeometry } from './gear/shovel';
 import { Held } from './held';
-import { clodTexture, noiseTexture } from './noise';
+import { clodBlock, noiseTexture } from './noise';
 import { Clods } from './clods';
 import { type Burst, fallingSnow, glowPoints, Particles } from './particles';
 import { propMaterial, type Walls } from './propKit';
 import { makeSky } from './sky';
 import { lumpyBall, SnowmanView } from './snowmanView';
+import { Flags } from './flag';
+import type { SnowField } from '../core/snowField';
 import { Ride } from './ride';
 import { SnowMesh } from './snowMesh';
 import { StoreView } from './store/storeView';
@@ -55,6 +57,8 @@ interface Yard {
   solid: THREE.Mesh;
   lit: THREE.Mesh;
   glows: THREE.Points;
+  /** Whatever's flying from a pole here or over the road. */
+  flags: Flags | null;
   /** The wire in a chain-link fence. */
   wire: THREE.Mesh<THREE.BufferGeometry, THREE.Material> | null;
   chimney: THREE.Vector3;
@@ -91,8 +95,8 @@ export class GameView {
   #heldKey = '';
   readonly #tier: Tier;
   readonly #noise: THREE.Texture;
-  readonly #clods = clodTexture();
-  readonly #ride = new Ride();
+  readonly #clods = clodBlock();
+  readonly #ride: Ride;
   readonly #loose: Clods;
   /** How much this storm's snow breaks into clods. */
   #chunky = 1;
@@ -178,7 +182,8 @@ export class GameView {
     this.#car.group.visible = !data.yard.noCar;
     scene.add(this.#car.group);
     this.#prop = prop;
-    this.#snow = new SnowMesh(state.snow, data, noise, this.#clods, tier.snowStep);
+    this.#ride = new Ride(state.snow);
+    this.#snow = this.#cover(state.snow, data);
     scene.add(this.#snow.group);
     this.#yard = this.#build(data);
     const far = buildDistance(data, tier);
@@ -218,12 +223,18 @@ export class GameView {
     this.#dress(state.snow.storm);
   }
 
+  /** Lays the snow in a yard. */
+  #cover(snow: SnowField, data: GameData): SnowMesh {
+    return new SnowMesh(snow, data, this.#noise, this.#clods, this.#ride.tex, this.#tier.snowStep);
+  }
+
   /** Puts up the house, the fence and the trees. */
   #build(data: GameData): Yard {
     const {
       solid: shape,
       lit: shine,
       glows: lights,
+      flags: hoists,
       chimney,
       walls,
       wire: holes,
@@ -241,12 +252,15 @@ export class GameView {
     this.#scene.add(solid, lit, glows);
     const wire = holes ? new THREE.Mesh(holes, wireMaterial(this.#noise)) : null;
     if (wire) this.#scene.add(wire);
-    return { solid, lit, glows, chimney, wire };
+    const flags = hoists.length ? new Flags(hoists, data.look.wind) : null;
+    if (flags) this.#scene.add(flags.mesh);
+    return { solid, lit, glows, chimney, wire, flags };
   }
 
   /** Moves to another house: its yard, its snow, and all that stands in it. The car stays. */
   move(state: GameState, data: GameData): void {
-    const { solid, lit, glows, wire } = this.#yard;
+    const { solid, lit, glows, wire, flags } = this.#yard;
+    flags?.dispose();
     wire?.material.dispose();
     for (const old of [solid, lit, glows, ...(wire ? [wire] : [])]) {
       old.removeFromParent();
@@ -258,7 +272,7 @@ export class GameView {
     this.#jobAt = data;
     this.#car.group.visible = !data.yard.noCar;
     this.#snow.dispose();
-    this.#snow = new SnowMesh(state.snow, data, this.#noise, this.#clods, this.#tier.snowStep);
+    this.#snow = this.#cover(state.snow, data);
     this.#scene.add(this.#snow.group);
     // Its colours come with the storm, so put them on again.
     this.#storm = null;
@@ -451,8 +465,21 @@ export class GameView {
               mist: 1,
               alpha: 0.35,
             });
+          // A packed pile comes up in chunks.
+          this.#loose.scoop(e, this.#chunky);
           break;
         }
+        case 'rim':
+          this.#loose.rimGoes(e, this.#chunky);
+          this.#puff({
+            at: e,
+            n: 3,
+            dir: { x: e.dir.x * 0.5, y: 0.25, z: e.dir.z * 0.5 },
+            spread: 0.35,
+            size: 0.018,
+            life: 0.45,
+          });
+          break;
         case 'sweep': {
           // Powder kicked up ahead of the bristles, and crumbs off whatever's riding there.
           const much = Math.min(1, e.volume * 900);
@@ -792,9 +819,8 @@ export class GameView {
     cam.updateMatrixWorld();
 
     this.#dress(state.snow.storm);
-    const went = this.#ride.update(state);
-    if (went > 0) this.#snow.setPile(this.#ride.blade, this.#ride.turn);
     const { pusher } = this.#data.tools.shovels;
+    const went = this.#ride.update(state, pusher.bladeW);
     this.#loose.update(state, went, pusher.bladeW, this.#chunky, dt);
     if (this.#snow.update()) this.#shadowDue = true;
     if (this.#snowman.update(state, dt)) this.#shadowDue = true;
@@ -814,6 +840,7 @@ export class GameView {
     this.#placeShovels(state);
     this.#placeBodies(state);
     this.#air(dt, cam);
+    this.#yard.flags?.update(dt);
     this.#particles.update(dt);
     const flakes = (this.#flakes.material as THREE.ShaderMaterial).uniforms;
     this.#drift += dt * this.#fall;

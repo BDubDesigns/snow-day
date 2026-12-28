@@ -167,8 +167,11 @@ export class Board {
     ];
   }
 
-  /** Moves the pencil on, and paints the page if anything on it changed. Returns where the pencil's writing. */
-  update(state: GameState, dt: number, up: boolean): THREE.Vector3 | null {
+  /**
+   * Moves the pencil on, and paints the page if anything on it changed and any of it can be `seen`. It only
+   * writes once it's all the way `up`. Returns where the pencil's writing.
+   */
+  update(state: GameState, dt: number, up: boolean, seen = up): THREE.Vector3 | null {
     const { job } = state;
     if (job !== this.#job) {
       this.#job = job;
@@ -180,7 +183,8 @@ export class Board {
     // Snow back on it before it was signed, so the page is clean again there.
     if (!job.ready && !job.done) this.scrawl = null;
     const at = this.#write(job, dt, up);
-    this.#paint(job);
+    // How far along it is changes all the time they work, and painting it is slow.
+    if (seen) this.#paint(job);
     return at;
   }
 

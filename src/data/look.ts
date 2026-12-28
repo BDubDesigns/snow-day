@@ -52,6 +52,8 @@ export const look = {
     brick: 0x96594a,
   },
   flakes: { share: 1, size: 1, fall: 1 },
+  // The breeze a flag flies in, off the hills to the west: the same way the chimney smoke goes.
+  wind: { headingDeg: 4, swingDeg: 9, gustS: 11, ripplesPerS: 0.85 },
   fov: { uprightDeg: 80, sidewaysDeg: 58, wideDeg: 66, acrossDeg: 104 },
   tiers: {
     phone: {

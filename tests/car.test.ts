@@ -2,9 +2,13 @@ import { belt, inHand, nextTool } from '../src/core/belt';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { buttonsFor } from '../src/core/buttons';
+import { CarSnow } from '../src/core/carSnow';
+import { atHouse } from '../src/core/house';
 import { Rng } from '../src/core/rng';
 import { REACH_M } from '../src/view/gear/arm';
 import { Held } from '../src/view/held';
+import { newGame } from '../src/core/state';
+import { bodySkin, Shell } from '../src/view/car/body';
 import { data, Script } from './play';
 import { brushCar } from './walker';
 
@@ -511,5 +515,46 @@ describe('shoveling by the car', () => {
       bumps += knocks;
     }
     expect(bumps).toBeGreaterThan(1);
+  });
+});
+
+describe('one car goes from yard to yard', () => {
+  const empty = data.houses.filter(({ id }) => atHouse(data, id).yard.noCar);
+
+  it('is whole when they get to it, though the first yard they opened had none', () => {
+    expect(empty.length).toBeGreaterThan(0);
+    for (const { id } of empty) {
+      const first = newGame(atHouse(data, id), 'test');
+      expect(first.car.shape.gone).toBe(true);
+      const here = atHouse(data);
+      const there = newGame(here, 'test', undefined, first.car).car;
+      const fresh = new CarSnow(here);
+      expect(there.shape).toEqual(fresh.shape);
+      expect(there.base).toEqual(fresh.base);
+      expect(there.holds).toEqual(fresh.holds);
+      // Snow on the bonnet, the roof and the boot.
+      for (const z of [1.5, 0, -1.8]) expect(there.depthAt(0, z)).toBeGreaterThan(0.03);
+      expect(there.shape.top(0, 0)).toBeGreaterThan(1.2);
+    }
+  });
+
+  it('is built the same where it is parked and where it is not', () => {
+    const skin = (id?: string): number[] => {
+      const { shape } = new CarSnow(atHouse(data, id));
+      const shell = new Shell();
+      shape.parked(() => {
+        bodySkin(shape, shell);
+      });
+      return shell.pos;
+    };
+    for (const { id } of empty) expect(skin(id)).toEqual(skin());
+  });
+
+  it('comes clear with the brush after that, too', () => {
+    const { car } = newGame(atHouse(data, empty[0]?.id), 'test');
+    const s = new Script();
+    Object.assign(s.state, newGame(data, 'test', s.state.snow, car));
+    s.tap('toolBack');
+    expect(brushCar(s).share).toBeGreaterThan(0.95);
   });
 });

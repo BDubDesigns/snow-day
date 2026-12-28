@@ -14,7 +14,7 @@ export const SIGN = { x: 118, y: 812, w: 590, h: 170, under: 30 };
 export interface Row {
   id: LineId;
   label: string;
-  /** What's still wrong with it, in pencil beside it. Empty for nothing. */
+  /** How far along it is and what's still wrong with it, in pencil under it. Empty for nothing. */
   note: string;
   /** How much of the check has been drawn (0 to 1). */
   mark: number;
@@ -208,6 +208,10 @@ export function paint(ink: Ink, sheet: Sheet): void {
   words(ink, sheet.what, 60, h - 70, 32, PRINT, w - 120, 'italic');
 }
 
-/** What a line still needs, when it isn't just more shoveling. */
+/** How far along a line is, until it gets its check. */
+export const percentFor = (line: Job['lines'][number]): string =>
+  line.checked ? '' : `${String(line.percent)}%`;
+
+/** What's penciled in under a line: how far along it is, and what else it needs if that isn't just shoveling. */
 export const noteFor = (line: Job['lines'][number]): string =>
-  line.shut ? 'the car can\u2019t get out yet' : '';
+  line.shut ? `${percentFor(line)}, but the car can\u2019t get out yet` : percentFor(line);

@@ -9,6 +9,8 @@ export interface Line {
   label: string;
   /** How clear it is (0 to 1). */
   share: number;
+  /** What to say about that, as a whole percent. It stays short of what earns a check until it has one. */
+  percent: number;
   checked: boolean;
   /** It's been checked before, so from then on it's the bare ground that counts. */
   before: boolean;
@@ -52,6 +54,7 @@ export function newJob(data: GameData, tools: readonly ToolId[], index = 0): Job
     id,
     label: lines[id],
     share: 0,
+    percent: 0,
     checked: false,
     before: false,
     shut: false,
@@ -220,6 +223,8 @@ export function stepJob(state: GameState, data: GameData, dt: number): void {
   job.share = sum / weight;
   if (job.done) return;
   mark(state, data);
+  for (const line of job.lines)
+    line.percent = Math.round((line.checked ? line.share : shareToSay(line.share, data)) * 100);
   const quarter = Math.floor(job.share * 4);
   if (quarter > job.quarters) {
     job.quarters = quarter;
