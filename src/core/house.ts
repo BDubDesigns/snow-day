@@ -9,19 +9,21 @@ export function houseOf(data: GameData, id?: string): House {
 const plain = new WeakMap<GameData, GameData>();
 
 /**
- * The game's data as it stands at a house: its own floor plan, how far off its street is, and everything
+ * The game's data as it stands at a house: its own floor plan, how far off its street is and how wide, and everything
  * else the same. It doesn't matter which house's data it's asked of.
  */
 export function atHouse(from: GameData, id?: string): GameData {
   const data = plain.get(from) ?? from;
   const { id: house, yard = data.yard, iceAt, job } = houseOf(data, id);
   if (yard === data.yard) return data;
-  const { frontM: z = data.street.z } = data.town.homes.find((h) => h.house === house) ?? {};
+  const home = data.town.homes.find((h) => h.house === house);
+  const { halfM } = data.town.streets.find((s) => s.id === home?.street) ?? data.street;
+  const street = { ...data.street, z: home?.frontM ?? data.street.z, halfM };
   const [usual, ...others] = data.jobs;
   const { w, d } = data.ice.patch;
   const patch = { ...data.ice.patch, ...iceAt, w: iceAt?.w ?? w, d: iceAt?.d ?? d };
   const jobs: GameData['jobs'] = [{ ...usual, ...job }, ...others];
-  const at = { ...data, yard, street: { ...data.street, z }, jobs, ice: { ...data.ice, patch } };
+  const at = { ...data, yard, street, jobs, ice: { ...data.ice, patch } };
   plain.set(at, data);
   return at;
 }

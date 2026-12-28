@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { lotAt, toTown } from '../core/town';
+import { lotAt, rowOf, toTown } from '../core/town';
 import { gameDataShape, type GameData, type Yard } from './schema';
 
 type Path = (string | number)[];
@@ -25,6 +25,9 @@ function checkTown(data: GameData, issue: (path: Path, message: string) => void)
   town.others.forEach((o, i) => {
     lot(['town', 'others', i], o);
   });
+  town.landmarks.forEach((l, i) => {
+    lot(['town', 'landmarks', i], l);
+  });
   data.houses.forEach(({ id, yard = data.yard }, i) => {
     const homes = town.homes.filter((h) => h.house === id);
     const [home] = homes;
@@ -32,11 +35,12 @@ function checkTown(data: GameData, issue: (path: Path, message: string) => void)
       issue(['houses', i, 'id'], 'It has to have one place in the town');
       return;
     }
-    if (yard === data.yard && home.frontM !== street.z) {
-      issue(['town', 'homes'], 'The first house is not as far from its street as the street is');
+    const { halfM = street.halfM } = town.streets.find((s) => s.id === home.street) ?? {};
+    if (yard === data.yard && (home.frontM !== street.z || halfM !== street.halfM)) {
+      issue(['town', 'homes'], "The first house's street is not the one its yard has");
     }
     const { sidewalk } = yard;
-    if (sidewalk && Math.abs(home.frontM - town.sidewalk.outM - sidewalk.z) > 1e-6) {
+    if (sidewalk && Math.abs(home.frontM - halfM - town.sidewalk.offM - sidewalk.z) > 1e-6) {
       issue(['houses', i, 'yard', 'sidewalk'], 'It is out of line with the rest of the street');
     }
   });
@@ -48,7 +52,8 @@ function checkTown(data: GameData, issue: (path: Path, message: string) => void)
     ...town.homes.map((h, i) => {
       const place = lotAt(town, h);
       // Up to its side of the road. The snow on that is everybody's.
-      const front = h.frontM - street.halfM;
+      const { halfM = 0 } = town.streets.find((s) => s.id === h.street) ?? {};
+      const front = h.frontM - halfM;
       const mid = toTown(place, { x: 0, z: (back + front) / 2 });
       return {
         ...mid,
@@ -59,31 +64,48 @@ function checkTown(data: GameData, issue: (path: Path, message: string) => void)
         at: ['town', 'homes', i] as Path,
       };
     }),
-    ...town.others.map((o, i) => {
-      const place = lotAt(town, o);
-      const { x, z } = place;
-      return {
-        x,
-        z,
-        w: o.w / 2,
-        d: o.d / 2,
-        place,
-        on: o.street,
-        at: ['town', 'others', i] as Path,
-      };
-    }),
+    ...(['others', 'landmarks'] as const).flatMap((kind) =>
+      town[kind].map((o, i) => {
+        const place = lotAt(town, o);
+        const { x, z } = place;
+        return {
+          x,
+          z,
+          w: o.w / 2,
+          d: o.d / 2,
+          place,
+          on: o.street,
+          at: ['town', kind, i] as Path,
+        };
+      }),
+    ),
   ].map((g) => (g.place.faces.x ? { ...g, w: g.d, d: g.w } : g));
-  const bankM = street.bank.outM + street.bank.wideM;
+  for (const row of ['poles', 'lamps'] as const) {
+    lot(['town', row], town[row]);
+    if (bad.length) return;
+    rowOf(town, town[row]).forEach(({ x, z }, i) => {
+      const at = ['town', row, 'at', i];
+      if (ground.some((g) => Math.abs(x - g.x) < g.w && Math.abs(z - g.z) < g.d))
+        issue(at, "It stands in somebody's yard");
+      const pad = town.pads.some((p) => Math.abs(x - p.x) < p.w / 2 && Math.abs(z - p.z) < p.d / 2);
+      const crossing = town.streets.some(({ runs: way, at: mid, from, to, halfM }) => {
+        const [off, along] = way === 'east' ? [z - mid, x] : [x - mid, z];
+        return Math.abs(off) < halfM + street.bank.offM && along > from && along < to;
+      });
+      if (pad || crossing) issue(at, 'It stands in the way');
+    });
+  }
+  const bankM = street.bank.offM + street.bank.wideM;
   ground.forEach((a, i) => {
     const under = ground.slice(0, i).some((b) => {
       return Math.abs(a.x - b.x) < a.w + b.w && Math.abs(a.z - b.z) < a.d + b.d;
     });
     if (under) issue(a.at, 'Something else already stands there');
-    const inRoad = town.streets.some(({ id, runs: way, at, from, to }) => {
+    const inRoad = town.streets.some(({ id, runs: way, at, from, to, halfM }) => {
       if (id === a.on) return false;
       const [off, half, along] = way === 'east' ? [a.z - at, a.d, a.x] : [a.x - at, a.w, a.z];
       const long = way === 'east' ? a.w : a.d;
-      return Math.abs(off) < half + bankM && along + long > from && along - long < to;
+      return Math.abs(off) < half + halfM + bankM && along + long > from && along - long < to;
     });
     if (inRoad) issue(a.at, 'It stands in the road');
   });

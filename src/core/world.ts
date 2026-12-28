@@ -93,7 +93,7 @@ export function pushOut(
   // Out on the road there's room to go along it, up to the plough's bank.
   const { z: road, halfM, shoulderM, bank } = data.street;
   const curb = road - halfM - shoulderM;
-  if (apron && onRoad && (pz >= curb || (pz > road - bank.outM && beside > BRUSH_M))) {
+  if (apron && onRoad && (pz >= curb || (pz > curb - bank.offM + shoulderM && beside > BRUSH_M))) {
     return {
       x: Math.min(onRoad.maxX, Math.max(onRoad.minX, px)),
       z: Math.min(apron.toZ, Math.max(curb, pz)),

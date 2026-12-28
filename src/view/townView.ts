@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { atHouse } from '../core/house';
-import { Bumps } from '../core/ground';
 import { Rng } from '../core/rng';
 import { lotAt, type Place, placeOf } from '../core/town';
 import type { GameData, House, Tier } from '../data';
 import { Flags } from './flag';
+import { alongTheRoad, landmark } from './mainStreet';
 import { glowPoints } from './particles';
 import { type Glow, Pieces, type Walls } from './propKit';
 import { buildYard, house, pine } from './yardProps';
@@ -90,6 +90,17 @@ export class TownView {
       const { center } = all.boundingSphere as THREE.Sphere;
       this.#stand({ x: center.x, z: center.z }, all, lit.geometry(), glows, material());
     }
+    for (const mark of town.landmarks) {
+      const place = lotAt(town, mark);
+      const [solid, lit, glows] = [new Pieces(true), new Pieces(true), [] as Glow[]];
+      landmark(solid, lit, glows, mark);
+      const stood = this.#stand(place, solid.geometry(), lit.geometry(), glows, material());
+      stood.group.applyMatrix4(townFrame(place));
+    }
+    const [solid, lit] = [new Pieces(), new Pieces()];
+    const wires = new THREE.LineSegments(alongTheRoad(town, solid, lit, townFrame), WIRE);
+    this.group.add(new THREE.Mesh(solid.geometry(), material()));
+    this.group.add(new THREE.Mesh(lit.geometry(), SHINE), wires);
     this.#trees = plant(data);
     this.#pines = new THREE.InstancedMesh(farPine(), material(), tier.farPines);
     this.#pines.frustumCulled = false;
@@ -154,6 +165,8 @@ export class TownView {
 
 const SHINE = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
 
+const WIRE = new THREE.LineBasicMaterial({ color: 0x33383f, transparent: true, opacity: 0.8 });
+
 /** One pine a metre tall, for all of them. */
 function farPine(): THREE.BufferGeometry {
   const p = new Pieces();
@@ -164,7 +177,7 @@ function farPine(): THREE.BufferGeometry {
 /** Where the trees are: scattered through the town, clear of every road and yard, and thick along the river. */
 function plant({ town }: GameData): { x: number; z: number; h: number; turn: number }[] {
   const { seed, perHa, beltPerHa, clearM, lawns } = town.woods;
-  const { streets, others, homes, seenM } = town;
+  const { streets, others, landmarks, homes, seenM } = town;
   const south = streets.filter((s) => s.runs === 'south');
   const east = streets.filter((s) => s.runs === 'east');
   const ends = (all: typeof streets): [number, number] => [
@@ -179,6 +192,7 @@ function plant({ town }: GameData): { x: number; z: number; h: number; turn: num
   const kept = [
     ...homes.map((h) => ({ ...lotAt(town, h), r: 19 })),
     ...others.map((o) => ({ ...lotAt(town, o), r: 9.5 })),
+    ...landmarks.map((l) => ({ ...lotAt(town, l), r: Math.max(l.w, l.d) / 2 + 3 })),
   ];
   const trees: { x: number; z: number; h: number; turn: number }[] = [];
   const n = Math.round((w * d * beltPerHa) / 10_000);
@@ -188,67 +202,14 @@ function plant({ town }: GameData): { x: number; z: number; h: number; turn: num
     const [h, turn, luck] = [rng.range(5.5, 11), rng.range(0, 6), rng.next()];
     const belt = z > z1 + clearM * 2;
     if (!belt && luck > perHa / beltPerHa) continue;
-    const onRoad = streets.some(({ runs, at, from, to }) => {
+    const onRoad = streets.some(({ runs, at, from, to, halfM }) => {
       const [along, off] = runs === 'east' ? [x, z - at] : [z, x - at];
-      return Math.abs(off) < clearM && along > from - clearM && along < to + clearM;
+      const clear = clearM + halfM;
+      return Math.abs(off) < clear && along > from - clear && along < to + clear;
     });
     if (onRoad || kept.some((k) => Math.hypot(x - k.x, z - k.z) < k.r)) continue;
     if (lawns.some((l) => Math.abs(x - l.x) < l.w / 2 && Math.abs(z - l.z) < l.d / 2)) continue;
     trees.push({ x, z, h, turn });
   }
   return trees;
-}
-
-/** The mountains all round the town, a long way off. They stay as far away wherever they go. */
-export function buildHills(
-  data: GameData,
-): THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> {
-  // A ring of mountains, with one big white one, as you'd see from Bellingham.
-  const bumps = new Bumps('mountains');
-  const around = 220;
-  const pos: number[] = [];
-  const col: number[] = [];
-  const index: number[] = [];
-  const haze = new THREE.Color(data.look.fog.colour);
-  const blue = new THREE.Color(0x7f9fc6);
-  const white = new THREE.Color(0xf3f7ff);
-  const c = new THREE.Color();
-  const dist = 150;
-  for (let i = 0; i <= around; i++) {
-    const t = i / around;
-    const a = t * Math.PI * 2;
-    const loop = (f: number, s: number): number =>
-      bumps.at(Math.cos(a) * f + s, Math.sin(a) * f + s);
-    let top = 10 + loop(3, 5) * 5 + loop(9, 9) * 3 + loop(24, 3) * 1.6;
-    const big = Math.abs(((a - 5.35 + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
-    top += 27 * Math.max(0, 1 - big / 0.3) ** 1.25;
-    for (const [share, tint] of [
-      [0, 0],
-      [0.45, 0.35],
-      [1, 1],
-    ] as const) {
-      pos.push(Math.cos(a) * dist, top * share - 2, Math.sin(a) * dist);
-      c.copy(haze)
-        .lerp(blue, 0.55 * share + 0.12)
-        .lerp(white, tint * THREE.MathUtils.clamp((top - 9) / 13, 0, 0.92));
-      col.push(c.r, c.g, c.b);
-    }
-    if (i < around) {
-      for (let k = 0; k < 2; k++) {
-        const b = i * 3 + k;
-        index.push(b, b + 3, b + 1, b + 1, b + 3, b + 4);
-      }
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setIndex(index);
-  const hills = new THREE.Mesh(
-    g,
-    new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false }),
-  );
-  hills.frustumCulled = false;
-  hills.renderOrder = -9;
-  return hills;
 }

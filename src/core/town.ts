@@ -21,6 +21,8 @@ export interface Lane {
   at: number;
   from: number;
   to: number;
+  /** How far to each side of its middle it's ploughed (m). */
+  halfM: number;
 }
 
 interface Patch {
@@ -78,30 +80,42 @@ function patchFrom(place: Place, p: Patch): Patch {
 
 /** Every street, as they lie round a yard. */
 export function lanesRound(town: Town, place: Place): Lane[] {
-  return town.streets.map(({ runs, at, from, to }) => {
+  return town.streets.map(({ runs, at, from, to, halfM }) => {
     const [a, b] = [from, to].map((t) =>
       toYard(place, runs === 'east' ? { x: t, z: at } : { x: at, z: t }),
     ) as [Spot, Spot];
     const alongX = Math.abs(a.x - b.x) > Math.abs(a.z - b.z);
     const [p, q] = alongX ? [a.x, b.x] : [a.z, b.z];
-    return { alongX, at: alongX ? a.z : a.x, from: Math.min(p, q), to: Math.max(p, q) };
+    return { alongX, at: alongX ? a.z : a.x, from: Math.min(p, q), to: Math.max(p, q), halfM };
   });
 }
 
+/** Every pad of concrete that's kept clear, as they lie round a yard. */
+export function padsRound({ pads }: Town, place: Place): Patch[] {
+  return pads.map((p) => patchFrom(place, p));
+}
+
+/** Where things stand in a row along a street, in the town's metres, and which way the road is from there. */
+export function rowOf(town: Town, { street, side, offM, at }: Town['poles']): Place[] {
+  const { halfM = 0 } = town.streets.find((s) => s.id === street) ?? {};
+  return at.map((a) => lotAt(town, { street, side, at: a, frontM: halfM + offM }));
+}
+
 /** Every stretch of sidewalk, broken wherever a road crosses it, as they lie round a yard. */
-export function sidewalksRound({ town, street }: GameData, place: Place): Patch[] {
-  const { outM, wideM } = town.sidewalk;
+export function sidewalksRound(town: Town, place: Place): Patch[] {
+  const { offM, wideM } = town.sidewalk;
   // Whoever cleared it dug through the snowbank at the corner, right out to the road.
-  const off = street.halfM + 0.1;
+  const SPARE_M = 0.1;
   return town.streets.flatMap((s) =>
     s.walks.flatMap((side) => {
-      const line = s.at + (side === 'north' || side === 'west' ? -outM : outM);
+      const out = s.halfM + offM;
+      const line = s.at + (side === 'north' || side === 'west' ? -out : out);
       const gaps = town.streets
-        .filter((c) => c.runs !== s.runs && c.from - off < line && c.to + off > line)
-        .map((c) => c.at)
-        .filter((c) => c > s.from - off && c < s.to + off)
-        .sort((a, b) => a - b);
-      const ends = [s.from, ...gaps.flatMap((g) => [g - off, g + off]), s.to];
+        .map((c) => ({ ...c, off: c.halfM + SPARE_M }))
+        .filter((c) => c.runs !== s.runs && c.from - c.off < line && c.to + c.off > line)
+        .filter((c) => c.at > s.from - c.off && c.at < s.to + c.off)
+        .sort((a, b) => a.at - b.at);
+      const ends = [s.from, ...gaps.flatMap((g) => [g.at - g.off, g.at + g.off]), s.to];
       return Array.from({ length: ends.length / 2 }, (_, i): Patch[] => {
         const [a, b] = [ends[i * 2], ends[i * 2 + 1]] as [number, number];
         if (b - a < 1) return [];

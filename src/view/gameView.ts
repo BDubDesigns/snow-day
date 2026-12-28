@@ -28,7 +28,8 @@ import { Ride } from './ride';
 import { SnowMesh } from './snowMesh';
 import { StoreView } from './store/storeView';
 import { wireMaterial } from './wireFence';
-import { buildHills, TownView } from './townView';
+import { Hills } from './hills';
+import { TownView } from './townView';
 import { buildYard } from './yardProps';
 
 const MAX_BALLS = 24;
@@ -114,7 +115,7 @@ export class GameView {
   readonly #sun: THREE.DirectionalLight;
   readonly #sky: THREE.HemisphereLight;
   readonly #fog: THREE.Fog;
-  readonly #hills: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  readonly #hills: Hills;
   readonly #gear: readonly THREE.MeshStandardMaterial[];
   #dome: THREE.Mesh | null = null;
   #env: THREE.WebGLRenderTarget | null = null;
@@ -188,8 +189,8 @@ export class GameView {
     scene.add(this.#car.group);
     this.#prop = prop;
     this.#town = new TownView(data, tier, (walls) => this.#propFor(walls));
-    this.#hills = buildHills(data);
-    scene.add(this.#town.group, this.#hills);
+    this.#hills = new Hills(noise);
+    scene.add(this.#town.group, this.#hills.mesh);
     this.#settle(data);
     this.#ride = new Ride(state.snow);
     this.#snow = this.#cover(state.snow, data);
@@ -255,7 +256,7 @@ export class GameView {
     this.#place = placeOf(data, id);
     this.#town.move(id);
     const { x, z } = this.#place.faces;
-    this.#hills.rotation.y = -Math.atan2(x, z);
+    this.#hills.mesh.rotation.y = -Math.atan2(x, z);
   }
 
   /** Puts up the house, the fence and the trees. */
@@ -391,12 +392,12 @@ export class GameView {
     this.#sky.groundColor.set(look.ambient.ground);
     this.#sky.intensity = look.ambient.strength;
     this.#fog.color.set(look.fog.colour);
-    // The mountains are painted for the usual light, so an hour's tint goes over them.
-    const usual = new THREE.Color(lookUnder(this.#data, storm).fog.colour);
-    const { r, g, b } = this.#fog.color;
-    this.#hills.material.color.setRGB(r / usual.r, g / usual.g, b / usual.b);
     this.#fog.near = look.fog.nearM;
     this.#fog.far = look.fog.farM;
+    // The mountains are painted for the usual light, so any other goes over them as a tint.
+    const usual = new THREE.Color(this.#data.look.fog.colour);
+    const { r, g, b } = this.#fog.color;
+    this.#hills.dress(this.#fog, new THREE.Color(r / usual.r, g / usual.g, b / usual.b));
     const clear = (dome: THREE.Mesh): void => {
       dome.removeFromParent();
       dome.geometry.dispose();

@@ -829,8 +829,8 @@ export class SnowField {
 
   /** Whether a spot is out by the road, where snow stays on the grid whatever happens to it. */
   #byRoad(z: number): boolean {
-    const { z: road, bank } = this.#data.street;
-    return z > road - bank.outM;
+    const { z: road, halfM, bank } = this.#data.street;
+    return z > road - halfM - bank.offM;
   }
 
   /** How far a throw can go that way (m), if it's thrown at the road: always somewhere it'll still be seen. */

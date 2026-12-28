@@ -101,7 +101,7 @@ describe('a driveway that has been opened up', () => {
   it('has a gap in the plough bank, as wide as itself, and the bank either side', () => {
     const { snow } = new Script('edges', at).state;
     const { street } = at;
-    const top = street.z - street.bank.outM;
+    const top = street.z - street.halfM - street.bank.offM;
     for (let x = driveway.x - driveway.w / 2 + 0.1; x < driveway.x + driveway.w / 2; x += 0.1)
       for (let z = driveway.z + driveway.d / 2; z < street.z - street.halfM; z += 0.1)
         expect(snow.depthAt(x, z)).toBeLessThan(0.09);
@@ -117,7 +117,7 @@ describe('a driveway that has been opened up', () => {
     const p = s.state.player;
     // Between the banks, no wider than the driveway.
     s.run(0.8, { moveZ: 1 }).run(1.5, { moveZ: 0, moveX: 1 });
-    expect(p.z).toBeLessThan(street.z - street.bank.outM);
+    expect(p.z).toBeLessThan(street.z - street.halfM - street.bank.offM);
     expect(Math.abs(p.x - apron.x)).toBeLessThan(apron.w / 2 + 0.01);
     s.put(apron.x, 10, Math.PI).run(4, { moveX: 0, moveZ: 1 });
     expect(p.z).toBeCloseTo(apron.toZ, 2);

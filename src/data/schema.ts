@@ -146,8 +146,8 @@ export const streetSchema = z.object({
   shoulderM: positive,
   /** The snow left on it, packed hard. */
   leftM: positive,
-  /** How far from its middle the top of a bank is, how wide a bank, and how much it adds. */
-  bank: z.object({ outM: positive, wideM: positive, extraM: positive }),
+  /** How far past its edge the top of a bank is, how wide a bank, and how much it adds. */
+  bank: z.object({ offM: positive, wideM: positive, extraM: positive }),
 });
 
 const compass = z.enum(['north', 'south', 'east', 'west']);
@@ -157,6 +157,14 @@ const lotSchema = z.object({
   street: z.string().min(1),
   side: compass,
   at: z.number(),
+});
+
+const rowSchema = z.object({
+  street: z.string().min(1),
+  side: compass,
+  offM: positive,
+  highM: positive,
+  at: z.array(z.number()).min(1),
 });
 
 /**
@@ -173,13 +181,15 @@ export const townSchema = z.object({
         at: z.number(),
         from: z.number(),
         to: z.number(),
+        /** How far to each side of its middle it's ploughed. */
+        halfM: positive,
         /** Which sides have a sidewalk. */
         walks: z.array(compass).default([]),
       }),
     )
     .min(1),
-  /** From a street's middle to the middle of its sidewalks, and how wide those are. */
-  sidewalk: z.object({ outM: positive, wideM: positive }),
+  /** From a street's edge to the middle of its sidewalks, and how wide those are. */
+  sidewalk: z.object({ offM: positive, wideM: positive }),
   /** Where each of the houses is. `frontM` is from the middle of its yard to the middle of its street. */
   homes: z.array(lotSchema.extend({ house: z.string().min(1), frontM: positive })),
   /** Everybody else's: plain houses with no yard to play in. `frontM` is to the middle of the house. */
@@ -194,7 +204,22 @@ export const townSchema = z.object({
       roof: colour,
     }),
   ),
-  /** The trees: how many to a hectare, and in the belt past the last street to the south. `clearM` is how far they keep from a road. */
+  /** Buildings with a look of their own, and no yard to play in. `w` is along the street. */
+  landmarks: z.array(
+    lotSchema.extend({
+      id: z.enum(['bar', 'station']),
+      frontM: positive,
+      w: positive,
+      d: positive,
+      h: positive,
+    }),
+  ),
+  /** Concrete somebody keeps clear, out as far as the road. */
+  pads: z.array(patch).default([]),
+  /** What stands in a row between a road's edge and its sidewalk, `offM` out, at each of these places. */
+  poles: rowSchema,
+  lamps: rowSchema,
+  /** The trees: how many to a hectare, and in the belt past the last street to the south. `clearM` is how far they keep from a road's edge. */
   woods: z.object({
     seed: z.string().min(1),
     perHa: positive,

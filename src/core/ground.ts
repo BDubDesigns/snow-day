@@ -57,19 +57,18 @@ export function roadside(
   x: number,
   z: number,
 ): { road: number; bank: number } {
-  const { road, bank } = plowed(street, z - street.z);
+  const { road, bank } = plowed(street, Math.abs(z - street.z) - street.halfM);
   const { apron } = yard;
   const beside = apron && z < street.z ? (Math.abs(x - apron.x) - apron.w / 2) / GAP_EDGE_M : 1;
   const gap = Math.min(1, Math.max(0, beside));
   return { road, bank: bank * ragged(bumps, x, z) * gap };
 }
 
-/** The same this far from the middle of any road, before the bank is made ragged. */
-function plowed({ halfM, shoulderM, bank }: GameData['street'], offM: number) {
-  const off = Math.abs(offM);
+/** The same this far past the edge of any road, before the bank is made ragged. */
+function plowed({ shoulderM, bank }: GameData['street'], pastM: number) {
   return {
-    road: 1 - Math.min(1, Math.max(0, off - halfM) / shoulderM),
-    bank: bank.extraM * Math.exp(-(((off - bank.outM) / bank.wideM) ** 2)),
+    road: 1 - Math.min(1, Math.max(0, pastM) / shoulderM),
+    bank: bank.extraM * Math.exp(-(((pastM - bank.offM) / bank.wideM) ** 2)),
   };
 }
 
@@ -86,12 +85,12 @@ export function crossroads(
   x: number,
   z: number,
 ): { road: number; bank: number } {
-  const near = lanes.map(({ alongX, at, from, to }) => {
+  const near = lanes.map(({ alongX, at, from, to, halfM }) => {
     const [along, off] = alongX ? [x, z - at] : [z, x - at];
     // It turns the corner at the end, the same as down the side.
-    const outM = Math.hypot(Math.max(0, from - along, along - to), off);
-    const clear = (outM - street.halfM - street.shoulderM) / GAP_EDGE_M;
-    return { ...plowed(street, outM), clear: Math.min(1, Math.max(0, clear)) };
+    const pastM = Math.hypot(Math.max(0, from - along, along - to), off) - halfM;
+    const clear = (pastM - street.shoulderM) / GAP_EDGE_M;
+    return { ...plowed(street, pastM), clear: Math.min(1, Math.max(0, clear)) };
   });
   let [road, bank] = [0, 0];
   near.forEach((one, i) => {

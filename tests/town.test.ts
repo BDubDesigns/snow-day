@@ -16,6 +16,11 @@ import { data } from './play';
 
 const { town } = data;
 const ids = town.homes.map((h) => h.house);
+const landmark = (id: string): (typeof town.landmarks)[number] => {
+  const found = town.landmarks.find((l) => l.id === id);
+  if (!found) throw new Error(id);
+  return found;
+};
 /** Where one house stands, seen from another's yard. */
 const from = (id: string, other: string): { x: number; z: number } =>
   toYard(placeOf(data, id), placeOf(data, other));
@@ -28,7 +33,7 @@ describe('the town', () => {
     ] as const) {
       const { x, z } = from(a, b);
       // Straight over the road, and a few steps to the right as they look out at it.
-      expect(z).toBeCloseTo(29, 5);
+      expect(z).toBeCloseTo(33.8, 5);
       expect(x).toBeCloseTo(-6, 5);
       const { faces } = placeOf(data, b);
       expect(turned(placeOf(data, a), faces).z).toBeCloseTo(-1, 5);
@@ -65,7 +70,7 @@ describe('the town', () => {
         expect(outside.road).toBeCloseTo(inside.road, 5);
       }
     const { sidewalk } = here.yard;
-    const walks = sidewalksRound(data, placeOf(data, id));
+    const walks = sidewalksRound(town, placeOf(data, id));
     expect(
       walks.some(
         (w) =>
@@ -80,15 +85,15 @@ describe('the town', () => {
     const middle: Place = { x: 0, z: 0, faces: { x: 0, z: 1 } };
     const lanes = lanesRound(town, middle);
     const bumps = new Bumps('test');
-    for (let x = -2.5; x <= 2.5; x += 0.5)
+    for (let x = -5; x <= 5; x += 0.5)
       for (let z = -5; z <= 5; z += 0.25)
         expect(crossroads(data.street, lanes, bumps, x, z).bank).toBeLessThan(0.01);
-    expect(crossroads(data.street, lanes, bumps, 3.7, 20).bank).toBeGreaterThan(0.2);
-    for (const w of sidewalksRound(data, middle))
+    expect(crossroads(data.street, lanes, bumps, 6.1, 20).bank).toBeGreaterThan(0.2);
+    for (const w of sidewalksRound(town, middle))
       for (const l of lanes) {
         const [off, half, along] = l.alongX ? [w.z - l.at, w.d, w.x] : [w.x - l.at, w.w, w.z];
         if (along < l.from || along > l.to) continue;
-        expect(Math.abs(off) - half / 2).toBeGreaterThan(data.street.halfM);
+        expect(Math.abs(off) - half / 2).toBeGreaterThan(l.halfM);
       }
   });
 
@@ -105,6 +110,32 @@ describe('the town', () => {
     expect(at('hall', { side: 'north' })).toThrow('no such side');
     expect(at('hall', { house: 'brick' })).toThrow('one place');
     expect(at('hall', { frontM: 16 })).toThrow('out of line');
+  });
+
+  it('has the bar and the fire station up the street, and nothing in the way of a road or a yard', () => {
+    const { x, z } = toYard(placeOf(data, 'hall'), lotAt(town, landmark('bar')));
+    // Across the road and a block up, to the right on the way out of the town hall.
+    expect(x).toBeLessThan(-100);
+    expect(z).toBeGreaterThan(20);
+    expect(Math.abs(landmark('bar').at - landmark('station').at)).toBeLessThan(15);
+    const moved = (row: 'poles' | 'lamps', at: number) => (): unknown =>
+      parseGameData({
+        ...rawGameData,
+        town: { ...rawGameData.town, [row]: { ...rawGameData.town[row], at: [at] } },
+      });
+    expect(moved('lamps', -36)).not.toThrow();
+    expect(moved('lamps', -20)).toThrow("somebody's yard");
+    expect(moved('lamps', 1)).toThrow('in the way');
+    expect(moved('poles', -141)).toThrow('in the way');
+  });
+
+  it('has a main street wide enough to turn round in, and the same yards beside it', () => {
+    for (const id of ['hall', 'brick', 'short', 'steps']) {
+      const { street, yard } = atHouse(data, id);
+      expect(street.halfM * 2).toBe(10);
+      expect(street.z - street.halfM - (yard.sidewalk?.z ?? 0)).toBeCloseTo(3.3, 6);
+    }
+    expect(atHouse(data, 'drive').street.halfM).toBe(2.6);
   });
 
   it('has room between everything', () => {

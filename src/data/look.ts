@@ -40,7 +40,7 @@ export const look = {
     },
   },
   hourInCloud: 0.3,
-  fog: { colour: 0xcfdcea, nearM: 26, farM: 135 },
+  fog: { colour: 0xcfdcea, nearM: 40, farM: 235 },
   exposure: 1.02,
   snow: { fresh: 0xf4f7ff, churned: 0xe3ebf8, deep: 0x7fa3dc, sparkle: 2.4, chunky: 1 },
   clods: { max: 140, perM: 34, smallM: 0.01, bigM: 0.042, offEnds: 0.5 },

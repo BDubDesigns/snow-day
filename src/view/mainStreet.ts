@@ -1,0 +1,343 @@
+import * as THREE from 'three';
+import { Rng } from '../core/rng';
+import { type Place, rowOf } from '../core/town';
+import type { Town } from '../data';
+import { board, cut, PAINTED, quilt, type Slope, slab, type Spot } from './houseKit';
+import { words } from './lettering';
+import { BARK, type Glow, Pieces, PLANKS, SIDING, WHITE } from './propKit';
+
+// What makes the main street look like itself: the fire station and the bar side by side, both boarded up
+// and down in the same dark brown, power poles along one side of the road, and tall street lamps along the
+// other. Each building is drawn facing +z, round the middle of its own ground.
+
+/** The rough brown boards on both of them. */
+const ROUGH = 0x7d5c43;
+const DARK = 0x3a2c22;
+const STEEL = 0x9aa3ab;
+const WARM = 0xffcf87;
+
+type Landmark = Town['landmarks'][number];
+
+/** Both sides of a roof whose ridge runs front to back, each with its snow. */
+function longRoof(
+  p: Pieces,
+  { w, d, eave, top, over, colour }: Record<'w' | 'd' | 'eave' | 'top' | 'over' | 'colour', number>,
+): void {
+  const drop = (over * (top - eave)) / (w / 2);
+  for (const s of [-1, 1]) {
+    const out = s * (w / 2 + over);
+    const slope: Slope = [
+      [0, top, d / 2],
+      [0, top, -d / 2],
+      [out, eave - drop, d / 2],
+      [out, eave - drop, -d / 2],
+    ];
+    slab(p, slope, 0.1, colour);
+    quilt(p, slope, { deep: 0.3, bare: 0.35, seed: 3 + s, ragged: 0.25 });
+  }
+}
+
+/** Pale letters, every stroke of them however far off it's drawn. */
+function sign(p: Pieces, text: string, at: Spot, tall: number, z: number): void {
+  const letters = new Pieces();
+  words(letters, text, at, tall, z, 0xf4f0e4);
+  p.join(letters, p.frame);
+}
+
+/** A roll-up garage door, in panels, with a row of little windows. */
+function rollDoor(p: Pieces, lit: Pieces, x: number, z: number, colour: number): void {
+  const [w, h, rows] = [3.5, 3.25, 5];
+  p.box(w + 0.3, h + 0.15, 0.08, { colour: DARK, at: [x, (h + 0.15) / 2, z] });
+  for (let r = 0; r < rows; r++) {
+    const y = ((r + 0.5) * h) / rows;
+    p.box(w, h / rows - 0.035, 0.07, { colour, at: [x, y, z + 0.04] });
+    if (r !== 3) continue;
+    for (const s of [-1.5, -0.5, 0.5, 1.5])
+      lit.box(0.62, 0.34, 0.02, { colour: 0xe9b36c, at: [x + s * 0.82, y, z + 0.085] });
+  }
+  // What the wind left against the bottom of it.
+  p.soft(w * 0.96, 0.16, 0.34, 0.08, { colour: WHITE, at: [x, 0.02, z + 0.16] }, 3);
+}
+
+/** One floor with a wide, low point to the street and two doors for the trucks. */
+function station(p: Pieces, lit: Pieces, glows: Glow[], { w, d, h }: Landmark): void {
+  const eave = 3.75;
+  const front = d / 2;
+  p.box(w, eave, d - 0.1, { colour: 0xe4e7e8, pattern: SIDING, at: [0, eave / 2, -0.05] });
+  const face: Spot[] = [
+    [-w / 2, 0],
+    [w / 2, 0],
+    [w / 2, eave],
+    [0, h],
+    [-w / 2, eave],
+  ];
+  p.add(cut(face, 0.16), { colour: ROUGH, pattern: PLANKS, at: [0, 0, front - 0.08] });
+  const gable: Spot[] = [
+    [-w / 2, eave],
+    [w / 2, eave],
+    [0, h],
+  ];
+  p.add(cut(gable, 0.1), { colour: 0xe4e7e8, pattern: SIDING, at: [0, 0, -front] });
+  longRoof(p, { w, d: d + 1.1, eave, top: h + 0.02, over: 0.45, colour: 0x3f6b4f });
+  const z = front + 0.1;
+  // The painted boards that finish the edge of the roof.
+  for (const s of [-1, 1])
+    board(p, [0, h - 0.04], [s * (w / 2 + 0.4), eave - 0.2], 0.24, 0.08, front + 0.56, 0xdfe3e2);
+  rollDoor(p, lit, -3.3, z, 0x9b9f9f);
+  rollDoor(p, lit, 3.3, z, 0xeceeec);
+  // Between them, a plain white door with the sign over it.
+  p.box(1.12, 2.24, 0.08, { colour: DARK, at: [0, 1.12, z] });
+  p.box(0.94, 2.1, 0.08, { colour: PAINTED, at: [0, 1.05, z + 0.03] });
+  p.ball(0.045, { colour: 0x8a7a50, at: [0.36, 1.02, z + 0.1] }, 8);
+  p.box(3.5, 0.56, 0.06, { colour: 0x8a2620, at: [0, 4.06, z + 0.02] });
+  sign(p, 'FIRE STATION', [0, 4.06], 0.3, z + 0.055);
+  for (const x of [-5.45, 0, 5.45]) {
+    p.box(0.2, 0.22, 0.26, { colour: 0x2f3338, at: [x, 3.55, z + 0.1] });
+    lit.box(0.15, 0.05, 0.2, { colour: 0xfff0cf, at: [x, 3.42, z + 0.12] });
+    glows.push({ x, y: 3.38, z: z + 0.2, colour: 0xffd9a0, size: 1.7 });
+  }
+  // Small windows, all down the side by the corner and a few down the other.
+  for (const s of [-1, 1])
+    for (const at of s < 0 ? [10, 5.5, 1, -3.5, -8] : [4, -6]) {
+      const x = s * (w / 2 + 0.02);
+      p.box(0.07, 0.95, 1.35, { colour: 0xc9ced1, at: [x, 2.35, at] });
+      lit.box(0.05, 0.75, 1.15, {
+        colour: at === 5.5 ? WARM : 0x7e93a8,
+        at: [x * 1.004, 2.35, at],
+      });
+      p.soft(0.2, 0.12, 1.4, 0.05, { colour: WHITE, at: [x * 1.01, 1.9, at] }, 2);
+    }
+  // The radio's aerial.
+  p.post(0.035, 0.02, 5.4, { colour: STEEL, at: [-2.2, h + 1.7, 4] }, 5);
+  for (const [y, long] of [
+    [3.2, 1.3],
+    [3.8, 0.9],
+  ] as const)
+    p.box(long, 0.035, 0.035, { colour: STEEL, at: [-2.2, h + y, 4] });
+}
+
+/** One floor behind a tall front that steps up in the middle, right on the sidewalk. */
+function bar(p: Pieces, lit: Pieces, glows: Glow[], { w, d, h }: Landmark): void {
+  const eave = 2.9;
+  const front = d / 2;
+  p.box(w, eave, d - 0.2, { colour: ROUGH, pattern: PLANKS, at: [0, eave / 2, -0.1] });
+  longRoof(p, { w, d: d - 0.2, eave, top: 4, over: 0.4, colour: 0x7a3a28 });
+  const [low, mid] = [3.65, 4.4];
+  const steps: Spot[] = [
+    [-w / 2 - 0.1, 0],
+    [w / 2 + 0.1, 0],
+    [w / 2 + 0.1, low],
+    [w * 0.34, low],
+    [w * 0.34, mid],
+    [w * 0.19, mid],
+    [w * 0.19, h],
+    [-w * 0.19, h],
+    [-w * 0.19, mid],
+    [-w * 0.34, mid],
+    [-w * 0.34, low],
+    [-w / 2 - 0.1, low],
+  ];
+  p.add(cut(steps, 0.2), { colour: ROUGH, pattern: PLANKS, at: [0, 0, front - 0.1] });
+  // A board along the top of every step, with snow on it.
+  for (const [x0, x1, y] of [
+    [-w / 2 - 0.1, -w * 0.34, low],
+    [-w * 0.34, -w * 0.19, mid],
+    [-w * 0.19, w * 0.19, h],
+    [w * 0.19, w * 0.34, mid],
+    [w * 0.34, w / 2 + 0.1, low],
+  ] as const) {
+    const at = (x0 + x1) / 2;
+    p.box(x1 - x0 + 0.08, 0.1, 0.32, { colour: DARK, at: [at, y + 0.03, front] });
+    p.soft(x1 - x0, 0.24, 0.32, 0.11, { colour: WHITE, at: [at, y + 0.16, front] }, 4);
+  }
+  const z = front + 0.1;
+  // The awning, over the left two thirds of it, and it has sagged in the middle.
+  const [a0, a1] = [-w / 2 + 0.15, w * 0.17];
+  const sag = (a0 + a1) / 2;
+  for (const [x0, x1, s0, s1] of [
+    [a0, sag, 0, 0.11],
+    [sag, a1, 0.11, 0],
+  ] as const) {
+    const slope: Slope = [
+      [x0, 2.98 - s0 * 0.4, z],
+      [x1, 2.98 - s1 * 0.4, z],
+      [x0, 2.5 - s0, z + 1.5],
+      [x1, 2.5 - s1, z + 1.5],
+    ];
+    slab(p, slope, 0.09, 0x6d5c4a);
+    quilt(p, slope, { deep: 0.2, bare: 0.12, seed: 8 + x0, ragged: 0.12 });
+  }
+  for (const x of [a0 + 0.15, sag, a1 - 0.15]) {
+    const y = x === sag ? 2.36 : 2.46;
+    p.post(0.075, 0.065, y, { colour: DARK, pattern: BARK, at: [x, y / 2, z + 1.4] }, 7);
+    p.ball(0.2, { colour: WHITE, at: [x, 0, z + 1.4], scale: [1, 0.55, 1] }, 8);
+  }
+  // Old barn lamps over that, on bent arms.
+  for (const x of [-4.2, -2.1, 0]) {
+    p.box(0.045, 0.045, 0.42, { colour: 0x24282b, at: [x, 3.55, z + 0.2] });
+    p.add(new THREE.ConeGeometry(0.2, 0.17, 10, 1, true), {
+      colour: 0x2d4238,
+      at: [x, 3.46, z + 0.42],
+    });
+    lit.ball(0.07, { colour: 0xffe2ad, at: [x, 3.41, z + 0.42] }, 6);
+    glows.push({ x, y: 3.38, z: z + 0.45, colour: 0xffb765, size: 1.5 });
+  }
+  // The door, with an antler over it.
+  const door = -1.3;
+  p.box(1.16, 2.24, 0.06, { colour: DARK, at: [door, 1.12, z + 0.02] });
+  p.box(0.96, 2.1, 0.08, { colour: 0x6b231c, pattern: PLANKS, at: [door, 1.05, z + 0.04] });
+  lit.box(0.4, 0.4, 0.02, { colour: WARM, at: [door, 1.62, z + 0.09] });
+  for (const s of [-1, 1])
+    for (const [x0, y0, x1, y1] of [
+      [0.03, 2.32, 0.24, 2.36],
+      [0.24, 2.36, 0.36, 2.58],
+      [0.17, 2.35, 0.19, 2.52],
+      [0.3, 2.47, 0.24, 2.62],
+    ] as const)
+      board(p, [door + s * x0, y0], [door + s * x1, y1], 0.035, 0.035, z + 0.12, 0xd9cdb4);
+  for (const x of [-3.6, 0.95]) {
+    p.box(1.72, 1.12, 0.07, { colour: DARK, at: [x, 1.55, z + 0.01] });
+    lit.box(1.52, 0.92, 0.02, { colour: 0xf2a957, at: [x, 1.55, z + 0.05] });
+    p.box(0.05, 0.94, 0.03, { colour: DARK, at: [x, 1.55, z + 0.065] });
+    glows.push({ x, y: 1.5, z: z + 0.3, colour: 0xffa54a, size: 2.2 });
+  }
+  // A big wooden sign on the bare third.
+  p.box(3, 0.95, 0.08, { colour: 0x3b2a1c, at: [w * 0.33, 2.62, z + 0.03] });
+  p.soft(2.9, 0.16, 0.16, 0.07, { colour: WHITE, at: [w * 0.33, 3.12, z + 0.04] }, 3);
+  sign(p, 'TAVERN', [w * 0.33, 2.62], 0.52, z + 0.08);
+  // A wagon wheel leaned on the wall, and two half barrels.
+  const hub: [number, number, number] = [w * 0.36, 0.58, z + 0.16];
+  p.add(new THREE.TorusGeometry(0.55, 0.045, 5, 18), {
+    colour: 0x6f5a45,
+    at: hub,
+    turn: [-0.16, 0, 0],
+  });
+  for (let i = 0; i < 5; i++)
+    p.box(1.06, 0.045, 0.04, { colour: 0x6f5a45, at: hub, turn: [-0.16, 0, (i * Math.PI) / 5] });
+  for (const x of [-2.35, 0.02]) {
+    p.post(0.27, 0.33, 0.46, { colour: 0x5e4733, pattern: PLANKS, at: [x, 0.23, z + 0.42] }, 12);
+    p.ball(0.32, { colour: WHITE, at: [x, 0.44, z + 0.42], scale: [1, 0.5, 1] }, 10);
+  }
+}
+
+const BUILD = { bar, station };
+
+/** Puts up one of the buildings, wherever the pieces' frame says. */
+export function landmark(p: Pieces, lit: Pieces, glows: Glow[], which: Landmark): void {
+  BUILD[which.id](p, lit, glows, which);
+}
+
+/** A hydrant at the corner of the station's concrete. */
+function hydrant(p: Pieces): void {
+  const [yellow, green] = [0xd9a92c, 0x2f6b4a];
+  p.post(0.13, 0.12, 0.72, { colour: yellow, at: [0, 0.36, 0] }, 10);
+  p.box(0.42, 0.12, 0.12, { colour: green, at: [0, 0.52, 0] });
+  p.ball(0.14, { colour: green, at: [0, 0.74, 0] }, 10);
+  p.ball(0.16, { colour: WHITE, at: [0, 0.86, 0], scale: [1, 0.6, 1] }, 8);
+}
+
+/** How a wire hangs off a pole: how far to the side, how far down from the top, and how much it sags (m). */
+const WIRES = [
+  { x: -1.08, down: 0.42, sagM: 0.55 },
+  { x: 0.42, down: 0.42, sagM: 0.6 },
+  { x: 1.08, down: 0.42, sagM: 0.52 },
+  { x: 0.12, down: 1.75, sagM: 0.7 },
+  { x: 0.14, down: 2.95, sagM: 0.85 },
+  { x: 0.14, down: 3.25, sagM: 0.8 },
+] as const;
+
+/** A wooden power pole. The road is over at +z, and the wires go past it along x. */
+function pole(p: Pieces, highM: number, rng: Rng, can: boolean): void {
+  const wood = 0x6a5746;
+  p.post(0.17, 0.11, highM + 0.3, { colour: wood, pattern: BARK, at: [0, highM / 2 - 0.15, 0] }, 8);
+  const y = highM - 0.55;
+  const lean = rng.range(-0.025, 0.025);
+  p.box(0.1, 0.12, 2.4, { colour: wood, at: [0.13, y, 0], turn: [lean, 0, 0] });
+  p.soft(
+    0.12,
+    0.07,
+    2.36,
+    0.03,
+    { colour: WHITE, at: [0.13, y + 0.085, 0], turn: [lean, 0, 0] },
+    2,
+  );
+  for (const s of [-1, 1])
+    p.box(0.03, 0.03, 0.75, {
+      colour: STEEL,
+      at: [0.12, y - 0.24, s * 0.3],
+      turn: [s * 0.85, 0, 0],
+    });
+  for (const { x, down } of WIRES.slice(0, 3))
+    p.post(0.05, 0.04, 0.16, { colour: 0x8a9298, at: [0.13, highM - down - 0.03, x] }, 6);
+  if (can) {
+    p.post(0.25, 0.25, 0.85, { colour: 0xa9b0b5, at: [0.06, highM - 1.9, 0.42] }, 12);
+    p.ball(0.25, { colour: WHITE, at: [0.06, highM - 1.46, 0.42], scale: [1, 0.4, 1] }, 8);
+  }
+  p.ball(0.42, { colour: WHITE, at: [0, 0.18, 0], scale: [1, 0.6, 1] }, 9);
+}
+
+/** A tall steel lamp whose arm curves out over the road, toward +z. */
+function lamp(p: Pieces, lit: Pieces, highM: number): void {
+  const up = highM - 1.5;
+  p.post(0.13, 0.13, 0.5, { colour: STEEL, at: [0, 0.2, 0] }, 8);
+  p.post(0.09, 0.062, up + 0.2, { colour: STEEL, at: [0, up / 2, 0] }, 8);
+  const arm = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, up, 0),
+    new THREE.Vector3(0, up + 0.75, 0.16),
+    new THREE.Vector3(0, up + 1.3, 0.85),
+    new THREE.Vector3(0, highM, 2.1),
+  ]);
+  p.add(new THREE.TubeGeometry(arm, 9, 0.05, 6), { colour: STEEL });
+  p.soft(0.3, 0.16, 0.74, 0.07, { colour: 0x8d959c, at: [0, highM, 2.42] }, 3);
+  p.soft(0.27, 0.1, 0.7, 0.05, { colour: WHITE, at: [0, highM + 0.1, 2.42] }, 3);
+  lit.box(0.2, 0.05, 0.42, { colour: 0xdfe6ea, at: [0, highM - 0.085, 2.45] });
+  p.ball(0.36, { colour: WHITE, at: [0, 0.14, 0], scale: [1, 0.55, 1] }, 9);
+}
+
+/**
+ * Everything standing along the edges of the road, put where it goes in the town, and the wires from pole
+ * to pole as pairs of points.
+ */
+export function alongTheRoad(
+  town: Town,
+  p: Pieces,
+  lit: Pieces,
+  frame: (place: Place) => THREE.Matrix4,
+): THREE.BufferGeometry {
+  const rng = new Rng('poles');
+  const poles = rowOf(town, town.poles);
+  poles.forEach((place, i) => {
+    p.frame = frame(place);
+    pole(p, town.poles.highM, rng, i % 3 === 1);
+  });
+  for (const place of rowOf(town, town.lamps)) {
+    p.frame = lit.frame = frame(place);
+    lamp(p, lit, town.lamps.highM);
+  }
+  const at = town.landmarks.find((l) => l.id === 'station');
+  const [pad] = town.pads;
+  if (at && pad) {
+    p.frame = new THREE.Matrix4().makeTranslation(
+      pad.x + pad.w / 2 - 1.3,
+      0,
+      pad.z + pad.d / 2 + 0.9,
+    );
+    hydrant(p);
+  }
+  const wires: number[] = [];
+  const spans = 9;
+  for (let i = 0; i + 1 < poles.length; i++) {
+    const [a, b] = [poles[i], poles[i + 1]] as [Place, Place];
+    for (const { x, down, sagM } of WIRES) {
+      const spot = (t: number): [number, number, number] => [
+        a.x + (b.x - a.x) * t + x * a.faces.x,
+        town.poles.highM - down - 4 * sagM * t * (1 - t),
+        a.z + (b.z - a.z) * t + x * a.faces.z,
+      ];
+      for (let k = 0; k < spans; k++) wires.push(...spot(k / spans), ...spot((k + 1) / spans));
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(wires, 3));
+  return g;
+}

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Bumps, crossroads, deepOf, fallenDepth, walkLegs } from '../core/ground';
-import { type Lane, lanesRound, type Place, sidewalksRound } from '../core/town';
+import { type Lane, lanesRound, padsRound, type Place, sidewalksRound } from '../core/town';
 import { REDRAW, type Patch, type SnowField } from '../core/snowField';
 import type { GameData, Look } from '../data';
 import { BRICKWORK } from './propKit';
@@ -213,18 +213,21 @@ if (laid > .5) {
 
 /**
  * Which road a spot is on, if any: how far onto it, how far over from its middle, and which way it goes. Each
- * of `uLanes` is where a street's middle is, its two ends, and whether it runs along x. Where two cross, the
- * nearer one's wheel tracks win.
+ * of `uLanes` is where a street's middle is, its two ends, and how far it's ploughed to each side, less than
+ * nothing if it runs along z. Where two cross, the nearer one's wheel tracks win. A wide one has a lane each way.
  */
 const LANES = /* glsl */ `
-float onRoad = 0.; float overM = 1e4; vec2 roadWay = vAt.xz;
+float onRoad = 0.; float overM = 1e4; float laneM = 0.; float crossed = 0.; vec2 roadWay = vAt.xz;
 for (int i = 0; i < LANE_COUNT; i++) {
   vec4 lane = uLanes[i];
-  vec2 at = lane.w > .5 ? vAt.xz : vAt.zx;
+  float halfM = abs(lane.w);
+  vec2 at = lane.w > 0. ? vAt.xz : vAt.zx;
   float past = max(0., max(lane.y - at.x, at.x - lane.z));
   float off = length(vec2(past, at.y - lane.x));
-  onRoad = max(onRoad, 1. - smoothstep(.1, 1., (off - uRoad.x) / uRoad.y + (grain.a - .5) * .5));
-  if (off < abs(overM)) { overM = off; roadWay = at; }
+  float mine = 1. - smoothstep(.1, 1., (off - halfM) / uShoulder + (grain.a - .5) * .5);
+  crossed = max(crossed, min(onRoad, mine));
+  onRoad = max(onRoad, mine);
+  if (off < abs(overM)) { overM = off; roadWay = at; laneM = halfM > 4. ? halfM * .42 : 0.; }
 }`;
 
 /** Snow on the road this thin is just what's driven flat there (m). It hides a scrape or two. */
@@ -272,10 +275,12 @@ const ROAD = /* glsl */ `
 if (onRoad > 0.) {
   vec4 dirt = texture2D(uNoise, roadWay * vec2(.21, 1.3));
   float over = overM + (wide.r - .5) * .35;
-  float wheels = smoothstep(.42, .1, abs(abs(over) - .8) + (dirt.b - .5) * .3);
+  float wheels = smoothstep(.42, .1, abs(abs(abs(over) - laneM) - .8) + (dirt.b - .5) * .3);
   vec3 driven = mix(vec3(.66, .71, .78), vec3(.8, .85, .91), smoothstep(.35, .7, dirt.a * .6 + near.b * .4));
   driven *= .93 + .14 * grain.b;
   vec3 wetRoad = uDrive * (.5 + .22 * grain.a + .2 * (pebble.b - .5) * close);
+  // Where two roads cross, everybody has turned a different way.
+  wheels = mix(wheels, .42, crossed);
   float worn = smoothstep(.5, .85, wheels * .8 + (near.a - .5) * .7 + (grain.g - .5) * .3);
   hard = mix(hard, mix(driven, wetRoad, worn * .8), onRoad);
 }`;
@@ -329,7 +334,7 @@ function snowMaterial(
         varying vec3 vAt;
         varying vec4 vSnow;
                 uniform vec4 uDriveAt, uPathAt[${legs}];
-        uniform sampler2D uNoise; uniform vec2 uRoad; uniform vec4 uLanes[${lanes}];
+        uniform sampler2D uNoise; uniform float uShoulder; uniform vec4 uLanes[${lanes}];
         uniform vec3 uSun, uFresh, uChurned, uDeep, uGrass, uGrassDark, uDrive, uPath, uEye;
         uniform float uSparkle;
         uniform vec4 uSpot;
@@ -375,7 +380,7 @@ function snowMaterial(
           rimmed = max(rimmed, min(in2.x, in2.y));
           if (min(in2.x, in2.y) < 0.) continue;
           onPath = 1.;
-          ${yard ? '' : '// Swept already, but for a few scraps.\n          field.g = .012 + .03 * near.a;'}
+          ${yard ? '' : '// Swept already, but for a few scraps.\n          field.g = .06 * max(0., near.a - .5);'}
           bool across = leg.z > leg.w;
           slab = (across ? vAt.x - leg.x + leg.z : vAt.z - leg.y + leg.w) / 1.28;
           grainWay = across ? vAt.zx : vAt.xz;
@@ -471,8 +476,8 @@ function snowMaterial(
 /** Half the fine patch, in snow squares. It divides by 2 and by 3, so its corners land on the wide sheet's. */
 const FINE = 72;
 
-const asLane = ({ alongX, at, from, to }: Lane): THREE.Vector4 =>
-  new THREE.Vector4(at, from, to, alongX ? 1 : 0);
+const asLane = ({ alongX, at, from, to, halfM }: Lane): THREE.Vector4 =>
+  new THREE.Vector4(at, from, to, alongX ? halfM : -halfM);
 
 interface Rect {
   x: number;
@@ -594,9 +599,9 @@ export class SnowMesh {
       },
       uPathAt: { value: legs.map((l) => new THREE.Vector4(l.x, l.z, l.w / 2, l.d / 2)) },
       uLift: { value: 0 },
-      uRoad: { value: new THREE.Vector2(halfM, shoulderM) },
+      uShoulder: { value: shoulderM },
       // Only its own goes through a yard. The rest of the town has them all.
-      uLanes: { value: [asLane({ alongX: true, at: road, from: -1e3, to: 1e3 })] },
+      uLanes: { value: [asLane({ alongX: true, at: road, from: -1e3, to: 1e3, halfM })] },
       uMidZ: { value: field.midZ },
       uSteps: { value: new THREE.Vector4(0, 0, -1, -1) },
       // Off past everything when there's no car, so nothing is in its shade.
@@ -730,7 +735,7 @@ export class SnowMesh {
     const { street, snow } = data;
     const every = lanesRound(data.town, place);
     const lanes = every.filter(({ at, from, to }) => Math.abs(at) < far && from < far && to > -far);
-    const walks = sidewalksRound(data, place);
+    const walks = [...sidewalksRound(data.town, place), ...padsRound(data.town, place)];
     const pos: number[] = [];
     const dug: number[] = [];
     const index: number[] = [];
@@ -759,15 +764,15 @@ export class SnowMesh {
     const spread = (a: number, b: number, n: number, bias: number): number[] =>
       Array.from({ length: n + 1 }, (_, i) => a + (b - a) * (i / n) ** bias);
     // Close together where a road, its banks and its sidewalks rise and fall, and far apart in between.
-    const { outM } = street.bank;
-    const profile = [street.halfM, street.halfM + street.shoulderM];
-    for (const n of [-0.45, 0, 0.45, 1, 1.6]) profile.push(outM + n);
+    const profile = [0, street.shoulderM];
+    for (const n of [-0.45, 0, 0.45, 1, 1.6]) profile.push(street.bank.offM + n);
     const lines = (alongX: boolean): number[] => [
       ...lanes
         .filter((l) => l.alongX === alongX)
-        .flatMap((l) => profile.flatMap((o) => [l.at - o, l.at + o])),
+        .flatMap((l) => profile.flatMap((o) => [l.at - l.halfM - o, l.at + l.halfM + o])),
       ...walks
-        .filter((w) => w.w > w.d === alongX)
+        // Down both sides of a sidewalk, and all round anything squarer.
+        .filter((w) => w.w > w.d === alongX || Math.max(w.w, w.d) < 12)
         .flatMap((w) => {
           const [at, half] = alongX ? [w.z, w.d / 2] : [w.x, w.w / 2];
           return [-half - 0.2, -half, half, half + 0.2].map((o) => at + o);

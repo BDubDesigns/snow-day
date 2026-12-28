@@ -38,11 +38,12 @@ export const yard = {
 
 // The road past every yard. The snow you can move runs over the bank the plough left and right across it,
 // so whatever's pushed out there stays. What the plough left on it is driven flat, and next to nothing.
-// `z` is how far the first house is from the middle of it.
+// `z` is how far the first house is from the middle of it, and `halfM` how wide it's ploughed there. The town
+// has every other street's.
 export const street = {
-  z: 15.65,
-  halfM: 2.6,
+  z: 18.05,
+  halfM: 5,
   shoulderM: 0.6,
   leftM: 0.02,
-  bank: { outM: 3.7, wideM: 0.55, extraM: 0.45 },
+  bank: { offM: 1.1, wideM: 0.55, extraM: 0.45 },
 } satisfies GameDataInput['street'];
