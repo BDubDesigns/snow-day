@@ -582,6 +582,7 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
       cut = snow.shave(from, to, p.yaw, blade.bladeW, y, (blade.liftM3 - p.load) / (1 - spill));
   }
   if (cut > 1e-7) {
+    const { firm } = snow.took;
     takeOn(state, data, cut, snow.took);
     ride(p, cut * (1 - spill), snow.took.side);
     s.spill += cut * spill;
@@ -603,6 +604,7 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
       full,
       tool,
       bare: y - snow.footing(to.x, to.z, p.yaw, blade.bladeW) < 0.01,
+      firm,
     });
   } else if (moved > 0.002) state.events.push({ type: 'scrape', ...p.digAt, tool });
   s.restS = on > 0.001 ? 0 : s.restS + dt;

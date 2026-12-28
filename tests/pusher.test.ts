@@ -220,6 +220,41 @@ describe('the wide pusher', () => {
     expect(packed.seconds).toBeGreaterThan(0.6);
   });
 
+  it.each(storms)('digging into a packed pile brings its rim down after it, in %s snow', (id) => {
+    const { s } = pushAlong(id, 8);
+    const { snow, player: p } = s.state;
+    const at = { x: p.digAt.x + 0.35, z: p.digAt.z };
+    s.run(0.6, { main: false, moveZ: 0 }).give('red');
+    // Everything round the edge of where the blade is about to cut.
+    const rim: number[] = [];
+    for (let k = 0; k < snow.amount.length; k++) {
+      const x = snow.xOf(k % snow.cols) - at.x;
+      const z = Math.abs(snow.zOf(Math.floor(k / snow.cols)) - at.z);
+      if (Math.abs(x) < 0.25 && z > 0.26 && z < 0.36) rim.push(k);
+    }
+    const heights = (): number[] => rim.map((k) => snow.surface(k));
+    const before = heights();
+    const all = (): number => snow.amount.reduce((sum, h) => sum + h, 0) * snow.cell ** 2 + p.load;
+    const was = all();
+    s.put(at.x - 1.15, at.z, Math.PI / 2, -0.75).run(1.2, { main: true, moveZ: 0.5 });
+    s.run(1, { moveZ: 0 });
+    const fell = heights().map((h, n) => (before[n] as number) - h);
+    // Bits of it, and not all of it alike, so it's left ragged.
+    expect(s.saw('rim')).toBeGreaterThan(1);
+    expect(Math.max(...fell)).toBeGreaterThan(0.025);
+    expect(fell.filter((m) => m < 0.02).length).toBeGreaterThan(3);
+    expect(all()).toBeCloseTo(was, 2);
+  });
+
+  it('snow that fell there is cut clean, and nothing round it comes down', () => {
+    const s = pushing('deep')
+      .give('red')
+      .put(-6, 6, Math.PI / 2, -0.75);
+    s.run(1.2, { main: true, moveZ: 0.5 }).run(1, { moveZ: 0 });
+    expect(s.state.player.load).toBeGreaterThan(0.01);
+    expect(s.saw('rim')).toBe(0);
+  });
+
   /** How far one held push goes before it sticks (m), with a thumb that wavers by `sway` radians. */
   const until = (id: StormId, run: boolean, sway: number): number => {
     const s = pushing(id);

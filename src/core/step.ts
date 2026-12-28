@@ -17,6 +17,7 @@ export function tick(state: GameState, input: Input, data: GameData): void {
   stepSnowman(state, data, dt);
   stepIce(state, data, dt);
   state.snow.settle();
+  for (const c of state.snow.crumbled) state.events.push({ type: 'rim', ...c });
   stepStuck(state, data);
   state.ticks++;
   stepJob(state, data, dt);

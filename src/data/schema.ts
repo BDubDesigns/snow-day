@@ -30,6 +30,18 @@ export const snowSchema = z.object({
   /** How much steeper dug-up snow stands once it's packed right down. */
   slopePacked: z.number().min(0),
   settle: z.object({ passes: count, share: z.number().positive().max(0.25), minM: positive }),
+  /**
+   * How a scoop out of a pile that a pusher packed brings its rim down: the size of the blocks it breaks
+   * into (m), how far from the cut they go, how high over the floor of it they have to stand, how many of
+   * those do go, and how long each one hangs on, least and most (s).
+   */
+  crumble: z.object({
+    blockM: positive,
+    rimM: positive,
+    standM: positive,
+    share,
+    waitS: z.tuple([positive, positive]),
+  }),
   /** How "dug up" snow looks and behaves after each thing that touches it (0 fresh, 1 loose). */
   churn: z.object({ byCut: share, byShave: share, byAdd: share }),
 });

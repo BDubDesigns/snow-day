@@ -465,8 +465,21 @@ export class GameView {
               mist: 1,
               alpha: 0.35,
             });
+          // A packed pile comes up in chunks.
+          this.#loose.scoop(e, this.#chunky);
           break;
         }
+        case 'rim':
+          this.#loose.rimGoes(e, this.#chunky);
+          this.#puff({
+            at: e,
+            n: 3,
+            dir: { x: e.dir.x * 0.5, y: 0.25, z: e.dir.z * 0.5 },
+            spread: 0.35,
+            size: 0.018,
+            life: 0.45,
+          });
+          break;
         case 'sweep': {
           // Powder kicked up ahead of the bristles, and crumbs off whatever's riding there.
           const much = Math.min(1, e.volume * 900);

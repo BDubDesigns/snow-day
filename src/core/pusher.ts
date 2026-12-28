@@ -222,7 +222,7 @@ function plough(state: GameState, data: GameData, reach: number, dt: number): vo
   const full = Math.min(1, p.shove.strain);
   const bare = p.shove.kg < 0.02 * snow.storm.kgPerM3;
   if (moved > 1e-5 && aside > push.quietMps * dt) {
-    state.events.push({ type: 'cut', ...spot, volume: moved, full, bare });
+    state.events.push({ type: 'cut', ...spot, volume: moved, full, bare, firm: 0 });
   } else if (aside > 0.003) state.events.push({ type: 'scrape', ...spot });
   // Turned away from a stuck pile, it's an ordinary push again.
   if (p.shove.strain < 0.6) p.shove.refused = false;
