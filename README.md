@@ -4,6 +4,10 @@ A cozy first-person snow shoveling game. One front walk, one little red shovel, 
 push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-starter. Design and status live in Notion (QC Failed, Snow Day).
 
 - `src/data/` every number: snow, yard plan, tools, throws, snowman, look, controls
+- `src/data/town.ts` the town from above: the streets, and which street, side and spot every house is on. Each
+  yard keeps its own metres, with its house to the north, and `src/core/town.ts` turns those into the town's and
+  back. `src/view/townView.ts` builds the whole town once, simply, and turns it so the yard they're in is in the
+  middle. The sun and the wind are the town's too, so they come from the same way at every house
 - `src/core/` the rules, with no drawing code: the snow grid, digging, sliding, throwing, hits. They
   run in fixed ticks from one `Input` per tick, so a bot or a server could drive them later
 - `src/core/carShape.ts` the parked car as one shape, which both the drawing and the bumping use.
@@ -46,7 +50,8 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   all (`tools/cards/`), so run it after changing a house, the snow or the light. `npm run cards -- drive` does one house
 - `tests/` Vitest rules tests. `tests/walker.ts` clears the walk and the car like a person would, to time it,
   and `tests/driver.ts` does the driveway
-- `tools/shots/` draws the game with no browser (needs the `gl` package, not installed by default)
+- `tools/shots/` draws the game with no browser (needs the `gl` package, not installed by default). `town.ts` looks all
+  round from a yard, and `cards.ts` retakes the job cards' pictures where there's no Chromium
 - `e2e/` Playwright tests on a phone-sized screen: the main screen and both modes, a Career day, the yard loads, the big
   button scoops and throws, and Settings saves the playtest log
 

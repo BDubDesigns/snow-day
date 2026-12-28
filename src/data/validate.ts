@@ -1,7 +1,86 @@
 import { z } from 'zod';
+import { lotAt, toTown } from '../core/town';
 import { gameDataShape, type GameData, type Yard } from './schema';
 
 type Path = (string | number)[];
+
+/** Whether every house has a place in the town, on a street, with nothing else standing there. */
+function checkTown(data: GameData, issue: (path: Path, message: string) => void): void {
+  const { town, street, snow } = data;
+  const runs = (id: string): string | undefined => town.streets.find((s) => s.id === id)?.runs;
+  const bad: Path[] = [];
+  const lot = (at: Path, l: { street: string; side: string }): void => {
+    const way = runs(l.street);
+    const good = l.side === 'north' || l.side === 'south' ? 'east' : 'south';
+    if (way === good) return;
+    bad.push(at);
+    issue(
+      [...at, 'side'],
+      way ? 'That street has no such side' : 'There is no street with this id',
+    );
+  };
+  town.homes.forEach((h, i) => {
+    lot(['town', 'homes', i], h);
+  });
+  town.others.forEach((o, i) => {
+    lot(['town', 'others', i], o);
+  });
+  data.houses.forEach(({ id, yard = data.yard }, i) => {
+    const homes = town.homes.filter((h) => h.house === id);
+    const [home] = homes;
+    if (!home || homes.length > 1) {
+      issue(['houses', i, 'id'], 'It has to have one place in the town');
+      return;
+    }
+    if (yard === data.yard && home.frontM !== street.z) {
+      issue(['town', 'homes'], 'The first house is not as far from its street as the street is');
+    }
+    const { sidewalk } = yard;
+    if (sidewalk && Math.abs(home.frontM - town.sidewalk.outM - sidewalk.z) > 1e-6) {
+      issue(['houses', i, 'yard', 'sidewalk'], 'It is out of line with the rest of the street');
+    }
+  });
+  if (bad.length) return;
+  // The ground each takes up, in the town's metres: all of a yard's snow, or a plain house.
+  const [halfX, halfZ] = [snow.cols, snow.rows].map((n) => ((n - 1) * snow.cellM) / 2) as [
+    number,
+    number,
+  ];
+  const ground = [
+    ...town.homes.map((h, i) => {
+      const place = lotAt(town, h);
+      const mid = toTown(place, { x: 0, z: snow.midZM });
+      return { ...mid, w: halfX, d: halfZ, place, on: h.street, at: ['town', 'homes', i] as Path };
+    }),
+    ...town.others.map((o, i) => {
+      const place = lotAt(town, o);
+      const { x, z } = place;
+      return {
+        x,
+        z,
+        w: o.w / 2,
+        d: o.d / 2,
+        place,
+        on: o.street,
+        at: ['town', 'others', i] as Path,
+      };
+    }),
+  ].map((g) => (g.place.faces.x ? { ...g, w: g.d, d: g.w } : g));
+  const bankM = street.bank.outM + street.bank.wideM;
+  ground.forEach((a, i) => {
+    const under = ground.slice(0, i).some((b) => {
+      return Math.abs(a.x - b.x) < a.w + b.w && Math.abs(a.z - b.z) < a.d + b.d;
+    });
+    if (under) issue(a.at, 'Something else already stands there');
+    const inRoad = town.streets.some(({ id, runs: way, at, from, to }) => {
+      if (id === a.on) return false;
+      const [off, half, along] = way === 'east' ? [a.z - at, a.d, a.x] : [a.x - at, a.w, a.z];
+      const long = way === 'east' ? a.w : a.d;
+      return Math.abs(off) < half + bankM && along + long > from && along - long < to;
+    });
+    if (inRoad) issue(a.at, 'It stands in the road');
+  });
+}
 
 /**
  * Checks across data files that one field's schema can't: things stand inside the snow grid, and
@@ -48,11 +127,9 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
     const same = (Object.keys(car) as (keyof typeof car)[]).every(
       (k) => car[k] === data.yard.boxes.car[k],
     );
-    if (yard.across && !data.houses.some((h) => h.id === yard.across?.house)) {
-      issue(['houses', i, 'yard', 'across', 'house'], 'There is no house with this id');
-    }
     if (!same) issue(['houses', i, 'yard', 'boxes', 'car'], 'The car has to stay where it is');
   });
+  checkTown(data, issue);
   if (data.snow.slopeLoose >= data.snow.slopeFresh) {
     issue(['snow', 'slopeLoose'], 'Dug snow must slide more easily than fresh snow');
   }

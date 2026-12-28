@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { Bumps, deepOf, fallenDepth, roadside, walkLegs } from '../core/ground';
+import { Bumps, crossroads, deepOf, fallenDepth, walkLegs } from '../core/ground';
+import { lanesRound, type Place, sidewalksRound } from '../core/town';
 import { REDRAW, type Patch, type SnowField } from '../core/snowField';
 import type { GameData, Look } from '../data';
 import { BRICKWORK } from './propKit';
@@ -249,7 +250,6 @@ function snowMaterial(
   uniforms: Uniforms,
   yard: boolean,
   legs: number,
-  sidewalk: boolean,
   tarmac: boolean,
   bricks: number,
   worn: number,
@@ -263,7 +263,7 @@ function snowMaterial(
         `#include <common>
         varying vec3 vAt;
         varying vec4 vSnow;
-        ${yard ? '' : 'uniform vec2 uWalk; uniform float uLift; uniform vec3 uRoad;'}
+        ${yard ? '' : 'attribute float aDug; uniform float uLift;'}
                 ${yard ? `uniform sampler2D uField; uniform vec2 uTexel; uniform float uCell; uniform vec2 uHalf; uniform vec4 uFine; ${PLACE}` : ''}`,
       )
       .replace(
@@ -284,9 +284,7 @@ function snowMaterial(
              vec3 transformed = vec3(fieldAt.x, vSnow.r - sunk(position), fieldAt.y);
              vAt = vec3(fieldAt.x, vSnow.r, fieldAt.y);`
           : `vec3 transformed = position; vSnow = vec4(position.y, .4, 0., 0.); vAt = position;
-             float dug = 1. - clamp((abs(position.z - uRoad.x) - uRoad.y) / uRoad.z, 0., 1.);
-             ${sidewalk ? 'dug = max(dug, step(abs(position.z - uWalk.x), uWalk.y));' : ''}
-             transformed.y -= uLift * dug;`,
+             transformed.y -= uLift * aDug;`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -303,7 +301,6 @@ function snowMaterial(
         ${yard ? LEFT_PARTS : 'uniform vec4 uCarAt;'}
         ${yard ? 'uniform sampler2D uField; uniform vec2 uTexel; uniform float uCell, uMidZ; uniform vec2 uHalf;' : ''}
         ${yard ? ICE_PARTS + PACKED_PARTS : ''}
-        ${!yard && sidewalk ? 'uniform vec2 uWalk;' : ''}
         ${bricks ? `uniform vec3 uBrick; ${BRICKWORK}` : ''}
         ${SPARKLE}`,
       )
@@ -323,7 +320,6 @@ function snowMaterial(
                vec3 upW = normalize(vec3(fL - fR, 2. * uCell, fN - fS));`
             : `vec4 field = vSnow; vec3 upW = normalize(cross(dFdy(vAt), dFdx(vAt))); if (upW.y < 0.) upW = -upW;`
         }
-        ${!yard && sidewalk ? 'if (abs(vAt.z - uWalk.x) < uWalk.y) field.g = .012 + .03 * near.a;' : ''}
         float away = distance(uEye, vAt);
         float close = 1. - smoothstep(3., 16., away);
         float loose = field.b;
@@ -340,6 +336,7 @@ function snowMaterial(
           rimmed = max(rimmed, min(in2.x, in2.y));
           if (min(in2.x, in2.y) < 0.) continue;
           onPath = 1.;
+          ${yard ? '' : '// Swept already, but for a few scraps.\n          field.g = .012 + .03 * near.a;'}
           bool across = leg.z > leg.w;
           slab = (across ? vAt.x - leg.x + leg.z : vAt.z - leg.y + leg.w) / 1.28;
           grainWay = across ? vAt.zx : vAt.xz;
@@ -427,7 +424,7 @@ function snowMaterial(
       );
   };
   mat.customProgramCacheKey = () =>
-    `${yard ? 'snow-yard' : 'snow-far'}-${legs}${sidewalk ? '-sidewalk' : ''}${tarmac ? '-tarmac' : ''}${bricks ? `-brick${bricks}` : ''}${worn ? `-worn${worn}` : ''}`;
+    `${yard ? 'snow-yard' : 'snow-far'}-${legs}${tarmac ? '-tarmac' : ''}${bricks ? `-brick${bricks}` : ''}${worn ? `-worn${worn}` : ''}`;
   return mat;
 }
 
@@ -497,6 +494,7 @@ export class SnowMesh {
     clods: THREE.Data3DTexture,
     carried: THREE.Texture,
     wideStep: number,
+    place: Place,
   ) {
     this.#field = field;
     this.#data = data;
@@ -535,7 +533,7 @@ export class SnowMesh {
     const { car } = data.yard.boxes;
     // The driveway, and the end of it past the sidewalk if that's been opened up.
     const north = driveway.z - driveway.d / 2;
-    const { z: road, halfM, shoulderM } = data.street;
+    const { z: road, halfM } = data.street;
     const south = apron ? road - halfM : driveway.z + driveway.d / 2;
     this.#uniforms = {
       uField: { value: this.#tex },
@@ -552,9 +550,7 @@ export class SnowMesh {
         ),
       },
       uPathAt: { value: legs.map((l) => new THREE.Vector4(l.x, l.z, l.w / 2, l.d / 2)) },
-      uWalk: { value: new THREE.Vector2(sidewalk?.z ?? 0, (sidewalk?.d ?? 0) / 2) },
       uLift: { value: 0 },
-      uRoad: { value: new THREE.Vector3(road, halfM, shoulderM) },
       uMidZ: { value: field.midZ },
       uSteps: { value: new THREE.Vector4(0, 0, -1, -1) },
       // Off past everything when there's no car, so nothing is in its shade.
@@ -589,7 +585,7 @@ export class SnowMesh {
       ...this.#lit,
     };
     this.#builtM = data.snow.depthM;
-    this.#far = this.#beyond(data);
+    this.#far = this.#beyond(data, place);
     this.#meshes = [this.#yard(wideStep), this.#far];
     this.group.add(...this.#meshes);
     this.update();
@@ -651,7 +647,7 @@ export class SnowMesh {
     geo.setIndex(index);
     const mesh = new THREE.Mesh(
       geo,
-      snowMaterial(this.#uniforms, true, this.#legs, false, this.#tarmac, this.#bricks, this.#worn),
+      snowMaterial(this.#uniforms, true, this.#legs, this.#tarmac, this.#bricks, this.#worn),
     );
     // three.js reads the geometry's own flat shape for these, so tell it the real one.
     mesh.frustumCulled = false;
@@ -677,75 +673,95 @@ export class SnowMesh {
     return mesh;
   }
 
-  /** The rest of the neighborhood's snow: four plain sheets round the yard, out to the haze. */
-  #beyond(data: GameData): THREE.Mesh {
+  /** The rest of the town's snow, out to the haze: its streets, their banks and its sidewalks, round the yard. */
+  #beyond(data: GameData, place: Place): THREE.Mesh {
     const bumps = new Bumps(data.yard.seed);
-    const hx = ((this.#field.cols - 1) * this.#field.cell) / 2 - 0.15;
+    const { cell, cols, rows } = this.#field;
+    const hx = ((cols - 1) * cell) / 2 - 0.15;
     const north = this.#field.zOf(0) + 0.15;
-    const south = this.#field.zOf(this.#field.rows - 1) - 0.15;
-    const far = 95;
-    const { sidewalk: walk } = data.yard;
+    const south = this.#field.zOf(rows - 1) - 0.15;
+    const far = data.town.seenM;
+    const { street, snow } = data;
+    const lanes = lanesRound(data.town, place).filter(
+      ({ at, from, to }) => Math.abs(at) < far && from < far && to > -far,
+    );
+    const walks = sidewalksRound(data, place);
     const pos: number[] = [];
+    const dug: number[] = [];
     const index: number[] = [];
-    const spread = (a: number, b: number, n: number, bias: number): number[] =>
-      Array.from({ length: n + 1 }, (_, i) => a + (b - a) * (i / n) ** bias);
+    const put = (x: number, z: number): void => {
+      // Everywhere it sits a little under the yard's own snow, so there's no gap where they meet.
+      const { road, bank } = crossroads(street, lanes, bumps, x, z);
+      let y = fallenDepth(snow, bumps, x, z) + bank;
+      y += (street.leftM * (1 - snow.packSquash) - y) * road - 0.03;
+      const walked = walks.some(
+        (w) => Math.abs(x - w.x) < w.w / 2 + 0.01 && Math.abs(z - w.z) < w.d / 2 + 0.01,
+      );
+      if (walked) y = 0.01;
+      pos.push(x, y, z);
+      dug.push(walked ? 1 : road);
+    };
     const sheet = (xs: number[], zs: number[]): void => {
       const base = pos.length / 3;
-      for (const z of zs) {
-        for (const x of xs) {
-          const out = Math.max(Math.abs(x) - hx, north - z, z - south, 0);
-          // Everywhere it sits a little under the yard's own snow, so there's no gap where they meet.
-          const { road, bank } = roadside(data, bumps, x, z);
-          let y = fallenDepth(data.snow, bumps, x, z) + bank;
-          y += (data.street.leftM * (1 - data.snow.packSquash) - y) * road - 0.03;
-          if (walk && Math.abs(z - walk.z) < walk.d / 2 + 0.01) y = 0.01;
-          y += Math.max(0, out - 30) ** 1.4 * 0.012;
-          pos.push(x, y, z);
-        }
-      }
+      for (const z of zs) for (const x of xs) put(x, z);
       const w = xs.length;
-      for (let j = 0; j < zs.length - 1; j++) {
+      for (let j = 0; j < zs.length - 1; j++)
         for (let i = 0; i < w - 1; i++) {
           const k = base + j * w + i;
-          const flip =
-            ((xs[1] as number) - (xs[0] as number)) * ((zs[1] as number) - (zs[0] as number)) < 0;
-          if (flip) index.push(k, k + 1, k + w, k + 1, k + w + 1, k + w);
-          else index.push(k, k + w, k + 1, k + 1, k + w, k + w + 1);
+          index.push(k, k + w, k + 1, k + 1, k + w, k + w + 1);
         }
-      }
     };
-    const across = spread(-hx, hx, 40, 1);
-    const wide = [
-      ...spread(-hx, -far, 22, 1.8).reverse().slice(0, -1),
-      ...across,
-      ...spread(hx, far, 22, 1.8).slice(1),
+    const spread = (a: number, b: number, n: number, bias: number): number[] =>
+      Array.from({ length: n + 1 }, (_, i) => a + (b - a) * (i / n) ** bias);
+    // Close together where a road, its banks and its sidewalks rise and fall, and far apart in between.
+    const { outM } = street.bank;
+    const profile = [street.halfM, street.halfM + street.shoulderM];
+    for (const n of [-0.45, 0, 0.45, 1, 1.6]) profile.push(outM + n);
+    const lines = (alongX: boolean): number[] => [
+      ...lanes
+        .filter((l) => l.alongX === alongX)
+        .flatMap((l) => profile.flatMap((o) => [l.at - o, l.at + o])),
+      ...walks
+        .filter((w) => w.w > w.d === alongX)
+        .flatMap((w) => {
+          const [at, half] = alongX ? [w.z, w.d / 2] : [w.x, w.w / 2];
+          return [-half - 0.2, -half, half, half + 0.2].map((o) => at + o);
+        }),
     ];
-    sheet(wide, spread(south, far, 46, 1.9));
-    sheet(wide, spread(north, -far, 26, 1.8));
-    // A sidewalk that's been cleared carries on past the yard, both ways, with an edge cut in the snow.
-    const edges = walk ? [-0.2, 0, walk.d, walk.d + 0.2].map((e) => walk.z - walk.d / 2 + e) : [];
-    // Close together where the plough's bank rises and falls.
-    const { z: street, bank } = data.street;
-    const by = [-1, -0.6, -0.3, 0, 0.3, 0.6].map((n) => street - bank.outM + n);
-    const beside = [...spread(north, south, 20, 1), ...edges, ...by].sort((a, b) => a - b);
-    sheet(spread(hx, far, 24, 1.8), beside);
-    sheet(spread(-hx, -far, 24, 1.8), beside);
+    /** Those and an even spread, in order, with none so close together that it's wasted. */
+    const between = (a: number, b: number, even: number[], extra: number[]): number[] => {
+      const out = [a];
+      for (const v of [...even, ...extra].sort((p, q) => p - q))
+        if (v > (out.at(-1) as number) + 0.04 && v < b - 0.04) out.push(v);
+      return [...out, b];
+    };
+    const [byX, byZ] = [lines(false), lines(true)];
+    const xs = [
+      ...between(-far, -hx, spread(-hx, -far, 26, 1.7), byX).slice(0, -1),
+      ...spread(-hx, hx, 40, 1),
+      ...between(hx, far, spread(hx, far, 26, 1.7), byX).slice(1),
+    ];
+    const middle = between(north, south, spread(north, south, 20, 1), byZ);
+    sheet(xs, between(south, far, spread(south, far, 30, 1.7), byZ));
+    sheet(xs, between(-far, north, spread(north, -far, 30, 1.7), byZ));
+    sheet(
+      xs.filter((x) => x > hx - 1e-6),
+      middle,
+    );
+    sheet(
+      xs.filter((x) => x < 1e-6 - hx),
+      middle,
+    );
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('aDug', new THREE.Float32BufferAttribute(dug, 1));
     geo.setIndex(index);
     geo.computeVertexNormals();
-    const mesh = new THREE.Mesh(
-      geo,
-      snowMaterial(
-        this.#uniforms,
-        false,
-        this.#legs,
-        data.yard.sidewalk !== undefined,
-        false,
-        0,
-        0,
-      ),
-    );
+    // Every one of them, wherever they are, so it's the same shader at every house. Never none.
+    const legs = walks.map((l) => new THREE.Vector4(l.x, l.z, l.w / 2, l.d / 2));
+    if (!legs.length) legs.push(new THREE.Vector4(1e4, 0, 0, 0));
+    const paved = { ...this.#uniforms, uPathAt: { value: legs } };
+    const mesh = new THREE.Mesh(geo, snowMaterial(paved, false, legs.length, false, 0, 0));
     mesh.receiveShadow = true;
     return mesh;
   }

@@ -6,14 +6,8 @@ import { newGame } from '../../src/core/state';
 import { stormOf } from '../../src/core/storm';
 import { type Hour, loadGameData } from '../../src/data';
 import { GameView } from '../../src/view/gameView';
+import { VIEWS } from './views';
 
-/** Where the camera stands and what it looks at, in yard metres. */
-const VIEWS: Record<string, { from: number[]; to: number[]; fovDeg: number }> = {
-  single: { from: [1.2, 4.6, 13.2], to: [-1.7, 0.75, 1.6], fovDeg: 36 },
-  short: { from: [-0.2, 4.8, 14.2], to: [-3.1, 0.8, -0.5], fovDeg: 38 },
-  steps: { from: [2.4, 8.2, 12.6], to: [-3.4, 0.2, 0], fovDeg: 43 },
-  drive: { from: [9.2, 4.4, 13.6], to: [5.6, 0.7, 0], fovDeg: 38 },
-};
 /** Drawn this many times too big and shrunk, for smooth edges. */
 const BIG = 2;
 
@@ -32,7 +26,7 @@ function take(
   { w, h, quality }: { w: number; h: number; quality: number },
 ): [string, string][] {
   const seen = VIEWS[house];
-  if (!seen) throw new Error(`Say where to stand for "${house}": VIEWS in tools/cards/page.ts`);
+  if (!seen) throw new Error(`Say where to stand for "${house}": VIEWS in tools/cards/views.ts`);
   const at = atHouse(data, house);
   const state = newGame(at, 'snow-day', new SnowField(at, stormOf(at, storm)));
   const { area } = at.jobs[0];

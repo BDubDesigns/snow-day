@@ -2,17 +2,18 @@ import type { GameDataInput } from './schema';
 
 // How it's drawn, and how the controls feel. None of this changes the rules.
 export const look = {
-  // Where the sun is, seen from the yard: low in the south-west, a winter afternoon.
-  sun: { x: -0.66, y: 0.44, z: 0.6, colour: 0xffdcae, strength: 4.9 },
+  // Where the sun is over the town (x runs east and z south): low and a little west of south, early on a
+  // winter afternoon. That way it rakes along the main street, and the yards on both sides of it get some.
+  sun: { x: -0.36, y: 0.44, z: 0.82, colour: 0xffdcae, strength: 4.9 },
   sky: { top: 0x3f7fc8, middle: 0x9cc6ea, low: 0xf6dfc6, glow: 0xffe9c4, clear: 1 },
   ambient: { sky: 0x86b2ee, ground: 0xb9c6dc, strength: 1.55 },
   // The light through a Career day. Each hour has its own sun (which way it stands, its colour, and its
   // strength as a multiple of the storm's), sky, and fog. Under cloud only a little of the colour gets
   // through. Arcade has none of these: it's always the winter afternoon above.
   hours: {
-    // Just up in the south-east, long shadows and everything pink and gold.
+    // Up in the south-east, long shadows and everything pink and gold.
     morning: {
-      sun: { x: 0.78, y: 0.3, z: 0.52, colour: 0xffc896, strength: 1.02 },
+      sun: { x: 0.5, y: 0.3, z: 0.79, colour: 0xffc896, strength: 1.02 },
       sky: { top: 0x5b86c9, middle: 0xb9c4e6, low: 0xffcfae, glow: 0xffd2a0 },
       ambient: { sky: 0x92b6ee, ground: 0xc6c6da, strength: 1.06 },
       fog: 0xe3d6de,
@@ -25,7 +26,7 @@ export const look = {
       fog: 0xd2e0ee,
     },
     afternoon: {
-      sun: { x: -0.74, y: 0.32, z: 0.56, colour: 0xffcf96, strength: 0.95 },
+      sun: { x: -0.5, y: 0.32, z: 0.78, colour: 0xffcf96, strength: 0.95 },
       sky: { top: 0x4878bf, middle: 0xa6c2e4, low: 0xffd9b0, glow: 0xffdca6 },
       ambient: { sky: 0x86a9e6, ground: 0xc2bfd2, strength: 0.98 },
       fog: 0xdcd6dc,
@@ -52,8 +53,8 @@ export const look = {
     brick: 0x96594a,
   },
   flakes: { share: 1, size: 1, fall: 1 },
-  // The breeze a flag flies in, off the hills to the west: the same way the chimney smoke goes.
-  wind: { headingDeg: 4, swingDeg: 9, gustS: 11, ripplesPerS: 0.85 },
+  // The breeze a flag flies in, down the main street from the north. The chimney smoke goes the same way.
+  wind: { headingDeg: 94, swingDeg: 9, gustS: 11, ripplesPerS: 0.85 },
   fov: { uprightDeg: 80, sidewaysDeg: 58, wideDeg: 66, acrossDeg: 104 },
   tiers: {
     phone: {

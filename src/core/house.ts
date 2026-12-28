@@ -5,13 +5,28 @@ export function houseOf(data: GameData, id?: string): House {
   return data.houses.find((h) => h.id === id) ?? data.houses[0];
 }
 
-/** The game's data as it stands at a house: its own floor plan, and everything else the same. */
-export function atHouse(data: GameData, id?: string): GameData {
-  const { yard = data.yard, iceAt, job } = houseOf(data, id);
+/** The data each house's was made from. */
+const plain = new WeakMap<GameData, GameData>();
+
+/**
+ * The game's data as it stands at a house: its own floor plan, how far off its street is, and everything
+ * else the same. It doesn't matter which house's data it's asked of.
+ */
+export function atHouse(from: GameData, id?: string): GameData {
+  const data = plain.get(from) ?? from;
+  const { id: house, yard = data.yard, iceAt, job } = houseOf(data, id);
   if (yard === data.yard) return data;
+  const { frontM: z = data.street.z } = data.town.homes.find((h) => h.house === house) ?? {};
   const [usual, ...others] = data.jobs;
-  const { patch } = data.ice;
-  const { x, z, w = patch.w, d = patch.d } = iceAt ?? patch;
+  const { w, d } = data.ice.patch;
+  const patch = { ...data.ice.patch, ...iceAt, w: iceAt?.w ?? w, d: iceAt?.d ?? d };
   const jobs: GameData['jobs'] = [{ ...usual, ...job }, ...others];
-  return { ...data, yard, jobs, ice: { ...data.ice, patch: { ...patch, x, z, w, d } } };
+  const at = { ...data, yard, street: { ...data.street, z }, jobs, ice: { ...data.ice, patch } };
+  plain.set(at, data);
+  return at;
+}
+
+/** Which house this is the data for. */
+export function houseIn(data: GameData): House {
+  return data.houses.find((h) => h.yard === data.yard) ?? data.houses[0];
 }

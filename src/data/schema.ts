@@ -96,8 +96,6 @@ export const yardSchema = z.object({
   decks: z.array(boxSchema).default([]),
   /** Nobody has parked here today. The `car` box is still where it would be. */
   noCar: z.boolean().default(false),
-  /** The house across the street, if it's one of the others here. `x` is where its yard's middle comes. */
-  across: z.object({ house: z.string().min(1), x: z.number() }).optional(),
   posts: z.array(
     spot.extend({
       kind: z.enum([
@@ -139,7 +137,7 @@ export const yardSchema = z.object({
 
 /** The ploughed road past every yard, and the snow the plough threw up along both sides of it. */
 export const streetSchema = z.object({
-  /** Its middle, and how far to each side it's ploughed flat (m). */
+  /** Its middle at the first house (the town has the others'), and how far to each side it's ploughed flat (m). */
   z: z.number(),
   halfM: positive,
   /** How far out the snow beside it takes to come up to its usual depth. */
@@ -148,6 +146,63 @@ export const streetSchema = z.object({
   leftM: positive,
   /** How far from its middle the top of a bank is, how wide a bank, and how much it adds. */
   bank: z.object({ outM: positive, wideM: positive, extraM: positive }),
+});
+
+const compass = z.enum(['north', 'south', 'east', 'west']);
+
+/** A spot along a street, on one side of it and facing it. `at` is how far east (or south) that is. */
+const lotSchema = z.object({
+  street: z.string().min(1),
+  side: compass,
+  at: z.number(),
+});
+
+/**
+ * The town every yard is in, in metres: x runs east and z south, and the main street crosses the middle one
+ * at 0, 0. A yard's own floor plan stays in its own metres, and this says where that is.
+ */
+export const townSchema = z.object({
+  streets: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        /** Which way it runs, where its middle is the other way, and where it starts and ends. */
+        runs: z.enum(['east', 'south']),
+        at: z.number(),
+        from: z.number(),
+        to: z.number(),
+        /** Which sides have a sidewalk. */
+        walks: z.array(compass).default([]),
+      }),
+    )
+    .min(1),
+  /** From a street's middle to the middle of its sidewalks, and how wide those are. */
+  sidewalk: z.object({ outM: positive, wideM: positive }),
+  /** Where each of the houses is. `frontM` is from the middle of its yard to the middle of its street. */
+  homes: z.array(lotSchema.extend({ house: z.string().min(1), frontM: positive })),
+  /** Everybody else's: plain houses with no yard to play in. `frontM` is to the middle of the house. */
+  others: z.array(
+    lotSchema.extend({
+      frontM: positive,
+      w: positive,
+      d: positive,
+      h: positive,
+      wall: colour,
+      door: colour,
+      roof: colour,
+    }),
+  ),
+  /** The trees: how many to a hectare, and in the belt past the last street to the south. `clearM` is how far they keep from a road. */
+  woods: z.object({
+    seed: z.string().min(1),
+    perHa: positive,
+    beltPerHa: positive,
+    clearM: positive,
+    /** Open ground, with nothing growing on it. */
+    lawns: z.array(patch).default([]),
+  }),
+  /** How far out from the yard they're in anything is drawn. The haze has most of it by then. */
+  seenM: positive,
 });
 
 export const playerSchema = z.object({
@@ -741,7 +796,7 @@ export const lookSchema = z.object({
   /** What's still coming down: the share of a tier's flakes, how big, and how fast. */
   flakes: z.object({ share, size: positive, fall: positive }),
   /**
-   * The breeze: which way it blows (0 is along the street, to the right as you face the house), how far it
+   * The breeze: which way it blows (0 is to the east, 90 to the south), how far it
    * swings each way, how long a gust takes to come round again (s), and how many ripples run off a flag's
    * end each second.
    */
@@ -898,6 +953,7 @@ export const gameDataShape = z.object({
   storms: z.tuple([stormSchema]).rest(stormSchema),
   yard: yardSchema,
   street: streetSchema,
+  town: townSchema,
   houses: z.tuple([houseSchema]).rest(houseSchema),
   ice: iceSchema,
   car: carSchema,
@@ -928,6 +984,8 @@ export type Recipe = z.output<typeof recipeSchema>;
 export type Neighbor = GameData['career']['neighbors'][number];
 export type Ware = GameData['career']['shop'][number];
 export type WareId = Ware['tool'];
+export type Town = z.output<typeof townSchema>;
+export type Home = Town['homes'][number];
 export type Yard = z.output<typeof yardSchema>;
 export type Steps = NonNullable<Yard['steps']>;
 export type Look = z.output<typeof lookSchema>;
