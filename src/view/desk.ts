@@ -124,9 +124,18 @@ export class Desk {
     }
   }
 
-  /** For playtests: a new career opened with ?with=pusher starts the moment that's been bought. */
+  /**
+   * For playtests: a new career opened with ?with=pusher starts the moment that's been bought, and one
+   * opened with ?money=65 starts with that much saved.
+   */
   #ahead(): Career | null {
-    const tool = new URLSearchParams(location.search).get('with');
+    const ask = new URLSearchParams(location.search);
+    const money = Number(ask.get('money'));
+    if (Number.isSafeInteger(money) && money > 0) {
+      this.#log.log('career.ahead', { money });
+      return { ...newCareer(this.#data), money };
+    }
+    const tool = ask.get('with');
     if (!tool) return null;
     const career = justBought(this.#data, tool as ToolId);
     if (career) this.#log.log('career.ahead', { tool, jobs: career.worked.length });

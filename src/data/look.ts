@@ -53,16 +53,6 @@ export const look = {
   },
   flakes: { share: 1, size: 1, fall: 1 },
   fov: { uprightDeg: 80, sidewaysDeg: 58, wideDeg: 66, acrossDeg: 104 },
-  show: {
-    besideM: 0.1,
-    aheadM: 1.5,
-    sinkM: 0.09,
-    leanDeg: -30,
-    turnDeg: 212,
-    eyeM: 1.25,
-    lookM: 0.6,
-    sideDeg: 15,
-  },
   tiers: {
     phone: {
       maxPixelRatio: 1.7,

@@ -1,4 +1,4 @@
-import { affordable, hourOf, lastNight, madeToday, type Offer, wares } from '../core/career';
+import { affordable, hourOf, lastNight, madeToday, type Offer } from '../core/career';
 import type { GameData, Hour, WareId } from '../data';
 import { cardPicture } from './cardPictures';
 import type { Desk } from './desk';
@@ -49,7 +49,7 @@ export class JobBoard {
     data: GameData,
     hooks: {
       take: (offer: Offer) => void;
-      shop: () => void;
+      store: () => void;
       bed: () => void;
       over: () => void;
       back: () => void;
@@ -67,7 +67,7 @@ export class JobBoard {
     };
     on('.out', hooks.back);
     on('.over', hooks.over);
-    on('.door', hooks.shop);
+    on('.door', hooks.store);
     on('.bed', hooks.bed);
   }
 
@@ -115,13 +115,13 @@ export class JobBoard {
       calls.append(el);
       return el;
     });
-    // The shop is there from the first morning, to save up for, and says so once they can buy something.
+    // The store is open from the first morning, to look round and save up for, and says so once they can
+    // buy something.
     const can = affordable(this.#data, career);
     const door = this.#root.querySelector('.door') as HTMLElement;
-    door.hidden = wares(this.#data, career).length === 0;
     door.textContent = can
-      ? `Shop: ${toolName(this.#data, can.tool)}, ${dollars(can.price)}`
-      : 'Shop';
+      ? `Store: ${toolName(this.#data, can.tool)}, ${dollars(can.price)}`
+      : 'Visit the store';
     door.classList.toggle('can', can !== undefined);
     const bed = this.#root.querySelector('.bed') as HTMLButtonElement;
     bed.classList.toggle('due', hour === 'evening');

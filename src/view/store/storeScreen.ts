@@ -1,0 +1,98 @@
+import { wares } from '../../core/career';
+import type { GameData, WareId, Ware } from '../../data';
+import type { Desk } from '../desk';
+import { dollars, wareName } from '../jobBoard';
+
+interface Hooks {
+  buy: (ware: Ware) => void;
+  leave: () => void;
+}
+
+/**
+ * The words over the store: whose it is, what they've saved, and a card about whatever they're looking at.
+ * It sits round the edges, so the room and the wall of tools stay in plain sight.
+ */
+export class StoreScreen {
+  readonly #data: GameData;
+  readonly #desk: Desk;
+  readonly #root: HTMLElement;
+  readonly #hooks: Hooks;
+  readonly #get: (sel: string) => HTMLElement;
+  /** What the card's about right now. */
+  #ware: Ware | null = null;
+  #newsS = 0;
+  #drawn = '';
+
+  constructor(root: HTMLElement, data: GameData, desk: Desk, hooks: Hooks) {
+    this.#data = data;
+    this.#desk = desk;
+    this.#root = root;
+    this.#hooks = hooks;
+    root.innerHTML = `<header><button class="out">Leave<kbd></kbd></button><p class="purse"><b></b><small>saved</small></p></header>
+      <article class="ware"><h3></h3><i></i><p></p><button class="buy"><span></span><kbd></kbd></button></article>
+      <p class="news" role="status"></p>`;
+    this.#get = (sel) => root.querySelector(sel) as HTMLElement;
+    this.#get('.out').addEventListener('click', hooks.leave);
+    this.#get('.buy').addEventListener('click', () => {
+      this.buy();
+    });
+  }
+
+  /** What's still on the wall. */
+  get left(): WareId[] {
+    return wares(this.#data, this.#desk.career).map((w) => w.tool);
+  }
+
+  open(): void {
+    this.#drawn = '';
+    this.#ware = null;
+    this.tell(this.left.length ? 'Walk up to a tool for a closer look' : "You've bought it all!");
+    this.#root.hidden = false;
+  }
+
+  close(): void {
+    this.#root.hidden = true;
+  }
+
+  /** Buys what they're looking at, if they've the money. */
+  buy(): void {
+    if (this.#ware && this.#ware.price <= this.#desk.career.money) this.#hooks.buy(this.#ware);
+  }
+
+  /** Puts a line up, bottom left, for a little while. */
+  tell(news: string): void {
+    this.#get('.news').textContent = news;
+    this.#newsS = this.#data.store.newsS;
+  }
+
+  /** One frame. `keys` is what buys and what leaves on whatever they're using, or nothing on glass. */
+  update(at: WareId | null, keys: { buy: string; leave: string }, dt: number): void {
+    const { money } = this.#desk.career;
+    this.#newsS -= dt;
+    this.#get('.news').classList.toggle('on', this.#newsS > 0);
+    const ware = wares(this.#data, this.#desk.career).find((w) => w.tool === at) ?? null;
+    this.#ware = ware;
+    // Test hook: what they're looking at.
+    this.#root.dataset['at'] = ware?.tool ?? '';
+    this.#get('.ware').classList.toggle('on', ware !== null);
+    // The words stay put while the card fades.
+    const key = JSON.stringify([ware?.tool, money, keys]);
+    if (key === this.#drawn) return;
+    this.#drawn = key;
+    this.#get('.purse b').textContent = dollars(money);
+    this.#get('.out kbd').textContent = keys.leave;
+    this.#get('.buy kbd').textContent = keys.buy;
+    const buy = this.#get('.buy') as HTMLButtonElement;
+    if (!ware) {
+      buy.disabled = true;
+      return;
+    }
+    const short = ware.price - money;
+    buy.disabled = short > 0;
+    buy.classList.toggle('short', short > 0);
+    this.#get('.ware h3').textContent = wareName(this.#data, ware.tool);
+    this.#get('.ware i').textContent = dollars(ware.price);
+    this.#get('.ware p').textContent = ware.says;
+    this.#get('.buy span').textContent = short > 0 ? `${dollars(short)} more to go` : 'Buy it';
+  }
+}

@@ -444,6 +444,37 @@ export const careerSchema = z.object({
   ),
 });
 
+/** Something on the store's floor: its middle, and how far it runs each way (m). */
+const solid = z.object({ x: z.number(), z: z.number(), w: positive, d: positive });
+const slot = z.object({ x: z.number(), y: positive });
+
+/** The store they buy tools in. store.ts says what each one does. */
+export const storeSchema = z.object({
+  name: z.string().min(1),
+  room: z.object({ w: positive, d: positive, h: positive }),
+  start: z.object({ x: z.number(), z: z.number(), yawDeg: z.number(), pitchDeg: z.number() }),
+  door: z.object({ x: z.number(), w: positive, leaveM: positive }),
+  slots: z.tuple([slot]).rest(slot),
+  look: z.object({
+    nearM: positive,
+    reachM: positive,
+    withinDeg: positive,
+    outM: z.number().min(0),
+    easeS: positive,
+  }),
+  takeS: positive,
+  newsS: positive,
+  solids: z.object({
+    counter: solid,
+    behind: solid,
+    stove: solid,
+    bench: solid,
+    shelves: solid,
+    sacks: solid,
+    barrel: solid,
+  }),
+});
+
 /** ice.ts says what each one does. */
 export const iceSchema = z.object({
   patch: patch.extend({ thickM: positive, ragged: z.number().min(0) }),
@@ -683,21 +714,6 @@ export const lookSchema = z.object({
     wideDeg: positive,
     acrossDeg: positive,
   }),
-  /**
-   * Something from the shop, stood in the snow to look at: how far to the right of where a job starts and
-   * how far ahead (m), how deep it's stuck in, how it leans and turns, and how high up it the eyes look
-   * from `eyeM` up. `sideDeg` moves it left on the screen, out from behind the words.
-   */
-  show: z.object({
-    besideM: z.number(),
-    aheadM: positive,
-    sinkM: z.number().min(0),
-    leanDeg: z.number(),
-    turnDeg: z.number(),
-    eyeM: positive,
-    lookM: positive,
-    sideDeg: z.number(),
-  }),
   /** Tiers change only what's drawn, never the rules. */
   tiers: z.object({ phone: tier, pc: tier }),
   /** Below this frame rate the picture gets a little softer, down to minPixelRatio. */
@@ -844,6 +860,7 @@ export const gameDataShape = z.object({
   snowman: snowmanSchema,
   jobs: z.tuple([jobSchema]).rest(jobSchema),
   career: careerSchema,
+  store: storeSchema,
   timing: timingSchema,
   logs: logsSchema,
   look: lookSchema,

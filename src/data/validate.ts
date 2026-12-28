@@ -92,6 +92,18 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
       issue(['career', 'shop', i, 'tool'], 'The shop sells this twice');
     }
   });
+  const { store } = data;
+  if (store.slots.length < career.shop.length) {
+    issue(['store', 'slots'], 'The shop sells more than the store has pegs for');
+  }
+  store.slots.forEach(({ x, y }, i) => {
+    if (Math.abs(x) > store.room.w / 2 || y > store.room.h)
+      issue(['store', 'slots', i], 'This peg is outside the store');
+  });
+  // Starting at the door would be leaving again at once.
+  if (store.start.z >= store.room.d / 2 - store.door.leaveM) {
+    issue(['store', 'start'], 'They would walk in and straight out again');
+  }
   // A blade narrower than two grid squares can miss every one of them.
   for (const [name, tool] of Object.entries({ hands: data.tools.hands, ...data.tools.shovels })) {
     if (Math.min(tool.bladeW, tool.bladeL) < data.snow.cellM * 2) {

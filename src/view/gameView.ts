@@ -3,6 +3,7 @@ import { eyeOf, workSpot } from '../core/aim';
 import { leftAreas } from '../core/job';
 import type { GameEvent } from '../core/events';
 import type { GameState } from '../core/state';
+import type { Shopper } from '../core/store';
 import { lookUnder, snowUnder } from '../core/storm';
 import type { GameData, Hour, ShovelId, Storm, Tier, WareId } from '../data';
 import { CarView } from './car/carView';
@@ -11,7 +12,6 @@ import type { Spot } from './clipboard/scrawl';
 import { asGear, gearMaterial, SNOW } from './gear/material';
 import { heapColour } from './gear/heap';
 import { Lit } from './leftover';
-import { brushGeometry } from './gear/brush';
 import { shovelGeometry } from './gear/shovel';
 import { Held } from './held';
 import { clodTexture, noiseTexture } from './noise';
@@ -22,6 +22,7 @@ import { makeSky } from './sky';
 import { lumpyBall, SnowmanView } from './snowmanView';
 import { Ride } from './ride';
 import { SnowMesh } from './snowMesh';
+import { StoreView } from './store/storeView';
 import { buildDistance, buildYard } from './yardProps';
 
 const MAX_BALLS = 24;
@@ -42,6 +43,12 @@ export function fovFor(width: number, height: number, data: GameData): number {
   return Math.min(most, height < 500 ? sidewaysDeg : wideDeg);
 }
 
+/** Who's in the store, and what it still has for them. */
+interface Visit {
+  shopper: Shopper;
+  left: readonly WareId[];
+}
+
 /** What stands in a yard, on the screen. */
 interface Yard {
   solid: THREE.Mesh;
@@ -57,8 +64,6 @@ export class GameView {
   readonly #scene = new THREE.Scene();
   readonly #camera = new THREE.PerspectiveCamera(70, 1, 0.05, 400);
   #snow: SnowMesh;
-  /** The floor plan of the house they're at. */
-  #here: GameData['yard'];
   /** The game's data at that house. */
   #jobAt: GameData;
   readonly #car: CarView;
@@ -92,8 +97,8 @@ export class GameView {
   /** For houses whose walls have a shape to them, made the first time one's needed. */
   readonly #walls = new Map<Walls, THREE.MeshLambertMaterial>();
   #yard: Yard;
-  /** Something from the shop, stood in the snow to look at instead of what's in hand. */
-  #onShow: THREE.Mesh | null = null;
+  #store: StoreView | null = null;
+  #inside: Visit | null = null;
   readonly #sun: THREE.DirectionalLight;
   readonly #sky: THREE.HemisphereLight;
   readonly #fog: THREE.Fog;
@@ -117,7 +122,6 @@ export class GameView {
     context?: WebGL2RenderingContext,
   ) {
     this.#data = data;
-    this.#here = data.yard;
     this.#jobAt = data;
     this.#tier = tier;
     const { look } = data;
@@ -238,7 +242,6 @@ export class GameView {
     (lit.material as THREE.Material).dispose();
     (glows.material as THREE.Material).dispose();
     this.#yard = this.#build(data);
-    this.#here = data.yard;
     this.#jobAt = data;
     this.#car.group.visible = !data.yard.noCar;
     this.#snow.dispose();
@@ -251,23 +254,30 @@ export class GameView {
     this.resize(this.#size.w, this.#size.h, this.#ratio);
   }
 
-  /** Stands a shovel in the snow by the start of the walk and turns the eyes to it. Null puts it away. */
-  showcase(id: WareId | null): void {
-    if (!id && !this.#onShow) return;
-    this.#onShow?.removeFromParent();
-    this.#onShow?.geometry.dispose();
-    this.#onShow = null;
-    if (id) {
-      const [gear] = this.#gear;
-      this.#onShow = new THREE.Mesh(
-        id === 'brush' ? brushGeometry(this.#data) : shovelGeometry(id, this.#data),
-        gear,
-      );
-      this.#onShow.castShadow = true;
-      this.#scene.add(this.#onShow);
+  /**
+   * Into the store, or back out to the yard with null. The room's built the first time they go, and kept.
+   * `left` is what's still on its wall.
+   */
+  visit(shopper: Shopper | null, left: readonly WareId[] = []): void {
+    if (shopper && !this.#inside) {
+      this.#store ??= new StoreView(this.#data, this.#renderer, this.#noise, this.#tier);
+      this.#store.open(left);
     }
-    this.#held.group.visible = !id;
-    this.#shadowDue = true;
+    // Each place keeps its own shadows, and either may have changed while they were away.
+    if (!shopper !== !this.#inside) this.#shadowDue = true;
+    this.#inside = shopper && { shopper, left };
+  }
+
+  /** One frame in the store. The yard stays as they left it. */
+  #indoors(store: StoreView, dt: number, draw: boolean): void {
+    const { shopper, left } = this.#inside as Visit;
+    if (store.update(shopper, left, dt, this.#camera)) this.#shadowDue = true;
+    this.#frame++;
+    if (this.#shadowDue && this.#frame % this.#tier.shadowEvery === 0) {
+      this.#renderer.shadowMap.needsUpdate = true;
+      this.#shadowDue = false;
+    }
+    if (draw) this.#renderer.render(store.scene, this.#camera);
   }
 
   /** Where the room for a name is on the screen, while the clipboard is up (px). */
@@ -295,24 +305,6 @@ export class GameView {
   /** What's written on the clipboard: who the job's for, and the line at the foot of it. */
   title(title: { who: string; what: string }): void {
     this.#held.board.title = title;
-  }
-
-  /** Looks at what's on show, from where a job starts, with the house behind it. */
-  #admire(state: GameState, mesh: THREE.Mesh): void {
-    const { besideM, aheadM, sinkM, eyeM, leanDeg, turnDeg, lookM, sideDeg } = this.#data.look.show;
-    const { spawn } = this.#here;
-    const x = spawn.x + besideM;
-    const z = spawn.z - aheadM;
-    const ground = state.snow.heightAt(x, z);
-    mesh.position.set(x, ground - sinkM, z);
-    mesh.rotation.set((leanDeg * Math.PI) / 180, (turnDeg * Math.PI) / 180, 0, 'YXZ');
-    const cam = this.#camera;
-    cam.position.set(spawn.x, state.snow.heightAt(spawn.x, spawn.z) + eyeM, spawn.z);
-    cam.up.set(0, 1, 0);
-    cam.lookAt(x, ground + lookM, z);
-    // Off to one side, since the words about it are on the other.
-    cam.rotateOnWorldAxis(cam.up, (-sideDeg * Math.PI) / 180);
-    cam.updateMatrixWorld();
   }
 
   /** Moves the sun on to another time of day, or to Arcade's own with none. */
@@ -764,6 +756,10 @@ export class GameView {
 
   /** One frame. `draw` false moves everything on without painting it, for the tools that take pictures. */
   render(state: GameState, dt: number, draw = true): void {
+    if (this.#store && this.#inside) {
+      this.#indoors(this.#store, dt, draw);
+      return;
+    }
     const p = state.player;
     this.#time += dt;
     const cam = this.#camera;
@@ -781,7 +777,6 @@ export class GameView {
     );
     cam.rotation.set(p.pitch + lean.pitch, -p.yaw, lean.roll, 'YXZ');
     cam.updateMatrixWorld();
-    if (this.#onShow) this.#admire(state, this.#onShow);
 
     this.#dress(state.snow.storm);
     const went = this.#ride.update(state);
@@ -793,12 +788,12 @@ export class GameView {
     if (this.#snow.setEye(cam.position)) this.#shadowDue = true;
     this.#car.setEye(cam.position);
     if (this.#car.update(dt)) this.#shadowDue = true;
-    const spot = this.#onShow || p.board ? null : workSpot(state, this.#data);
+    const spot = p.board ? null : workSpot(state, this.#data);
     this.#spotOn += ((spot ? 1 : 0) - this.#spotOn) * (1 - Math.exp(-14 * dt));
     this.#snow.setSpot(spot, this.#spotOn * (p.act.kind === 'dig' ? 0.35 : 0.8));
 
     const { job } = state;
-    this.#lit.update(p.board && !this.#onShow, job.done, dt);
+    this.#lit.update(p.board, job.done, dt);
     const { on } = this.#lit;
     this.#snow.light(on > 0 ? leftAreas(state, this.#jobAt) : [], on);
     this.#car.light(job.lines.some((l) => l.id === 'car') ? on : 0);

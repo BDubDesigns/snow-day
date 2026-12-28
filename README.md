@@ -26,8 +26,12 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   own rules (the day, pay, sleeping, the save's shape), with no drawing. `src/view/desk.ts` keeps it on the
   device, apart from Settings, and `src/view/jobBoard.ts` draws the board and the night. The shop is `shop` in the same
   data: one more thing to buy is one more line. A neighbor with `needs` only calls once that's been bought, and opening
-  `/?with=pusher` or `/?with=brush` with no save starts a career right there, for playtests. For the shop, `src/view/shop.ts` stands it up in the yard to look at. The sky for each
+  `/?with=pusher` or `/?with=brush` with no save starts a career right there, for playtests, and `/?money=65`
+  starts one with that much saved. The sky for each
   part of the day is `hours` in `src/data/look.ts`
+- `src/data/store.ts` the store they buy tools in: its name, its size, where the pegs are and what's in the
+  way. `src/core/store.ts` walks them round it and knows what they're looking at. `src/view/store/` builds the
+  room (`room.ts`), what it's made of (`surface.ts`), the signs and the words over it. The yard waits meanwhile
 - `src/view/input/` one file per way to play: touch, mouse and keyboard, game controller. Each turns
   into the same `Moves`, `src/view/controls.ts` adds them up, and the rules never know which it was
 - `src/view/car/` the car, its glass and its snow. `src/view/held.ts` keeps whatever's in hand out of it

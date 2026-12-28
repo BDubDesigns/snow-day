@@ -333,7 +333,8 @@
       .toast,
       .fps,
       .home :is(h1, button),
-      .board :is(h2, .day, .purse, .news, button) {
+      .board :is(h2, .day, .purse, .news, button),
+      .store :is(.purse, .news, button) {
         color: var(--ink);
         font-weight: 600;
         background: linear-gradient(var(--snow-top), var(--snow-low));
@@ -993,7 +994,8 @@
       }
       /* The shovel's red shows under what can be pressed, as it does on a key cap. */
       .home button,
-      .board :is(.call, .wares button, footer button) {
+      .board :is(.call, footer button),
+      .store button {
         box-shadow:
           0 0 0 1px rgb(23 51 92 / 22%),
           0 3.5px 0 var(--red),
@@ -1161,18 +1163,51 @@
         background: var(--ink);
         color: #fff;
       }
-      /* The shop: what's for sale stands out in the yard on the left, and the words about it keep right. */
-      .wares {
-        display: grid;
-        gap: 12px;
-        width: min(300px, 48%);
-        margin: auto 0 auto auto;
+      /* In the store: words round the edges, and the room in plain sight. */
+      .store {
+        position: absolute;
+        inset: 0;
+        padding: max(14px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
+          max(16px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
       }
-      .wares article {
+      .store header {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        /* Past the settings button. */
+        padding-left: 52px;
+      }
+      .store .out {
+        min-height: 44px;
+        padding: 0 18px;
+        font-size: 17px;
+      }
+      .store kbd:empty {
+        display: none;
+      }
+      .store kbd {
+        margin-left: 8px;
+      }
+      .store .news {
+        width: fit-content;
+        max-width: min(300px, 40%);
+        margin-top: 12px;
+        opacity: 0;
+        transition: opacity 0.4s;
+      }
+      .store .news.on {
+        opacity: 1;
+      }
+      /* A card for whatever they're looking at. It keeps right, and off the thing itself. */
+      .ware {
+        position: absolute;
+        right: max(20px, env(safe-area-inset-right));
+        bottom: max(22px, env(safe-area-inset-bottom));
         display: grid;
         grid-template-columns: 1fr auto;
         align-items: baseline;
         gap: 4px 10px;
+        width: min(276px, 44%);
         padding: 10px 14px 14px;
         color: var(--ink);
         background: linear-gradient(var(--snow-top), var(--snow-low));
@@ -1181,38 +1216,62 @@
           inset -1.5px -2.5px 0 var(--snow-shade),
           0 0 0 0.5px rgb(23 51 92 / 14%),
           0 7px 14px rgb(23 51 92 / 22%);
+        visibility: hidden;
+        opacity: 0;
+        transform: translateY(8px);
+        transition:
+          opacity 0.18s,
+          transform 0.18s,
+          visibility 0s 0.18s;
       }
-      .wares h3 {
+      .ware.on {
+        visibility: visible;
+        opacity: 1;
+        transform: none;
+        transition:
+          opacity 0.18s,
+          transform 0.18s;
+      }
+      .ware h3 {
         margin: 0;
         font-size: 21px;
         font-weight: 600;
         line-height: 1.15;
       }
-      .wares i {
+      .ware i {
         font-size: 26px;
         font-style: normal;
         font-weight: 600;
         line-height: 1.1;
       }
-      .wares :is(p, button) {
+      .ware :is(p, button) {
         grid-column: 1 / -1;
       }
-      .wares p {
+      .ware p {
         margin: 0 0 6px;
         font-size: 15px;
         line-height: 20px;
       }
-      .shop .wares button {
+      #hud .ware button {
         min-height: 46px;
         font-size: 18px;
         background: var(--ink);
         color: #fff;
       }
-      .shop .wares button:disabled {
+      #hud .ware button:disabled {
         background: #dbe7f7;
         color: inherit;
         box-shadow: none;
         cursor: default;
+      }
+      .ware button:disabled kbd {
+        display: none;
+      }
+      /* The yard's own buttons and hints wait outside, and a menu covers the store's. */
+      .in-store
+        :is(.hint, .tips, .round:not(.gear), .grab, .source, .finish, .ring, .clip, .stamina),
+      #hud:has(.menu:not([hidden])) .store {
+        display: none;
       }
       /* A small phone gets it all in one go too, with nothing to scroll. */
       @media (max-width: 720px), (max-height: 370px) {

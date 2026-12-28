@@ -22,8 +22,8 @@ import { MainScreen } from './mainScreen';
 import { PadTest } from './padTest';
 import { type Hint, Hints, hintsWith, type Label, type Learned, Labels, RingTimer } from './quiet';
 import { Ring } from './ring';
-import { ShopScreen } from './shop';
 import { StormPicker, type Morning } from './stormPicker';
+import { StoreScreen } from './store/storeScreen';
 
 const line = (d: string): string =>
   `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -103,8 +103,10 @@ export interface MenuHooks {
   career: (job: Recipe) => void;
   /** The sun has moved on over the yard they're in. */
   hour: (hour: Hour) => void;
-  /** Something from the shop to stand up in the yard and look at, or null for the yard as it was. */
-  showing: (tool: WareId | null) => void;
+  /** They've gone into the store, or come back out. */
+  store: (inside: boolean) => void;
+  /** They've bought something there. */
+  bought: () => void;
   /** A panel opened or closed: the yard waits while one is up. */
   opened: (open: boolean) => void;
   /** They want full screen, or they've had enough of it. */
@@ -167,7 +169,7 @@ export class Hud {
     | 'storms'
     | 'home'
     | 'board'
-    | 'shop'
+    | 'store'
     | 'night'
     | 'ask',
     HTMLElement
@@ -176,7 +178,11 @@ export class Hud {
   readonly #main: MainScreen;
   readonly #desk: Desk;
   readonly #board: JobBoard;
-  readonly #shop: ShopScreen;
+  readonly #store: StoreScreen;
+  /** They're in the store. No panel's up then, and the yard waits all the same. */
+  #inStore = false;
+  /** What they've just bought, to say on the board as well. */
+  #bought = '';
   readonly #night: NightScreen;
   readonly #ask: AskPanel;
   readonly #mini = new Mini();
@@ -274,7 +280,7 @@ export class Hud {
       <section class="menu storms" hidden aria-label="Pick your storm"></section>
       <section class="home" hidden aria-label="Main screen"></section>
       <section class="board" hidden aria-label="Job board"></section>
-      <section class="board shop" hidden aria-label="Shop"></section>
+      <section class="store" hidden aria-label="Store"></section>
       <section class="night" hidden aria-label="Good night"></section>
       <section class="menu ask" hidden aria-label="Are you sure?"></section>
       <section class="menu test" hidden aria-label="Controller test">
@@ -322,7 +328,7 @@ export class Hud {
       storms: get('.storms'),
       home: get('.home'),
       board: get('.board'),
-      shop: get('.shop'),
+      store: get('.store'),
       night: get('.night'),
       ask: get('.ask'),
     };
@@ -404,8 +410,8 @@ export class Hud {
         this.#play('career');
         hooks.career(desk.take(offer));
       },
-      shop: () => {
-        this.#openShop();
+      store: () => {
+        this.#goIn();
       },
       bed: () => {
         this.#bed();
@@ -417,20 +423,19 @@ export class Hud {
         this.goHome();
       },
     });
-    this.#shop = new ShopScreen(this.#el.shop, data, {
-      show: hooks.showing,
+    this.#store = new StoreScreen(this.#el.store, data, desk, {
       buy: (ware) => {
         if (!desk.buy(ware)) return;
-        // The next yard gets laid behind the board, with it in their hands.
-        this.#openBoard();
+        hooks.bought();
         const called = desk.offers().find((o) => o.neighbor.needs === ware.tool);
         const next = called
           ? `, and word got round: ${called.neighbor.name} just called.`
           : '. Try it out on the next job!';
-        this.#board.tell(`The ${toolName(data, ware.tool)} is yours${next}`);
+        this.#bought = `The ${toolName(data, ware.tool)} is yours${next}`;
+        this.#store.tell(this.#bought);
       },
-      back: () => {
-        this.#openBoard();
+      leave: () => {
+        this.leaveStore();
       },
     });
     this.#night = new NightScreen(this.#el.night, data, () => {
@@ -452,9 +457,10 @@ export class Hud {
     window.addEventListener('keydown', (e) => {
       if (e.repeat || e.ctrlKey || e.metaKey) return;
       const panel = this.#panel();
-      const { storms, board, shop, night, ask } = this.#el;
-      const front = [home, storms, board, shop, night, ask].includes(panel as HTMLElement);
-      if (e.code === 'KeyR' && !front) this.#again();
+      const { storms, board, night, ask } = this.#el;
+      const front = [home, storms, board, night, ask].includes(panel as HTMLElement);
+      if (e.code === 'KeyR' && !front && !this.#inStore) this.#again();
+      if (!panel && this.#inStore && e.code === 'Escape') this.leaveStore();
       if (e.code === `Key${HIDE_KEY}` && !panel) this.#hints.dismiss();
       if (!panel || !front) return;
       if (panel === home) this.#main.key(e);
@@ -535,8 +541,8 @@ export class Hud {
   }
 
   #panels(): HTMLElement[] {
-    const { menu, test, lost, storms, home, board, shop, night, ask } = this.#el;
-    return [menu, test, lost, storms, home, board, shop, night, ask];
+    const { menu, test, lost, storms, home, board, night, ask } = this.#el;
+    return [menu, test, lost, storms, home, board, night, ask];
   }
 
   #panel(): HTMLElement | null {
@@ -545,9 +551,8 @@ export class Hud {
 
   /** Puts one panel up and the rest away, or all of them away for the yard. */
   #show(panel: HTMLElement | null): void {
-    const { menu, shop } = this.#el;
+    const { menu } = this.#el;
     for (const p of this.#panels()) p.hidden = p !== panel;
-    if (panel !== shop) this.#hooks.showing(null);
     const only = (sel: string, on: boolean): void => {
       (menu.querySelector(sel) as HTMLElement).hidden = !on;
     };
@@ -579,13 +584,17 @@ export class Hud {
   /** Out of a panel, to wherever it was opened from. */
   #leave(): void {
     if (!this.#el.ask.hidden) this.#ask.no();
-    else if (!this.#el.shop.hidden) this.#openBoard();
+    else if (this.#inStore) this.#show(null);
     else if (this.#atHome && this.#el.home.hidden) this.goHome();
     else this.#stay();
   }
 
   /** From the main screen back to the job under way, if there is one. */
   #stay(): void {
+    if (this.#inStore) {
+      this.#show(null);
+      return;
+    }
     if (!this.#mode) return;
     this.#atHome = false;
     this.#show(null);
@@ -630,10 +639,45 @@ export class Hud {
     if (first && !this.#mode) this.#layFor(first, this.#el.board);
   }
 
-  #openShop(): void {
-    const ready = this.#shop.draw(this.#desk);
-    this.#show(this.#el.shop);
-    this.#pick(ready);
+  /** In through the store's door. */
+  #goIn(): void {
+    this.#inStore = true;
+    this.#bought = '';
+    this.#root.classList.add('in-store');
+    this.#store.open();
+    this.#hooks.store(true);
+    this.#show(null);
+  }
+
+  /** Out again, to the board, with whatever they bought in their hands for the next job. */
+  leaveStore(): void {
+    if (!this.#inStore) return;
+    this.#inStore = false;
+    this.#root.classList.remove('in-store');
+    this.#store.close();
+    this.#hooks.store(false);
+    this.#openBoard();
+    if (this.#bought) this.#board.tell(this.#bought);
+  }
+
+  /** What's still on the store's wall. */
+  get forSale(): WareId[] {
+    return this.#store.left;
+  }
+
+  /** One frame in the store, with what they're looking at. `dt` is 0 while it waits behind a menu. */
+  shopping(at: WareId | null, buy: boolean, dt: number): void {
+    const pad = this.#using === 'pad' && this.#pad;
+    const keys = pad
+      ? {
+          buy: buttonName(pad.brand, yesButton(pad.brand)),
+          leave: buttonName(pad.brand, noButton(pad.brand)),
+        }
+      : this.#using === 'keys'
+        ? { buy: KEY_NAMES.grab, leave: 'Esc' }
+        : { buy: '', leave: '' };
+    this.#store.update(at, keys, dt);
+    if (buy && dt > 0) this.#store.buy();
   }
 
   #put(q: Question): void {
@@ -775,7 +819,10 @@ export class Hud {
       const panel = this.#panel();
       if (!panel) {
         if (step === 'menu') this.#show(this.#el.menu);
-        else if (step === 'yes' && !this.#el.finish.hidden) this.#again();
+        else if (this.#inStore) {
+          if (step === 'yes') this.#store.buy();
+          else if (step === 'no') this.leaveStore();
+        } else if (step === 'yes' && !this.#el.finish.hidden) this.#again();
         else if (step === 'no' && this.#hideWith()) this.#hints.dismiss();
         continue;
       }

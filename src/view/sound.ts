@@ -7,6 +7,7 @@ export class Sound {
   #out: GainNode | null = null;
   #noise: AudioBuffer | null = null;
   #dig: { gain: GainNode; band: BiquadFilterNode } | null = null;
+  #gusts: GainNode | null = null;
   #digFor = 0;
   #brush: { gain: GainNode; band: BiquadFilterNode } | null = null;
   #pencil: { gain: GainNode; band: BiquadFilterNode } | null = null;
@@ -71,7 +72,9 @@ export class Sound {
     much.gain.value = 0.018;
     slow.connect(much).connect(g.gain);
     slow.start();
-    this.#loop(ctx, buf).connect(low).connect(g).connect(out);
+    // Shut out by a door, when there is one (indoors, below).
+    this.#gusts = ctx.createGain();
+    this.#loop(ctx, buf).connect(low).connect(g).connect(this.#gusts).connect(out);
   }
 
   #scrunch(
@@ -177,6 +180,35 @@ export class Sound {
     this.#puff(from * 1.9, 5, 0.035, 0.008, length * 0.8, delay + 0.006, to * 1.7);
     // The board under it answers, very quietly.
     this.#puff(430, 2, 0.03, 0.006, length * 0.7, delay);
+  }
+
+  /** One struck note of a small bell: a few tones that aren't quite in tune, the high ones dying first. */
+  #ding(freq: number, vol: number, long: number, delay = 0): void {
+    this.#tone(freq, freq, vol, long, 'sine', delay);
+    this.#tone(freq * 2.76, freq * 2.76, vol * 0.45, long * 0.6, 'sine', delay);
+    this.#tone(freq * 5.4, freq * 5.4, vol * 0.18, long * 0.35, 'sine', delay);
+  }
+
+  /** The bell over the store's door, on the way in and the way out. The wind stays outside. */
+  indoors(inside: boolean): void {
+    if (this.#ctx) this.#gusts?.gain.setTargetAtTime(inside ? 0.15 : 1, this.#ctx.currentTime, 0.2);
+    this.#ding(1980, 0.05, 1, 0.05);
+    this.#ding(2230, 0.04, 0.9, 0.19);
+    this.#ding(1980, 0.025, 0.8, 0.36);
+  }
+
+  /** A sale: keys, the drawer, and its bell. */
+  till(): void {
+    this.#puff(1700, 2, 0.12, 0.003, 0.04);
+    this.#puff(1300, 2, 0.12, 0.003, 0.05, 0.09);
+    this.#ding(2640, 0.07, 1.3, 0.17);
+    this.#puff(420, 0.8, 0.2, 0.01, 0.16, 0.2, 180);
+  }
+
+  /** A boot on floorboards. */
+  tread(hard: number): void {
+    this.#puff(210 + Math.random() * 40, 1.1, 0.16 * hard, 0.004, 0.07, 0, 110);
+    this.#puff(900 + Math.random() * 300, 1.4, 0.025 * hard, 0.003, 0.03);
   }
 
   /** While a name's being written. `share` is how far along it is (0 to 1), or null once the pencil's up. */
