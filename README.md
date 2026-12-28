@@ -44,6 +44,9 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 - `src/data/store.ts` the store they buy tools in: its name, its size, where the pegs are and what's in the
   way. `src/core/store.ts` walks them round it and knows what they're looking at. `src/view/store/` builds the
   room (`room.ts`), what it's made of (`surface.ts`), the signs and the words over it. The yard waits meanwhile
+- `src/view/storeFront.ts` the outside of that store, out on the highway: the front, the roof, the lot, and what shows
+  through the glass. Its paint is one word, `paint` in `src/data/store.ts`. `src/core/storeDoor.ts` slides its doors open for
+  anybody on foot, takes them in and brings them back out, and `src/view/storeGlass.ts` draws those doors
 - `src/view/input/` one file per way to play: touch, mouse and keyboard, game controller. Each turns
   into the same `Moves`, `src/view/controls.ts` adds them up, and the rules never know which it was
 - `src/view/car/` the car, its glass and its snow. `src/view/held.ts` keeps whatever's in hand out of it

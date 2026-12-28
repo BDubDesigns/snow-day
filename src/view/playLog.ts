@@ -222,6 +222,9 @@ export class PlayLog {
       case 'shed':
         this.#brush.shedM3 += e.volume;
         break;
+      case 'wentIn':
+        log.log('store.walkedIn');
+        break;
       case 'carClear':
         log.log('car.cleared', { brushS: tenth(this.#brush.s) });
         break;

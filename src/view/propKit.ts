@@ -16,6 +16,11 @@ export const LAID = 9;
 /** Wide painted shingles with a wavy bottom edge, for the same one. */
 export const WAVY = 10;
 
+/** A metal roof with standing seams running down it, painted concrete block, and a wall of round field stones. */
+export const SEAMS = 11;
+export const BLOCK = 12;
+export const STONES = 13;
+
 export const WHITE = 0xf2f6ff;
 export const TRIM = 0xe9edf2;
 export const BULBS = [0xff5a4d, 0xffc34d, 0x5fd47a, 0x5aa9ff, 0xff8ad1];
@@ -417,6 +422,38 @@ export function propMaterial(
           diffuseColor.rgb = mix(diffuseColor.rgb * (.8 + .5 * fract(sin(dot(floor(b), vec2(12.98, 78.2))) * 43758.5)), vec3(.55, .54, .54), mortar);
         } else if (kind > 4.5 && kind < 5.5) {
           diffuseColor.rgb *= .65 + .8 * texture2D(uNoise, vLocal.xy * vec2(3., .6) + vLocal.z).a;
+        } else if (kind > 10.5 && kind < 11.5) {
+          // Each seam stands up, so one side of it catches the light and the other's in its shade.
+          float run = (flat3.x > flat3.z ? vWorld.z : vWorld.x) / .42;
+          float px = fwidth(run);
+          float at = fract(run);
+          float seen = 1. - smoothstep(.12, .5, px);
+          float lit = smoothstep(.04 + px, .02, abs(at - .5));
+          float shade = smoothstep(.07 + px, .03, abs(at - .58));
+          diffuseColor.rgb *= 1. + seen * (.45 * lit - .5 * shade);
+          diffuseColor.rgb *= .94 + .1 * fract(sin(floor(run + .5) * 12.9898) * 43.5);
+        } else if (kind > 11.5 && kind < 12.5) {
+          vec2 b = wall / vec2(.4, .2); b.x += .5 * step(1., mod(b.y, 2.));
+          vec2 e = (.5 - abs(fract(b) - .5)) * vec2(.4, .2);
+          float px = fwidth(wall.x) + fwidth(wall.y);
+          float joint = smoothstep(.009 + px, .003, min(e.x, e.y)) * (1. - smoothstep(.03, .14, px));
+          diffuseColor.rgb *= (.985 + .03 * fract(sin(dot(floor(b), vec2(12.98, 78.2))) * 43758.5)) * (1. - .2 * joint);
+          diffuseColor.rgb *= .95 + .1 * fine.a - .1 * (1. - smoothstep(.0, .5, vWorld.y)) * (.5 + nz.b);
+        } else if (kind > 12.5) {
+          // The nearest stone, and the next nearest. Where they're as near as each other is the mortar.
+          vec2 at = wall * vec2(3.4, 4.3) + (nz.rg - .5) * .5;
+          float near1 = 9.; float near2 = 9.; float id = 0.;
+          for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
+            vec2 c = floor(at) + vec2(float(i), float(j));
+            vec2 h = fract(sin(vec2(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3)))) * 43758.5);
+            float d = distance(at, c + .15 + .7 * h);
+            if (d < near1) { near2 = near1; near1 = d; id = h.x + h.y; } else near2 = min(near2, d);
+          }
+          float gap = near2 - near1;
+          vec3 stone = mix(vec3(.13, .13, .125), vec3(.33, .31, .28), fract(id * 7.3));
+          stone = mix(stone, vec3(.25, .19, .14), step(.72, fract(id * 3.1)));
+          stone *= (.75 + .5 * fine.a) * (.72 + .4 * smoothstep(.05, .35, gap));
+          diffuseColor.rgb = mix(vec3(.07, .068, .066), stone, smoothstep(.04, .11, gap)) * diffuseColor.rgb * .95;
         }
         diffuseColor.rgb *= .93 + .14 * nz.a;
         ${walls ? `vec3 lean = vec3(0.);${walls === 'vinyl' ? GROOVES : OLD_BOARDS}` : ''}

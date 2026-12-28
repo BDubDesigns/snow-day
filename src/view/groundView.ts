@@ -48,7 +48,19 @@ export class GroundView {
       uDriveAt: { value: new THREE.Vector4(1e4, 0, 0, 0) },
       uCarAt: { value: new THREE.Vector4(1e4, 0, 0, 0) },
     };
-    const mat = snowMaterial(this.#uniforms, false, legs.length, roads.length, false, 0, 0);
+    const made = (hilly: boolean): THREE.Material =>
+      snowMaterial(
+        this.#uniforms,
+        false,
+        legs.length,
+        roads.length,
+        false,
+        0,
+        0,
+        lies.tarred,
+        hilly,
+      );
+    const [plain, hilly] = [made(false), made(true)];
     const holes = town.homes.map(({ house }) => ({ house, ...yardIn(data, house) }));
     const profile = [0, street.shoulderM];
     for (const n of [-0.45, 0, 0.45, 1, 1.6]) profile.push(street.bank.offM + n);
@@ -94,6 +106,7 @@ export class GroundView {
           for (let v = lo; v < hi; v += every) out.push(v);
           return between(lo, hi, out, edges);
         };
+        const mat = town.hills.some((h) => meet(square, spread(h, 0))) ? hilly : plain;
         this.#square(lines(false), lines(true), inIt, lies, snow, mat);
       }
   }

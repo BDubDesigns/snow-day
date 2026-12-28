@@ -7,6 +7,7 @@ import { newGame, restart, type GameState } from './core/state';
 import { SnowField } from './core/snowField';
 import { step } from './core/step';
 import { enterStore, type Shopper, stepStore } from './core/store';
+import { leaveStore } from './core/storeDoor';
 import { stormOf } from './core/storm';
 import { toTown } from './core/town';
 import { loadGameData, type Recipe } from './data';
@@ -194,6 +195,8 @@ function start(): void {
     store: (inside) => {
       // Their feet and eyes start fresh on either side of the door.
       shopper = inside ? enterStore(data) : null;
+      // If it's the one out on the highway they walked into, they come out in front of it.
+      if (!inside) leaveStore(state, data);
       view.visit(shopper, hud.forSale);
       const { yaw, pitch } = shopper ?? state.player;
       controls.clear();
@@ -305,6 +308,7 @@ function start(): void {
       tuning.drove();
     }
     view.react(events);
+    if (events.some((e) => e.type === 'wentIn')) hud.walkIn();
     if (!shopper && !controls.paused) {
       walkOn();
       if (state.motor?.on && state.town) {

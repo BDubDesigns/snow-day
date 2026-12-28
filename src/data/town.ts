@@ -7,6 +7,8 @@ import type { GameDataInput } from './schema';
 // the highway past the west one: from the brick porch it's left, right, left, and there on the right.
 const plain = { w: 11, d: 7, h: 5.2 };
 
+type Posts = NonNullable<GameDataInput['town']['landmarks'][number]['posts']>;
+
 /** A spot every so often from one to the other. */
 const along = (from: number, to: number, everyM: number): number[] =>
   Array.from({ length: Math.floor((to - from) / everyM) + 1 }, (_, i) => from + i * everyM);
@@ -141,31 +143,46 @@ export const town = {
       d: 29,
       h: 5.5,
     },
-    // The store by the highway, behind its lot, with a roof out front over the pumps.
+    // The store by the highway, on the corner of its lot, with a roof over the pumps off to one side.
     {
       ...{
         id: 'store',
         name: 'Store',
-        stop: { x: -5, z: 13.5 },
+        stop: { x: 5.6, z: 16.2, noseIn: true },
         street: 'highway',
         side: 'north',
         at: -260,
-        frontM: 33,
-        w: 24,
-        d: 13,
-        h: 5.4,
+        frontM: 36.5,
+        w: 26,
+        d: 20,
+        h: 7.7,
       },
       posts: [
-        { x: 7.4, z: 13.2, r: 0.35 },
-        { x: 14.6, z: 13.2, r: 0.35 },
-      ],
+        // What holds the roof up over the walk, along the front and down the side.
+        ...[-12.9, -7.6, -2.3, 3, 8.2].map((x) => ({ x, z: 12.15, r: 0.2, is: 'leg' })),
+        ...[12.15, 6.8, 1.4, -4, -9.4].map((z) => ({ x: 15.15, z, r: 0.2, is: 'leg' })),
+        { x: -13.6, z: 23.6, r: 0.35, is: 'pump' },
+        { x: -6.4, z: 23.6, r: 0.35, is: 'pump' },
+        // The ice chest round the side, the carts by the door, and a table on the walk.
+        ...[2.4, 3.3].map((z) => ({ x: 13.5, z, r: 0.45, is: 'thing' })),
+        ...[6, 6.9, 7.6].map((x) => ({ x, z: 10.45, r: 0.34, is: 'thing' })),
+        ...[-6, -5].map((x) => ({ x, z: 10.95, r: 0.6, is: 'thing' })),
+        // The little picnic shelter past the end of the lot.
+        ...[-2.1, 2.1].flatMap((x) => [-1.6, 1.6].map((z) => ({ x: 32 + x, z: z - 4, r: 0.16 }))),
+        { x: 32, z: -4, r: 0.9 },
+      ] as Posts,
     },
     { id: 'welcome', street: 'link', side: 'east', at: -262, frontM: 7.4, w: 4.4, d: 0.3, h: 2.5 },
   ],
   pads: [
     { x: -8.7, z: -141, w: 7, d: 10.4 },
-    { x: -258, z: -550.6, w: 42, d: 20.8 },
+    // The store's lot: out front as far as the road, round the side of it, and the concrete under it all.
+    { x: -256, z: -550.6, w: 46, d: 20.8, tar: true },
+    { x: -240, z: -571, w: 14, d: 20.4, tar: true },
+    { x: -258.75, z: -570.25, w: 28.5, d: 22.5 },
   ],
+  // The hill's right behind the store.
+  hills: [{ x: -250, z: -650, w: 330, d: 118, h: 30 }],
   // Power poles down the west side only, and street lamps down the east. None stands in front of a yard.
   poles: {
     street: 'main',
@@ -197,6 +214,8 @@ export const town = {
       { x: 340, z: 12, w: 180, d: 90, perHa: 110 },
       { x: 450, z: -150, w: 120, d: 380, perHa: 90 },
       { x: 40, z: -650, w: 960, d: 160, perHa: 70 },
+      // Thick on the hill behind the store.
+      { x: -250, z: -622, w: 316, d: 58, perHa: 330, tall: 1.7 },
       { x: -410, z: -330, w: 120, d: 480, perHa: 90 },
       { x: 460, z: -430, w: 280, d: 270, perHa: 55 },
     ],

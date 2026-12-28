@@ -20,6 +20,8 @@ export class StoreScreen {
   readonly #get: (sel: string) => HTMLElement;
   /** What the card's about right now. */
   #ware: Ware | null = null;
+  /** They're only here to look, since every tool's theirs already. */
+  #looking = false;
   #newsS = 0;
   #drawn = '';
 
@@ -40,13 +42,26 @@ export class StoreScreen {
 
   /** What's still on the wall. */
   get left(): WareId[] {
-    return wares(this.#data, this.#desk.career).map((w) => w.tool);
+    return this.#wares.map((w) => w.tool);
   }
 
-  open(): void {
+  get #wares(): Ware[] {
+    return this.#looking ? this.#data.career.shop : wares(this.#data, this.#desk.career);
+  }
+
+  /** `looking`: they've come in out of Arcade, where there's nothing to save up for. */
+  open(looking = false): void {
+    this.#looking = looking;
+    this.#get('.purse').hidden = looking;
     this.#drawn = '';
     this.#ware = null;
-    this.tell(this.left.length ? 'Walk up to a tool for a closer look' : "You've bought it all!");
+    this.tell(
+      looking
+        ? 'Have a look round. In Arcade, all of it is yours already'
+        : this.left.length
+          ? 'Walk up to a tool for a closer look'
+          : "You've bought it all!",
+    );
     this.#root.hidden = false;
   }
 
@@ -56,7 +71,8 @@ export class StoreScreen {
 
   /** Buys what they're looking at, if they've the money. */
   buy(): void {
-    if (this.#ware && this.#ware.price <= this.#desk.career.money) this.#hooks.buy(this.#ware);
+    if (!this.#looking && this.#ware && this.#ware.price <= this.#desk.career.money)
+      this.#hooks.buy(this.#ware);
   }
 
   /** Puts a line up, bottom left, for a little while. */
@@ -70,13 +86,13 @@ export class StoreScreen {
     const { money } = this.#desk.career;
     this.#newsS -= dt;
     this.#get('.news').classList.toggle('on', this.#newsS > 0);
-    const ware = wares(this.#data, this.#desk.career).find((w) => w.tool === at) ?? null;
+    const ware = this.#wares.find((w) => w.tool === at) ?? null;
     this.#ware = ware;
     // Test hook: what they're looking at.
     this.#root.dataset['at'] = ware?.tool ?? '';
     this.#get('.ware').classList.toggle('on', ware !== null);
     // The words stay put while the card fades.
-    const key = JSON.stringify([ware?.tool, money, keys]);
+    const key = JSON.stringify([ware?.tool, money, keys, this.#looking]);
     if (key === this.#drawn) return;
     this.#drawn = key;
     this.#get('.purse b').textContent = dollars(money);
@@ -88,11 +104,15 @@ export class StoreScreen {
       return;
     }
     const short = ware.price - money;
-    buy.disabled = short > 0;
+    buy.disabled = this.#looking || short > 0;
     buy.classList.toggle('short', short > 0);
     this.#get('.ware h3').textContent = wareName(this.#data, ware.tool);
     this.#get('.ware i').textContent = dollars(ware.price);
     this.#get('.ware p').textContent = ware.says;
-    this.#get('.buy span').textContent = short > 0 ? `${dollars(short)} more to go` : 'Buy it';
+    this.#get('.buy span').textContent = this.#looking
+      ? 'Yours in Arcade'
+      : short > 0
+        ? `${dollars(short)} more to go`
+        : 'Buy it';
   }
 }

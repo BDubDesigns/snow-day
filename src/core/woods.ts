@@ -1,11 +1,13 @@
 import type { Town } from '../data';
 import { Rng } from './rng';
-import { lotAt, toTown } from './town';
+import { hillAt, lotAt, toTown } from './town';
 
 /** A tree standing somewhere in the town. */
 export interface Pine {
   x: number;
   z: number;
+  /** How high the ground is there, up on a hill. */
+  y: number;
   h: number;
   turn: number;
 }
@@ -13,7 +15,9 @@ export interface Pine {
 /** Where the trees are: scattered about, clear of every road and yard, and thick along the river. */
 export function plant(town: Town): Pine[] {
   const { seed, areas, clearM, lawns } = town.woods;
-  const { streets, others, landmarks, homes } = town;
+  const { streets, others, landmarks, homes, pads } = town;
+  /** Their branches keep this far off anything paved (m). */
+  const PAVED_M = 4;
   const kept = [
     ...homes.map((h) => ({ ...lotAt(town, h), r: 19 })),
     ...others.map((o) => ({ ...lotAt(town, o), r: 9.5 })),
@@ -23,7 +27,8 @@ export function plant(town: Town): Pine[] {
     ),
   ];
   const trees: Pine[] = [];
-  areas.forEach(({ x: midX, z: midZ, w, d, perHa, beltZ = Infinity, beltPerHa = perHa }, a) => {
+  areas.forEach((area, a) => {
+    const { x: midX, z: midZ, w, d, perHa, beltZ = Infinity, beltPerHa = perHa, tall } = area;
     const rng = new Rng(a ? `${seed}-${a}` : seed);
     const n = Math.round((w * d * beltPerHa) / 10_000);
     for (let i = 0; i < n; i++) {
@@ -37,8 +42,14 @@ export function plant(town: Town): Pine[] {
         return Math.abs(off) < clear && along > from - clear && along < to + clear;
       });
       if (onRoad || kept.some((k) => Math.hypot(x - k.x, z - k.z) < k.r)) continue;
+      if (
+        pads.some(
+          (l) => Math.abs(x - l.x) < l.w / 2 + PAVED_M && Math.abs(z - l.z) < l.d / 2 + PAVED_M,
+        )
+      )
+        continue;
       if (lawns.some((l) => Math.abs(x - l.x) < l.w / 2 && Math.abs(z - l.z) < l.d / 2)) continue;
-      trees.push({ x, z, h, turn });
+      trees.push({ x, z, y: hillAt(town, x, z), h: h * tall, turn });
     }
   });
   return trees;

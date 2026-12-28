@@ -1,6 +1,6 @@
 import type { GameData } from '../data';
 import { Bumps, crossroads, fallenDepth } from './ground';
-import { type Lane, lanesRound, NOWHERE, padsRound, sidewalksRound } from './town';
+import { hillAt, type Lane, lanesRound, NOWHERE, padsRound, sidewalksRound } from './town';
 
 /** What's left on ground somebody has cleared (m). */
 const SWEPT_M = 0.01;
@@ -17,16 +17,22 @@ export class TownSnow {
   readonly lanes: readonly Lane[];
   /** Every sidewalk and pad of concrete that's kept clear. */
   readonly swept: readonly { x: number; z: number; w: number; d: number }[];
+  /** Which of those are tarred, from the first to the one after the last. */
+  readonly tarred: readonly [number, number];
+  readonly #town: GameData['town'];
   readonly #closed: GameData['town']['closed'];
   readonly #street: GameData['street'];
   readonly #swells: Bumps;
 
   constructor({ town, street }: GameData) {
     this.#street = street;
+    this.#town = town;
     this.#closed = town.closed;
     this.#swells = new Bumps(town.seed);
     this.lanes = lanesRound(town, NOWHERE);
-    this.swept = [...sidewalksRound(town, NOWHERE), ...padsRound(town, NOWHERE)];
+    const walks = sidewalksRound(town, NOWHERE);
+    this.swept = [...walks, ...padsRound(town, NOWHERE)];
+    this.tarred = [walks.length, walks.length + town.pads.filter((p) => p.tar).length];
   }
 
   /** How deep it lies at a spot, after a storm that left this much (m), and how much of a road that is (0 to 1). */
@@ -39,7 +45,7 @@ export class TownSnow {
     const lies = fallenDepth(snow, this.#swells, x, z) + bank;
     const flat = this.#street.leftM * (1 - snow.packSquash);
     const open = lies + (flat - lies) * road;
-    const pile = this.#pile(x, z);
+    const pile = this.#pile(x, z) + hillAt(this.#town, x, z);
     return { deep: open + pile, road: pile > 0.05 ? 0 : road, swept };
   }
 

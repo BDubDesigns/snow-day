@@ -8,6 +8,7 @@ import { risen } from './haze';
 import { alongTheRoad, landmark } from './mainStreet';
 import { glowPoints } from './particles';
 import { type Glow, Pieces, type Walls } from './propKit';
+import { StoreGlass } from './storeGlass';
 import { TreesView } from './treesView';
 import { buildYard, house } from './yardProps';
 import { wireMaterial } from './wireFence';
@@ -54,6 +55,7 @@ export class TownView {
   readonly #trees: TreesView;
   /** Where the trees were last picked for. */
   #from: (Spot & { seenM: number }) | null = null;
+  #storeGlass: StoreGlass | null = null;
   readonly #close = new Set<House['id']>();
 
   constructor(
@@ -108,8 +110,12 @@ export class TownView {
     for (const mark of town.landmarks) {
       const place = lotAt(town, mark);
       const [solid, lit, glows] = [new Pieces(true), new Pieces(true), [] as Glow[]];
-      landmark(solid, lit, glows, mark);
+      landmark(solid, lit, glows, mark, data.store);
       const stood = this.#stand(place, solid.geometry(), lit.geometry(), glows, material());
+      if (mark.id === 'store') {
+        this.#storeGlass = new StoreGlass(mark, data.store, material());
+        stood.group.add(this.#storeGlass.group);
+      }
       stood.group.applyMatrix4(townFrame(place));
     }
     const [solid, lit] = [new Pieces(), new Pieces()];
@@ -169,6 +175,11 @@ export class TownView {
     if (from?.seenM === seenM && Math.hypot(at.x - from.x, at.z - from.z) < STEP_M) return;
     this.#from = { x: at.x, z: at.z, seenM };
     this.#trees.pick(at, seenM);
+  }
+
+  /** Slides the store's doors to where they are, 0 shut and 1 all the way open. */
+  storeDoors(open: number): void {
+    this.#storeGlass?.slide(open);
   }
 
   update(dt: number): void {

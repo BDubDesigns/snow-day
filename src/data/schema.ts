@@ -221,18 +221,29 @@ export const townSchema = z.object({
       id: z.enum(['bar', 'station', 'store', 'welcome']),
       /** What the map calls it, if it's a place to go to. */
       name: z.string().min(1).optional(),
-      /** Where a car stops for it, from its own middle, if that isn't by the road out front. */
-      stop: spot.optional(),
+      /** Where a car stops for it, from its own middle, if that isn't by the road out front. `noseIn` is facing it. */
+      stop: spot.extend({ noseIn: z.boolean().default(false) }).optional(),
       frontM: positive,
       w: positive,
       d: positive,
       h: positive,
-      /** What stands out in front of it, from its own middle. */
-      posts: z.array(z.object({ x: z.number(), z: z.number(), r: positive })).default([]),
+      /** What stands out in front of it, from its own middle. `is` says what, where that's more than a post. */
+      posts: z
+        .array(
+          z.object({
+            x: z.number(),
+            z: z.number(),
+            r: positive,
+            is: z.enum(['pump', 'leg', 'thing']).optional(),
+          }),
+        )
+        .default([]),
     }),
   ),
-  /** Concrete somebody keeps clear, out as far as the road. */
-  pads: z.array(patch).default([]),
+  /** Concrete somebody keeps clear, out as far as the road. With `tar` it's a parking lot, and any concrete lies over that. */
+  pads: z.array(patch.extend({ tar: z.boolean().default(false) })).default([]),
+  /** Hills that rise straight up out of the flat, past where anybody can walk: `h` is how high, all along the middle. */
+  hills: z.array(patch.extend({ h: positive })).default([]),
   /** What stands in a row between a road's edge and its sidewalk, `offM` out, at each of these places. */
   poles: rowSchema,
   /** More poles, out along other roads. */
@@ -248,6 +259,8 @@ export const townSchema = z.object({
           perHa: positive,
           beltZ: z.number().optional(),
           beltPerHa: positive.optional(),
+          /** How much taller than usual they are. */
+          tall: positive.default(1),
         }),
       )
       .min(1),
@@ -605,6 +618,20 @@ const slot = z.object({ x: z.number(), y: positive });
 /** The store they buy tools in. store.ts says what each one does. */
 export const storeSchema = z.object({
   name: z.string().min(1),
+  /** The doors out front, in the metres of the store as it stands in the town. store.ts says what each number is. */
+  way: z.object({
+    x: z.number(),
+    w: positive,
+    h: positive,
+    senseM: positive,
+    slideS: positive,
+    passAt: share,
+    inM: positive,
+    outM: positive,
+  }),
+  /** What the front of it is painted, out of the looks it can have. */
+  paint: z.string().min(1),
+  paints: z.record(z.string(), z.object({ boards: colour, posts: colour, edge: colour })),
   room: z.object({ w: positive, d: positive, h: positive }),
   start: z.object({ x: z.number(), z: z.number(), yawDeg: z.number(), pitchDeg: z.number() }),
   door: z.object({ x: z.number(), w: positive, leaveM: positive }),

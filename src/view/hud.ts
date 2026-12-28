@@ -205,8 +205,8 @@ export class Hud {
   readonly #tuning: Tuning;
   readonly #board: JobBoard;
   readonly #store: StoreScreen;
-  /** They're in the store. No panel's up then, and the yard waits all the same. */
-  #inStore = false;
+  /** Where they came into the store from, while they're in it. No panel's up then, and the yard waits all the same. */
+  #inStore: 'board' | 'lot' | null = null;
   /** What they've just bought, to say on the board as well. */
   #bought = '';
   readonly #night: NightScreen;
@@ -484,7 +484,7 @@ export class Hud {
         hooks.career(desk.take(offer));
       },
       store: () => {
-        this.#goIn();
+        this.#goIn('board');
       },
       bed: () => {
         this.#bed();
@@ -648,14 +648,18 @@ export class Hud {
     const only = (sel: string, on: boolean): void => {
       (menu.querySelector(sel) as HTMLElement).hidden = !on;
     };
-    only('.to-home', !this.#atHome);
-    only('.fresh', !this.#atHome);
-    only('.see-map', !this.#atHome && !this.#el.toMap.hidden);
+    // From in the store, the way on is back out of it.
+    const inYard = !this.#atHome && !this.#inStore;
+    only('.to-home', inYard);
+    only('.fresh', inYard);
+    only('.see-map', inYard && !this.#el.toMap.hidden);
     (menu.querySelector('.fresh') as HTMLElement).textContent =
       this.#desk.out && this.#percent() > 0 ? 'Quit this job' : this.#next();
-    (menu.querySelector('.back') as HTMLElement).textContent = this.#atHome
-      ? 'Back'
-      : 'Back to the yard';
+    (menu.querySelector('.back') as HTMLElement).textContent = this.#inStore
+      ? 'Back to the store'
+      : this.#atHome
+        ? 'Back'
+        : 'Back to the yard';
     this.#test?.close();
     this.#pick(null);
     (menu.querySelector('.log-said') as HTMLElement).textContent = '';
@@ -666,7 +670,7 @@ export class Hud {
   #toggleMap(): void {
     const { chart, toMap } = this.#el;
     if (!chart.hidden) this.#leave();
-    else if (!toMap.hidden && !this.#panel()) {
+    else if (!toMap.hidden && !this.#panel() && !this.#inStore) {
       const first = this.#map.draw({ ...this.#hooks.here(), been: this.#saved.been });
       this.#show(chart);
       if (this.#using === 'pad') this.#pick(first);
@@ -769,23 +773,33 @@ export class Hud {
     if (first && !this.#mode) this.#layFor(first, this.#el.board);
   }
 
+  /** They've walked in off the parking lot. */
+  walkIn(): void {
+    this.#goIn('lot');
+  }
+
   /** In through the store's door. */
-  #goIn(): void {
-    this.#inStore = true;
+  #goIn(from: 'board' | 'lot'): void {
+    this.#inStore = from;
     this.#bought = '';
     this.#root.classList.add('in-store');
-    this.#store.open();
+    this.#store.open(this.#mode === 'arcade' && from === 'lot');
     this.#hooks.store(true);
     this.#show(null);
   }
 
-  /** Out again, to the board, with whatever they bought in their hands for the next job. */
+  /** Out again, the way they came: to the board, with whatever they bought in their hands for the next job, or the lot. */
   leaveStore(): void {
-    if (!this.#inStore) return;
-    this.#inStore = false;
+    const from = this.#inStore;
+    if (!from) return;
+    this.#inStore = null;
     this.#root.classList.remove('in-store');
     this.#store.close();
     this.#hooks.store(false);
+    if (from === 'lot') {
+      if (this.#bought) this.#toast(this.#bought);
+      return;
+    }
     this.#openBoard();
     if (this.#bought) this.#board.tell(this.#bought);
   }

@@ -303,6 +303,37 @@ if (onRoad > 0.) {
   hard = mix(hard, mix(driven, wetRoad, worn * .8), onRoad);
 }`;
 
+/**
+ * A hill stands up in front of the sky, which the haze is never quite the same colour as. So the far side of
+ * one thins out to nothing, a dot at a time, and there's no hard edge along the top of it.
+ */
+const LOST_IN_HAZE = /* glsl */ `
+#ifdef USE_FOG
+  float lost = smoothstep(mix(fogNear, fogFar, .42), fogFar * .97, vFogDepth) * smoothstep(1., 4., vAt.y);
+  if (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) < lost) discard;
+#endif`;
+
+/**
+ * An old parking lot: gray asphalt with the stones showing in it, cracks somebody has run tar along, darker
+ * where it's been patched or cars have dripped on it, and a dusting of snow blown into the low spots.
+ */
+const PARKING_LOT = /* glsl */ `
+if (tarred > .5) {
+  float px = fwidth(vAt.x) + fwidth(vAt.z);
+  float seen = 1. - smoothstep(.02, .09, px);
+  vec2 a = vec2(vAt.x * .81 + vAt.z * .59, vAt.z * .81 - vAt.x * .59);
+  vec4 broad = texture2D(uNoise, a * .023 + .4);
+  vec4 stones = texture2D(uNoise, a * 7.3);
+  slabCol = uDrive * (.98 + .34 * (broad.a - .5) + .3 * (wide.b - .5)) * (.93 + .14 * grain.a);
+  slabCol *= 1. + seen * (.7 * (stones.b - .5) + .5 * (pebble.g - .5));
+  // The cracks wander, and the tar on them is as wide as a hand.
+  float vein = abs(texture2D(uNoise, a * .041 + .13, 1.5).r - .5) + (grain.g - .5) * .006;
+  slabCol *= 1. - .38 * smoothstep(.007, .002, vein) * smoothstep(.49, .56, broad.b * .5 + wide.g * .5);
+  slabCol *= 1. - .22 * smoothstep(.62, .7, wide.a);
+  float dust = smoothstep(.62, .84, near.a * .5 + grain.a * .25 + broad.a * .35) + smoothstep(.55, .1, rimmed + near.r * .5);
+  slabCol = mix(slabCol, vec3(.8, .86, .93), min(.5, dust * .5));
+}`;
+
 /** What the snow everywhere is drawn from: its colours, the light on it, and what the ground under it is like. */
 export function snowUniforms({ look, street, snow }: GameData, noise: THREE.Texture): Uniforms {
   const c = (hex: number): THREE.IUniform => ({ value: new THREE.Color(hex) });
@@ -356,7 +387,10 @@ export function snowMaterial(
   tarmac: boolean,
   bricks: number,
   worn: number,
+  tarred: readonly [number, number] = [0, 0],
+  hilly = false,
 ): THREE.MeshLambertMaterial {
+  const lot = tarred[1] > tarred[0];
   const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -438,6 +472,7 @@ export function snowMaterial(
         vec2 grainWay = vAt.xz;
         float laid = 0.;
         ${bricks ? 'float edgeIn = 9.; vec2 edgeAt = vec2(0.); bool legAcross = false;' : ''}
+        ${lot ? 'float tarred = 0.;' : ''}
         // How far along a worn walk this is, and whether it's on one.
         ${worn ? 'vec2 worn = vec2(0.);' : ''}
         for (int i = 0; i < ${legs}; i++) {
@@ -450,6 +485,7 @@ export function snowMaterial(
           bool across = leg.z > leg.w;
           slab = (across ? vAt.x - leg.x + leg.z : vAt.z - leg.y + leg.w) / 1.28;
           grainWay = across ? vAt.zx : vAt.xz;
+          ${lot ? `tarred = i >= ${tarred[0]} && i < ${tarred[1]} ? 1. : 0.;` : ''}
           ${
             bricks
               ? `if (i < ${bricks}) {
@@ -497,6 +533,7 @@ export function snowMaterial(
         slabCol = mix(slabCol, slabCol * vec3(.62, .66, .74), smoothstep(.5, .72, wide.a * .5 + near.a * .5) * .75);
         slabCol = mix(slabCol, slabCol * .38, max(smoothstep(.014, .005, seam), smoothstep(.012, .004, abs(rimmed - .045)) * .7));
         slabCol = mix(slabCol, vec3(.82, .88, .95), smoothstep(.002, .03, field.g) * .6);
+        ${lot ? PARKING_LOT : ''}
         ${worn ? WORN_WALK : ''}
         ${bricks ? BRICK_WALK : ''}
         hard = mix(hard, slabCol, onPath);
@@ -520,6 +557,10 @@ export function snowMaterial(
          vec3 nonPerturbedNormal = normal;`,
       )
       .replace(
+        '#include <fog_fragment>',
+        hilly ? `#include <fog_fragment>\n${LOST_IN_HAZE}` : '#include <fog_fragment>',
+      )
+      .replace(
         '#include <aomap_fragment>',
         `// Less sky gets in under the car and close beside it.
         vec2 byCar = abs(vAt.xz - uCarAt.xy) - uCarAt.zw;
@@ -535,7 +576,7 @@ export function snowMaterial(
       );
   };
   mat.customProgramCacheKey = () =>
-    `${yard ? 'snow-yard' : 'snow-far'}-${legs}-${lanes}${tarmac ? '-tarmac' : ''}${bricks ? `-brick${bricks}` : ''}${worn ? `-worn${worn}` : ''}`;
+    `${yard ? 'snow-yard' : 'snow-far'}-${legs}-${lanes}${tarmac ? '-tarmac' : ''}${bricks ? `-brick${bricks}` : ''}${worn ? `-worn${worn}` : ''}${lot ? `-lot${tarred.join()}` : ''}${hilly ? '-hilly' : ''}`;
   return mat;
 }
 

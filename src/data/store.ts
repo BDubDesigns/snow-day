@@ -5,6 +5,16 @@ import type { GameDataInput } from './schema';
 export const store = {
   /** A stand-in till the owner picks one. It's on the sign, the board and the screen, all from here. */
   name: 'Landing Mercantile',
+  // The sliding doors out front. `x` is from the middle of the building, and `w` is both of them together. They
+  // open by themselves for anybody on foot within `senseM`, and take `slideS` to. Once they're this far open
+  // (`passAt`), walking up to within `inM` of them is walking in. Coming out leaves them `outM` in front.
+  way: { x: 9.5, w: 1.9, h: 2.3, senseM: 3.4, slideS: 0.75, passAt: 0.6, inM: 0.75, outM: 1.6 },
+  /** The boards along the top of the front, and the posts and roof edge that go with them. */
+  paint: 'maroon',
+  paints: {
+    maroon: { boards: 0x3b1920, posts: 0x1c4039, edge: 0x2e1c1d },
+    gray: { boards: 0x8d8780, posts: 0x55687d, edge: 0xd3d8da },
+  },
   room: { w: 6.4, d: 6.2, h: 3 },
   /** Standing this far inside the door, looking at the tools. */
   start: { x: 0, z: 1.9, yawDeg: 0, pitchDeg: -2 },
