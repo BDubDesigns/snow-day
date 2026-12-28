@@ -32,6 +32,8 @@ export function rails(data: GameData): { x: number; z: number; w: number; d: num
 
 /** How far past the side of a driveway's end they can be and still be nudged onto it (m). */
 const OUT_M = 0.4;
+/** Between the plough's banks, no further to the side than this and it's a brush with one of them (m). */
+const BRUSH_M = 0.1;
 
 /** Pushes a round body out of everything solid, and keeps it in the yard. */
 export function pushOut(
@@ -86,9 +88,18 @@ export function pushOut(
     px = d > 1e-6 ? c.x + dx * s : c.x + gap;
     pz = d > 1e-6 ? c.z + dz * s : c.z;
   }
-  const { walk: w, apron } = data.yard;
-  // Out past the sidewalk, only down the end of the driveway.
+  const { walk: w, apron, onRoad } = data.yard;
   const beside = apron ? Math.abs(px - apron.x) - apron.w / 2 : Infinity;
+  // Out on the road there's room to go along it, up to the plough's bank.
+  const { z: road, halfM, shoulderM, bank } = data.street;
+  const curb = road - halfM - shoulderM;
+  if (apron && onRoad && (pz >= curb || (pz > road - bank.outM && beside > BRUSH_M))) {
+    return {
+      x: Math.min(onRoad.maxX, Math.max(onRoad.minX, px)),
+      z: Math.min(apron.toZ, Math.max(curb, pz)),
+    };
+  }
+  // Out past the sidewalk, only down the end of the driveway.
   if (apron && pz > w.maxZ && beside < OUT_M) {
     const side = Math.sign(px - apron.x) * Math.max(0, beside);
     return { x: px - side, z: Math.min(apron.toZ, pz) };

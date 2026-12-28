@@ -258,12 +258,46 @@ describe("the car's way out", () => {
     expect(wayOut(s.state.snow, s.data, shutM)).toBe(true);
   });
 
+  it('goes on over the road, through anything piled up out there', () => {
+    const { street } = atHouse(data, 'drive');
+    const s = banked(east - 0.2, east);
+    const { snow } = s.state;
+    expect(line(s, 'driveway').checked).toBe(true);
+    const pile = (x: number, z: number, deep: number): void => {
+      snow.amount.forEach((_, k) => {
+        const at = [snow.xOf(k % snow.cols), snow.zOf(Math.floor(k / snow.cols))] as const;
+        if (distToBox({ x, z, w: driveway.w, d: 1 }, ...at) === 0) snow.amount[k] = deep;
+      });
+    };
+    // Where cars park, and out in the middle, right behind it.
+    for (const z of [street.z - 2, street.z]) {
+      pile(driveway.x, z, 0.4);
+      s.run(0.2);
+      expect(line(s, 'driveway'), `${z}`).toMatchObject({ checked: false, shut: true });
+      // Moved over along the curb it's nobody's trouble.
+      pile(driveway.x, z, 0);
+      pile(driveway.x - driveway.w - 0.2, z, 0.4);
+      s.run(0.2);
+      expect(line(s, 'driveway'), `${z}`).toMatchObject({ checked: true, shut: false });
+    }
+  });
+
   it('gets lit up along with the rest of the job, and a walk has nothing extra to light', () => {
     const lane = leftAreas(at('drive').state, atHouse(data, 'drive')).at(-1);
     expect(lane?.x).toBe(car.x);
     expect((lane?.z ?? 0) + (lane?.d ?? 0) / 2).toBeGreaterThan(sidewalk.z + sidewalk.d / 2);
+    // No gap between the two for a last ridge of snow to hide in.
+    const drive = leftAreas(at('drive').state, atHouse(data, 'drive'))[0];
+    expect((lane?.z ?? 0) - (lane?.d ?? 0) / 2).toBeCloseTo((drive?.z ?? 0) + (drive?.d ?? 0) / 2);
     expect(leftAreas(at('short').state, data)).toHaveLength(1);
   });
+
+  it('gets opened even by somebody who shoves the lot out onto the road first', () => {
+    const s = at('drive', ['pusher', 'red'], 'powder');
+    clearDrive(s, { pusher: true, toRoad: true }, 800);
+    expect(s.saw('shut')).toBeGreaterThan(0);
+    expect(s.state.job.ready).toBe(true);
+  }, 40000);
 
   it.each(['fresh', 'powder', 'wet'])(
     'gets opened by somebody clearing a driveway, in %s',

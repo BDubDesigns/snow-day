@@ -126,9 +126,11 @@ export const yardSchema = z.object({
   sidewalk: patch.extend({ leftM: z.number().min(0) }).optional(),
   /**
    * The end of the driveway, from the sidewalk to the road, cleared already but for a few scraps this
-   * deep. The plough's bank along the road stops either side of it, so they can walk out as far as `toZ`.
+   * deep. The plough's bank along the road stops either side of it, so they can walk out onto the road, up to `toZ`.
    */
   apron: patch.extend({ leftM: z.number().min(0), toZ: z.number() }).optional(),
+  /** How far along the road they can go each way, once they're out there past the end of the driveway. */
+  onRoad: z.object({ minX: z.number(), maxX: z.number() }).optional(),
   /** The bank the snowplough left across the end of the driveway. */
   plowBank: patch.extend({ extraM: positive }).optional(),
   shovelSpots: z.array(spot.extend({ shovel: shovelId, yawDeg: z.number() })),

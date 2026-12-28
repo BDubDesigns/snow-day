@@ -5,6 +5,8 @@ import { solidBoxes } from '../src/core/world';
 import { data, type Script } from './play';
 
 const WAYS = [0, 0.5, 1, -0.5].map((t) => t * Math.PI);
+/** Just onto the road (z). */
+const CURB = 11.9;
 /** Heights get looked over on a grid this fine (m). */
 const FINE = 0.1;
 
@@ -28,7 +30,14 @@ interface Plan {
  */
 export function clearDrive(
   s: Script,
-  how: { pusher: boolean; turnS?: number; thinkS?: number; slopM?: number; seed?: string },
+  how: {
+    pusher: boolean;
+    toRoad?: boolean;
+    turnS?: number;
+    thinkS?: number;
+    slopM?: number;
+    seed?: string;
+  },
   maxS = 1500,
 ): { seconds: number; pushes: number; scoops: number; stuck: number; redS: number } {
   const { turnS = 0.35, thinkS = 0.2, slopM = 0.08 } = how;
@@ -38,20 +47,25 @@ export function clearDrive(
   const [drive, ...rest] = leftAreas(state, s.data) as [Left, ...Left[]];
   const [x0, x1] = [drive.x - drive.w / 2, drive.x + drive.w / 2];
   const [z0, z1] = [drive.z - drive.d / 2, drive.z + drive.d / 2];
-  const { apron, walk } = s.data.yard;
-  /** How far out they can go: to the road, down the mouth of the driveway. */
-  const south = (x: number): number =>
-    apron && Math.abs(x - apron.x) < apron.w / 2 ? apron.toZ : walk.maxZ;
+  const { apron, walk, onRoad } = s.data.yard;
+  /** Whether they can stand there: in the yard, down the mouth of the driveway, or out on the road. */
+  const roam = (x: number, z: number): boolean => {
+    if (x > walk.minX && x < walk.maxX && z > walk.minZ && z < walk.maxZ) return true;
+    if (!apron || z < walk.maxZ || z > apron.toZ) return false;
+    if (Math.abs(x - apron.x) < apron.w / 2) return true;
+    const { z: road, halfM, shoulderM } = s.data.street;
+    return !!onRoad && z > road - halfM - shoulderM && x > onRoad.minX && x < onRoad.maxX;
+  };
+  /** As far out as they have to clear for the car (z). */
+  const last = Math.max(...rest.map((a) => a.z + a.d / 2), walk.maxZ);
   const { clearM } = s.data.jobs[0];
   const { bladeW } = data.tools.shovels.pusher;
   const rng = new Rng(how.seed ?? 'driver');
   const off = (): number => rng.range(-1, 1) * slopM;
   const boxes = solidBoxes(s.data);
+  /** Where a body fits, or a blade (which can go on past where they can stand, out on the road). */
   const free = (x: number, z: number, r: number): boolean =>
-    x > walk.minX &&
-    x < walk.maxX &&
-    z > walk.minZ &&
-    z < south(x) &&
+    (roam(x, z) || (r < 0.2 && z > walk.maxZ && roam(x, Math.max(walk.maxZ, z - 1.2)))) &&
     shape.outside(x - shape.x, z - shape.z) > (r > 0.2 ? data.car.standoffM : 0) &&
     boxes.every((b) => Math.abs(x - b.x) > b.w / 2 + r || Math.abs(z - b.z) > b.d / 2 + r);
   // The car's way out over the sidewalk only wants doing once the driveway's clear and it's still shut in.
@@ -64,7 +78,7 @@ export function clearDrive(
   // What lies where, looked over again before each go.
   const n = {
     x: Math.round((walk.maxX - walk.minX) / FINE),
-    z: Math.round(((apron?.toZ ?? walk.maxZ) + 1 - walk.minZ) / FINE),
+    z: Math.round((last + 0.5 - walk.minZ) / FINE),
   };
   /** What's still to go from the driveway, and everything a blade would meet. */
   const deep = new Float32Array(n.x * n.z);
@@ -105,7 +119,7 @@ export function clearDrive(
     const { kgPerM3, stickKg } = snow.storm;
     // The last of the way out gets done however little's left, or there's no finishing.
     const bother = shut() ? 0.1 : 1;
-    const zEnd = shut() ? walk.maxZ + 0.8 : z1 + 0.6;
+    const zEnd = shut() ? last : z1 + 0.6;
     for (const yaw of WAYS) {
       const f = { x: Math.sin(yaw), z: -Math.cos(yaw) };
       for (let x = x0 - 1; x <= x1 + 1; x += 0.25)
@@ -115,7 +129,9 @@ export function clearDrive(
           const key = `${yaw.toFixed(1)},${(x * 1.5).toFixed(0)},${(z * 1.5).toFixed(0)}`;
           const worth = (at: { x: number; z: number }): number =>
             !onIt(at.x, at.z) ? 0 : at.z < shape.z + shape.halfD ? 1 : 0.35;
-          if (how.pusher && onIt(x, z)) {
+          // Some push the whole lot out to the road first, and only then think about where it's lying.
+          const outward = how.toRoad && !shut();
+          if (how.pusher && onIt(x, z) && (!outward || yaw === Math.PI)) {
             // On till it's off the edge, or out in the open where the next push can get at it, as long as
             // nothing's in the way and it won't get too heavy.
             let [m3, good] = [0, 0];
@@ -132,11 +148,11 @@ export function clearDrive(
               m3 += row(at.x, at.z, yaw, bladeW, all) * FINE - shed;
               good += (row(at.x, at.z, yaw, bladeW) * FINE - shed) * here;
               if (m3 * kgPerM3 > stickKg * 0.8) break;
-              const out = here === 0;
-              if (!out && (i % 5 || i < 5)) continue;
+              const out = outward ? at.z >= (apron ? CURB : z1) : here === 0;
+              if (!out && (outward || i % 5 || i < 5)) continue;
               // There has to be somewhere for it to go.
               if (!open({ x: at.x + f.x * 0.7, z: at.z + f.z * 0.7 })) break;
-              const long = far + (out ? 0.35 : 0);
+              const long = far + (out && !outward ? 0.35 : 0);
               const pace = 1.2 - 0.5 * Math.min(1, (m3 * kgPerM3) / stickKg);
               const s = walkS(go.x, go.z) + thinkS + turnS + 0.8 + long / pace + swap('pusher');
               const rate = (good - (out ? 0 : m3 * here)) / s;
@@ -278,7 +294,7 @@ export function clearDrive(
     }
   };
 
-  let last: { key: string; had: number } | null = null;
+  let before: { key: string; had: number } | null = null;
   // All that's still to go, the car's way out over the sidewalk included, which the share leaves out.
   const toGo = (): number => {
     look();
@@ -287,13 +303,13 @@ export function clearDrive(
   const began = toGo();
   while (!job.ready && state.elapsedS < maxS) {
     // If that did next to nothing, not there again in a hurry.
-    if (last && last.had - toGo() < began * 0.0008)
-      tried.set(last.key, (tried.get(last.key) ?? 0) + 4);
+    if (before && before.had - toGo() < began * 0.0008)
+      tried.set(before.key, (tried.get(before.key) ?? 0) + 4);
     const one = plan();
     if (!one) break;
     tried.set(one.key, (tried.get(one.key) ?? 0) + 1);
     const from = job.workedS;
-    last = { key: one.key, had: toGo() };
+    before = { key: one.key, had: toGo() };
     s.run(thinkS);
     take(one.tool);
     turnTo(one.yaw, -0.6, turnS);

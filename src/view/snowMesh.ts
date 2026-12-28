@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Bumps, crossroads, deepOf, fallenDepth, walkLegs } from '../core/ground';
-import { lanesRound, type Place, sidewalksRound } from '../core/town';
+import { type Lane, lanesRound, type Place, sidewalksRound } from '../core/town';
 import { REDRAW, type Patch, type SnowField } from '../core/snowField';
 import type { GameData, Look } from '../data';
 import { BRICKWORK } from './propKit';
@@ -211,6 +211,25 @@ if (laid > .5) {
   nW = normalize(nW + (legAcross ? vec3(tip.y, 0., tip.x) : vec3(tip.x, 0., tip.y)));
 }`;
 
+/**
+ * Which road a spot is on, if any: how far onto it, how far over from its middle, and which way it goes. Each
+ * of `uLanes` is where a street's middle is, its two ends, and whether it runs along x. Where two cross, the
+ * nearer one's wheel tracks win.
+ */
+const LANES = /* glsl */ `
+float onRoad = 0.; float overM = 1e4; vec2 roadWay = vAt.xz;
+for (int i = 0; i < LANE_COUNT; i++) {
+  vec4 lane = uLanes[i];
+  vec2 at = lane.w > .5 ? vAt.xz : vAt.zx;
+  float past = max(0., max(lane.y - at.x, at.x - lane.z));
+  float off = length(vec2(past, at.y - lane.x));
+  onRoad = max(onRoad, 1. - smoothstep(.1, 1., (off - uRoad.x) / uRoad.y + (grain.a - .5) * .5));
+  if (off < abs(overM)) { overM = off; roadWay = at; }
+}`;
+
+/** Snow on the road this thin is just what's driven flat there (m). It hides a scrape or two. */
+const ROAD_FILM_M = 0.02;
+
 /** How wide the border down each side of a worn walk is (m). */
 const BORDER_M = 0.17;
 
@@ -245,11 +264,28 @@ if (worn.y > .5 && laid < .5) {
   slabCol = mix(slabCol, vec3(.82, .88, .95), smoothstep(.002, .03, field.g) * .55);
 }`;
 
+/**
+ * The road: snow the plough left driven flat and grey, worn through to wet asphalt where the wheels go.
+ * It's part of the ground, so whatever gets pushed out onto it stands out, and so does clearing it off.
+ */
+const ROAD = /* glsl */ `
+if (onRoad > 0.) {
+  vec4 dirt = texture2D(uNoise, roadWay * vec2(.21, 1.3));
+  float over = overM + (wide.r - .5) * .35;
+  float wheels = smoothstep(.42, .1, abs(abs(over) - .8) + (dirt.b - .5) * .3);
+  vec3 driven = mix(vec3(.66, .71, .78), vec3(.8, .85, .91), smoothstep(.35, .7, dirt.a * .6 + near.b * .4));
+  driven *= .93 + .14 * grain.b;
+  vec3 wetRoad = uDrive * (.5 + .22 * grain.a + .2 * (pebble.b - .5) * close);
+  float worn = smoothstep(.5, .85, wheels * .8 + (near.a - .5) * .7 + (grain.g - .5) * .3);
+  hard = mix(hard, mix(driven, wetRoad, worn * .8), onRoad);
+}`;
+
 /** What the yard's snow and the snow beyond the fence share: colour, soft bumps, and sparkle. */
 function snowMaterial(
   uniforms: Uniforms,
   yard: boolean,
   legs: number,
+  lanes: number,
   tarmac: boolean,
   bricks: number,
   worn: number,
@@ -293,7 +329,7 @@ function snowMaterial(
         varying vec3 vAt;
         varying vec4 vSnow;
                 uniform vec4 uDriveAt, uPathAt[${legs}];
-        uniform sampler2D uNoise;
+        uniform sampler2D uNoise; uniform vec2 uRoad; uniform vec4 uLanes[${lanes}];
         uniform vec3 uSun, uFresh, uChurned, uDeep, uGrass, uGrassDark, uDrive, uPath, uEye;
         uniform float uSparkle;
         uniform vec4 uSpot;
@@ -320,6 +356,9 @@ function snowMaterial(
                vec3 upW = normalize(vec3(fL - fR, 2. * uCell, fN - fS));`
             : `vec4 field = vSnow; vec3 upW = normalize(cross(dFdy(vAt), dFdx(vAt))); if (upW.y < 0.) upW = -upW;`
         }
+        // What lies on a road that hasn't just been driven flat.
+        ${LANES.replace('LANE_COUNT', String(lanes))}
+        ${yard ? `field.g -= onRoad * ${ROAD_FILM_M.toFixed(3)};` : 'field.g *= 1. - onRoad;'}
         float away = distance(uEye, vAt);
         float close = 1. - smoothstep(3., 16., away);
         float loose = field.b;
@@ -390,7 +429,8 @@ function snowMaterial(
         ${worn ? WORN_WALK : ''}
         ${bricks ? BRICK_WALK : ''}
         hard = mix(hard, slabCol, onPath);
-        vec3 floorCol = mix(turf, hard, max(onDrive, onPath));
+        ${ROAD}
+        vec3 floorCol = mix(turf, hard, max(max(onDrive, onPath), onRoad));
         ${yard ? ICE_LOOK : ''}
         diffuseColor.rgb = mix(snowCol, floorCol * (1. - clamp(field.a, 0., 1.) * .12), bare);
         ${
@@ -424,12 +464,15 @@ function snowMaterial(
       );
   };
   mat.customProgramCacheKey = () =>
-    `${yard ? 'snow-yard' : 'snow-far'}-${legs}${tarmac ? '-tarmac' : ''}${bricks ? `-brick${bricks}` : ''}${worn ? `-worn${worn}` : ''}`;
+    `${yard ? 'snow-yard' : 'snow-far'}-${legs}-${lanes}${tarmac ? '-tarmac' : ''}${bricks ? `-brick${bricks}` : ''}${worn ? `-worn${worn}` : ''}`;
   return mat;
 }
 
 /** Half the fine patch, in snow squares. It divides by 2 and by 3, so its corners land on the wide sheet's. */
 const FINE = 72;
+
+const asLane = ({ alongX, at, from, to }: Lane): THREE.Vector4 =>
+  new THREE.Vector4(at, from, to, alongX ? 1 : 0);
 
 interface Rect {
   x: number;
@@ -533,7 +576,7 @@ export class SnowMesh {
     const { car } = data.yard.boxes;
     // The driveway, and the end of it past the sidewalk if that's been opened up.
     const north = driveway.z - driveway.d / 2;
-    const { z: road, halfM } = data.street;
+    const { z: road, halfM, shoulderM } = data.street;
     const south = apron ? road - halfM : driveway.z + driveway.d / 2;
     this.#uniforms = {
       uField: { value: this.#tex },
@@ -551,6 +594,9 @@ export class SnowMesh {
       },
       uPathAt: { value: legs.map((l) => new THREE.Vector4(l.x, l.z, l.w / 2, l.d / 2)) },
       uLift: { value: 0 },
+      uRoad: { value: new THREE.Vector2(halfM, shoulderM) },
+      // Only its own goes through a yard. The rest of the town has them all.
+      uLanes: { value: [asLane({ alongX: true, at: road, from: -1e3, to: 1e3 })] },
       uMidZ: { value: field.midZ },
       uSteps: { value: new THREE.Vector4(0, 0, -1, -1) },
       // Off past everything when there's no car, so nothing is in its shade.
@@ -647,7 +693,7 @@ export class SnowMesh {
     geo.setIndex(index);
     const mesh = new THREE.Mesh(
       geo,
-      snowMaterial(this.#uniforms, true, this.#legs, this.#tarmac, this.#bricks, this.#worn),
+      snowMaterial(this.#uniforms, true, this.#legs, 1, this.#tarmac, this.#bricks, this.#worn),
     );
     // three.js reads the geometry's own flat shape for these, so tell it the real one.
     mesh.frustumCulled = false;
@@ -682,9 +728,8 @@ export class SnowMesh {
     const south = this.#field.zOf(rows - 1) - 0.15;
     const far = data.town.seenM;
     const { street, snow } = data;
-    const lanes = lanesRound(data.town, place).filter(
-      ({ at, from, to }) => Math.abs(at) < far && from < far && to > -far,
-    );
+    const every = lanesRound(data.town, place);
+    const lanes = every.filter(({ at, from, to }) => Math.abs(at) < far && from < far && to > -far);
     const walks = sidewalksRound(data, place);
     const pos: number[] = [];
     const dug: number[] = [];
@@ -760,8 +805,12 @@ export class SnowMesh {
     // Every one of them, wherever they are, so it's the same shader at every house. Never none.
     const legs = walks.map((l) => new THREE.Vector4(l.x, l.z, l.w / 2, l.d / 2));
     if (!legs.length) legs.push(new THREE.Vector4(1e4, 0, 0, 0));
-    const paved = { ...this.#uniforms, uPathAt: { value: legs } };
-    const mesh = new THREE.Mesh(geo, snowMaterial(paved, false, legs.length, false, 0, 0));
+    const roads = every.map(asLane);
+    const paved = { ...this.#uniforms, uPathAt: { value: legs }, uLanes: { value: roads } };
+    const mesh = new THREE.Mesh(
+      geo,
+      snowMaterial(paved, false, legs.length, roads.length, false, 0, 0),
+    );
     mesh.receiveShadow = true;
     return mesh;
   }

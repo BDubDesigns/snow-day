@@ -107,7 +107,9 @@ export const houses = [
         { kind: 'mailbox', x: 3.7, z: 9.75, r: 0.12, h: 1.2 },
       ],
       driveway: { x: 6.6, z: 0.925, w: 3.4, d: 14.05, lessM: 0.02 },
-      apron: { x: 6.6, z: 10.35, w: 3.4, d: 2.2, leftM: 0.02, toZ: 10.6 },
+      apron: { x: 6.6, z: 10.35, w: 3.4, d: 2.2, leftM: 0.02, toZ: 15.2 },
+      // Room to spread what they push out there along the curb, both ways.
+      onRoad: { minX: -0.6, maxX: 10 },
       path: { x: -4.2, z: 1.525, w: 1.3, d: 12.85 },
       sidewalk: { x: 0, z: 8.6, w: 190, d: 1.3, leftM: 0.02 },
       shovelSpots: [],

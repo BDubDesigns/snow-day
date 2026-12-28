@@ -56,7 +56,7 @@ describe('the town', () => {
     const bumps = new Bumps(here.yard.seed);
     const halfX = ((data.snow.cols - 1) * data.snow.cellM) / 2;
     for (const x of [-halfX, halfX])
-      for (let z = 0; z < 12; z += 0.1) {
+      for (let z = 0; z < 19; z += 0.1) {
         const [inside, outside] = [
           roadside(here, bumps, x, z),
           crossroads(here.street, lanes, bumps, x, z),

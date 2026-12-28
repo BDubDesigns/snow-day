@@ -41,16 +41,23 @@ function checkTown(data: GameData, issue: (path: Path, message: string) => void)
     }
   });
   if (bad.length) return;
-  // The ground each takes up, in the town's metres: all of a yard's snow, or a plain house.
-  const [halfX, halfZ] = [snow.cols, snow.rows].map((n) => ((n - 1) * snow.cellM) / 2) as [
-    number,
-    number,
-  ];
+  // The ground each takes up, in the town's metres: all of a yard, or a plain house.
+  const halfX = ((snow.cols - 1) * snow.cellM) / 2;
+  const back = snow.midZM - ((snow.rows - 1) * snow.cellM) / 2;
   const ground = [
     ...town.homes.map((h, i) => {
       const place = lotAt(town, h);
-      const mid = toTown(place, { x: 0, z: snow.midZM });
-      return { ...mid, w: halfX, d: halfZ, place, on: h.street, at: ['town', 'homes', i] as Path };
+      // Up to its side of the road. The snow on that is everybody's.
+      const front = h.frontM - street.halfM;
+      const mid = toTown(place, { x: 0, z: (back + front) / 2 });
+      return {
+        ...mid,
+        w: halfX,
+        d: (front - back) / 2,
+        place,
+        on: h.street,
+        at: ['town', 'homes', i] as Path,
+      };
     }),
     ...town.others.map((o, i) => {
       const place = lotAt(town, o);
@@ -109,7 +116,13 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
       if (!inWalk(s)) issue([...at, 'shovelSpots', i], 'This shovel is out of reach');
     });
     if (yard.apron && yard.apron.toZ - midZM > halfZ - data.tools.reachM / 2) {
-      issue([...at, 'apron', 'toZ'], 'The player could walk out onto the road');
+      issue([...at, 'apron', 'toZ'], 'The player could push snow off the far side of the road');
+    }
+    if (
+      yard.onRoad &&
+      Math.max(-yard.onRoad.minX, yard.onRoad.maxX) > halfX - data.tools.reachM - 0.5
+    ) {
+      issue([...at, 'onRoad'], 'The player could push snow off the end of the road');
     }
     if (yard.steps && yard.steps.riseM >= data.player.climbM) {
       issue([...at, 'steps', 'riseM'], 'The steps are too tall to climb');
