@@ -1,0 +1,52 @@
+import * as THREE from 'three';
+import type { GameData, Town } from '../data';
+import { slidingDoor, TRACK_M, windows } from './storeFront';
+
+/** The store's windows, and the two glass doors that slide apart by themselves. */
+export class StoreGlass {
+  readonly group = new THREE.Group();
+  readonly #frames: THREE.InstancedMesh;
+  readonly #panes: THREE.InstancedMesh;
+  readonly #way: GameData['store']['way'];
+  readonly #z: number;
+  #open = -1;
+
+  constructor(mark: Town['landmarks'][number], store: GameData['store'], solid: THREE.Material) {
+    this.#way = store.way;
+    this.#z = mark.d / 2 - TRACK_M;
+    // Mostly see-through, with a little of the sky in it.
+    const glass = new THREE.MeshBasicMaterial({
+      color: 0xc3d6e6,
+      transparent: true,
+      opacity: 0.17,
+      depthWrite: false,
+    });
+    const door = slidingDoor(store);
+    this.#frames = new THREE.InstancedMesh(door.frame, solid, 2);
+    this.#panes = new THREE.InstancedMesh(door.glass, glass, 2);
+    const still = new THREE.Mesh(windows(mark, store), glass);
+    this.#panes.renderOrder = still.renderOrder = 2;
+    this.group.add(this.#frames, this.#panes, still);
+    this.slide(0);
+    // They never go further than they do when open.
+    for (const m of [this.#frames, this.#panes]) {
+      m.computeBoundingSphere();
+      (m.boundingSphere as THREE.Sphere).radius += this.#way.w / 2;
+    }
+  }
+
+  /** 0 is shut, and 1 is all the way open. */
+  slide(open: number): void {
+    if (open === this.#open) return;
+    this.#open = open;
+    // They start and stop softly.
+    const by = open * open * (3 - 2 * open);
+    const m = new THREE.Matrix4();
+    [-1, 1].forEach((s, i) => {
+      m.makeTranslation(this.#way.x + s * (0.25 + 0.47 * by) * this.#way.w, 0, this.#z + s * 0.004);
+      this.#frames.setMatrixAt(i, m);
+      this.#panes.setMatrixAt(i, m);
+    });
+    this.#frames.instanceMatrix.needsUpdate = this.#panes.instanceMatrix.needsUpdate = true;
+  }
+}

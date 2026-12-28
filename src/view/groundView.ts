@@ -48,7 +48,16 @@ export class GroundView {
       uDriveAt: { value: new THREE.Vector4(1e4, 0, 0, 0) },
       uCarAt: { value: new THREE.Vector4(1e4, 0, 0, 0) },
     };
-    const mat = snowMaterial(this.#uniforms, false, legs.length, roads.length, false, 0, 0);
+    const mat = snowMaterial(
+      this.#uniforms,
+      false,
+      legs.length,
+      roads.length,
+      false,
+      0,
+      0,
+      lies.tarred,
+    );
     const holes = town.homes.map(({ house }) => ({ house, ...yardIn(data, house) }));
     const profile = [0, street.shoulderM];
     for (const n of [-0.45, 0, 0.45, 1, 1.6]) profile.push(street.bank.offM + n);

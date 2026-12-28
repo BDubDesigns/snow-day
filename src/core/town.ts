@@ -93,9 +93,23 @@ export function lanesRound(town: Town, place: Place): Lane[] {
     });
 }
 
-/** Every pad of concrete that's kept clear, as they lie round a yard. */
+/** Every pad that's kept clear, as they lie round a yard, with the tarred ones first. */
 export function padsRound({ pads }: Town, place: Place): Patch[] {
-  return pads.map((p) => patchFrom(place, p));
+  return [...pads.filter((p) => p.tar), ...pads.filter((p) => !p.tar)].map((p) =>
+    patchFrom(place, p),
+  );
+}
+
+/** How high the ground itself is at a spot in the town (m). It's flat but for the hills. */
+export function hillAt({ hills }: Town, x: number, z: number): number {
+  let high = 0;
+  for (const p of hills) {
+    // Straight up the front of it, and easing down to the ends.
+    const out = Math.min(1, Math.max(0, 1 - Math.abs(z - p.z) / (p.d / 2)) * 1.25);
+    const end = Math.min(1, Math.max(0, 1 - Math.abs(x - p.x) / (p.w / 2)) * 2.4);
+    high = Math.max(high, p.h * Math.sin((out * Math.PI) / 2) ** 1.3 * end * end * (3 - 2 * end));
+  }
+  return high;
 }
 
 /** Where things stand in a row along a street, in the town's metres, and which way the road is from there. */

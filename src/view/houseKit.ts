@@ -49,8 +49,14 @@ export type Slope = readonly [ridge0: At, ridge1: At, eave0: At, eave1: At];
 
 const v3 = (a: At): THREE.Vector3 => new THREE.Vector3(...a);
 
-/** A slab of roof: shingles on top, painted boards underneath. */
-export function slab(p: Pieces, slope: Slope, thick: number, colour: number): void {
+/** A slab of roof: shingles (or metal) on top, painted boards underneath. */
+export function slab(
+  p: Pieces,
+  slope: Slope,
+  thick: number,
+  colour: number,
+  pattern = SHINGLES,
+): void {
   const [a, b, c, d] = slope.map(v3) as [
     THREE.Vector3,
     THREE.Vector3,
@@ -88,7 +94,7 @@ export function slab(p: Pieces, slope: Slope, thick: number, colour: number): vo
     g.computeVertexNormals();
     p.add(g, o);
   };
-  layer(0, thick, { colour, pattern: SHINGLES });
+  layer(0, thick, { colour, pattern });
   layer(-0.05, 0, { colour: SHADY });
 }
 
