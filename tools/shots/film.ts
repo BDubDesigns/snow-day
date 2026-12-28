@@ -16,7 +16,9 @@ snow.amount.forEach((_, k) => {
   snow.churn[k] = 0.8;
   snow.pack[k] = 0;
 });
-r.put(leg.x, start + 0.5).run(0.05, { tool: true }).run(0.6, { tool: false });
+r.put(leg.x, start + 0.5)
+  .run(0.05, { tool: true })
+  .run(0.6, { tool: false });
 r.look(0, -30).run(0.3).run(0.3, { main: true });
 r.save(`film-${as ?? id}-0`);
 r.run(1, { moveZ: 1 }).save(`film-${as ?? id}-1`);

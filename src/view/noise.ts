@@ -61,59 +61,86 @@ export function noiseTexture(size = 256): THREE.DataTexture {
   return tex;
 }
 
+/** How wide a tile of clods is (m), and how many of them it is across. */
+const CLODS_ACROSS = 5;
+
 /**
- * A tiling picture of clods of packed snow, about `across` of them wide and no two the same size: how
- * far into the gap between two of them it is in red, a shade for each clod in green, and the slope of
- * its rounded top in blue and alpha.
+ * A tiling block of clods of packed snow, `CLODS_ACROSS` of them each way and no two the same size. It's solid all
+ * the way through, so whatever cuts into it shows the clods that were inside. How far into the gap between
+ * two of them it is goes in red, and which way it is out from the middle of one, the rounder the further out,
+ * in the other three.
  */
-export function clodTexture(size = 256, across = 9): THREE.DataTexture {
+export function clodBlock(size = 64): THREE.Data3DTexture {
+  const across = CLODS_ACROSS;
   const rng = new Rng('clods');
-  const clods = Array.from({ length: across * across }, (_, n) => ({
-    x: (n % across) + 0.5 + rng.range(-0.8, 0.8),
-    y: Math.floor(n / across) + 0.5 + rng.range(-0.8, 0.8),
-    r: rng.range(0.62, 1.1),
-    shade: rng.next(),
-    tipX: rng.range(-0.35, 0.35),
-    tipY: rng.range(-0.35, 0.35),
+  // With one more all the way round, so nothing has to wrap while it's being worked out.
+  const wide = across + 2;
+  const wrap = (i: number): number => (i - 1 + across) % across;
+  /** Where the middle of each one is, what a distance cubed is divided by for its size, and how it tips. */
+  const own = Array.from({ length: across ** 3 }, () => ({
+    off: [rng.range(-0.45, 0.45), rng.range(-0.45, 0.45), rng.range(-0.45, 0.45)],
+    r3: rng.range(0.7, 1.12) ** 3,
+    tip: [rng.range(-0.35, 0.35), rng.range(-0.35, 0.35), rng.range(-0.35, 0.35)],
   }));
-  const px = new Uint8Array(size * size * 4);
+  const mid = new Float32Array(wide ** 3 * 4);
+  const tips = new Float32Array(wide ** 3 * 3);
+  for (let n = 0; n < wide ** 3; n++) {
+    const cell = [n % wide, Math.floor(n / wide) % wide, Math.floor(n / wide ** 2)] as const;
+    const [i, j, k] = cell.map(wrap) as [number, number, number];
+    const { off, r3, tip } = own[(k * across + j) * across + i] as (typeof own)[number];
+    mid.set([...cell.map((c, a) => c - 0.5 + (off[a] as number)), 1 / r3], n * 4);
+    tips.set(tip, n * 3);
+  }
+  const px = new Uint8Array(size ** 3 * 4);
   const byte = (v: number): number => Math.max(0, Math.min(255, Math.round(v * 255)));
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const at = { x: ((x + 0.5) / size) * across, y: ((y + 0.5) / size) * across };
-      const [i, j] = [Math.floor(at.x), Math.floor(at.y)];
-      let [first, second] = [Infinity, Infinity];
-      let [shade, slopeX, slopeY] = [0, 0, 0];
-      for (let dj = -2; dj <= 2; dj++)
-        for (let di = -2; di <= 2; di++) {
-          const n = ((j + dj + across) % across) * across + ((i + di + across) % across);
-          const clod = clods[n] as (typeof clods)[number];
-          // The same clod, on whichever tile is nearest.
-          const dx = at.x - clod.x - Math.floor((i + di) / across) * across;
-          const dy = at.y - clod.y - Math.floor((j + dj) / across) * across;
+  let at = 0;
+  for (let c = 0; c < size; c++) {
+    const z = ((c + 0.5) / size) * across;
+    for (let b = 0; b < size; b++) {
+      const y = ((b + 0.5) / size) * across;
+      for (let a = 0; a < size; a++, at += 4) {
+        const x = ((a + 0.5) / size) * across;
+        const corner = (Math.floor(z) * wide + Math.floor(y)) * wide + Math.floor(x);
+        let first = Infinity;
+        let second = Infinity;
+        let mine = 0;
+        for (let q = 0; q < 27; q++) {
+          const n =
+            corner + (q % 3) + (Math.floor(q / 3) % 3) * wide + Math.floor(q / 9) * wide * wide;
+          const m = n * 4;
+          const dx = x - (mid[m] as number);
+          const dy = y - (mid[m + 1] as number);
+          const dz = z - (mid[m + 2] as number);
           // A little squarer than round, so they look broken off and not rolled.
-          const d = (Math.abs(dx) ** 3 + Math.abs(dy) ** 3) ** (1 / 3) / clod.r;
+          const cubed = Math.abs(dx * dx * dx) + Math.abs(dy * dy * dy) + Math.abs(dz * dz * dz);
+          const d = cubed * (mid[m + 3] as number);
           if (d < first) {
             second = first;
             first = d;
-            const steep = Math.min(1, d) ** 2 / Math.max(1e-6, Math.hypot(dx, dy));
-            shade = clod.shade;
-            [slopeX, slopeY] = [dx * steep + clod.tipX, dy * steep + clod.tipY];
+            mine = n;
           } else if (d < second) second = d;
         }
-      const gap = Math.max(0, 1 - (second - first) * 2.2);
-      px.set(
-        [byte(gap), byte(shade), byte(slopeX * 0.36 + 0.5), byte(slopeY * 0.36 + 0.5)],
-        (y * size + x) * 4,
-      );
+        const near = Math.cbrt(first);
+        px[at] = byte(Math.max(0, 1 - (Math.cbrt(second) - near) * 2.2));
+        const m = mine * 4;
+        const [dx, dy, dz] = [
+          x - (mid[m] as number),
+          y - (mid[m + 1] as number),
+          z - (mid[m + 2] as number),
+        ];
+        const steep =
+          Math.min(1, near) ** 2 / Math.max(1e-6, Math.sqrt(dx * dx + dy * dy + dz * dz));
+        px[at + 1] = byte((dx * steep + (tips[mine * 3] as number)) * 0.36 + 0.5);
+        px[at + 2] = byte((dy * steep + (tips[mine * 3 + 1] as number)) * 0.36 + 0.5);
+        px[at + 3] = byte((dz * steep + (tips[mine * 3 + 2] as number)) * 0.36 + 0.5);
+      }
     }
   }
-  const tex = new THREE.DataTexture(px, size, size, THREE.RGBAFormat);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  const tex = new THREE.Data3DTexture(px, size, size, size);
+  tex.wrapS = tex.wrapT = tex.wrapR = THREE.RepeatWrapping;
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.generateMipmaps = true;
-  tex.anisotropy = 4;
   tex.needsUpdate = true;
   return tex;
 }

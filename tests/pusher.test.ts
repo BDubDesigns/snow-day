@@ -177,7 +177,9 @@ describe('the wide pusher', () => {
         s.run(1 / 6);
         const blade = (p.digAt.x - from.x) * way.x + (p.digAt.z - from.z) * way.z;
         const seen = lane.filter(({ along }) => along > blade + 1.4 && along < blade + 2.5);
-        const covered = seen.filter(({ k, was }) => was < 0.001 && (snow.amount[k] as number) > 0.004);
+        const covered = seen.filter(
+          ({ k, was }) => was < 0.001 && (snow.amount[k] as number) > 0.004,
+        );
         // It used to cover well over a third of it.
         if (p.shove.wentM > 0.4) expect(covered.length / seen.length).toBeLessThan(0.15);
       }

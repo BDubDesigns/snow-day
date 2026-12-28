@@ -14,13 +14,14 @@ import { heapColour } from './gear/heap';
 import { Lit } from './leftover';
 import { shovelGeometry } from './gear/shovel';
 import { Held } from './held';
-import { clodTexture, noiseTexture } from './noise';
+import { clodBlock, noiseTexture } from './noise';
 import { Clods } from './clods';
 import { type Burst, fallingSnow, glowPoints, Particles } from './particles';
 import { propMaterial, type Walls } from './propKit';
 import { makeSky } from './sky';
 import { lumpyBall, SnowmanView } from './snowmanView';
 import { Flags } from './flag';
+import type { SnowField } from '../core/snowField';
 import { Ride } from './ride';
 import { SnowMesh } from './snowMesh';
 import { StoreView } from './store/storeView';
@@ -94,8 +95,8 @@ export class GameView {
   #heldKey = '';
   readonly #tier: Tier;
   readonly #noise: THREE.Texture;
-  readonly #clods = clodTexture();
-  readonly #ride = new Ride();
+  readonly #clods = clodBlock();
+  readonly #ride: Ride;
   readonly #loose: Clods;
   /** How much this storm's snow breaks into clods. */
   #chunky = 1;
@@ -181,7 +182,8 @@ export class GameView {
     this.#car.group.visible = !data.yard.noCar;
     scene.add(this.#car.group);
     this.#prop = prop;
-    this.#snow = new SnowMesh(state.snow, data, noise, this.#clods, tier.snowStep);
+    this.#ride = new Ride(state.snow);
+    this.#snow = this.#cover(state.snow, data);
     scene.add(this.#snow.group);
     this.#yard = this.#build(data);
     const far = buildDistance(data, tier);
@@ -219,6 +221,11 @@ export class GameView {
     this.#flakes = fallingSnow(tier.flakes);
     scene.add(this.#particles.points, this.#flakes);
     this.#dress(state.snow.storm);
+  }
+
+  /** Lays the snow in a yard. */
+  #cover(snow: SnowField, data: GameData): SnowMesh {
+    return new SnowMesh(snow, data, this.#noise, this.#clods, this.#ride.tex, this.#tier.snowStep);
   }
 
   /** Puts up the house, the fence and the trees. */
@@ -265,7 +272,7 @@ export class GameView {
     this.#jobAt = data;
     this.#car.group.visible = !data.yard.noCar;
     this.#snow.dispose();
-    this.#snow = new SnowMesh(state.snow, data, this.#noise, this.#clods, this.#tier.snowStep);
+    this.#snow = this.#cover(state.snow, data);
     this.#scene.add(this.#snow.group);
     // Its colours come with the storm, so put them on again.
     this.#storm = null;
@@ -799,9 +806,8 @@ export class GameView {
     cam.updateMatrixWorld();
 
     this.#dress(state.snow.storm);
-    const went = this.#ride.update(state);
-    if (went > 0) this.#snow.setPile(this.#ride.blade, this.#ride.turn);
     const { pusher } = this.#data.tools.shovels;
+    const went = this.#ride.update(state, pusher.bladeW);
     this.#loose.update(state, went, pusher.bladeW, this.#chunky, dt);
     if (this.#snow.update()) this.#shadowDue = true;
     if (this.#snowman.update(state, dt)) this.#shadowDue = true;

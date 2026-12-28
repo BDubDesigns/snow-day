@@ -98,6 +98,8 @@ export class SnowField {
   readonly broken: Float32Array;
   /** There's an icy patch this morning. Without one, none of the four above are ever touched. */
   icy = false;
+  /** How far ahead of its blade the last push set any snow down (m). */
+  shovedM = 0;
   /** What the last bit of snow a blade took was like, and which side of it that was on (-1 to 1). */
   took = { wet: 0, broken: 0, side: 0 };
   /** Which plate of ice each square belongs to, and the middle of every plate. */
@@ -605,7 +607,7 @@ export class SnowField {
     crest: number,
     wall: { wide: number; pack: number; churn: number },
     went: number,
-    firm: { perM: number; reachM: number; most: number; evens: number; thinM: number },
+    firm: { perM: number; reachM: number; most: number; evens: number },
     next: () => number,
   ): number {
     const sin = Math.sin(yaw);
@@ -636,6 +638,7 @@ export class SnowField {
     this.#ahead(at, yaw, w, 0, this.cell * 1.5, (k) => {
       this.#hold(k, IN_FRONT);
     });
+    this.shovedM = moved > 0 ? furthest : 0;
     if (moved <= 0) return 0;
     const thin = this.#byThin(this.#patch(at.x, at.z, furthest + w));
     for (const [k, side, ahead, has, wet, broken, packed] of load) {
@@ -671,6 +674,47 @@ export class SnowField {
   }
 
   /**
+   * The squares of the pile a blade is pushing on, row by row, and how far ahead of it each one is (m). The
+   * scraps and ridges further up a cleared walk aren't part of it, and smoothing those out from here
+   * would lay a film of snow down ahead of it.
+   */
+  #pileAhead(
+    at: { x: number; z: number },
+    yaw: number,
+    w: number,
+    far: number,
+  ): [number, number][] {
+    const thinM = this.#data.tools.shovels.pusher.push?.firm.thinM ?? 0;
+    const near = new Map<number, number>();
+    const next: number[] = [];
+    this.#ahead(at, yaw, w, 0, far, (k, _, ahead) => {
+      if ((this.churn[k] as number) <= DUG || (this.amount[k] as number) < thinM) return;
+      near.set(k, ahead);
+      if (ahead <= this.cell * 1.5) next.push(k);
+    });
+    const pile: [number, number][] = [];
+    for (let k = next.pop(); k !== undefined; k = next.pop()) {
+      const ahead = near.get(k);
+      if (ahead === undefined) continue;
+      near.delete(k);
+      pile.push([k, ahead]);
+      next.push(k - 1, k + 1, k - this.cols, k + this.cols);
+    }
+    return pile.sort((a, b) => a[0] - b[0]);
+  }
+
+  /** The squares of the pile ahead of a blade, up to `far` from it, for the view to move along. */
+  pile(at: { x: number; z: number }, yaw: number, w: number, far: number): number[] {
+    return this.#pileAhead(at, yaw, w + this.cell * 2, far).map(([k]) => k);
+  }
+
+  /** The square of a pile that a blade has come up against, or -1 for none. */
+  pileAt(at: { x: number; z: number }, yaw: number, w: number): number {
+    const [nearest] = this.#pileAhead(at, yaw, w, 0.5).sort((a, b) => a[1] - b[1]);
+    return nearest ? nearest[0] : -1;
+  }
+
+  /**
    * Squeezed between the blade and the snow ahead, a pile gets denser, most of all by the blade. It
    * rolls over itself as it goes, so whatever sticks up gets rounded off.
    */
@@ -679,33 +723,18 @@ export class SnowField {
     yaw: number,
     w: number,
     went: number,
-    firm: { perM: number; reachM: number; most: number; evens: number; thinM: number },
+    firm: { perM: number; reachM: number; most: number; evens: number },
   ): void {
-    // Only what the blade is really pushing on: the scraps and ridges further up a cleared walk aren't
-    // part of the pile, and smoothing those out from here would lay a film of snow down ahead of it.
-    const near = new Map<number, number>();
-    const next: number[] = [];
-    this.#ahead(at, yaw, w, 0, TUMBLE_M, (k, _, ahead) => {
-      if ((this.churn[k] as number) <= DUG || (this.amount[k] as number) < firm.thinM) return;
-      near.set(k, ahead);
-      if (ahead <= this.cell * 1.5) next.push(k);
-    });
-    const pile: number[] = [];
-    for (let k = next.pop(); k !== undefined; k = next.pop()) {
-      const ahead = near.get(k);
-      if (ahead === undefined) continue;
-      near.delete(k);
+    const pile = this.#pileAhead(at, yaw, w, TUMBLE_M);
+    for (const [k, ahead] of pile) {
       const was = this.pack[k] as number;
       const by = 1 - Math.exp(-went * firm.perM * Math.max(0, 1 - ahead / firm.reachM));
       if (was < firm.most) this.pack[k] = was + (firm.most - was) * by;
       this.#inPile[k] = this.#pressed[k] = 1;
-      pile.push(k);
-      next.push(k - 1, k + 1, k - this.cols, k + this.cols);
     }
-    pile.sort((a, b) => a - b);
     const { packSquash } = this.#snow;
     const share = 0.22 * (1 - Math.exp(-went * firm.evens));
-    for (const k of pile)
+    for (const [k] of pile)
       for (const n of [k + 1, k + this.cols]) {
         if (!this.#inPile[n]) continue;
         const diff = this.#top(k) - this.#top(n);
@@ -714,7 +743,7 @@ export class SnowField {
         const has = this.amount[high] as number;
         this.#shift(high, low, Math.min(has, (Math.abs(diff) * share) / (1 - packSquash * packed)));
       }
-    for (const k of pile) this.#inPile[k] = 0;
+    for (const [k] of pile) this.#inPile[k] = 0;
   }
 
   /** Some of one square's snow goes over to the next, as packed, wet and icy as it was. */

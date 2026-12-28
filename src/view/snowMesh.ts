@@ -3,6 +3,7 @@ import { Bumps, deepOf, fallenDepth, roadside, walkLegs } from '../core/ground';
 import { REDRAW, type Patch, type SnowField } from '../core/snowField';
 import type { GameData, Look } from '../data';
 import { BRICKWORK } from './propKit';
+import { CARRY_M } from './ride';
 
 import { LEFT_PARTS, type LeftUniforms, leftUniforms, setLeft, throughSheet } from './leftover';
 import type { Left } from '../core/job';
@@ -137,40 +138,51 @@ hard = mix(hard, vec3(.82, .88, .95), smoothstep(.002, .03, field.g) * .6);`;
 
 /**
  * Snow a blade has packed: how dense it is shows in how much lower it stands than its own amount.
- * `uClods` is a tile of clods: the gaps between them, a shade, and how each one's top slopes. In front
- * of the blade they ride along with it (`uRide` turns and moves the tile, `uPile` is the
- * blade: its middle, and which way it goes). Anywhere else they stay where they were left.
+ * `uClods` is a block of clods, solid all the way through. Each square keeps how far what's in it has been
+ * pushed (`uCarried`, view/ride.ts), so a clod stays where it is in the snow: it goes along with a pile, stays put when
+ * the pile does, and comes to light when a shovel cuts down to it. Everything in here repeats every
+ * `CARRY_M`, so that's all that has to be kept.
  */
 const PACKED_PARTS = /* glsl */ `
-uniform sampler2D uClods; uniform vec4 uRide, uPile; uniform float uSquash, uChunky;`;
+uniform highp sampler3D uClods; uniform sampler2D uCarried; uniform float uSquash, uChunky;`;
 
 const PACKED_LOOK = /* glsl */ `
 float dense = clamp((1. - field.r / max(field.g, .001)) / uSquash, 0., 1.) * smoothstep(.03, .1, field.g);
 float pushed = smoothstep(.12, .55, dense) * smoothstep(.4, .56, loose);
+vec3 chunk = vec3(0.);
 if (pushed > .01) {
-  vec2 off = vAt.xz - uPile.xy;
-  vec2 inPile = vec2(off.x * uPile.w + off.y * uPile.z, off.x * uPile.z - off.y * uPile.w);
-  float rides = step(abs(inPile.x), .5) * step(-.12, inPile.y) * step(inPile.y, 1.9);
-  vec4 way = mix(vec4(1., 0., 0., 0.), uRide, rides);
-  vec2 on = vec2(way.x * vAt.x - way.y * vAt.z, way.y * vAt.x + way.x * vAt.z) + way.zw;
-  vec2 face = vec2(way.x * upW.x - way.y * upW.z, way.y * upW.x + way.x * upW.z);
-  // Up a steep face the lumps go by how high they are, so they never smear.
-  vec2 lie = upW.y > .8 ? on : (abs(face.x) > abs(face.y) ? vec2(on.y, vAt.y) : vec2(on.x, vAt.y));
-  // Turned, so the picture's own rows never line up with the way it's pushed.
-  lie = vec2(.82 * lie.x - .572 * lie.y, .572 * lie.x + .82 * lie.y);
-  vec2 bend = (texture2D(uNoise, lie * .9).rg - .5) * .09;
-  vec4 big = texture2D(uClods, lie * 1.15 + bend);
-  vec4 bits = texture2D(uClods, lie * 3.1 - bend * 1.7 + .37);
+  // Where snow that has moved lies up against snow that hasn't, the clods fade out on both sides.
+  vec2 sq = fuv / uTexel - .5;
+  ivec2 at0 = ivec2(floor(sq));
+  vec2 f = fract(sq);
+  vec4 w = vec4((1. - f.x) * (1. - f.y), f.x * (1. - f.y), (1. - f.x) * f.y, f.x * f.y);
+  mat4 four = mat4(texelFetch(uCarried, at0, 0), texelFetch(uCarried, at0 + ivec2(1, 0), 0),
+    texelFetch(uCarried, at0 + ivec2(0, 1), 0), texelFetch(uCarried, at0 + ivec2(1, 1), 0));
+  vec4 way = f.x < .5 ? (f.y < .5 ? four[0] : four[2]) : (f.y < .5 ? four[1] : four[3]);
+  vec4 same = vec4(distance(four[0], way), distance(four[1], way), distance(four[2], way), distance(four[3], way));
+  pushed *= smoothstep(.45, 1., dot(w, step(same, vec4(.001))));
+  way *= 255.;
+  vec3 on = vec3(vAt.x, vAt.y, vAt.z) / ${CARRY_M.toFixed(4)};
+  on.xz -= (way.xz * 256. + way.yw) / 65536.;
+  // Turned, so the rows of them never line up with the way it's pushed. Whole numbers, so they still repeat.
+  vec2 bend = (texture2D(uNoise, on.xz + vec2(on.y, .3)).rg - .5) * .1;
+  vec3 lie = vec3(2. * on.x + on.z, 2.236 * on.y, 2. * on.z - on.x);
+  lie.xz += bend;
+  vec4 big = texture(uClods, lie);
+  vec4 bits = texture(uClods, vec3(5. * on.x - 4. * on.z, 6.403 * on.y, 4. * on.x + 5. * on.z) + bend.xyx * 1.7);
   // Some of it is pressed smooth, and some has broken up again.
-  float broken = smoothstep(.38, .62, texture2D(uNoise, lie * .55 + .21).a * .8 + big.g * .2) * uChunky;
+  float rough = texture2D(uNoise, on.zx + on.y * .7 + .21).a;
+  float broken = smoothstep(.38, .62, rough) * uChunky;
   float gaps = max(big.r * big.r * mix(.25, 1., broken), bits.r * bits.r * .6 * broken) * pushed * mix(.45, 1., close);
   lumps *= mix(1., .35, pushed);
-  vec2 tip = ((big.ba - .5) * mix(.7, 2.1, broken) + (bits.ba - .5) * mix(.15, 1.2, broken)) * pushed;
-  tip = vec2(.82 * tip.x + .572 * tip.y, .82 * tip.y - .572 * tip.x);
-  lumps -= vec2(way.x * tip.x + way.y * tip.y, -way.y * tip.x + way.x * tip.y);
+  vec3 a = big.gba - .5, b = bits.gba - .5;
+  chunk = vec3(2. * a.x - a.z, 2.236 * a.y, a.x + 2. * a.z) / 2.236 * mix(.9, 2.9, broken);
+  chunk += vec3(5. * b.x + 4. * b.z, 6.403 * b.y, 5. * b.z - 4. * b.x) / 6.403 * mix(.2, 1.7, broken);
+  // Only what tips it along the face of the pile.
+  chunk = (chunk - upW * dot(chunk, upW)) * pushed;
   // Pressed hard, light goes in less far and comes back bluer.
-  packedCol = mix(vec3(1.), vec3(.9, .945, 1.), pushed * (.6 + .4 * big.g));
-  packedCol *= mix(vec3(1.), vec3(.7, .8, .95), gaps);
+  packedCol = mix(vec3(1.), vec3(.9, .945, 1.), pushed * (.6 + .4 * rough));
+  packedCol *= mix(vec3(1.), vec3(.6, .73, .93), gaps);
 }`;
 
 /**
@@ -354,7 +366,7 @@ function snowMaterial(
         vec2 lumps = (near.rg - .5) * mix(.42, 1.7, loose) + (wide.rg - .5) * .5 + (grain.rg - .5) * mix(.22, 1.35, loose) * close;
         vec3 packedCol = vec3(1.);
         ${yard ? PACKED_LOOK : ''}
-        vec3 nW = normalize(upW + vec3(-lumps.x, 0., -lumps.y) * (1. - bare * .4));
+        vec3 nW = normalize(upW + vec3(-lumps.x, 0., -lumps.y) * (1. - bare * .4)${yard ? ' + chunk' : ''});
         vec3 snowCol = mix(uFresh, uChurned, loose * .75);
         snowCol *= .97 + (wide.a - .5) * .06 + (grain.b - .5) * .07 * loose;
         snowCol *= packedCol;
@@ -479,7 +491,8 @@ export class SnowMesh {
     field: SnowField,
     data: GameData,
     noise: THREE.Texture,
-    clods: THREE.Texture,
+    clods: THREE.Data3DTexture,
+    carried: THREE.Texture,
     wideStep: number,
   ) {
     this.#field = field;
@@ -563,8 +576,7 @@ export class SnowMesh {
       uPlateAt: { value: new THREE.Vector4(0, 0, 1, 1) },
       uIcy: { value: 0 },
       uClods: { value: clods },
-      uRide: { value: new THREE.Vector4(1, 0, 0, 0) },
-      uPile: { value: new THREE.Vector4(0, 1e4, 0, 1) },
+      uCarried: { value: carried },
       uSquash: { value: data.snow.packSquash },
       uChunky: { value: look.snow.chunky },
       uSkyTop: c(look.sky.middle),
@@ -780,12 +792,6 @@ export class SnowMesh {
         0,
       );
     (this.#uniforms['uSpotOn'] as THREE.IUniform<number>).value = strength;
-  }
-
-  /** Where the blade is that's pushing a pile, and how far the lumps in it have ridden along (view/ride.ts). */
-  setPile(blade: THREE.Vector4, ride: THREE.Vector4): void {
-    (this.#uniforms['uPile'] as THREE.IUniform<THREE.Vector4>).value.copy(blade);
-    (this.#uniforms['uRide'] as THREE.IUniform<THREE.Vector4>).value.copy(ride);
   }
 
   /** Lights up whatever still wants clearing in these places, this brightly (0 to 1). */
