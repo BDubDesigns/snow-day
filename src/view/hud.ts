@@ -26,6 +26,7 @@ import { type Hint, Hints, hintsWith, type Label, type Learned, Labels, RingTime
 import { Ring } from './ring';
 import { StormPicker, type Morning } from './stormPicker';
 import { StoreScreen } from './store/storeScreen';
+import type { Tuning } from './tuning';
 
 const line = (d: string): string =>
   `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -144,6 +145,8 @@ export interface Saved {
   sensitivity: number;
   muted: boolean;
   fps: boolean;
+  /** Whether live tuning is on. */
+  tuning: boolean;
   /** Whether the little clipboard stays at the side of the screen. */
   mini: boolean;
   /** Whether a tap (or a click) takes the page full screen. */
@@ -191,6 +194,7 @@ export class Hud {
     | 'night'
     | 'ask'
     | 'chart'
+    | 'tuner'
     | 'toMap',
     HTMLElement
   >;
@@ -198,6 +202,7 @@ export class Hud {
   readonly #map: TownMap;
   readonly #main: MainScreen;
   readonly #desk: Desk;
+  readonly #tuning: Tuning;
   readonly #board: JobBoard;
   readonly #store: StoreScreen;
   /** They're in the store. No panel's up then, and the yard waits all the same. */
@@ -251,10 +256,18 @@ export class Hud {
   readonly #hooks: MenuHooks;
   readonly #save: () => void;
 
-  constructor(root: HTMLElement, data: GameData, saved: Saved, desk: Desk, hooks: MenuHooks) {
+  constructor(
+    root: HTMLElement,
+    data: GameData,
+    saved: Saved,
+    desk: Desk,
+    tuning: Tuning,
+    hooks: MenuHooks,
+  ) {
     this.#root = root;
     this.#data = data;
     this.#desk = desk;
+    this.#tuning = tuning;
     const { min, max } = data.controls.sensitivity;
     root.innerHTML = `
       <div class="aim"><i></i></div>
@@ -288,6 +301,8 @@ export class Hud {
           <label class="row full-row"><input type="checkbox" id="full" ${saved.full ? 'checked' : ''} /> Full screen</label>
           <label class="row"><input type="checkbox" id="mini" ${saved.mini ? 'checked' : ''} /> Little clipboard</label>
           <label class="row"><input type="checkbox" id="rate" ${saved.fps ? 'checked' : ''} /> Show frame rate</label>
+          <label class="row"><input type="checkbox" id="tuning" ${saved.tuning ? 'checked' : ''} /> Live tuning</label>
+          <div class="acts to-tuner"><button>${data.tuning.title}</button></div>
           <p class="share" hidden>To install it, tap your browser's Share button, then Add to Home Screen.</p>
           <div class="acts"><button class="testing">Controller test</button><button class="install" hidden>Install</button><button class="to-home">Main screen</button></div>
           <div class="acts"><button class="fresh">New storm</button><button class="see-map" hidden>Map</button><button class="back">Back to the yard</button></div>
@@ -303,6 +318,7 @@ export class Hud {
         </div>
       </section>
       <section class="menu chart" hidden aria-label="Map"></section>
+      <section class="menu tuner" hidden aria-label="${data.tuning.title}"></section>
       <section class="menu storms" hidden aria-label="Pick your storm"></section>
       <section class="home" hidden aria-label="Main screen"></section>
       <section class="board" hidden aria-label="Job board"></section>
@@ -358,6 +374,7 @@ export class Hud {
       night: get('.night'),
       ask: get('.ask'),
       chart: get('.chart'),
+      tuner: get('.tuner'),
       toMap: get('.to-map'),
     };
     this.#el.fps.hidden = !saved.fps;
@@ -405,9 +422,22 @@ export class Hud {
     get('.back').addEventListener('click', () => {
       this.#leave();
     });
+    tuning.mount(this.#el.tuner, {
+      open: () => {
+        this.#toggleTuner();
+      },
+      close: () => {
+        this.#leave();
+      },
+      send: hooks.sendLog,
+    });
+    get('.to-tuner button').addEventListener('click', () => {
+      this.#show(this.#el.tuner);
+      this.#pick(tuning.opened());
+    });
     // First, so a menu covers it.
     this.#scrawl = new Scrawl({ draw: hooks.scrawl, signed: hooks.sign });
-    root.prepend(this.#ring.el, this.#mini.el, this.#scrawl.el);
+    root.prepend(this.#ring.el, this.#mini.el, this.#scrawl.el, tuning.sign, tuning.news);
     root.classList.toggle('no-mini', !saved.mini);
     const { screen } = data.look;
     this.#ringTimer = new RingTimer(screen);
@@ -503,7 +533,10 @@ export class Hud {
       const { storms, board, night, ask } = this.#el;
       const front = [home, storms, board, night, ask].includes(panel as HTMLElement);
       if (e.code === 'KeyM') this.#toggleMap();
-      if (panel === this.#el.chart && e.code === 'Escape') this.#leave();
+      if (e.code === 'KeyG') this.#toggleTuner();
+      if (e.code === 'KeyL') this.loadTuning();
+      const { chart, tuner } = this.#el;
+      if ((panel === chart || panel === tuner) && e.code === 'Escape') this.#leave();
       if (e.code === 'KeyR' && !front && !this.#inStore) this.#again();
       if (!panel && this.#inStore && e.code === 'Escape') this.leaveStore();
       if (e.code === `Key${HIDE_KEY}` && !panel) this.#hints.dismiss();
@@ -540,6 +573,19 @@ export class Hud {
     get('#rate').addEventListener('change', (e) => {
       saved.fps = (e.target as HTMLInputElement).checked;
       this.#el.fps.hidden = !saved.fps;
+      save();
+    });
+    const tune = (): void => {
+      tuning.on = saved.tuning;
+      // The list of buttons has a couple more.
+      this.#shown = '';
+      get('.to-tuner').hidden = !saved.tuning;
+      root.classList.toggle('tuning', saved.tuning);
+    };
+    tune();
+    get('#tuning').addEventListener('change', (e) => {
+      saved.tuning = (e.target as HTMLInputElement).checked;
+      tune();
       save();
     });
     get('#mini').addEventListener('change', (e) => {
@@ -586,8 +632,8 @@ export class Hud {
   }
 
   #panels(): HTMLElement[] {
-    const { menu, test, lost, storms, home, board, night, ask, chart } = this.#el;
-    return [menu, test, lost, storms, home, board, night, ask, chart];
+    const { menu, test, lost, storms, home, board, night, ask, chart, tuner } = this.#el;
+    return [menu, test, lost, storms, home, board, night, ask, chart, tuner];
   }
 
   #panel(): HTMLElement | null {
@@ -596,7 +642,8 @@ export class Hud {
 
   /** Puts one panel up and the rest away, or all of them away for the yard. */
   #show(panel: HTMLElement | null): void {
-    const { menu } = this.#el;
+    const { menu, tuner } = this.#el;
+    if (!tuner.hidden && panel !== tuner) this.#tuning.closed();
     for (const p of this.#panels()) p.hidden = p !== panel;
     const only = (sel: string, on: boolean): void => {
       (menu.querySelector(sel) as HTMLElement).hidden = !on;
@@ -624,6 +671,22 @@ export class Hud {
       this.#show(chart);
       if (this.#using === 'pad') this.#pick(first);
     }
+  }
+
+  /** Live tuning's sliders, up or away, while it's switched on. */
+  #toggleTuner(): void {
+    const { tuner } = this.#el;
+    if (!tuner.hidden) this.#leave();
+    else if (this.#tuning.on && !this.#panel()) {
+      this.#show(tuner);
+      const first = this.#tuning.opened();
+      if (this.#using === 'pad') this.#pick(first);
+    }
+  }
+
+  /** Whatever's been tuned from away, right now. */
+  loadTuning(): void {
+    void this.#tuning.load();
   }
 
   /** They've got to somewhere, so from now on it can be picked. `tell`: they drove, so it's worth a word. */
@@ -896,7 +959,7 @@ export class Hud {
       if (panel === this.#el.lost) return;
       const testing = panel === this.#el.test;
       const all = [...panel.querySelectorAll<HTMLElement>('input, button')].filter(
-        (el) => !el.closest('[hidden]'),
+        (el) => !el.closest('[hidden]') && el.tabIndex >= 0,
       );
       const at = this.#picked ? all.indexOf(this.#picked) : -1;
       if (step === 'up' || step === 'down') {
@@ -906,7 +969,8 @@ export class Hud {
       else if (step === 'left' || step === 'right') {
         const el = this.#picked;
         if (el instanceof HTMLInputElement && el.type === 'range') {
-          el.value = String(Number(el.value) + (step === 'right' ? 0.1 : -0.1));
+          const by = Number(el.dataset['by'] ?? 0.1);
+          el.value = String(Number(el.value) + (step === 'right' ? by : -by));
           el.dispatchEvent(new Event('input'));
         } else this.#pick(all[at + (step === 'right' ? 1 : -1)] ?? el);
       } else if (step === 'menu' && panel === this.#el.home) this.#show(this.#el.menu);
@@ -991,6 +1055,9 @@ export class Hud {
         }),
         ['Tip a load left', this.#side('left')],
         ['Tip a load right', this.#side('right')],
+        ...(this.#tuning.on
+          ? ([['Load the latest tuning', 'Both sticks, pressed in']] as [string, string][])
+          : []),
         hide,
       ];
     }
@@ -1009,6 +1076,12 @@ export class Hud {
         ['Get in or out of the car', 'E'],
         ['Map', 'M'],
         [this.#next(), 'R'],
+        ...(this.#tuning.on
+          ? ([
+              ['Tuning', 'G'],
+              ['Load the latest tuning', 'L'],
+            ] as [string, string][])
+          : []),
         ['Free the mouse', 'Esc'],
         hide,
       ];

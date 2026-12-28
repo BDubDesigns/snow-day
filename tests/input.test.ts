@@ -308,6 +308,29 @@ describe('a game controller', () => {
     expect(motion.calls.used).toBe(0);
   });
 
+  it('knows both sticks pressed in together, once, and leaves the driving alone', () => {
+    for (const make of [onPc, onPhone]) {
+      const c = make();
+      c.press(AT.zr);
+      c.axes[0] = -0.7;
+      c.frame();
+      c.press(AT.stickL);
+      expect(c.frame().gas).toBe(1);
+      expect(c.pad.pinched()).toBe(false);
+      c.press(AT.stickR);
+      const { gas, moveX, slide, second, grab } = c.frame();
+      expect([gas, slide, second, grab]).toEqual([1, false, false, false]);
+      expect(moveX).toBeLessThan(-0.5);
+      expect(c.pad.pinched()).toBe(true);
+      c.frame();
+      expect(c.pad.pinched()).toBe(false);
+      c.press(AT.stickR, 0).frame();
+      c.press(AT.stickR).frame();
+      expect(c.pad.pinched()).toBe(true);
+      expect(c.pad.navs()).toEqual(expect.not.arrayContaining(['yes', 'no', 'menu']));
+    }
+  });
+
   it('calls buttons what is printed on them', () => {
     expect(brandOf('Pro Controller (Vendor: 057e Product: 2009)')).toBe('nintendo');
     expect(brandOf('Xbox 360 Controller (XInput STANDARD GAMEPAD)')).toBe('xbox');

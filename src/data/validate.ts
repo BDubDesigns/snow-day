@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { lotAt, rowOf, toTown } from '../core/town';
+import { dialProblems } from '../tuning/dials';
 import { gameDataShape, type GameData, type Yard } from './schema';
 
 type Path = (string | number)[];
@@ -124,6 +125,8 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
   const issue = (path: Path, message: string): void => {
     ctx.addIssue({ code: 'custom', path, message });
   };
+  for (const problem of dialProblems(data, data.tuning.groups))
+    issue(['tuning', 'groups'], problem);
   const halfX = ((data.snow.cols - 1) * data.snow.cellM) / 2;
   const halfZ = ((data.snow.rows - 1) * data.snow.cellM) / 2;
   const { midZM } = data.snow;

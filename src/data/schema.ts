@@ -782,7 +782,13 @@ export const driveSchema = z.object({
   backMps: positive,
   rollMps2: positive,
   windPerM: positive,
-  steer: z.object({ mostRad: positive, perS: positive, halfAtMps: positive, catches: share }),
+  steer: z.object({
+    mostRad: positive,
+    perS: positive,
+    halfAtMps: positive,
+    catches: share,
+    nudge: positive,
+  }),
   grip: z.object({
     front: positive,
     rear: positive,
@@ -816,6 +822,44 @@ export const driveSchema = z.object({
     fovMore: positive,
     pitchDeg: z.number(),
   }),
+});
+
+/** Live tuning (src/tuning): what can be turned while the game runs, and how a change gets here. */
+export const tuningSchema = z.object({
+  /** This game's name in the database every game shares. */
+  game: z.string().regex(/^[a-z][a-z-]*$/),
+  /** Where it asks, how often, and the longest it waits when there's no answer (s). */
+  url: z.string().min(1),
+  everyS: positive,
+  slowestS: positive,
+  /** How many changes it remembers, for undoing and going back. */
+  keep: count.min(2),
+  /** How long word of a change from away stays on the screen (s). */
+  newsS: positive,
+  /** A device's code is one of these and two figures, so it's easy to say on a call. */
+  words: z.array(z.string().regex(/^[a-z]{2,12}$/)).min(2),
+  title: z.string().min(1),
+  groups: z
+    .array(
+      z.object({
+        name: z.string().min(1),
+        dials: z
+          .array(
+            z.object({
+              id: z.string().min(1),
+              name: z.string().min(1),
+              says: z.string().min(1),
+              min: z.number(),
+              max: z.number(),
+              step: positive,
+              unit: z.string().default(''),
+              times: z.number().default(1),
+            }),
+          )
+          .min(1),
+      }),
+    )
+    .min(1),
 });
 
 export const timingSchema = z.object({
@@ -1075,6 +1119,7 @@ export const gameDataShape = z.object({
   ice: iceSchema,
   car: carSchema,
   drive: driveSchema,
+  tuning: tuningSchema,
   player: playerSchema,
   tools: toolsSchema,
   throwing: throwingSchema,

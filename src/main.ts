@@ -18,6 +18,7 @@ import { Hud, type Saved } from './view/hud';
 import { Install, keepOffline } from './view/install';
 import { Playtest } from './view/playtest';
 import { Sound } from './view/sound';
+import { Tuning } from './view/tuning';
 import { WideScreen } from './view/wideScreen';
 import { Yards } from './yards';
 
@@ -37,6 +38,7 @@ function settings(start: number, coarse: boolean): Saved {
     sensitivity: start,
     muted: false,
     fps: false,
+    tuning: false,
     mini: true,
     full: coarse,
     pads: {},
@@ -53,6 +55,7 @@ function settings(start: number, coarse: boolean): Saved {
     if (typeof old.sensitivity === 'number') saved.sensitivity = old.sensitivity;
     saved.muted = old.muted === true;
     saved.fps = old.fps === true;
+    saved.tuning = old.tuning === true;
     saved.mini = old.mini !== false;
     if (old.mode === 'career') saved.mode = old.mode;
     if (typeof old.storm === 'string') saved.storm = old.storm;
@@ -98,6 +101,7 @@ function start(): void {
   const { sensitivity, muted, full } = saved;
   const notes = new Playtest(data, { sensitivity, muted, full, phone: coarse });
   playtest = notes;
+  const tuning = new Tuning(data, notes);
 
   // The yard waits while a menu is up, or a phone is upright.
   let menu = false;
@@ -170,7 +174,7 @@ function start(): void {
     if (mode === 'arcade') heading();
   };
 
-  const hud = new Hud(element('hud'), data, saved, new Desk(data, notes), {
+  const hud = new Hud(element('hud'), data, saved, new Desk(data, notes), tuning, {
     sensitivity: (v) => {
       controls.sensitivity = v;
     },
@@ -279,6 +283,7 @@ function start(): void {
     // The controller is looked at even while a menu is up, since it can work the menu.
     const input = controls.read(dt);
     hud.nav(controls.pad.navs());
+    if (controls.pad.pinched()) hud.loadTuning();
     if (shopper && !controls.paused) {
       stepStore(shopper, input, dt, data, hud.forSale);
       view.visit(shopper, hud.forSale);
@@ -293,7 +298,10 @@ function start(): void {
     if (state.motor?.on && !controls.paused) state.player.yaw = input.yaw;
     const still = controls.paused || shopper !== null;
     const events = state.events.splice(0);
-    if (events.some((e) => e.type === 'gotIn')) controls.settle();
+    if (events.some((e) => e.type === 'gotIn')) {
+      controls.settle();
+      tuning.drove();
+    }
     view.react(events);
     if (!shopper && !controls.paused) {
       walkOn();

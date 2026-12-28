@@ -85,6 +85,39 @@ the environment and never in this repo:
 CLOUDFLARE_API_TOKEN=… CLOUDFLARE_ACCOUNT_ID=… LOGS_NAMESPACE_ID=… npx qc-read-log K7QX
 ```
 
+## Live tuning
+
+Settings, **Live tuning** turns on sliders for the car that change it while the game runs, and lets somebody
+else change it from away. It's off for everyone until they switch it on. Off, the game is just as it shipped
+and asks nobody for anything.
+
+- **By thumb:** press the sign with the device's code on it (or G), or Settings, Car tuning. Undo takes back
+  one change, whoever made it
+- **From away:** the game asks `/api/tuning` for changes to its code every 5 seconds while the page is
+  showing, and right away with **Load the latest**, L, or both sticks pressed in on a controller
+- **Every change is a row of its own** in the D1 table in `src/tuning/tuning.sql`, bound to the Pages project
+  as `TUNING`. No row is ever changed. The site can only read it, so nobody can turn a dial through the site
+- **Every change is in the playtest log** (`tune.change`), and `tune.drive` says how the car was set each time
+  they got in
+- **To keep some numbers,** put them in `src/data/drive.ts`. Copy, in the panel, writes them out both ways
+
+`src/tuning/` knows nothing about this game, so it can move into qc-kit. A game needs a list of dials
+(`src/data/tuning.ts`), a place for the panel (`src/view/tuning.ts`) and one endpoint
+(`functions/api/tuning.ts`). To add a dial, add a line to the list: its id is where the number lives in the data.
+
+A change is sent with Cloudflare's API, never through the site. `code` is what the device shows, in lower case
+with a dash (Moose 42 is `moose-42`), and `value` is in the units on the screen:
+
+```sql
+INSERT INTO tuning (game, code, what, value, why) VALUES ('snow-day', 'moose-42', 'drive.twist', 1.1, 'turns late');
+INSERT INTO tuning (game, code, what) VALUES ('snow-day', 'moose-42', 'undo');        -- the last change
+INSERT INTO tuning (game, code, what, value) VALUES ('snow-day', 'moose-42', 'back', 5); -- 5 minutes ago
+INSERT INTO tuning (game, code, what) VALUES ('snow-day', 'moose-42', 'reset');       -- the game's own numbers
+```
+
+A `value` of NULL puts one dial back. Several rows in one statement are one change, so one undo takes them all
+back.
+
 ## Build and deploy
 
 A static Vite and TypeScript site, deployed on Cloudflare Pages. `npm ci`, then:

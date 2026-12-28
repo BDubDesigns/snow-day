@@ -82,6 +82,8 @@ export class Pad implements Device {
   /** After letting go of everything, a button still under the finger counts only once it's pressed again. */
   #deaf = { main: false, second: false };
   #navs: Nav[] = [];
+  /** Both sticks have just been pressed in together. */
+  #pinched = false;
   /** The menu step being held, and how long until it repeats (s). */
   #repeat: { nav: Nav; s: number } | null = null;
   readonly changes: PadChanges;
@@ -200,6 +202,9 @@ export class Pad implements Device {
       }
       return;
     }
+    // Nothing in the yard or the car uses either, and no thumb has to leave its stick.
+    if (this.#holds([AT.stickL], false) && this.#holds([AT.stickR], false))
+      this.#pinched ||= this.#went(AT.stickL) || this.#went(AT.stickR);
     const binds = this.binds();
     if (binds.grab.some((b) => this.#went(b))) this.#tapped.grab = true;
     if (binds.swap.some((b) => this.#went(b))) this.#tapped.swap = true;
@@ -303,6 +308,13 @@ export class Pad implements Device {
       this.#repeat.s = 0.13;
       this.#navs.push(way);
     }
+  }
+
+  /** Whether both sticks have been pressed in together since last asked. */
+  pinched(): boolean {
+    const was = this.#pinched;
+    this.#pinched = false;
+    return was;
   }
 
   /** The menu steps made since last asked. */

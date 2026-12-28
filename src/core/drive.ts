@@ -62,6 +62,11 @@ export function standing({ x, z }: Spot, yaw: number): Motor {
   };
 }
 
+/** How fast it really goes flat out on a ploughed road (m/s), where the engine only just beats the wind. */
+export function flatOut({ pullMps2, topMps, rollMps2, windPerM }: GameData['drive']): number {
+  return Math.sqrt(Math.max(0, pullMps2 - rollMps2) / (pullMps2 / topMps ** 2 + windPerM));
+}
+
 /** How far a spot in the town is from its sides (m). */
 export function carOff({ x, z, yaw }: Motor, data: GameData, at: Spot): number {
   const { w, d } = data.yard.boxes.car;
@@ -198,7 +203,8 @@ function roll(state: GameState, data: GameData, m: Motor, turn: number, dt: numb
   // The front wheels look for the way it's going, and the rest is up to them.
   const slipping = fast > 2.5 && ahead > 0 ? Math.atan2(aside, fast) : 0;
   const most = d.steer.mostRad / (1 + (fast / d.steer.halfAtMps) ** 2);
-  const want = clamp(turn * most + slipping * d.steer.catches, -d.steer.mostRad, d.steer.mostRad);
+  const push = Math.sign(turn) * Math.abs(turn) ** (1 / d.steer.nudge);
+  const want = clamp(push * most + slipping * d.steer.catches, -d.steer.mostRad, d.steer.mostRad);
   m.steer += clamp(want - m.steer, -d.steer.perS * dt, d.steer.perS * dt);
 
   // Along it: the engine, the brakes, and everything that holds it back.

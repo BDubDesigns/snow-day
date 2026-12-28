@@ -18,8 +18,9 @@ export const drive = {
   rollMps2: 0.35,
   windPerM: 0.0026,
   // How far the wheels turn, how quickly, and how much less at speed. They look for the way it's really
-  // going by themselves, so a slide can be held with the stick straight.
-  steer: { mostRad: 0.6, perS: 5.5, halfAtMps: 15, catches: 0.72 },
+  // going by themselves, so a slide can be held with the stick straight. `nudge` is how much a small push of the
+  // stick counts: 1 is just as far as it's pushed, and more turns sooner.
+  steer: { mostRad: 0.6, perS: 5.5, halfAtMps: 15, catches: 0.72, nudge: 1 },
   // Sideways grip at the front and the back on a ploughed road, on snow, and on bare ground. Pulling hard
   // takes some from the back, and the hand brake nearly all of it.
   grip: {
