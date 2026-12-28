@@ -793,6 +793,118 @@
       .to-map:not([hidden]) ~ .fps {
         left: calc(var(--left) + 130px);
       }
+      .fps {
+        position: absolute;
+        left: calc(var(--left) + 72px);
+        top: 24px;
+        padding: 2px 9px 4px;
+        font-size: 13px;
+        font-variant-numeric: tabular-nums;
+      }
+      .finish {
+        position: absolute;
+        left: 50%;
+        top: max(64px, 14%);
+        width: min(330px, calc(100% - 32px));
+        transform: translateX(-50%);
+        padding: 14px 18px 16px;
+        border-radius: 24px;
+        background: var(--ice);
+        box-shadow: 0 14px 44px rgb(23 51 92 / 38%);
+        text-align: center;
+        pointer-events: auto;
+        animation: pop 0.35s cubic-bezier(0.3, 1.7, 0.5, 1);
+      }
+      .finish h2 {
+        margin: 0;
+        font-size: 28px;
+        font-weight: 600;
+      }
+      .finish p {
+        margin: 2px 0 0;
+      }
+      .finish .on {
+        background: var(--ink);
+        color: #fff;
+      }
+      /* Paid for, the board is the way on. */
+      .finish.paid .on {
+        background: #dbe7f7;
+        color: inherit;
+      }
+      .finish.paid .again {
+        background: var(--ink);
+        color: #fff;
+      }
+      .menu {
+        position: absolute;
+        inset: 0;
+        margin: auto;
+        width: min(340px, calc(100% - 32px));
+        height: fit-content;
+        max-height: calc(100% - 20px);
+        overflow-y: auto;
+        touch-action: pan-y;
+        padding: 18px 22px 20px;
+        border-radius: 24px;
+        background: var(--ice);
+        box-shadow: 0 18px 60px rgb(23 51 92 / 45%);
+      }
+      .menu h2 {
+        margin: 0 0 10px;
+        font-size: 22px;
+        font-weight: 600;
+      }
+      .menu label {
+        display: block;
+        padding: 7px 0;
+      }
+      .menu .row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 40px;
+      }
+      .menu input {
+        accent-color: var(--red);
+      }
+      .menu input[type='range'] {
+        display: block;
+        width: 100%;
+        height: 32px;
+        touch-action: none;
+      }
+      .menu input[type='checkbox'] {
+        width: 22px;
+        height: 22px;
+        margin: 0;
+      }
+      .again-key,
+      .raw {
+        margin: 6px 0;
+        font-size: 14px;
+      }
+      .finish .again-key:empty {
+        display: none;
+      }
+      .picked {
+        outline: 3px solid #ffb743;
+        outline-offset: 3px;
+      }
+      .menu p {
+        margin: 6px 0;
+      }
+      .settings {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+        gap: 14px 30px;
+        width: min(740px, calc(100% - 32px));
+      }
+      @media (max-width: 620px) {
+        .settings {
+          display: block;
+        }
+      }
       /* The map: the town from above, and beside it everywhere they can go. */
       .chart {
         display: grid;
@@ -910,118 +1022,6 @@
         }
         .goals ul {
           grid-template-columns: 1fr 1fr;
-        }
-      }
-      .fps {
-        position: absolute;
-        left: calc(var(--left) + 72px);
-        top: 24px;
-        padding: 2px 9px 4px;
-        font-size: 13px;
-        font-variant-numeric: tabular-nums;
-      }
-      .finish {
-        position: absolute;
-        left: 50%;
-        top: max(64px, 14%);
-        width: min(330px, calc(100% - 32px));
-        transform: translateX(-50%);
-        padding: 14px 18px 16px;
-        border-radius: 24px;
-        background: var(--ice);
-        box-shadow: 0 14px 44px rgb(23 51 92 / 38%);
-        text-align: center;
-        pointer-events: auto;
-        animation: pop 0.35s cubic-bezier(0.3, 1.7, 0.5, 1);
-      }
-      .finish h2 {
-        margin: 0;
-        font-size: 28px;
-        font-weight: 600;
-      }
-      .finish p {
-        margin: 2px 0 0;
-      }
-      .finish .on {
-        background: var(--ink);
-        color: #fff;
-      }
-      /* Paid for, the board is the way on. */
-      .finish.paid .on {
-        background: #dbe7f7;
-        color: inherit;
-      }
-      .finish.paid .again {
-        background: var(--ink);
-        color: #fff;
-      }
-      .menu {
-        position: absolute;
-        inset: 0;
-        margin: auto;
-        width: min(340px, calc(100% - 32px));
-        height: fit-content;
-        max-height: calc(100% - 20px);
-        overflow-y: auto;
-        touch-action: pan-y;
-        padding: 18px 22px 20px;
-        border-radius: 24px;
-        background: var(--ice);
-        box-shadow: 0 18px 60px rgb(23 51 92 / 45%);
-      }
-      .menu h2 {
-        margin: 0 0 10px;
-        font-size: 22px;
-        font-weight: 600;
-      }
-      .menu label {
-        display: block;
-        padding: 7px 0;
-      }
-      .menu .row {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        min-height: 40px;
-      }
-      .menu input {
-        accent-color: var(--red);
-      }
-      .menu input[type='range'] {
-        display: block;
-        width: 100%;
-        height: 32px;
-        touch-action: none;
-      }
-      .menu input[type='checkbox'] {
-        width: 22px;
-        height: 22px;
-        margin: 0;
-      }
-      .again-key,
-      .raw {
-        margin: 6px 0;
-        font-size: 14px;
-      }
-      .finish .again-key:empty {
-        display: none;
-      }
-      .picked {
-        outline: 3px solid #ffb743;
-        outline-offset: 3px;
-      }
-      .menu p {
-        margin: 6px 0;
-      }
-      .settings {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-        gap: 14px 30px;
-        width: min(740px, calc(100% - 32px));
-      }
-      @media (max-width: 620px) {
-        .settings {
-          display: block;
         }
       }
       .guide {
