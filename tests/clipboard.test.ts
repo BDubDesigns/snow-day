@@ -307,7 +307,8 @@ describe("the car's way out", () => {
       expect(s.state.job.ready).toBe(true);
       expect(s.sign().state.job.done).toBe(true);
     },
-    40000,
+    // Ten minutes of play. The check's own machine takes most of 40 s over a wet one.
+    90000,
   );
 });
 
