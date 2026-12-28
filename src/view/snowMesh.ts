@@ -592,7 +592,7 @@ const ROWS = 3;
 const FINE = 72;
 
 /** A street as the snow's shader wants it. */
-export const asLane = ({ alongX, at, from, to, halfM }: Lane): THREE.Vector4 =>
+export const asLane = ({ alongX, at, from, to, halfM }: Omit<Lane, 'round'>): THREE.Vector4 =>
   new THREE.Vector4(at, from, to, alongX ? halfM : -halfM);
 
 interface Rect {

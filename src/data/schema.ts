@@ -240,10 +240,29 @@ export const townSchema = z.object({
         .default([]),
     }),
   ),
-  /** Concrete somebody keeps clear, out as far as the road. With `tar` it's a parking lot, and any concrete lies over that. */
-  pads: z.array(patch.extend({ tar: z.boolean().default(false) })).default([]),
+  /**
+   * Concrete somebody keeps clear, out as far as the road, and how high the snow off it is heaped round the edge.
+   * With `tar` it's a parking lot, and any concrete lies over that.
+   */
+  pads: z
+    .array(patch.extend({ tar: z.boolean().default(false), heapM: z.number().min(0).default(0) }))
+    .default([]),
   /** Hills that rise straight up out of the flat, past where anybody can walk: `h` is how high, all along the middle. */
   hills: z.array(patch.extend({ h: positive })).default([]),
+  /**
+   * Cars left at the side of a street when the plough came. Their middles are `inM` in from its edge, and it
+   * went round them, `roundM` further in than usual, with this much more of a bank up against them.
+   */
+  parked: z
+    .array(
+      lotSchema.omit({ at: true }).extend({
+        at: z.array(z.number()).min(1),
+        inM: positive,
+        roundM: positive,
+        heapM: positive,
+      }),
+    )
+    .default([]),
   /** What stands in a row between a road's edge and its sidewalk, `offM` out, at each of these places. */
   poles: rowSchema,
   /** More poles, out along other roads. */

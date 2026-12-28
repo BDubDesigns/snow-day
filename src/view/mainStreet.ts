@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Bumps } from '../core/ground';
 import { Rng } from '../core/rng';
-import { FACES, type Place, rowOf } from '../core/town';
+import { FACES, parkedIn, type Place, rowOf } from '../core/town';
 import type { GameData, Town } from '../data';
 import { board, cut, PAINTED, quilt, type Slope, slab, type Spot } from './houseKit';
 import { words } from './lettering';
@@ -236,25 +236,72 @@ function bar(p: Pieces, lit: Pieces, glows: Glow[], { w, d, h, posts }: Landmark
     p.post(0.27, 0.33, 0.46, { colour: 0x5e4733, pattern: PLANKS, at: [x, 0.23, z + 0.42] }, 12);
     p.ball(0.32, { colour: WHITE, at: [x, 0.44, z + 0.42], scale: [1, 0.5, 1] }, 10);
   }
-  // Two spots to bump into make a car.
-  for (let i = 0; i < posts.length - 1; i += 2) {
-    const [a, b] = [posts[i], posts[i + 1]] as [Post, Post];
-    buried(p, a.x, (a.z + b.z) / 2, i / 2);
-  }
+  const [left, right, lot] = posts as [Post, Post, Post];
+  motto(p, left, right);
+  parking(p, lot, w / 2 + 4);
 }
 
-/** What's left to see of each car by the bar: its paint, which side the wind has bared, and what's on its aerial. */
+/** The board by the lot, where whoever drives past can read it. */
+function motto(p: Pieces, left: Post, right: Post): void {
+  const [mid, z] = [(left.x + right.x) / 2, left.z];
+  const [w, h, y] = [3.5, 2.16, 2.85];
+  for (const { x } of [left, right]) {
+    p.box(0.17, 4.15, 0.17, { colour: DARK, pattern: PLANKS, at: [x, 2.07, z - 0.1] });
+    p.ball(0.15, { colour: WHITE, at: [x, 4.16, z - 0.1], scale: [1, 0.6, 1] }, 8);
+  }
+  p.box(w, h, 0.08, { colour: 0x2d5b45, at: [mid, y, z + 0.03] });
+  for (const s of [-1, 1]) {
+    const line = { colour: 0xe9c878, keep: true };
+    const [across, up] = [w / 2 - 0.08, h / 2 - 0.08];
+    p.box(across * 2 + 0.04, 0.04, 0.02, { ...line, at: [mid, y + s * up, z + 0.075] });
+    p.box(0.04, up * 2, 0.02, { ...line, at: [mid + s * across, y, z + 0.075] });
+  }
+  p.soft(w, 0.2, 0.26, 0.09, { colour: WHITE, at: [mid, y + h / 2 + 0.07, z] }, 4);
+  for (const [text, up, tall, colour] of [
+    ['WHERE THE ONLY', 0.76, 0.245, 0xf4f0e4],
+    ['THING GETTING', 0.37, 0.245, 0xf4f0e4],
+    ['PLOWED', -0.14, 0.46, 0xf1c95b],
+    ['IS THE PATRONS', -0.7, 0.245, 0xf4f0e4],
+  ] as const)
+    sign(p, text, [mid, y + up], tall, z + 0.08, colour);
+}
+
+/** The lines on the lot beside the bar, a kerb at the end of each place, and the sign that says who they're for. */
+function parking(p: Pieces, at: Post, from: number): void {
+  const paint = { colour: 0xf2dc86, keep: true };
+  const [far, long, wide] = [from + 11.6 - 0.5, 4.9, 2.75];
+  for (let i = 0; i <= 4; i++) {
+    const z = 4.2 - i * wide;
+    p.box(long, 0.02, 0.15, { ...paint, at: [far - long / 2, 0.014, z] });
+    if (i === 4) continue;
+    p.box(0.17, 0.14, 1.8, { colour: 0xa7a59d, at: [far - 0.35, 0.07, z - wide / 2] });
+    p.soft(0.16, 0.06, 1.7, 0.03, { colour: WHITE, at: [far - 0.35, 0.16, z - wide / 2] }, 2);
+  }
+  const { x, z } = at;
+  p.box(0.09, 2.5, 0.09, { colour: STEEL, at: [x, 1.25, z - 0.06] });
+  p.box(1.7, 0.84, 0.05, { colour: 0x2f4f7d, at: [x, 2.1, z] });
+  p.box(1.62, 0.76, 0.02, { colour: 0x27446e, at: [x, 2.1, z + 0.025] });
+  sign(p, 'PATRON', [x, 2.27], 0.23, z + 0.04);
+  sign(p, 'PARKING', [x, 1.93], 0.23, z + 0.04);
+  p.soft(1.7, 0.13, 0.16, 0.06, { colour: WHITE, at: [x, 2.57, z] }, 3);
+}
+
+/** What's left to see of each car out front of the bar: its paint, and what's on its aerial. */
 const STUCK = [
-  { paint: 0x9c3b32, side: -1, tag: 0xff8a2a },
-  { paint: 0xc79a3c, side: 1, tag: null },
-  { paint: 0x4d6f8c, side: -1, tag: 0xd8433a },
+  { paint: 0x9c3b32, tag: 0xff8a2a },
+  { paint: 0xc79a3c, tag: null },
+  { paint: 0x4d6f8c, tag: 0xd8433a },
 ] as const;
 
-/** A car that's been there since the snow began, nose to the street: a long mound with a bit of roof showing. */
-function buried(p: Pieces, x: number, z: number, i: number): void {
-  const { paint, side, tag } = STUCK[i % STUCK.length] as (typeof STUCK)[number];
-  const at = (dx: number, y: number, dz: number): [number, number, number] => [x + dx, y, z + dz];
-  p.box(1.66, 0.6, 4.1, { colour: paint, at: at(0, 0.6, 0) });
+/**
+ * A car that was parked there when the plough went by, on its +x side: a long mound up against it, with a bit
+ * of roof showing. The snow's lower on the side by the sidewalk.
+ */
+function buried(p: Pieces, i: number): void {
+  const { paint, tag } = STUCK[i % STUCK.length] as (typeof STUCK)[number];
+  const side = -1;
+  const at = (x: number, y: number, z: number): [number, number, number] => [x, y, z];
+  p.box(1.62, 0.5, 3.9, { colour: paint, at: at(0, 0.55, 0) });
   // The cabin leans in toward the roof, with glass all round it.
   p.add(new THREE.CylinderGeometry(0.82, 1.08, 0.46, 4, 1).rotateY(Math.PI / 4), {
     colour: 0x2b333c,
@@ -275,13 +322,13 @@ function buried(p: Pieces, x: number, z: number, i: number): void {
   for (let b = 0; b < long; b++)
     for (let a = 0; a < across; a++) {
       const [u, v] = [(a / (across - 1)) * 2 - 1, (b / (long - 1)) * 2 - 1];
-      const [mx, mz] = [u * 1.75, v * 3.1];
+      const [mx, mz] = [u * 1.3 - 0.35, v * 3.1];
       const swell = (1 - Math.abs(u) ** 2.6) * (1 - v ** 4);
       // The wind has scooped it out along one side, down to the glass and the mirror.
       const bare = Math.exp(-(((mx - side * 0.95) / 0.5) ** 2) - ((mz - 0.2) / 1.05) ** 2);
       // And a little of the windscreen shows from the street.
       const glass = Math.exp(-((mx / 0.62) ** 2) - ((mz - 1.05) / 0.6) ** 2);
-      const y = swell * (1.3 + 0.16 * bumps.at(mx * 0.9, mz * 0.8) - 0.5 * bare - 0.4 * glass);
+      const y = swell * (1.22 + 0.16 * bumps.at(mx * 0.9, mz * 0.8) - 0.5 * bare - 0.4 * glass);
       pos.push(mx, Math.max(0, y), mz);
       if (a === across - 1 || b === long - 1) continue;
       const k = b * across + a;
@@ -431,6 +478,11 @@ export function alongTheRoad(
     p.frame = lit.frame = frame({ x: x + way.x * out, z: z + way.z * out, faces: way });
     roadClosed(p, lit);
   }
+  parkedIn(town).forEach(({ x, z, faces: f }, i) => {
+    // Along the street, with the road on its right.
+    p.frame = frame({ x, z, faces: { x: -f.z, z: f.x } });
+    buried(p, i);
+  });
   const at = town.landmarks.find((l) => l.id === 'station');
   const [pad] = town.pads;
   if (at && pad) {

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { WIDE_M } from '../core/snowField';
 import { NOWHERE, placeOf, toTown } from '../core/town';
-import { TownSnow } from '../core/townSnow';
+import { HEAP, TownSnow } from '../core/townSnow';
 import type { GameData, House, Look } from '../data';
 import { asLane, dressSnow, snowMaterial, snowUniforms, type Uniforms } from './snowMesh';
 
@@ -84,6 +84,9 @@ export class GroundView {
             if (l.alongX === alongX) {
               if (l.from - reach > far || l.to + reach < near) continue;
               for (const o of profile) out.push(l.at - l.halfM - o, l.at + l.halfM + o);
+              for (const r of l.round)
+                if (r.from < far && r.to > near)
+                  for (const o of profile) out.push(l.at + r.side * (l.halfM - r.roundM + o));
             } else if (l.at + reach > near && l.at - reach < far)
               // It runs the other way, so its bank wants a corner every so often.
               busy ||= l.from - reach < hi && l.to + reach > lo;
@@ -94,6 +97,16 @@ export class GroundView {
             const [on, long] = alongX ? [w.x, w.w / 2] : [w.z, w.d / 2];
             if (on + long < near || on - long > far) continue;
             for (const o of [-half - 0.2, -half, half, half + 0.2]) out.push(mid + o);
+          }
+          // What came off a pad, heaped along its edges.
+          for (const p of town.pads) {
+            if (!p.heapM || !meet(square, spread(p, 3))) continue;
+            const [mid, half] = alongX ? [p.z, p.d / 2] : [p.x, p.w / 2];
+            for (const n of [-1, -0.4, 0, 0.5, 1.2]) {
+              const o = half + HEAP.offM + n * HEAP.wideM;
+              out.push(mid - o, mid + o);
+            }
+            for (let o = -half; o < half; o += ALONG_M) out.push(mid + o);
           }
           // The piles that shut a road off are too steep for big squares.
           for (const p of town.closed) {

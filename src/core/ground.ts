@@ -85,12 +85,25 @@ export function crossroads(
   x: number,
   z: number,
 ): { road: number; bank: number } {
-  const near = lanes.map(({ alongX, at, from, to, halfM }) => {
+  const near = lanes.map(({ alongX, at, from, to, halfM, round }) => {
     const [along, off] = alongX ? [x, z - at] : [z, x - at];
     // It turns the corner at the end, the same as down the side.
-    const pastM = Math.hypot(Math.max(0, from - along, along - to), off) - halfM;
-    const clear = (pastM - street.shoulderM) / GAP_EDGE_M;
-    return { ...plowed(street, pastM), clear: Math.min(1, Math.max(0, clear)) };
+    let pastM = Math.hypot(Math.max(0, from - along, along - to), off) - halfM;
+    let heap = 0;
+    for (const r of round) {
+      if (off * r.side <= 0) continue;
+      // It swung out for whatever was in the way, and back in again.
+      const t = Math.min(
+        1,
+        Math.max(0, (Math.min(along - r.from, r.to - along) + SWING_M) / SWING_M),
+      );
+      const over = t * t * (3 - 2 * t);
+      pastM += r.roundM * over;
+      heap += r.heapM * over;
+    }
+    const clear = Math.min(1, Math.max(0, (pastM - street.shoulderM) / GAP_EDGE_M));
+    const { road, bank } = plowed(street, pastM);
+    return { road, bank: bank * (1 + heap / street.bank.extraM), clear };
   });
   let [road, bank] = [0, 0];
   near.forEach((one, i) => {
@@ -103,6 +116,8 @@ export function crossroads(
 
 /** How far to each side of a gap the plough's bank takes to reach its full height (m). */
 const GAP_EDGE_M = 0.7;
+/** How far along the road the plough takes to go round something (m). */
+const SWING_M = 1.6;
 
 /** The fences a yard has. */
 export function fencesOf({ boxes: b }: Yard): Box[] {

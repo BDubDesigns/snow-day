@@ -120,6 +120,8 @@ export const town = {
     {
       id: 'bar',
       name: 'Plowed Inn',
+      // Out in the road, past the cars that are stuck there.
+      stop: { x: -1, z: 14.7 },
       street: 'main',
       side: 'west',
       at: -154.5,
@@ -127,10 +129,12 @@ export const town = {
       w: 11,
       d: 14,
       h: 5.1,
-      // The cars beside it haven't moved since the snow began. Two spots to bump into for each.
-      posts: [8.4, 11.7, 15.1].flatMap((x, i) =>
-        [-1.1, 1.1].map((z) => ({ x, z: 1.9 - i * 0.35 + z, r: 1.5 })),
-      ),
+      // Its two signs by the lot: the one with their motto, and the one for the parking.
+      posts: [
+        { x: 6.1, z: 6.3, r: 0.12 },
+        { x: 9.1, z: 6.3, r: 0.12 },
+        { x: 21.9, z: 6.3, r: 0.08 },
+      ],
     },
     {
       id: 'station',
@@ -180,6 +184,19 @@ export const town = {
     { x: -256, z: -550.6, w: 46, d: 20.8, tar: true },
     { x: -240, z: -571, w: 14, d: 20.4, tar: true },
     { x: -258.75, z: -570.25, w: 28.5, d: 22.5 },
+    // The lot beside the bar, cleared right to the edges, and nobody in it.
+    { x: -14.5, z: -169.8, w: 19, d: 11.6, heapM: 0.55 },
+  ],
+  // They all left their cars out front instead, and then the plough came by.
+  parked: [
+    {
+      street: 'main',
+      side: 'west',
+      at: [-160.6, -155.5, -150.4],
+      inM: 0.55,
+      roundM: 2.1,
+      heapM: 0.75,
+    },
   ],
   // The hill's right behind the store.
   hills: [{ x: -250, z: -650, w: 330, d: 118, h: 30 }],
@@ -189,7 +206,7 @@ export const town = {
     side: 'west',
     offM: 1.95,
     highM: 9.6,
-    at: [-201, -174, -148.2, -131, -93, -66.8, -40.25, -13.4, 11, 35, 57, 80],
+    at: [-201, -177.4, -148.2, -131, -93, -66.8, -40.25, -13.4, 11, 35, 57, 80],
   },
   // The power comes in along the highway and down the nearer road.
   lines: [

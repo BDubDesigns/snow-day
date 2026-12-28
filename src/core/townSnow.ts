@@ -6,6 +6,8 @@ import { hillAt, type Lane, lanesRound, NOWHERE, padsRound, sidewalksRound } fro
 const SWEPT_M = 0.01;
 /** How far past its middle a pile slopes off (m). */
 const SIDE_M = 1.6;
+/** How far past the edge of a pad the top of what came off it is, and how wide that is (m). */
+export const HEAP = { offM: 1, wideM: 0.8 };
 
 const smooth = (t: number): number => t * t * (3 - 2 * t);
 
@@ -21,6 +23,7 @@ export class TownSnow {
   readonly tarred: readonly [number, number];
   readonly #town: GameData['town'];
   readonly #closed: GameData['town']['closed'];
+  readonly #pads: GameData['town']['pads'];
   readonly #street: GameData['street'];
   readonly #swells: Bumps;
 
@@ -28,6 +31,7 @@ export class TownSnow {
     this.#street = street;
     this.#town = town;
     this.#closed = town.closed;
+    this.#pads = town.pads.filter((p) => p.heapM > 0);
     this.#swells = new Bumps(town.seed);
     this.lanes = lanesRound(town, NOWHERE);
     const walks = sidewalksRound(town, NOWHERE);
@@ -42,11 +46,26 @@ export class TownSnow {
     );
     const { road, bank } = crossroads(this.#street, this.lanes, this.#swells, x, z);
     if (swept) return { deep: SWEPT_M, road, swept };
-    const lies = fallenDepth(snow, this.#swells, x, z) + bank;
+    const lies = fallenDepth(snow, this.#swells, x, z) + Math.max(bank, this.#heap(x, z));
     const flat = this.#street.leftM * (1 - snow.packSquash);
     const open = lies + (flat - lies) * road;
     const pile = this.#pile(x, z) + hillAt(this.#town, x, z);
     return { deep: open + pile, road: pile > 0.05 ? 0 : road, swept };
+  }
+
+  /** What was pushed off a pad, along the edge of it (m). */
+  #heap(x: number, z: number): number {
+    let most = 0;
+    for (const { heapM, ...p } of this.#pads) {
+      const out = Math.hypot(
+        Math.max(0, Math.abs(x - p.x) - p.w / 2),
+        Math.max(0, Math.abs(z - p.z) - p.d / 2),
+      );
+      const { offM, wideM } = HEAP;
+      const lumps = 1 + 0.4 * this.#swells.at(x * 0.7 + 5, z * 0.7);
+      most = Math.max(most, heapM * lumps * Math.exp(-(((out - offM) / wideM) ** 2)));
+    }
+    return most;
   }
 
   /** How much higher it is there for the piles that shut a road off (m). */
