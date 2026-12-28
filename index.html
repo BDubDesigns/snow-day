@@ -333,7 +333,8 @@
       .toast,
       .fps,
       .home :is(h1, button),
-      .board :is(h2, .day, .purse, .news, button) {
+      .board :is(h2, .day, .purse, .news, button),
+      .store :is(.purse, .news, button) {
         color: var(--ink);
         font-weight: 600;
         background: linear-gradient(var(--snow-top), var(--snow-low));
@@ -514,6 +515,148 @@
       }
       .ring.on {
         opacity: 1;
+      }
+      /* The clipboard at the side of the screen: brown board, cream paper, and pencil on it. A tap
+         brings the real one up, so it's away while that's there. */
+      .clip {
+        position: absolute;
+        left: max(14px, env(safe-area-inset-left));
+        top: calc(max(12px, env(safe-area-inset-top)) + 60px);
+        padding: 13px 5px 5px;
+        border-radius: 6px 7px 6px 8px;
+        background: linear-gradient(100deg, #7d532f, #6a4425 60%, #5d3b20);
+        box-shadow:
+          inset 0 1px 0 rgb(255 255 255 / 22%),
+          0 1px 2px rgb(23 51 92 / 45%),
+          0 4px 10px rgb(23 51 92 / 26%);
+        color: #2c3a4e;
+        font:
+          600 15px/20px Georgia,
+          'Noto Serif',
+          serif;
+        text-align: left;
+        transition:
+          opacity 0.2s,
+          transform 0.25s ease-in;
+      }
+      .pad:not(.no-menu) .clip {
+        top: max(14px, env(safe-area-inset-top));
+      }
+      .clip.up {
+        opacity: 0;
+        transform: translate(14px, 30px) rotate(-6deg);
+        pointer-events: none;
+      }
+      .clip .jaw {
+        position: absolute;
+        left: 50%;
+        top: -3px;
+        width: 46px;
+        margin-left: -23px;
+      }
+      .clip ul {
+        margin: 0;
+        padding: 6px 12px 5px 7px;
+        list-style: none;
+        background: linear-gradient(#f6f2e8, #ece7da);
+        border-radius: 1px;
+      }
+      .clip li {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        height: 35px;
+      }
+      /* How far along it is, in pencil under its name. */
+      .clip li i {
+        display: block;
+        margin-top: -4px;
+        color: #62656e;
+        font-size: 13px;
+        font-weight: 400;
+        line-height: 15px;
+      }
+      .clip li i:empty {
+        display: none;
+      }
+      .clip li svg {
+        width: 30px;
+      }
+      .clip li .check {
+        stroke: #33353c;
+        stroke-width: 2.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        stroke-dasharray: 1.05;
+        stroke-dashoffset: 1.05;
+        transition: stroke-dashoffset 0.4s ease-in;
+      }
+      .clip .checked .check {
+        stroke-dashoffset: 0;
+        transition: stroke-dashoffset 0.28s 0.02s ease-out;
+      }
+      /* What an eraser leaves behind. */
+      .clip li .ghost {
+        stroke: rgb(70 72 80 / 0%);
+        stroke-width: 4;
+        stroke-linecap: round;
+      }
+      .clip .before .ghost {
+        stroke: rgb(70 72 80 / 15%);
+      }
+      .clip b {
+        display: none;
+        margin-top: 4px;
+        padding: 2px 6px 3px;
+        border-radius: 3px;
+        background: #ffb743;
+        color: #2c2412;
+        font:
+          600 14px/18px Fredoka,
+          system-ui,
+          sans-serif;
+        text-align: center;
+      }
+      .clip.ready b {
+        display: block;
+        animation: nudge 1.3s infinite;
+      }
+      /* Turned off in Settings. On glass there'd be no other way to get at it, so there it goes down to a
+         small clip in the same place. */
+      .no-mini .clip {
+        display: none;
+      }
+      .no-mini.touch .clip {
+        display: block;
+        width: 44px;
+        height: 48px;
+        opacity: 0.8;
+      }
+      .no-mini.touch .clip :is(li:nth-child(n + 2), span) {
+        display: none;
+      }
+      .no-mini.touch .clip ul {
+        padding: 1px 2px;
+      }
+      .no-mini.touch .clip b {
+        position: absolute;
+        left: 40px;
+        top: 12px;
+        white-space: nowrap;
+      }
+      .no-mini.touch .clip.up {
+        opacity: 0;
+      }
+      /* Whatever was being said is over once they're reading the clipboard. */
+      .reading .toast.on {
+        opacity: 0;
+      }
+      .scrawl {
+        position: absolute;
+        left: 0;
+        top: 0;
+        pointer-events: auto;
+        touch-action: none;
       }
       .aim {
         position: absolute;
@@ -812,7 +955,7 @@
       }
       /* Nothing peeks out from behind it. */
       #hud:has(:is(.storms, .home, .board, .night, .ask):not([hidden]))
-        :is(.hint, .tips, .round, .grab, .source, .stick, .aim, .toast, .finish, .ring) {
+        :is(.hint, .tips, .round, .grab, .source, .stick, .aim, .toast, .finish, .ring, .clip) {
         visibility: hidden;
       }
       #hud:has(.home:not([hidden])) .gear {
@@ -863,7 +1006,8 @@
       }
       /* The shovel's red shows under what can be pressed, as it does on a key cap. */
       .home button,
-      .board :is(.call, .wares button, footer button) {
+      .board :is(.call, footer button),
+      .store button {
         box-shadow:
           0 0 0 1px rgb(23 51 92 / 22%),
           0 3.5px 0 var(--red),
@@ -1031,18 +1175,51 @@
         background: var(--ink);
         color: #fff;
       }
-      /* The shop: what's for sale stands out in the yard on the left, and the words about it keep right. */
-      .wares {
-        display: grid;
-        gap: 12px;
-        width: min(300px, 48%);
-        margin: auto 0 auto auto;
+      /* In the store: words round the edges, and the room in plain sight. */
+      .store {
+        position: absolute;
+        inset: 0;
+        padding: max(14px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
+          max(16px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
       }
-      .wares article {
+      .store header {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        /* Past the settings button. */
+        padding-left: 52px;
+      }
+      .store .out {
+        min-height: 44px;
+        padding: 0 18px;
+        font-size: 17px;
+      }
+      .store kbd:empty {
+        display: none;
+      }
+      .store kbd {
+        margin-left: 8px;
+      }
+      .store .news {
+        width: fit-content;
+        max-width: min(300px, 40%);
+        margin-top: 12px;
+        opacity: 0;
+        transition: opacity 0.4s;
+      }
+      .store .news.on {
+        opacity: 1;
+      }
+      /* A card for whatever they're looking at. It keeps right, and off the thing itself. */
+      .ware {
+        position: absolute;
+        right: max(20px, env(safe-area-inset-right));
+        bottom: max(22px, env(safe-area-inset-bottom));
         display: grid;
         grid-template-columns: 1fr auto;
         align-items: baseline;
         gap: 4px 10px;
+        width: min(276px, 44%);
         padding: 10px 14px 14px;
         color: var(--ink);
         background: linear-gradient(var(--snow-top), var(--snow-low));
@@ -1051,38 +1228,62 @@
           inset -1.5px -2.5px 0 var(--snow-shade),
           0 0 0 0.5px rgb(23 51 92 / 14%),
           0 7px 14px rgb(23 51 92 / 22%);
+        visibility: hidden;
+        opacity: 0;
+        transform: translateY(8px);
+        transition:
+          opacity 0.18s,
+          transform 0.18s,
+          visibility 0s 0.18s;
       }
-      .wares h3 {
+      .ware.on {
+        visibility: visible;
+        opacity: 1;
+        transform: none;
+        transition:
+          opacity 0.18s,
+          transform 0.18s;
+      }
+      .ware h3 {
         margin: 0;
         font-size: 21px;
         font-weight: 600;
         line-height: 1.15;
       }
-      .wares i {
+      .ware i {
         font-size: 26px;
         font-style: normal;
         font-weight: 600;
         line-height: 1.1;
       }
-      .wares :is(p, button) {
+      .ware :is(p, button) {
         grid-column: 1 / -1;
       }
-      .wares p {
+      .ware p {
         margin: 0 0 6px;
         font-size: 15px;
         line-height: 20px;
       }
-      .shop .wares button {
+      #hud .ware button {
         min-height: 46px;
         font-size: 18px;
         background: var(--ink);
         color: #fff;
       }
-      .shop .wares button:disabled {
+      #hud .ware button:disabled {
         background: #dbe7f7;
         color: inherit;
         box-shadow: none;
         cursor: default;
+      }
+      .ware button:disabled kbd {
+        display: none;
+      }
+      /* The yard's own buttons and hints wait outside, and a menu covers the store's. */
+      .in-store
+        :is(.hint, .tips, .round:not(.gear), .grab, .source, .finish, .ring, .clip, .stamina),
+      #hud:has(.menu:not([hidden])) .store {
+        display: none;
       }
       /* A small phone gets it all in one go too, with nothing to scroll. */
       @media (max-width: 720px), (max-height: 370px) {
@@ -1246,25 +1447,27 @@
       }
       .which {
         display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
         padding: 4px;
-        border-radius: 999px;
+        border-radius: 24px;
         background: #dbe7f7;
       }
       .which button {
         background: none;
         min-height: 40px;
-        padding: 0 16px;
+        padding: 0 12px;
         border-radius: 999px;
         font-size: 16px;
         font-weight: 600;
       }
-      /* A small phone still gets them all, and the switch, in one row. */
+      /* A small phone still gets them all in one row. */
       @media (max-width: 720px) {
         .extras {
           column-gap: 8px;
         }
         .which button {
-          padding: 0 7px;
+          padding: 0 5px;
           font-size: 14px;
         }
       }
@@ -1281,6 +1484,7 @@
         background: #dbe7f7;
         font-size: 16px;
         font-weight: 600;
+        white-space: nowrap;
       }
       .switch i {
         position: relative;
@@ -1306,6 +1510,19 @@
       }
       .switch[aria-checked='true'] i::after {
         transform: translateX(20px);
+      }
+      /* A short one, with the houses on a row of their own. */
+      @media (max-height: 395px) {
+        .card svg {
+          max-height: 25vh;
+        }
+        .storms {
+          padding-block: 12px;
+        }
+        .extras {
+          row-gap: 7px;
+          margin-top: 9px;
+        }
       }
       .test {
         width: min(460px, calc(100% - 32px));

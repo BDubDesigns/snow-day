@@ -186,7 +186,7 @@ describe('the shop', () => {
     const rich = { ...twoJobs, money: 500 };
     const c = buy(data, rich, 'pusher');
     expect(c).toEqual({ ...rich, money: 500 - ware.price, tools: ['red', 'pusher'] });
-    expect(wares(data, c as Career)).toEqual([]);
+    expect(wares(data, c as Career).map((w) => w.tool)).toEqual(['brush']);
     expect(buy(data, c as Career, 'pusher')).toBeNull();
     expect(rich.tools).toEqual(['red']);
   });
@@ -211,7 +211,7 @@ describe('the shop', () => {
     const c = buy(data, twoJobs, 'pusher') as Career;
     const both = work(careerJob(data, c, next(c).neighbor));
     const pushed = pushLegs(both);
-    expect(alone.state.job.done && both.state.job.done).toBe(true);
+    expect(alone.sign().state.job.done && both.sign().state.job.done).toBe(true);
     expect(pushed.seconds).toBeLessThan(red.seconds * 0.75);
     expect(pushed.scoops).toBeLessThan(red.scoops / 2);
     // The steps still want the red shovel.
@@ -320,7 +320,7 @@ describe('the first day, played', () => {
       const { seconds } = steps
         ? clearLegs(s, 1200)
         : clearWalk(s, { turnS: 0.5, thinkS: 0.4, slopM: 0.08 }, 900);
-      expect(s.state.job.done, offer.neighbor.id).toBe(true);
+      expect(s.sign().state.job.done, offer.neighbor.id).toBe(true);
       took.push(seconds);
       c = getPaid(data, c, offer, 100);
     }

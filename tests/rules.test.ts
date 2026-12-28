@@ -39,11 +39,11 @@ describe('shoveling with one button', () => {
     // However long they hold it, it stays up and nothing more goes on.
     s.run(3);
     expect(s.state.player.load).toBe(load);
-    const before = s.state.snow.heightAt(1.5, -0.4);
-    s.face(1.5, before, -0.4).run(1 / 60, { main: false });
+    const before = s.state.snow.heightAt(4, 0.6);
+    s.face(4, before, 0.6).run(1 / 60, { main: false });
     s.run(1.5);
     expect(s.state.player.load).toBe(0);
-    expect(s.state.snow.heightAt(1.5, -0.4)).toBeGreaterThan(before + 0.04);
+    expect(s.state.snow.heightAt(4, 0.6)).toBeGreaterThan(before + 0.04);
     expect(s.state.snow.total()).toBeCloseTo(total, 2);
   });
 
@@ -171,9 +171,9 @@ describe('the front walk', () => {
     const thin = down(0.05);
     expect(thin).toBeGreaterThan(0.75);
     expect(thin).toBeLessThan(data.jobs[0].doneShare);
-    expect(job.done).toBe(false);
+    expect(job.ready).toBe(false);
     down(0);
-    expect(job.done).toBe(true);
+    expect(job.ready).toBe(true);
   });
 
   it('snow moved along the walk is still on it, and only counts once it is off', () => {
@@ -222,9 +222,13 @@ describe('the front walk', () => {
     s.state.job.started = true;
     s.state.snow.wipe({ ...area, d: area.d * 0.93, z: area.z - area.d * 0.035 });
     s.run(0.2);
-    expect(s.state.job.done).toBe(false);
+    expect(s.state.job.ready).toBe(false);
     s.state.snow.wipe({ ...area, d: area.d * 0.97, z: area.z - area.d * 0.015 });
-    s.run(data.jobs[0].sweepS + 0.3);
+    s.run(3);
+    // Nothing's over till it's signed for.
+    expect(s.state.job.done).toBe(false);
+    expect(s.state.job.share).toBeLessThan(0.99);
+    s.sign().run(data.jobs[0].sweepS + 0.3);
     expect(s.saw('cleared')).toBe(1);
     expect(s.state.job.share).toBeGreaterThan(0.99);
   });
@@ -232,7 +236,7 @@ describe('the front walk', () => {
   it('a person can clear it in about five minutes', () => {
     const s = new Script();
     const { seconds } = clearWalk(s, { turnS: 0.55, thinkS: 0.5, slopM: 0.12, early: 0.15 });
-    expect(s.state.job.done).toBe(true);
+    expect(s.sign().state.job.done).toBe(true);
     expect(seconds).toBeGreaterThan(200);
     expect(seconds).toBeLessThan(400);
   });

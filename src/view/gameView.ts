@@ -1,20 +1,31 @@
 import * as THREE from 'three';
 import { eyeOf, workSpot } from '../core/aim';
+import { leftAreas } from '../core/job';
 import type { GameEvent } from '../core/events';
 import type { GameState } from '../core/state';
-import { lookUnder } from '../core/storm';
-import type { GameData, Hour, ShovelId, Storm, Tier } from '../data';
+import type { Shopper } from '../core/store';
+import { lookUnder, snowUnder } from '../core/storm';
+import type { GameData, Hour, ShovelId, Storm, Tier, WareId } from '../data';
 import { CarView } from './car/carView';
+import type { Stroke } from './clipboard/pencil';
+import type { Spot } from './clipboard/scrawl';
 import { asGear, gearMaterial, SNOW } from './gear/material';
 import { heapColour } from './gear/heap';
+import { Lit } from './leftover';
 import { shovelGeometry } from './gear/shovel';
 import { Held } from './held';
-import { noiseTexture } from './noise';
+import { clodBlock, noiseTexture } from './noise';
+import { Clods } from './clods';
 import { type Burst, fallingSnow, glowPoints, Particles } from './particles';
 import { propMaterial, type Walls } from './propKit';
 import { makeSky } from './sky';
 import { lumpyBall, SnowmanView } from './snowmanView';
+import { Flags } from './flag';
+import type { SnowField } from '../core/snowField';
+import { Ride } from './ride';
 import { SnowMesh } from './snowMesh';
+import { StoreView } from './store/storeView';
+import { wireMaterial } from './wireFence';
 import { buildDistance, buildYard } from './yardProps';
 
 const MAX_BALLS = 24;
@@ -35,11 +46,21 @@ export function fovFor(width: number, height: number, data: GameData): number {
   return Math.min(most, height < 500 ? sidewaysDeg : wideDeg);
 }
 
+/** Who's in the store, and what it still has for them. */
+interface Visit {
+  shopper: Shopper;
+  left: readonly WareId[];
+}
+
 /** What stands in a yard, on the screen. */
 interface Yard {
   solid: THREE.Mesh;
   lit: THREE.Mesh;
   glows: THREE.Points;
+  /** Whatever's flying from a pole here or over the road. */
+  flags: Flags | null;
+  /** The wire in a chain-link fence. */
+  wire: THREE.Mesh<THREE.BufferGeometry, THREE.Material> | null;
   chimney: THREE.Vector3;
 }
 
@@ -50,8 +71,8 @@ export class GameView {
   readonly #scene = new THREE.Scene();
   readonly #camera = new THREE.PerspectiveCamera(70, 1, 0.05, 400);
   #snow: SnowMesh;
-  /** The floor plan of the house they're at. */
-  #here: GameData['yard'];
+  /** The game's data at that house. */
+  #jobAt: GameData;
   readonly #car: CarView;
   readonly #snowman: SnowmanView;
   readonly #held: Held;
@@ -69,16 +90,22 @@ export class GameView {
   #breath = 2;
   #smoke = 0;
   #spotOn = 0;
+  readonly #lit: Lit;
   #shadowDue = true;
   #heldKey = '';
   readonly #tier: Tier;
   readonly #noise: THREE.Texture;
+  readonly #clods = clodBlock();
+  readonly #ride: Ride;
+  readonly #loose: Clods;
+  /** How much this storm's snow breaks into clods. */
+  #chunky = 1;
   readonly #prop: THREE.MeshLambertMaterial;
   /** For houses whose walls have a shape to them, made the first time one's needed. */
   readonly #walls = new Map<Walls, THREE.MeshLambertMaterial>();
   #yard: Yard;
-  /** Something from the shop, stood in the snow to look at instead of what's in hand. */
-  #onShow: THREE.Mesh | null = null;
+  #store: StoreView | null = null;
+  #inside: Visit | null = null;
   readonly #sun: THREE.DirectionalLight;
   readonly #sky: THREE.HemisphereLight;
   readonly #fog: THREE.Fog;
@@ -102,9 +129,10 @@ export class GameView {
     context?: WebGL2RenderingContext,
   ) {
     this.#data = data;
-    this.#here = data.yard;
+    this.#jobAt = data;
     this.#tier = tier;
     const { look } = data;
+    this.#lit = new Lit(look.left);
     this.#renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: tier.antialias,
@@ -154,7 +182,8 @@ export class GameView {
     this.#car.group.visible = !data.yard.noCar;
     scene.add(this.#car.group);
     this.#prop = prop;
-    this.#snow = new SnowMesh(state.snow, data, noise, tier.snowStep);
+    this.#ride = new Ride(state.snow);
+    this.#snow = this.#cover(state.snow, data);
     scene.add(this.#snow.group);
     this.#yard = this.#build(data);
     const far = buildDistance(data, tier);
@@ -181,6 +210,8 @@ export class GameView {
       scene.add(m);
       return m;
     };
+    this.#loose = new Clods(lumpyBall(1, 1, 0.42, 9), data.look.clods);
+    scene.add(this.#loose.mesh);
     this.#balls = many(lump(1, 2, 0.07, 4), MAX_BALLS);
     this.#clumps = many(lump(1, 2, 0.46, 6), MAX_CLUMPS);
     this.#splats = many(lump(1, 2, 0.24, 8), MAX_SPLATS);
@@ -192,9 +223,22 @@ export class GameView {
     this.#dress(state.snow.storm);
   }
 
+  /** Lays the snow in a yard. */
+  #cover(snow: SnowField, data: GameData): SnowMesh {
+    return new SnowMesh(snow, data, this.#noise, this.#clods, this.#ride.tex, this.#tier.snowStep);
+  }
+
   /** Puts up the house, the fence and the trees. */
   #build(data: GameData): Yard {
-    const { solid: shape, lit: shine, glows: lights, chimney, walls } = buildYard(data);
+    const {
+      solid: shape,
+      lit: shine,
+      glows: lights,
+      flags: hoists,
+      chimney,
+      walls,
+      wire: holes,
+    } = buildYard(data);
     // Only a house with walls like that pays for them.
     if (walls && !this.#walls.has(walls))
       this.#walls.set(walls, propMaterial(this.#noise, { walls }));
@@ -206,23 +250,29 @@ export class GameView {
     );
     const glows = glowPoints(lights);
     this.#scene.add(solid, lit, glows);
-    return { solid, lit, glows, chimney };
+    const wire = holes ? new THREE.Mesh(holes, wireMaterial(this.#noise)) : null;
+    if (wire) this.#scene.add(wire);
+    const flags = hoists.length ? new Flags(hoists, data.look.wind) : null;
+    if (flags) this.#scene.add(flags.mesh);
+    return { solid, lit, glows, chimney, wire, flags };
   }
 
   /** Moves to another house: its yard, its snow, and all that stands in it. The car stays. */
   move(state: GameState, data: GameData): void {
-    const { solid, lit, glows } = this.#yard;
-    for (const old of [solid, lit, glows]) {
+    const { solid, lit, glows, wire, flags } = this.#yard;
+    flags?.dispose();
+    wire?.material.dispose();
+    for (const old of [solid, lit, glows, ...(wire ? [wire] : [])]) {
       old.removeFromParent();
       old.geometry.dispose();
     }
     (lit.material as THREE.Material).dispose();
     (glows.material as THREE.Material).dispose();
     this.#yard = this.#build(data);
-    this.#here = data.yard;
+    this.#jobAt = data;
     this.#car.group.visible = !data.yard.noCar;
     this.#snow.dispose();
-    this.#snow = new SnowMesh(state.snow, data, this.#noise, this.#tier.snowStep);
+    this.#snow = this.#cover(state.snow, data);
     this.#scene.add(this.#snow.group);
     // Its colours come with the storm, so put them on again.
     this.#storm = null;
@@ -231,38 +281,57 @@ export class GameView {
     this.resize(this.#size.w, this.#size.h, this.#ratio);
   }
 
-  /** Stands a shovel in the snow by the start of the walk and turns the eyes to it. Null puts it away. */
-  showcase(id: ShovelId | null): void {
-    if (!id && !this.#onShow) return;
-    this.#onShow?.removeFromParent();
-    this.#onShow?.geometry.dispose();
-    this.#onShow = null;
-    if (id) {
-      const [gear] = this.#gear;
-      this.#onShow = new THREE.Mesh(shovelGeometry(id, this.#data), gear);
-      this.#onShow.castShadow = true;
-      this.#scene.add(this.#onShow);
+  /**
+   * Into the store, or back out to the yard with null. The room's built the first time they go, and kept.
+   * `left` is what's still on its wall.
+   */
+  visit(shopper: Shopper | null, left: readonly WareId[] = []): void {
+    if (shopper && !this.#inside) {
+      this.#store ??= new StoreView(this.#data, this.#renderer, this.#noise, this.#tier);
+      this.#store.open(left);
     }
-    this.#held.group.visible = !id;
-    this.#shadowDue = true;
+    // Each place keeps its own shadows, and either may have changed while they were away.
+    if (!shopper !== !this.#inside) this.#shadowDue = true;
+    this.#inside = shopper && { shopper, left };
   }
 
-  /** Looks at what's on show, from where a job starts, with the house behind it. */
-  #admire(state: GameState, mesh: THREE.Mesh): void {
-    const { besideM, aheadM, sinkM, eyeM, leanDeg, turnDeg, lookM, sideDeg } = this.#data.look.show;
-    const { spawn } = this.#here;
-    const x = spawn.x + besideM;
-    const z = spawn.z - aheadM;
-    const ground = state.snow.heightAt(x, z);
-    mesh.position.set(x, ground - sinkM, z);
-    mesh.rotation.set((leanDeg * Math.PI) / 180, (turnDeg * Math.PI) / 180, 0, 'YXZ');
-    const cam = this.#camera;
-    cam.position.set(spawn.x, state.snow.heightAt(spawn.x, spawn.z) + eyeM, spawn.z);
-    cam.up.set(0, 1, 0);
-    cam.lookAt(x, ground + lookM, z);
-    // Off to one side, since the words about it are on the other.
-    cam.rotateOnWorldAxis(cam.up, (-sideDeg * Math.PI) / 180);
-    cam.updateMatrixWorld();
+  /** One frame in the store. The yard stays as they left it. */
+  #indoors(store: StoreView, dt: number, draw: boolean): void {
+    const { shopper, left } = this.#inside as Visit;
+    if (store.update(shopper, left, dt, this.#camera)) this.#shadowDue = true;
+    this.#frame++;
+    if (this.#shadowDue && this.#frame % this.#tier.shadowEvery === 0) {
+      this.#renderer.shadowMap.needsUpdate = true;
+      this.#shadowDue = false;
+    }
+    if (draw) this.#renderer.render(store.scene, this.#camera);
+  }
+
+  /** Where the room for a name is on the screen, while the clipboard is up (px). */
+  signAt(): Spot | null {
+    const { board } = this.#held;
+    if (!board.group.visible) return null;
+    const [a, b] = board.signAt().map((v) => v.project(this.#camera)) as [
+      THREE.Vector3,
+      THREE.Vector3,
+    ];
+    const { w, h } = this.#size;
+    return {
+      x: ((a.x + 1) / 2) * w,
+      y: ((1 - a.y) / 2) * h,
+      w: ((b.x - a.x) / 2) * w,
+      h: ((a.y - b.y) / 2) * h,
+    };
+  }
+
+  /** What they've drawn on it with a finger, or null for none. */
+  scrawl(strokes: readonly Stroke[] | null): void {
+    this.#held.board.scrawl = strokes;
+  }
+
+  /** What's written on the clipboard: who the job's for, and the line at the foot of it. */
+  title(title: { who: string; what: string }): void {
+    this.#held.board.title = title;
   }
 
   /** Moves the sun on to another time of day, or to Arcade's own with none. */
@@ -309,7 +378,10 @@ export class GameView {
     this.#car.setLook(look, inside);
     clear(inside);
     for (const m of this.#gear) m.envMap = this.#env.texture;
-    this.#snow.setLook(look, storm.snow.depthM ?? this.#data.snow.depthM);
+    const { depthM, packSquash } = snowUnder(this.#data, storm);
+    this.#snow.setLook(look, depthM, packSquash);
+    this.#chunky = look.snow.chunky;
+    this.#loose.setLook(look.snow);
     const { share, size, fall } = look.flakes;
     this.#flakes.geometry.setDrawRange(0, Math.round(this.#tier.flakes * share));
     const { uniforms } = this.#flakes.material as THREE.ShaderMaterial;
@@ -368,6 +440,10 @@ export class GameView {
   react(events: readonly GameEvent[]): void {
     for (const e of events) {
       switch (e.type) {
+        // Shut in by something, so they get shown what.
+        case 'shut':
+          this.#lit.show();
+          break;
         case 'cut': {
           if (Math.random() < 0.55) {
             this.#puff({
@@ -389,8 +465,21 @@ export class GameView {
               mist: 1,
               alpha: 0.35,
             });
+          // A packed pile comes up in chunks.
+          this.#loose.scoop(e, this.#chunky);
           break;
         }
+        case 'rim':
+          this.#loose.rimGoes(e, this.#chunky);
+          this.#puff({
+            at: e,
+            n: 3,
+            dir: { x: e.dir.x * 0.5, y: 0.25, z: e.dir.z * 0.5 },
+            spread: 0.35,
+            size: 0.018,
+            life: 0.45,
+          });
+          break;
         case 'sweep': {
           // Powder kicked up ahead of the bristles, and crumbs off whatever's riding there.
           const much = Math.min(1, e.volume * 900);
@@ -707,6 +796,10 @@ export class GameView {
 
   /** One frame. `draw` false moves everything on without painting it, for the tools that take pictures. */
   render(state: GameState, dt: number, draw = true): void {
+    if (this.#store && this.#inside) {
+      this.#indoors(this.#store, dt, draw);
+      return;
+    }
     const p = state.player;
     this.#time += dt;
     const cam = this.#camera;
@@ -724,21 +817,30 @@ export class GameView {
     );
     cam.rotation.set(p.pitch + lean.pitch, -p.yaw, lean.roll, 'YXZ');
     cam.updateMatrixWorld();
-    if (this.#onShow) this.#admire(state, this.#onShow);
 
     this.#dress(state.snow.storm);
+    const { pusher } = this.#data.tools.shovels;
+    const went = this.#ride.update(state, pusher.bladeW);
+    this.#loose.update(state, went, pusher.bladeW, this.#chunky, dt);
     if (this.#snow.update()) this.#shadowDue = true;
     if (this.#snowman.update(state, dt)) this.#shadowDue = true;
     if (this.#snow.setEye(cam.position)) this.#shadowDue = true;
     this.#car.setEye(cam.position);
     if (this.#car.update(dt)) this.#shadowDue = true;
-    const spot = this.#onShow ? null : workSpot(state, this.#data);
+    const spot = p.board ? null : workSpot(state, this.#data);
     this.#spotOn += ((spot ? 1 : 0) - this.#spotOn) * (1 - Math.exp(-14 * dt));
     this.#snow.setSpot(spot, this.#spotOn * (p.act.kind === 'dig' ? 0.35 : 0.8));
+
+    const { job } = state;
+    this.#lit.update(p.board, job.done, dt);
+    const { on } = this.#lit;
+    this.#snow.light(on > 0 ? leftAreas(state, this.#jobAt) : [], on);
+    this.#car.light(job.lines.some((l) => l.id === 'car') ? on : 0);
 
     this.#placeShovels(state);
     this.#placeBodies(state);
     this.#air(dt, cam);
+    this.#yard.flags?.update(dt);
     this.#particles.update(dt);
     const flakes = (this.#flakes.material as THREE.ShaderMaterial).uniforms;
     this.#drift += dt * this.#fall;

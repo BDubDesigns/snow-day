@@ -17,13 +17,21 @@ export function solidBoxes(
   ];
 }
 
-/** The handrail up the west side of any steps. It stops a person, and lets thrown snow by. */
+/** The handrails up any steps, the west one first. They stop a person, and let thrown snow by. */
 export function rails(data: GameData): { x: number; z: number; w: number; d: number }[] {
   const { steps } = data.yard;
   if (!steps) return [];
   const d = deepOf(steps);
-  return [{ x: steps.x - steps.w / 2 + 0.05, z: steps.z - d / 2, w: 0.05, d }];
+  return (steps.rails === 'both' ? [-1, 1] : [-1]).map((s) => ({
+    x: steps.x + s * (steps.w / 2 - 0.05),
+    z: steps.z - d / 2,
+    w: 0.05,
+    d,
+  }));
 }
+
+/** How far past the side of a driveway's end they can be and still be nudged onto it (m). */
+const OUT_M = 0.4;
 
 /** Pushes a round body out of everything solid, and keeps it in the yard. */
 export function pushOut(
@@ -78,7 +86,13 @@ export function pushOut(
     px = d > 1e-6 ? c.x + dx * s : c.x + gap;
     pz = d > 1e-6 ? c.z + dz * s : c.z;
   }
-  const w = data.yard.walk;
+  const { walk: w, apron } = data.yard;
+  // Out past the sidewalk, only down the end of the driveway.
+  const beside = apron ? Math.abs(px - apron.x) - apron.w / 2 : Infinity;
+  if (apron && pz > w.maxZ && beside < OUT_M) {
+    const side = Math.sign(px - apron.x) * Math.max(0, beside);
+    return { x: px - side, z: Math.min(apron.toZ, pz) };
+  }
   return {
     x: Math.min(w.maxX, Math.max(w.minX, px)),
     z: Math.min(w.maxZ, Math.max(w.minZ, pz)),

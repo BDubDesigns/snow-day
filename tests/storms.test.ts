@@ -19,7 +19,7 @@ function pile(id: StormId): { high: number; landed: number } {
   const s = under(id);
   const { snow, player } = s.state;
   snow.amount.fill(0);
-  s.put(1.5, 3).face(1.5, 0, 0.6);
+  s.put(1.5, 6.4).face(1.5, 0, 4);
   player.load = 0.04;
   s.run(1 / 60, { main: false }).run(3);
   return { high: snow.amount.reduce((a, b) => Math.max(a, b)), landed: snow.total() / 0.04 };
@@ -64,7 +64,7 @@ describe('storms', () => {
   it.each(ids)('a person can clear the walk after %s', (id) => {
     const s = under(id);
     const { seconds } = clearWalk(s, { turnS: 0.55, thinkS: 0.5, slopM: 0.12, early: 0.15 }, 900);
-    expect(s.state.job.done).toBe(true);
+    expect(s.sign().state.job.done).toBe(true);
     // Powder is the quick one and deep snow the long one, and neither is a chore.
     expect(seconds).toBeGreaterThan(id === 'deep' ? 420 : 180);
     expect(seconds).toBeLessThan(id === 'deep' ? 720 : 480);

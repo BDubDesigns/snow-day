@@ -10,6 +10,8 @@ const colour = z.number().int().min(0).max(0xffffff);
 export const snowSchema = z.object({
   cols: count,
   rows: count,
+  /** How far south of the yard's middle the middle of the grid lies (m). */
+  midZM: z.number(),
   /** The size of one grid square. Smaller is crisper digging and more work. */
   cellM: positive,
   /** How deep it fell, how much that varies, and how quickly it varies across the ground. */
@@ -25,7 +27,21 @@ export const snowSchema = z.object({
   slopeLoose: positive,
   /** How much the slope that holds varies from square to square, so piles look tumbled. */
   slopeCrag: share,
+  /** How much steeper dug-up snow stands once it's packed right down. */
+  slopePacked: z.number().min(0),
   settle: z.object({ passes: count, share: z.number().positive().max(0.25), minM: positive }),
+  /**
+   * How a scoop out of a pile that a pusher packed brings its rim down: the size of the blocks it breaks
+   * into (m), how far from the cut they go, how high over the floor of it they have to stand, how many of
+   * those do go, and how long each one hangs on, least and most (s).
+   */
+  crumble: z.object({
+    blockM: positive,
+    rimM: positive,
+    standM: positive,
+    share,
+    waitS: z.tuple([positive, positive]),
+  }),
   /** How "dug up" snow looks and behaves after each thing that touches it (0 fresh, 1 loose). */
   churn: z.object({ byCut: share, byShave: share, byAdd: share }),
 });
@@ -49,12 +65,14 @@ const stepsSchema = spot.extend({
   riseM: positive,
   treadM: positive,
   topM: positive,
+  /** Which sides have a handrail. */
+  rails: z.enum(['west', 'both']).default('west'),
 });
 
 export const yardSchema = z.object({
   seed: z.string().min(1),
   /** Which way the view builds the house. */
-  style: z.enum(['gold', 'blue', 'single', 'red', 'hall']).default('gold'),
+  style: z.enum(['gold', 'blue', 'single', 'red', 'hall', 'brick']).default('gold'),
   /** Where the player can walk. */
   walk: z.object({ minX: z.number(), maxX: z.number(), minZ: z.number(), maxZ: z.number() }),
   spawn: spot.extend({ yawDeg: z.number(), pitchDeg: z.number() }),
@@ -70,15 +88,31 @@ export const yardSchema = z.object({
     fenceSouth: boxSchema.optional(),
     fenceSouthEast: boxSchema.optional(),
   }),
+  /** What the fences are: wooden pickets and boards, or low chain link. */
+  fence: z.enum(['wood', 'wire']).default('wood'),
   /** Whatever else is solid: the rest of a big building, or a bench. */
   blocks: z.array(boxSchema.extend({ on: z.enum(['wall', 'wood']) })).default([]),
   /** Raised floors with a roof over them, open at the sides. You can walk on them, and no snow falls there. */
   decks: z.array(boxSchema).default([]),
   /** Nobody has parked here today. The `car` box is still where it would be. */
   noCar: z.boolean().default(false),
+  /** The house across the street, if it's one of the others here. `x` is where its yard's middle comes. */
+  across: z.object({ house: z.string().min(1), x: z.number() }).optional(),
   posts: z.array(
     spot.extend({
-      kind: z.enum(['pine', 'bare', 'mailbox', 'birch', 'bush', 'column', 'flagpole', 'marker']),
+      kind: z.enum([
+        'pine',
+        'bare',
+        'mailbox',
+        'birch',
+        'bush',
+        'maple',
+        'barrel',
+        'birdhouse',
+        'column',
+        'flagpole',
+        'marker',
+      ]),
       r: positive,
       h: positive,
     }),
@@ -92,10 +126,28 @@ export const yardSchema = z.object({
   steps: stepsSchema.optional(),
   /** A public sidewalk along the street, cleared already but for a few scraps this deep. No job counts it. */
   sidewalk: patch.extend({ leftM: z.number().min(0) }).optional(),
+  /**
+   * The end of the driveway, from the sidewalk to the road, cleared already but for a few scraps this
+   * deep. The plough's bank along the road stops either side of it, so they can walk out as far as `toZ`.
+   */
+  apron: patch.extend({ leftM: z.number().min(0), toZ: z.number() }).optional(),
   /** The bank the snowplough left across the end of the driveway. */
   plowBank: patch.extend({ extraM: positive }).optional(),
   shovelSpots: z.array(spot.extend({ shovel: shovelId, yawDeg: z.number() })),
   snowman: spot.extend({ yawDeg: z.number() }),
+});
+
+/** The ploughed road past every yard, and the snow the plough threw up along both sides of it. */
+export const streetSchema = z.object({
+  /** Its middle, and how far to each side it's ploughed flat (m). */
+  z: z.number(),
+  halfM: positive,
+  /** How far out the snow beside it takes to come up to its usual depth. */
+  shoulderM: positive,
+  /** The snow left on it, packed hard. */
+  leftM: positive,
+  /** How far from its middle the top of a bank is, how wide a bank, and how much it adds. */
+  bank: z.object({ outM: positive, wideM: positive, extraM: positive }),
 });
 
 export const playerSchema = z.object({
@@ -187,6 +239,18 @@ export const toolSchema = z.object({
       crestM: positive,
       /** How far out its ends press the snow on either side into a wall, and how firm that is. */
       wall: z.object({ wide: positive, pack: share, churn: share }),
+      /**
+       * The pile gets squeezed as it's pushed: how fast (a metre), how far ahead of the blade that
+       * reaches (m), and how packed it can get. It rolls over itself on the way, which evens out the
+       * top of it this fast (a metre). Snow thinner than `thinM` isn't part of it.
+       */
+      firm: z.object({
+        perM: positive,
+        reachM: positive,
+        most: share,
+        evens: z.number().min(0),
+        thinM: positive,
+      }),
       /** A pile this much deeper than what fell, all across the blade, has nowhere to go (m): it's up against a wall. */
       jamM: positive,
       /** Coming down on snow this much deeper than what fell means landing behind a pile (m). */
@@ -275,8 +339,17 @@ export const toolsSchema = z.object({
     aheadM: positive,
   }),
   /** A pile the pusher is stuck in: the share of its weight left when it will push again, and how near
-   * a blade has to be, over how much of its width, to be up against it. */
-  stuckPile: z.object({ lightShare: share, touchM: positive, touch: share }),
+   * a blade has to be, over how much of its width, to be up against it. What's within `frontM` ahead can be let
+   * go by itself, once it's cut off from the rest by snow under `apartM` deeper than what fell (m) and
+   * weighs under `cutShare` of what sticks. */
+  stuckPile: z.object({
+    lightShare: share,
+    cutShare: share,
+    touchM: positive,
+    touch: share,
+    frontM: positive,
+    apartM: positive,
+  }),
   /** A tossed load flies as clumps of about m3Each, and each lands as a mound spreadM wide. */
   clump: z.object({ m3Each: positive, max: count, scatterM: positive, spreadM: positive }),
   grabM: positive,
@@ -344,6 +417,22 @@ export const jobSchema = z.object({
   iceAs: positive,
   /** The share that finishes it, and how long the last scraps take to blow away. */
   doneShare: share,
+  /** The clipboard. jobs.ts says what each one does. */
+  eraseShare: share,
+  signS: positive,
+  awayS: positive,
+  lines: z.object({ path: z.string().min(1), driveway: z.string().min(1), car: z.string().min(1) }),
+  car: z.boolean(),
+  carCounts: positive,
+  out: z.object({
+    spareM: z.number().min(0),
+    tailM: z.number().min(0),
+    steerM: positive,
+    crumbM: z.number().min(0),
+    openM: positive,
+    shutM: positive,
+    intoM: z.number(),
+  }),
   sweepS: positive,
   /** How often it's measured (ticks). */
   everyTicks: count,
@@ -373,6 +462,7 @@ export const careerSchema = z.object({
   parts: z.array(hour.exclude(['evening'])).min(1),
   quitPays: share,
   roundTo: count,
+  carPays: count,
   neighbors: z
     .array(
       z.object({
@@ -390,7 +480,44 @@ export const careerSchema = z.object({
   nights: z
     .tuple([z.object({ storm: stormId, pays: positive })])
     .rest(z.object({ storm: stormId, pays: positive })),
-  shop: z.array(z.object({ tool: shovelId, says: z.string().min(1), price: count })),
+  shop: z.array(
+    z.object({
+      tool: z.enum([...shovelId.options, 'brush']),
+      says: z.string().min(1),
+      price: count,
+    }),
+  ),
+});
+
+/** Something on the store's floor: its middle, and how far it runs each way (m). */
+const solid = z.object({ x: z.number(), z: z.number(), w: positive, d: positive });
+const slot = z.object({ x: z.number(), y: positive });
+
+/** The store they buy tools in. store.ts says what each one does. */
+export const storeSchema = z.object({
+  name: z.string().min(1),
+  room: z.object({ w: positive, d: positive, h: positive }),
+  start: z.object({ x: z.number(), z: z.number(), yawDeg: z.number(), pitchDeg: z.number() }),
+  door: z.object({ x: z.number(), w: positive, leaveM: positive }),
+  slots: z.tuple([slot]).rest(slot),
+  look: z.object({
+    nearM: positive,
+    reachM: positive,
+    withinDeg: positive,
+    outM: z.number().min(0),
+    easeS: positive,
+  }),
+  takeS: positive,
+  newsS: positive,
+  solids: z.object({
+    counter: solid,
+    behind: solid,
+    stove: solid,
+    bench: solid,
+    shelves: solid,
+    sacks: solid,
+    barrel: solid,
+  }),
 });
 
 /** ice.ts says what each one does. */
@@ -450,7 +577,10 @@ export const houseSchema = z.object({
   name: z.string().min(1),
   yard: yardSchema.optional(),
   /** What the job is here, if it isn't the front walk. */
-  job: jobSchema.pick({ name: true, area: true, insetM: true }).optional(),
+  job: jobSchema
+    .pick({ name: true, area: true, insetM: true })
+    .extend({ car: z.boolean().default(false) })
+    .optional(),
   /** Whether it's one to pick in Arcade. */
   arcade: z.boolean().default(true),
   /** Where its icy patch is, and how big, if it isn't the usual size. */
@@ -590,7 +720,25 @@ export const lookSchema = z.object({
   hourInCloud: share,
   fog: z.object({ colour, nearM: positive, farM: positive }),
   exposure: positive,
-  snow: z.object({ fresh: colour, churned: colour, deep: colour, sparkle: z.number().min(0) }),
+  /** `chunky` is how much a pile that's been pushed looks broken up into clods. */
+  snow: z.object({
+    fresh: colour,
+    churned: colour,
+    deep: colour,
+    sparkle: z.number().min(0),
+    chunky: z.number().min(0),
+  }),
+  /**
+   * Loose lumps on a pile that's being pushed: the most there ever are, how many break out for every
+   * metre, their size (m, half across), and the share that goes off the ends of the blade.
+   */
+  clods: z.object({
+    max: z.number().int().min(1),
+    perM: z.number().min(0),
+    smallM: positive,
+    bigM: positive,
+    offEnds: share,
+  }),
   car: z.object({ paint: colour }),
   ground: z.object({
     grass: colour,
@@ -602,6 +750,17 @@ export const lookSchema = z.object({
   /** What's still coming down: the share of a tier's flakes, how big, and how fast. */
   flakes: z.object({ share, size: positive, fall: positive }),
   /**
+   * The breeze: which way it blows (0 is along the street, to the right as you face the house), how far it
+   * swings each way, how long a gust takes to come round again (s), and how many ripples run off a flag's
+   * end each second.
+   */
+  wind: z.object({
+    headingDeg: z.number(),
+    swingDeg: z.number().min(0),
+    gustS: positive,
+    ripplesPerS: z.number().min(0),
+  }),
+  /**
    * Up-and-down field of view: a phone upright, a phone on its side, and a PC. The side-to-side view
    * never passes `acrossDeg`.
    */
@@ -611,26 +770,13 @@ export const lookSchema = z.object({
     wideDeg: positive,
     acrossDeg: positive,
   }),
-  /**
-   * Something from the shop, stood in the snow to look at: how far to the right of where a job starts and
-   * how far ahead (m), how deep it's stuck in, how it leans and turns, and how high up it the eyes look
-   * from `eyeM` up. `sideDeg` moves it left on the screen, out from behind the words.
-   */
-  show: z.object({
-    besideM: z.number(),
-    aheadM: positive,
-    sinkM: z.number().min(0),
-    leanDeg: z.number(),
-    turnDeg: z.number(),
-    eyeM: positive,
-    lookM: positive,
-    sideDeg: z.number(),
-  }),
   /** Tiers change only what's drawn, never the rules. */
   tiers: z.object({ phone: tier, pc: tier }),
   /** Below this frame rate the picture gets a little softer, down to minPixelRatio. */
   slowFps: positive,
   minPixelRatio: positive,
+  /** The light on what's left to clear: its colour, how long it lasts (s), and how much shows through things. */
+  left: z.object({ colour, lingerS: positive, fadeS: positive, through: share }),
   screen: z.object({
     /** The progress ring: how long it lingers (s), the least change that counts, and when it stays. */
     ringS: positive,
@@ -681,6 +827,8 @@ export const controlsSchema = z.object({
   }),
   /** How long a tap on a small button stays pressed (s). */
   tapS: positive,
+  /** The shortest a press on a big button counts for (s). */
+  pressS: positive,
   sensitivity: z.object({ min: positive, max: positive, start: positive }),
 });
 
@@ -697,7 +845,7 @@ export const stormSchema = z.object({
   stickKg: positive,
   /** Laid over the snow's own numbers. */
   snow: snowSchema
-    .omit({ cols: true, rows: true, cellM: true, settle: true, churn: true })
+    .omit({ cols: true, rows: true, midZM: true, cellM: true, settle: true, churn: true })
     .partial(),
   /** On a blade, as multiples: how fast it pushes, how deep it bites, the most it lifts, and how long
    *  getting it up takes. `fullSlow` is the share of its speed a full blade loses. */
@@ -712,6 +860,8 @@ export const stormSchema = z.object({
     bunch: share,
     /** How much a pile being pushed sheds round the ends of the blade, as a multiple. */
     roll: z.number().min(0),
+    /** How quickly a pile being pushed packs down, as a multiple. */
+    firm: z.number().min(0),
   }),
   /** Under the brush, as multiples of the car snow's own `slab` numbers. */
   slab: z.object({
@@ -756,6 +906,7 @@ export const gameDataShape = z.object({
   snow: snowSchema,
   storms: z.tuple([stormSchema]).rest(stormSchema),
   yard: yardSchema,
+  street: streetSchema,
   houses: z.tuple([houseSchema]).rest(houseSchema),
   ice: iceSchema,
   car: carSchema,
@@ -765,6 +916,7 @@ export const gameDataShape = z.object({
   snowman: snowmanSchema,
   jobs: z.tuple([jobSchema]).rest(jobSchema),
   career: careerSchema,
+  store: storeSchema,
   timing: timingSchema,
   logs: logsSchema,
   look: lookSchema,
@@ -784,9 +936,12 @@ export type Hour = z.output<typeof hour>;
 export type Recipe = z.output<typeof recipeSchema>;
 export type Neighbor = GameData['career']['neighbors'][number];
 export type Ware = GameData['career']['shop'][number];
+export type WareId = Ware['tool'];
 export type Yard = z.output<typeof yardSchema>;
 export type Steps = NonNullable<Yard['steps']>;
 export type Look = z.output<typeof lookSchema>;
 export type ShovelId = keyof GameData['tools']['shovels'];
 export type ToolId = z.output<typeof toolId>;
+/** What a line on the clipboard is about. */
+export type LineId = keyof GameData['jobs'][number]['lines'];
 export type Tier = z.output<typeof tier>;

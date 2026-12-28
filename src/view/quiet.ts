@@ -45,6 +45,8 @@ export interface Hint {
 }
 
 const BRUSH = 'Press {tool} for the snow brush';
+const BOARD = 'Press {board} to see what\u2019s left on the clipboard';
+const SIGN = 'All checked! Press {board}, then hold {main} to sign';
 
 export const HINTS: readonly Hint[] = [
   {
@@ -86,6 +88,22 @@ export const HINTS: readonly Hint[] = [
     when: (e) => e.type === 'progress',
     done: () => false,
     tool: 'red',
+  },
+  {
+    id: 'board',
+    say: { touch: 'Tap the clipboard to see what\u2019s left', keys: BOARD, pad: BOARD },
+    when: (e) => e.type === 'progress' || e.type === 'checked',
+    done: (e) => e.type === 'board',
+  },
+  {
+    id: 'sign',
+    say: {
+      touch: 'All checked! Tap the clipboard, then hold Sign',
+      keys: SIGN,
+      pad: SIGN,
+    },
+    when: (e) => e.type === 'ready',
+    done: (e) => e.type === 'cleared',
   },
   {
     id: 'lane',

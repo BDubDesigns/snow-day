@@ -4,12 +4,13 @@ import type { GameDataInput } from './schema';
 // Every box and post is both what you bump into and what the view builds its models from.
 export const yard = {
   seed: 'snow-day-yard',
-  walk: { minX: -11.35, maxX: 11.35, minZ: -9, maxZ: 8.6 },
+  walk: { minX: -11.35, maxX: 11.35, minZ: -8.2, maxZ: 8.6 },
   spawn: { x: -3, z: 8.45, yawDeg: 0, pitchDeg: -24 },
   boxes: {
     house: { x: -3.75, z: -10.3, w: 14.5, d: 7.4, h: 5.4 },
     porch: { x: -3, z: -5.75, w: 5, d: 1.7, h: 0.32 },
-    garage: { x: 7.25, z: -9.6, w: 6.5, d: 7.2, h: 3.9 },
+    // There's room to walk in behind the car, and shovel there.
+    garage: { x: 7.25, z: -9.9, w: 6.5, d: 7.2, h: 3.9 },
     car: { x: 7.3, z: -2.5, w: 1.72, d: 4.3, h: 1.37 },
     fenceWest: { x: -11.9, z: 0, w: 0.12, d: 19.2, h: 1.35 },
     fenceEast: { x: 11.9, z: 0, w: 0.12, d: 19.2, h: 1.35 },
@@ -25,10 +26,19 @@ export const yard = {
     // Outside the fence, by the street.
     { kind: 'mailbox', x: 4.2, z: 9.4, r: 0.12, h: 1.2 },
   ],
-  driveway: { x: 7.25, z: 1.8, w: 5, d: 15.6, lessM: 0.02 },
+  driveway: { x: 7.25, z: 1.65, w: 5, d: 15.9, lessM: 0.02 },
   path: { x: -3, z: 1.5, w: 1.3, d: 12.8 },
   plowBank: { x: 7.25, z: 9.1, w: 5.2, d: 1.5, extraM: 0.62 },
   // Shovels lying about to pick up. None for now: each job hands you one.
   shovelSpots: [],
-  snowman: { x: -1.5, z: -0.9, yawDeg: 12 },
+  snowman: { x: 1.2, z: 0.6, yawDeg: -26 },
 } satisfies GameDataInput['yard'];
+
+// The road past every yard. The snow you can move runs right up to it, over the bank the plough left.
+export const street = {
+  z: 14.5,
+  halfM: 2.6,
+  shoulderM: 0.6,
+  leftM: 0.07,
+  bank: { outM: 3.7, wideM: 0.55, extraM: 0.45 },
+} satisfies GameDataInput['street'];

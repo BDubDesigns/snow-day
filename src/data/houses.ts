@@ -11,12 +11,12 @@ export const houses = [
     yard: {
       seed: 'snow-day-yard',
       style: 'blue',
-      walk: { minX: -11.35, maxX: 11.35, minZ: -9, maxZ: 8.6 },
+      walk: { minX: -11.35, maxX: 11.35, minZ: -8.2, maxZ: 8.6 },
       spawn: { x: -0.6, z: 8.45, yawDeg: 0, pitchDeg: -24 },
       boxes: {
         house: { x: -4.4, z: -10.75, w: 13.4, d: 6.5, h: 5.9 },
         porch: { x: -6.2, z: -6.65, w: 4.6, d: 1.7, h: 0.64 },
-        garage: { x: 7.25, z: -9.6, w: 6.5, d: 7.2, h: 3.9 },
+        garage: { x: 7.25, z: -9.9, w: 6.5, d: 7.2, h: 3.9 },
         car: { x: 7.3, z: -2.5, w: 1.72, d: 4.3, h: 1.37 },
         fenceWest: { x: -11.9, z: 0, w: 0.12, d: 19.2, h: 1.35 },
         fenceEast: { x: 11.9, z: 0, w: 0.12, d: 19.2, h: 1.35 },
@@ -31,7 +31,7 @@ export const houses = [
         { kind: 'bare', x: -4.2, z: 5, r: 0.2, h: 5.8 },
         { kind: 'mailbox', x: 4.2, z: 9.4, r: 0.12, h: 1.2 },
       ],
-      driveway: { x: 7.25, z: 1.8, w: 5, d: 15.6, lessM: 0.02 },
+      driveway: { x: 7.25, z: 1.65, w: 5, d: 15.9, lessM: 0.02 },
       path: { x: -0.6, z: 4.3, w: 1.3, d: 7.2 },
       legs: [
         { x: -3.4, z: 1.35, w: 6.9, d: 1.3 },
@@ -40,7 +40,7 @@ export const houses = [
       steps: { x: -6.2, z: -3.7, w: 1.7, rises: 4, riseM: 0.16, treadM: 0.36, topM: 1.02 },
       plowBank: { x: 7.25, z: 9.1, w: 5.2, d: 1.5, extraM: 0.62 },
       shovelSpots: [],
-      snowman: { x: -2.4, z: -2.1, yawDeg: 14 },
+      snowman: { x: 0.6, z: -2.8, yawDeg: -8 },
     },
     // The frozen puddle is on the way in from the gate here too.
     iceAt: { x: -0.6, z: 4.9 },
@@ -73,7 +73,7 @@ export const houses = [
       path: { x: -1.4, z: 4.725, w: 1, d: 6.45 },
       sidewalk: { x: 0, z: 8.6, w: 190, d: 1.3, leftM: 0.02 },
       shovelSpots: [],
-      snowman: { x: 2.7, z: 4.5, yawDeg: 24 },
+      snowman: { x: 2.4, z: 3.8, yawDeg: -24 },
     },
     // A small puddle, to suit a small walk.
     iceAt: { x: -1.4, z: 5.6, w: 1.3, d: 1.3 },
@@ -83,18 +83,17 @@ export const houses = [
     name: 'Driveway',
     // Just the driveway: wide and flat, with the car up by the garage and off to one side, so a wide
     // pusher has somewhere to go. Half its width is about as far as a push goes before it gets heavy.
-    job: { name: 'Driveway', area: 'driveway', insetM: 0.15 },
-    arcade: false,
+    job: { name: 'Driveway', area: 'driveway', insetM: 0.15, car: true },
     yard: {
       seed: 'snow-day-yard',
       style: 'red',
-      walk: { minX: -11.35, maxX: 11.35, minZ: -9, maxZ: 9 },
+      walk: { minX: -11.35, maxX: 11.35, minZ: -8.2, maxZ: 9 },
       spawn: { x: 6.6, z: 8.7, yawDeg: 0, pitchDeg: -20 },
       boxes: {
         house: { x: -3.9, z: -10.3, w: 14.3, d: 7.4, h: 5.4 },
         porch: { x: -4.2, z: -5.75, w: 4.4, d: 1.7, h: 0.32 },
-        // Near enough to the car's tail that there's no walking in behind it.
-        garage: { x: 6.9, z: -8.55, w: 6.5, d: 7.2, h: 3.9 },
+        // Far enough from the car's tail to walk in behind it with a shovel or the brush.
+        garage: { x: 6.9, z: -9.9, w: 6.5, d: 7.2, h: 3.9 },
         car: { x: 7.3, z: -2.5, w: 1.72, d: 4.3, h: 1.37 },
         fenceWest: { x: -11.9, z: -0.5, w: 0.12, d: 16.8, h: 1.35 },
         fenceEast: { x: 11.9, z: -0.5, w: 0.12, d: 16.8, h: 1.35 },
@@ -106,12 +105,15 @@ export const houses = [
         // Across the sidewalk, by the street.
         { kind: 'mailbox', x: 3.7, z: 9.75, r: 0.12, h: 1.2 },
       ],
-      driveway: { x: 6.6, z: 1.6, w: 3.4, d: 12.7, lessM: 0.02 },
+      driveway: { x: 6.6, z: 0.925, w: 3.4, d: 14.05, lessM: 0.02 },
+      apron: { x: 6.6, z: 10.35, w: 3.4, d: 2.2, leftM: 0.02, toZ: 10.6 },
       path: { x: -4.2, z: 1.525, w: 1.3, d: 12.85 },
       sidewalk: { x: 0, z: 8.6, w: 190, d: 1.3, leftM: 0.02 },
       shovelSpots: [],
-      snowman: { x: -7.1, z: -1.4, yawDeg: 16 },
+      snowman: { x: 0.9, z: -0.6, yawDeg: 24 },
     },
+    // A big puddle froze where the driveway dips, between the car and the sidewalk.
+    iceAt: { x: 6.35, z: 4.2, w: 2.3, d: 2.5 },
   },
   {
     id: 'hall',
@@ -167,5 +169,65 @@ export const houses = [
       snowman: { x: 6.3, z: 3.6, yawDeg: -14 },
     },
     iceAt: { x: -0.7, z: 5.3 },
+  },
+  {
+    id: 'brick',
+    name: 'Brick porch',
+    // Across from the town hall: one floor, blue-gray, with a wide point to the street. A short walk goes in at
+    // the gate of a low wire fence and up two brick steps to a deep porch. The porch has a roof, so it's bare.
+    yard: {
+      seed: 'snow-day-yard',
+      style: 'brick',
+      walk: { minX: -11.35, maxX: 11.35, minZ: -8.2, maxZ: 9 },
+      spawn: { x: 2.35, z: 8.7, yawDeg: -6, pitchDeg: -9 },
+      boxes: {
+        // The part with the point.
+        house: { x: 0.5, z: -7.25, w: 6.4, d: 13, h: 5.5 },
+        car: { x: 7.3, z: -2.5, w: 1.72, d: 4.3, h: 1.37 },
+        // The one along the street carries on past the yard. The far side has no fence, just the maple.
+        fenceEast: { x: 11.9, z: -1, w: 0.12, d: 17.4, h: 1.04 },
+        fenceSouthWest: { x: -10.4, z: 7.7, w: 24.1, d: 0.12, h: 1.04 },
+        fenceSouth: { x: 7.5, z: 7.7, w: 8.9, d: 0.12, h: 1.04 },
+      },
+      fence: 'wire',
+      blocks: [
+        // The wing, what was built on at the back, and the chairs on the porch.
+        { x: -4.65, z: -4.75, w: 3.9, d: 8, h: 4.3, on: 'wall' },
+        { x: 4.6, z: -9.35, w: 1.8, d: 8.8, h: 2.9, on: 'wall' },
+        { x: -0.35, z: -0.36, w: 1.95, d: 0.6, h: 1.3, on: 'wood' },
+      ],
+      decks: [{ x: 0.5, z: 0.35, w: 5.8, d: 2.2, h: 0.48 }],
+      noCar: true,
+      across: { house: 'hall', x: -6 },
+      posts: [
+        { kind: 'column', x: -2.02, z: 1.24, r: 0.1, h: 2.52 },
+        { kind: 'column', x: 1.2, z: 1.24, r: 0.1, h: 2.52 },
+        { kind: 'column', x: 3.08, z: 1.24, r: 0.1, h: 2.52 },
+        { kind: 'barrel', x: -1.7, z: 1.95, r: 0.31, h: 0.42 },
+        { kind: 'barrel', x: 0.5, z: 1.98, r: 0.31, h: 0.42 },
+        { kind: 'barrel', x: 3.95, z: 1.05, r: 0.31, h: 0.42 },
+        { kind: 'birdhouse', x: -2.72, z: 1.5, r: 0.06, h: 1.95 },
+        { kind: 'maple', x: -8.3, z: 4.3, r: 0.24, h: 5.2 },
+        { kind: 'pine', x: 10.1, z: 1.2, r: 0.22, h: 5.4 },
+      ],
+      driveway: { x: 0, z: 40, w: 1, d: 1, lessM: 0 },
+      paving: 'worn',
+      path: { x: 2.35, z: 5.05, w: 1.1, d: 5.8 },
+      steps: {
+        x: 2.35,
+        z: 2.15,
+        w: 1.3,
+        rises: 2,
+        riseM: 0.16,
+        treadM: 0.34,
+        topM: 0.36,
+        rails: 'both',
+      },
+      sidewalk: { x: 0, z: 8.6, w: 190, d: 1.3, leftM: 0.02 },
+      shovelSpots: [],
+      snowman: { x: 7.3, z: 1, yawDeg: -20 },
+    },
+    // A small puddle, to suit a small walk.
+    iceAt: { x: 2.35, z: 5.6, w: 1.4, d: 1.5 },
   },
 ] satisfies GameDataInput['houses'];

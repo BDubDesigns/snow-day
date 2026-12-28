@@ -70,6 +70,15 @@ test('evening leads to bed, and the next morning brings every job back', async (
   await picture(page, 'second-morning');
 });
 
+/** Walks forward in the store till they're close enough to be looking at something. */
+async function walkUpTo(page: Page, tool: string): Promise<void> {
+  const store = page.getByRole('region', { name: 'Store' });
+  await expect(store).toBeVisible();
+  await page.keyboard.down('KeyW');
+  await expect(store).toHaveAttribute('data-at', tool);
+  await page.keyboard.up('KeyW');
+}
+
 test('two jobs buy the wide pusher, and it is still theirs after closing the page', async ({
   page,
 }) => {
@@ -81,22 +90,33 @@ test('two jobs buy the wide pusher, and it is still theirs after closing the pag
   await openMain(page);
   await page.getByRole('button', { name: 'Career' }).tap();
   const board = boardOf(page);
-  const shop = page.getByRole('region', { name: 'Shop' });
+  const store = page.getByRole('region', { name: 'Store' });
   // There and back without buying changes nothing.
-  await board.getByRole('button', { name: /^Shop/ }).tap();
-  await expect(shop).toContainText('Wide pusher');
-  await picture(page, 'shop');
-  await shop.getByRole('button', { name: 'Job board' }).tap();
+  await board.getByRole('button', { name: 'Visit the store' }).tap();
+  await expect(store).toContainText('Walk up to a tool');
+  await expect(board).toBeHidden();
+  await picture(page, 'store');
+  await store.getByRole('button', { name: 'Leave' }).tap();
   await expect(board.locator('.purse')).toContainText('$45');
-  // By the keys this time, which move about a panel the way a controller does.
-  await board.getByRole('button', { name: /^Shop/ }).tap();
-  await expect(shop).toBeVisible();
-  await page.keyboard.press('Enter');
+  // Up to the pusher this time, straight ahead on the back wall.
+  await board.getByRole('button', { name: 'Visit the store' }).tap();
+  await walkUpTo(page, 'pusher');
+  await expect(store).toContainText('Wide pusher');
+  await picture(page, 'store-pusher');
+  await store.getByRole('button', { name: 'Buy it' }).tap();
+  await expect(store).toContainText('The wide pusher is yours');
+  await expect(store.locator('.purse')).toContainText('$0');
+  // Its peg's empty, so there's nothing there to look at any more.
+  await expect(store).toHaveAttribute('data-at', '');
+  await picture(page, 'store-bought');
+  // Out by the door, which is behind them.
+  await page.keyboard.down('KeyS');
+  await expect(board).toBeVisible();
+  await page.keyboard.up('KeyS');
   await expect(board).toContainText('The wide pusher is yours');
   // And somebody with a driveway has heard about it.
   await expect(board.locator('.call')).toHaveCount(2);
   await expect(board.locator('.purse')).toContainText('$0');
-  await expect(board.getByRole('button', { name: /^Shop/ })).toBeHidden();
   await picture(page, 'bought');
   await page.reload();
   await page.getByRole('button', { name: 'Career' }).tap();
@@ -119,12 +139,33 @@ test('a playtest can start with the pusher just bought, on the driveway', async 
   await picture(page, 'driveway');
 });
 
-test('the shop says how much more to save', async ({ page }) => {
+test('with the brush, a driveway comes with a car to clear, and pays more', async ({ page }) => {
+  await openMain(page, '/?with=brush');
+  await page.getByRole('button', { name: 'Career' }).tap();
+  const drive = boardOf(page).locator('.call').filter({ hasText: 'Mr. Linden' });
+  await expect(drive).toContainText('$75');
+  await expect(drive).toContainText('Clear the car too');
+  await drive.tap();
+  await expect(page.getByRole('button', { name: 'Clipboard: Car 0%, Driveway 0%' })).toBeVisible();
+  await picture(page, 'car-job');
+});
+
+test('the store says how much more to save', async ({ page }) => {
   await openMain(page);
   await page.getByRole('button', { name: 'Career' }).tap();
-  await boardOf(page).getByRole('button', { name: 'Shop' }).tap();
-  const shop = page.getByRole('region', { name: 'Shop' });
-  await expect(shop.getByRole('button', { name: '$45 more to go' })).toBeDisabled();
+  await boardOf(page).getByRole('button', { name: 'Visit the store' }).tap();
+  const store = page.getByRole('region', { name: 'Store' });
+  await walkUpTo(page, 'pusher');
+  await expect(store.getByRole('button', { name: '$45 more to go' })).toBeDisabled();
+  // Pressing the key for it anyway changes nothing.
+  await page.keyboard.press('KeyE');
+  // The brush hangs to the right of it. It says what it's for, and that it opens up better paid jobs.
+  await page.keyboard.down('ArrowRight');
+  await expect(store).toHaveAttribute('data-at', 'brush');
+  await page.keyboard.up('ArrowRight');
+  await expect(store).toContainText('Jobs with a car pay $15 more');
+  await expect(store.locator('.purse')).toContainText('$0');
+  await picture(page, 'store-brush');
 });
 
 test('sleeping through a day and starting over are both asked about first', async ({ page }) => {

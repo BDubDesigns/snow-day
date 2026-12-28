@@ -11,7 +11,29 @@ export const jobs = [
     clearM: 0.03,
     insetM: 0.05,
     iceAs: 4,
+    // The clipboard: a line gets its check at `doneShare` clear, and loses it again under `eraseShare`.
+    // Signing for the whole job takes a hold of `signS`, and then it goes away by itself after `awayS`.
     doneShare: 0.95,
+    eraseShare: 0.93,
+    signS: 1,
+    awayS: 0.9,
+    lines: { path: 'Walkway', driveway: 'Driveway', car: 'Car' },
+    // A house with a car to do says so (houses.ts). It counts this much next to the ground's 1.
+    car: false,
+    carCounts: 0.25,
+    // Before a driveway is done, the car has to be able to get out to the road: its own width and
+    // `spareM` to each side, from `tailM` behind it, swinging over by up to `steerM` for each metre. Snow over `openM` deep is in
+    // its way, all but `crumbM` of it across, and once it's had its check it takes `shutM` to lose it. The way out
+    // ends `intoM` past the edge of the road.
+    out: {
+      spareM: 0.05,
+      tailM: 0.35,
+      steerM: 0.5,
+      crumbM: 0.2,
+      openM: 0.08,
+      shutM: 0.16,
+      intoM: 0,
+    },
     sweepS: 1.5,
     everyTicks: 6,
     stakes: { everyM: 3, outM: 0.1, highM: 0.85 },

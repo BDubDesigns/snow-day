@@ -24,6 +24,7 @@ export class CarView {
   readonly #sun = { value: new THREE.Vector3() };
   readonly #renderer: THREE.WebGLRenderer;
   /** What reflects the sky, and the picture of it they reflect. */
+  readonly #glow = { uGlow: { value: 0 }, uGlowCol: { value: new THREE.Color() } };
   readonly #shiny: readonly THREE.MeshStandardMaterial[];
   #env: THREE.WebGLRenderTarget | null = null;
   readonly #colours = {
@@ -66,12 +67,17 @@ export class CarView {
       uCling: { value: this.#cling.tex },
       uClingCell: { value: snow.cell },
       uClingSize: { value: new THREE.Vector2(snow.wide, snow.tall) },
+      ...this.#glow,
     };
+    this.#glow.uGlowCol.value.set(data.look.left.colour);
     const { paint } = data.look.car;
     const shell = new Shell();
-    bodySkin(shape, shell);
-    const windows = shell.index.length;
-    fittings(shape, shell, paint);
+    const windows = shape.parked(() => {
+      bodySkin(shape, shell);
+      const n = shell.index.length;
+      fittings(shape, shell, paint);
+      return n;
+    });
     const geo = shell.geometry();
     const body = new THREE.Mesh(geo, carMaterial(shape, uniforms, paint));
     body.castShadow = body.receiveShadow = true;
@@ -136,6 +142,7 @@ export class CarView {
       uChurned: this.#colours.churned,
       uDeep: this.#colours.deep,
       uSparkle: this.#colours.sparkle,
+      ...this.#glow,
     };
     const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
     const place = `vec4 topAt = texture2D(uTop, (position.xz / uCell + (uSize - 1.) * .5 + .5) / uSize);`;
@@ -165,6 +172,7 @@ export class CarView {
           '#include <common>',
           `#include <common>
           uniform sampler2D uTop, uNoise; uniform vec2 uSize; uniform float uCell, uSparkle;
+          uniform vec3 uGlowCol; uniform float uGlow;
           uniform vec3 uEye, uSun, uFresh, uChurned, uDeep;
           varying vec3 vAt; varying vec3 vWorldAt;
           ${SPARKLE}`,
@@ -190,7 +198,8 @@ export class CarView {
           // The cut side of a deep layer lets blue through.
           float cut = smoothstep(.75, .25, upW.y);
           snowCol = mix(snowCol, uDeep, clamp(field.a, 0., 1.) * .55 + cut * .16);
-          diffuseColor.rgb = snowCol;`,
+          float left = uGlow * smoothstep(.008, .014, field.g);
+          diffuseColor.rgb = mix(snowCol, uGlowCol * .55, left * .92);`,
         )
         .replace(
           '#include <normal_fragment_begin>',
@@ -202,7 +211,7 @@ export class CarView {
           `vec3 lit = reflectedLight.directDiffuse / max(diffuseColor.rgb, vec3(.05));
           float sunlit = clamp(dot(lit, vec3(.333)) * .5, 0., 1.);
           float glint = sparkle(vWorldAt, normalize(uEye - vWorldAt), away) * (1. - smoothstep(10., 26., away));
-          totalEmissiveRadiance += vec3(1., .96, .88) * glint * uSparkle * sunlit * mix(1., .5, loose);`,
+          totalEmissiveRadiance += vec3(1., .96, .88) * glint * uSparkle * sunlit * mix(1., .5, loose) + uGlowCol * left * .5;`,
         );
     };
     mat.customProgramCacheKey = () => 'car-snow';
@@ -239,6 +248,11 @@ export class CarView {
     this.#env = taker.fromScene(surroundings(sky), 0.004, 0.1, 500);
     taker.dispose();
     for (const m of this.#shiny) m.envMap = this.#env.texture;
+  }
+
+  /** Lights up the snow still on it, this brightly (0 to 1). */
+  light(on: number): void {
+    this.#glow.uGlow.value = on;
   }
 
   setEye(eye: THREE.Vector3): void {

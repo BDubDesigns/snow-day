@@ -3,36 +3,33 @@ import { Bumps } from '../core/ground';
 import { Rng } from '../core/rng';
 import type { Box, Yard } from '../data';
 import {
-  BARK,
-  BOARDS,
-  BRICK,
-  type Glow,
-  LAID,
-  Pieces,
-  type PieceOptions,
-  PLANKS,
-  SHINGLES,
-  WHITE,
-} from './propKit';
+  type At,
+  board,
+  cut,
+  nosing,
+  PAINTED,
+  quilt,
+  RED_BRICK,
+  SHADY,
+  slab,
+  type Slope,
+  type Spot,
+  stand,
+} from './houseKit';
+import { BARK, BOARDS, BRICK, type Glow, LAID, Pieces, PLANKS, WHITE } from './propKit';
 
 // The town hall: a tall white house with a grand front. Four fluted columns
 // two floors high hold up a gable, with a balcony hung between them. Behind that stands the house's own
 // steeper gable, full of fancy cut trim. A lower wing runs off to the left with a porch of its own.
 
 const PAINT = 0xdfe3e3;
-const TRIM = 0xf3f5f5;
-/** The same paint where no sky gets at it: ceilings, and behind the cut trim. */
-const SHADY = 0xbcc6cf;
+const TRIM = PAINTED;
 const ROOF = 0x6e3a33;
-const RED_BRICK = 0x8e5a48;
 const STONE = 0x83878c;
 const STEEL = 0x9aa3ab;
 const BLACK = 0x23272b;
 const OAK = 0x4b2f22;
 const GOLD = 0xd9b45a;
-
-type At = [number, number, number];
-type Spot = readonly [number, number];
 
 /** Heights up the tall part (m): the balcony's underside and floor, the top of the columns, and the beam on them. */
 const BALCONY = { under: 3.35, floor: 3.92, rail: 4.64 };
@@ -44,155 +41,10 @@ const HIGH = { eave: 7.1, front: 0.56, side: 0.45 };
 /** The wing: where its roof meets the wall, and its porch's beam and roof. */
 const WING = { eave: 5.95, over: 0.42, beam: 2.85, porchLow: 3.12, porchHigh: 3.74 };
 
-/** Sets the frame so a wall at a spot, facing some way round, is drawn facing +z at z = 0. */
-function stand(p: Pieces, lit: Pieces, x: number, z: number, turn = 0): void {
-  p.frame = lit.frame = new THREE.Matrix4().makeRotationY(turn).setPosition(x, 0, z);
-}
-
-/** A flat shape facing +z, `deep` thick, with its back at z = 0. */
-function cut(points: readonly Spot[], deep: number): THREE.BufferGeometry {
-  const shape = new THREE.Shape(points.map(([x, y]) => new THREE.Vector2(x, y)));
-  return deep > 0
-    ? new THREE.ExtrudeGeometry(shape, { depth: deep, bevelEnabled: false, curveSegments: 5 })
-    : new THREE.ShapeGeometry(shape);
-}
-
-/** A board from one spot to another, seen from the front. */
-function board(
-  p: Pieces,
-  [x0, y0]: Spot,
-  [x1, y1]: Spot,
-  wide: number,
-  deep: number,
-  z: number,
-  colour = TRIM,
-): void {
-  p.box(Math.hypot(x1 - x0, y1 - y0), wide, deep, {
-    colour,
-    at: [(x0 + x1) / 2, (y0 + y1) / 2, z],
-    turn: [0, 0, Math.atan2(y1 - y0, x1 - x0)],
-  });
-}
-
-/** Four corners of a flat piece of roof: along the ridge, then along the eave under it. */
-type Slope = readonly [ridge0: At, ridge1: At, eave0: At, eave1: At];
-
-const v3 = (a: At): THREE.Vector3 => new THREE.Vector3(...a);
-
-/** A slab of roof: shingles on top, painted boards underneath. */
-function slab(p: Pieces, slope: Slope, thick = 0.07, colour = ROOF): void {
-  const [a, b, c, d] = slope.map(v3) as [
-    THREE.Vector3,
-    THREE.Vector3,
-    THREE.Vector3,
-    THREE.Vector3,
-  ];
-  const out = b.clone().sub(a).cross(c.clone().sub(a)).normalize();
-  if (out.y < 0) out.negate();
-  const layer = (from: number, to: number, o: PieceOptions): void => {
-    const lift = (v: THREE.Vector3, h: number): THREE.Vector3 => v.clone().addScaledVector(out, h);
-    const quads = [
-      [lift(a, to), lift(b, to), lift(d, to), lift(c, to)],
-      [lift(a, from), lift(c, from), lift(d, from), lift(b, from)],
-      [lift(c, to), lift(d, to), lift(d, from), lift(c, from)],
-      [lift(a, to), lift(c, to), lift(c, from), lift(a, from)],
-      [lift(b, to), lift(b, from), lift(d, from), lift(d, to)],
-    ] as THREE.Vector3[][];
-    const pos: number[] = [];
-    const index: number[] = [];
-    const mid = a.clone().add(b).add(c).add(d).multiplyScalar(0.25);
-    mid.addScaledVector(out, (from + to) / 2);
-    for (const q of quads) {
-      const [q0, q1, q2, q3] = q as [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
-      // Whichever way round faces outward.
-      const n = q1.clone().sub(q0).cross(q2.clone().sub(q0));
-      const at = q0.clone().add(q2).multiplyScalar(0.5).sub(mid);
-      const k = pos.length / 3;
-      for (const v of [q0, q1, q2, q3]) pos.push(v.x, v.y, v.z);
-      if (n.dot(at) > 0) index.push(k, k + 1, k + 2, k, k + 2, k + 3);
-      else index.push(k, k + 2, k + 1, k, k + 3, k + 2);
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setIndex(index);
-    g.computeVertexNormals();
-    p.add(g, o);
-  };
-  layer(0, thick, { colour, pattern: SHINGLES });
-  layer(-0.05, 0, { colour: SHADY });
-}
-
-/**
- * Snow lying on a piece of roof, in one thick quilt. It has slid a little way down the shingles and broken
- * off, so a ragged strip of them shows along the bottom, `bare` wide or so.
- */
-function quilt(
-  p: Pieces,
-  slope: Slope,
-  o: { deep: number; bare: number; seed: number; ragged?: number; over?: number },
-): void {
-  const [a, b, c, d] = slope.map(v3) as [
-    THREE.Vector3,
-    THREE.Vector3,
-    THREE.Vector3,
-    THREE.Vector3,
-  ];
-  const bumps = new Bumps('hall-roof');
-  const long = Math.max(a.distanceTo(b), c.distanceTo(d));
-  const run = (a.distanceTo(c) + b.distanceTo(d)) / 2;
-  const cols = Math.max(10, Math.round(long / 0.24));
-  const rows = Math.max(9, Math.round(run / 0.26));
-  const steep = Math.hypot(1, (a.y - c.y) / Math.max(0.01, Math.hypot(c.x - a.x, c.z - a.z)));
-  const { ragged = 0.3, over = 0 } = o;
-  const round = 0.17;
-  const pos: number[] = [];
-  const index: number[] = [];
-  const from = new THREE.Vector3();
-  const to = new THREE.Vector3();
-  const gather = (t: number, by: number): number => Math.sign(t) * (1 - (1 - Math.abs(t)) ** by);
-  const curve = (m: number): number =>
-    Math.sqrt(1 - (1 - Math.min(1, Math.max(0, m) / round)) ** 2);
-  for (let i = 0; i <= cols; i++) {
-    const u = (gather((i / cols) * 2 - 1, 1.35) + 1) / 2;
-    const along = u * long;
-    const rag =
-      bumps.at(along * 0.55 + o.seed, o.seed) + 0.5 * bumps.at(along * 1.9 + o.seed, 3 - o.seed);
-    const ends = Math.max(0.35, 1 - (o.bare + ragged * rag - over) / run);
-    from.lerpVectors(a, b, u);
-    to.lerpVectors(c, d, u);
-    for (let j = 0; j <= rows; j++) {
-      const t = 1 - (1 - j / rows) ** 1.6;
-      const down = t * ends;
-      const v = from.clone().lerp(to, down);
-      const side = Math.min(along, long - along);
-      const lumps = 1 + 0.16 * bumps.at(along * 0.8, down * run * 0.8 + o.seed);
-      const h =
-        o.deep *
-        lumps *
-        curve(side) *
-        curve((1 - t) * ends * run) *
-        (1 - 0.25 * Math.exp(-down * run * 5));
-      pos.push(v.x, v.y + (h - 0.012) * steep, v.z);
-    }
-  }
-  const w = rows + 1;
-  // Whichever way round puts the top on top.
-  const up = b.clone().sub(a).cross(c.clone().sub(a)).y > 0;
-  for (let i = 0; i < cols; i++)
-    for (let j = 0; j < rows; j++) {
-      const k = i * w + j;
-      if (up) index.push(k, k + w, k + 1, k + 1, k + w, k + w + 1);
-      else index.push(k, k + 1, k + w, k + 1, k + w + 1, k + w);
-    }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setIndex(index);
-  g.computeVertexNormals();
-  p.add(g, { colour: WHITE });
-}
-
 /** The shaft of a column: hollows cut all the way round it, a little slimmer at the top. */
-function shaft(r: number, h: number): THREE.BufferGeometry {
+function shaft(r: number, h: number, far: boolean): THREE.BufferGeometry {
+  if (far)
+    return new THREE.CylinderGeometry(r * 0.82, r * 0.94, h, 9, 1, true).translate(0, h / 2, 0);
   const flutes = 18;
   const each = 5;
   const n = flutes * each;
@@ -257,7 +109,7 @@ function column(p: Pieces, x: number, z: number, y: number, top: number, r: numb
   const from = foot + r * 0.5;
   const cap = r * 1.75;
   const to = top - y - cap;
-  p.add(shaft(r, to - from), { colour: TRIM, at: at(from) });
+  p.add(shaft(r, to - from, p.far), { colour: TRIM, at: at(from) });
   // The scrolls: a rolled bolster across the front and back, with a curl on the end of each.
   const collar = new THREE.TorusGeometry(r * 0.92, r * 0.1, 8, 28);
   collar.rotateX(Math.PI / 2);
@@ -586,23 +438,6 @@ function words(p: Pieces, text: string, [x, y]: Spot, tall: number, z: number): 
   });
 }
 
-/** A row of bricks laid on end along the edge of a floor, from one x to another, facing the street. */
-function nosing(p: Pieces, x0: number, x1: number, z: number, top: number, rng: Rng): void {
-  const n = Math.round((x1 - x0) / 0.105);
-  const each = (x1 - x0) / n;
-  for (let i = 0; i < n; i++) {
-    const tone = 0.72 + 0.42 * rng.next();
-    p.box(each - 0.008, 0.075, 0.2, {
-      colour: new THREE.Color(RED_BRICK).multiplyScalar(tone).getHex(),
-      at: [
-        x0 + (i + 0.5) * each,
-        top - 0.0365 + rng.range(-0.002, 0.002),
-        z - 0.092 + rng.range(-0.003, 0.003),
-      ],
-    });
-  }
-}
-
 /** A brick floor with nothing on it. */
 function deck(p: Pieces, box: Box, rng: Rng): void {
   const { x, z, w, d, h } = box;
@@ -782,7 +617,7 @@ function bay(p: Pieces, lit: Pieces, box: Box, glows: Glow[]): void {
     [peak[1], peak[1], rim[2], rim[3]],
   ];
   faces.forEach((f, i) => {
-    slab(p, f, 0.03);
+    slab(p, f, 0.03, ROOF);
     quilt(p, f, { deep: 0.13, bare: 0.1, ragged: 0.08, seed: 20 + i });
   });
 }
@@ -843,7 +678,7 @@ export function townHall(p: Pieces, lit: Pieces, yard: Yard, glows: Glow[]): THR
       [mid + s * reach, eave, gz],
       [mid + s * reach, eave, bz],
     ];
-    slab(p, slope);
+    slab(p, slope, 0.07, ROOF);
     quilt(p, slope, { deep: 0.2, bare: 0.75, seed: 3 + s });
     // The gutter.
     p.box(0.1, 0.11, gz - bz, {
@@ -982,7 +817,7 @@ export function townHall(p: Pieces, lit: Pieces, yard: Yard, glows: Glow[]): THR
       [mid + s * lap, low, gx],
       [mid + s * lap, low, front - 0.05],
     ];
-    slab(p, slope, 0.06);
+    slab(p, slope, 0.06, ROOF);
     quilt(p, slope, { deep: 0.2, bare: 0.3, ragged: 0.16, seed: 9 + s });
     p.box(0.09, 0.1, gx - front, {
       colour: TRIM,
@@ -1102,7 +937,7 @@ export function townHall(p: Pieces, lit: Pieces, yard: Yard, glows: Glow[]): THR
       [wl - 0.4, wingLow, wing.z + s * far],
       [meets, wingLow, wing.z + s * far],
     ];
-    slab(p, slope);
+    slab(p, slope, 0.07, ROOF);
     quilt(p, slope, { deep: 0.19, bare: 1.35, ragged: 0.5, seed: 14 + s });
     p.box(wing.w + 0.4, 0.11, 0.1, {
       colour: TRIM,
@@ -1222,7 +1057,7 @@ export function townHall(p: Pieces, lit: Pieces, yard: Yard, glows: Glow[]): THR
     [pl - 0.12, WING.porchLow, edge],
     [pr + 0.05, WING.porchLow, edge],
   ];
-  slab(p, lid, 0.06);
+  slab(p, lid, 0.06, ROOF);
   quilt(p, lid, { deep: 0.24, bare: 0.42, ragged: 0.2, seed: 31 });
   p.box(pr - pl + 0.2, 0.15, 0.04, {
     colour: TRIM,
@@ -1249,9 +1084,7 @@ export function townHall(p: Pieces, lit: Pieces, yard: Yard, glows: Glow[]): THR
   return new THREE.Vector3(wl + 2.7, wing.h + 1.15, wing.z - 0.1);
 }
 
-const FLAG = { long: 1.85, tall: 1.05, red: 0xb22a35, white: 0xf0f1f2, blue: 0x2a3a68 };
-
-/** A tall steel pole with the flag up, stirring in the wind. */
+/** A tall steel pole for a flag. */
 export function flagpole(p: Pieces, h: number, r: number, deep: number): void {
   p.post(r, r * 0.45, h, { colour: STEEL, at: [0, h / 2, 0] }, 14);
   p.post(r * 1.75, r * 1.6, 0.05, { colour: STEEL, at: [0, deep * 0.5 + 0.06, 0] }, 14);
@@ -1263,48 +1096,13 @@ export function flagpole(p: Pieces, h: number, r: number, deep: number): void {
   p.box(0.03, 0.17, 0.03, { colour: 0x6f777f, at: [r + 0.02, 1.36, 0] });
   // Snow blown up against the foot of it.
   p.ball(0.34, { colour: WHITE, at: [-0.03, deep - 0.06, 0.02], scale: [1, 0.4, 1] }, 18);
-  const top = h - 0.18;
-  const { long, tall } = FLAG;
-  /** Where a spot on the cloth is: it sags a bit further out, and ripples. */
-  const at = (u: number, v: number): THREE.Vector3 =>
-    new THREE.Vector3(
-      r * 0.5 + 0.03 + u * long * (1 - 0.1 * u),
-      top - v * tall - 0.42 * u ** 1.6 - 0.03 * Math.sin(u * 7 + v * 2),
-      0.15 * u ** 0.7 * Math.sin(u * 7.4 - v * 1.7 + 0.4) + 0.12 * u,
-    );
-  const cloth = (u0: number, u1: number, v0: number, v1: number, colour: number, out = 0): void => {
-    const n = Math.max(1, Math.round((u1 - u0) * 22));
-    for (const side of [1, -1]) {
-      const pos: number[] = [];
-      const index: number[] = [];
-      for (let i = 0; i <= n; i++)
-        for (const v of [v0, v1]) {
-          const q = at(u0 + ((u1 - u0) * i) / n, v);
-          pos.push(q.x, q.y, q.z + side * (0.002 + out));
-        }
-      for (let i = 0; i < n; i++) {
-        const k = i * 2;
-        if (side > 0) index.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
-        else index.push(k, k + 2, k + 1, k + 1, k + 2, k + 3);
-      }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      g.setIndex(index);
-      g.computeVertexNormals();
-      p.add(g, { colour });
-    }
-  };
-  const canton = 0.4;
-  for (let i = 0; i < 13; i++)
-    cloth(i < 7 ? canton : 0, 1, i / 13, (i + 1) / 13, i % 2 ? FLAG.white : FLAG.red);
-  cloth(0, canton, 0, 7 / 13, FLAG.blue);
-  for (let row = 0; row < 9; row++)
-    for (let i = 0; i < (row % 2 ? 5 : 6); i++) {
-      const u = ((i + (row % 2 ? 1 : 0.5)) / 6) * canton;
-      const v = ((row + 0.7) / 9.4) * (7 / 13);
-      cloth(u - 0.009, u + 0.009, v - 0.014, v + 0.014, FLAG.white, 0.004);
-    }
 }
+
+/** Where the flag's tied on to one of those (view/flag.ts draws it). */
+export const hoistOn = (h: number, r: number): { y: number; r: number } => ({
+  y: h - 0.18,
+  r: r * 0.5 + 0.03,
+});
 
 /** One of the little painted posts that stand along the street, with something to read on it. */
 export function marker(p: Pieces, h: number, r: number): void {

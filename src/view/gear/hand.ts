@@ -20,6 +20,10 @@ export const SHAPES = {
   ball: { curl: [26, 46, 28], lean: 4, fan: 7, thumb: [26, 14, 16] },
   cup: { curl: [22, 26, 16], lean: 8, fan: -1, thumb: [4, 4, 6] },
   press: { curl: [30, 38, 24], lean: 4, fan: 1, thumb: [14, 10, 14] },
+  /** Round a pencil: the first two fingers and the thumb out to it, the rest tucked under. */
+  pen: { curl: [44, 52, 30], lean: 12, fan: -3, thumb: [30, 20, 22] },
+  /** Round the edge of a board, thumb on top. */
+  hold: { curl: [4, 8, 6], lean: 2, fan: 3, thumb: [54, 20, 8] },
   open: { curl: [2, 10, 6], lean: 6, fan: 8, thumb: [-8, 0, 0] },
 } as const satisfies Record<string, HandShape>;
 

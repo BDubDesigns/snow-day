@@ -7,8 +7,11 @@ import { shareToSay } from '../core/job';
 import { powerLeft } from '../core/player';
 import type { Mode } from '../core/recipe';
 import type { GameState, Input } from '../core/state';
-import type { GameData, Hour, Recipe, ShovelId, Storm, ToolId } from '../data';
+import type { GameData, Hour, Recipe, Storm, ToolId, WareId } from '../data';
 import { AskPanel, type Question } from './askPanel';
+import { Mini } from './clipboard/mini';
+import type { Stroke } from './clipboard/pencil';
+import { Scrawl, type Spot } from './clipboard/scrawl';
 import type { ControlParts } from './controls';
 import type { Desk } from './desk';
 import type { DeviceKind } from './input/moves';
@@ -19,8 +22,8 @@ import { MainScreen } from './mainScreen';
 import { PadTest } from './padTest';
 import { type Hint, Hints, hintsWith, type Label, type Learned, Labels, RingTimer } from './quiet';
 import { Ring } from './ring';
-import { ShopScreen } from './shop';
 import { StormPicker, type Morning } from './stormPicker';
+import { StoreScreen } from './store/storeScreen';
 
 const line = (d: string): string =>
   `<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
@@ -62,6 +65,12 @@ const ICONS: Record<ButtonIcon, string> = {
   tipRight: line(
     '<path d="M4 14l19 9"/><path d="M21 15l3 17 12-4-4-15z" fill="currentColor" fill-opacity=".22"/><path d="M37 30l6 8M43 31v7h-7M30 35v.1M25 38v.1M33 41v.1"/>',
   ),
+  sign: line(
+    '<path d="M6 39c5-9 8-9 8-3s5 3 7-1 5-2 6 1 6 2 8 0"/><path d="M41 7l3 3-15 17-6 2 2-6z" fill="currentColor" fill-opacity=".22"/>',
+  ),
+  away: line(
+    '<rect x="11" y="9" width="26" height="32" rx="3" fill="currentColor" fill-opacity=".22"/><path d="M19 9c0-5 10-5 10 0"/><path d="M24 18v14M18 27l6 6 6-6"/>',
+  ),
   cancel: line('<path d="M15 15l18 18M33 15L15 33"/>'),
 };
 
@@ -79,6 +88,7 @@ const KEY_NAMES: Record<Exclude<PadAction, 'menu'>, string> = {
   swap: 'Q',
   tool: 'B',
   source: 'C',
+  board: 'T',
 };
 
 /** The key that waves a hint away. */
@@ -93,8 +103,10 @@ export interface MenuHooks {
   career: (job: Recipe) => void;
   /** The sun has moved on over the yard they're in. */
   hour: (hour: Hour) => void;
-  /** Something from the shop to stand up in the yard and look at, or null for the yard as it was. */
-  showing: (tool: ShovelId | null) => void;
+  /** They've gone into the store, or come back out. */
+  store: (inside: boolean) => void;
+  /** They've bought something there. */
+  bought: () => void;
   /** A panel opened or closed: the yard waits while one is up. */
   opened: (open: boolean) => void;
   /** They want full screen, or they've had enough of it. */
@@ -106,12 +118,18 @@ export interface MenuHooks {
   sendLog: () => Promise<string>;
   /** They'd rather carry on without the controller that dropped out. */
   goOn: () => void;
+  /** The clipboard's signed, without the big button. */
+  sign: () => void;
+  /** What a finger has drawn on it so far. */
+  scrawl: (strokes: readonly Stroke[] | null) => void;
 }
 
 export interface Saved {
   sensitivity: number;
   muted: boolean;
   fps: boolean;
+  /** Whether the little clipboard stays at the side of the screen. */
+  mini: boolean;
   /** Whether a tap (or a click) takes the page full screen. */
   full: boolean;
   /** What they've changed on each controller. */
@@ -151,7 +169,7 @@ export class Hud {
     | 'storms'
     | 'home'
     | 'board'
-    | 'shop'
+    | 'store'
     | 'night'
     | 'ask',
     HTMLElement
@@ -160,9 +178,15 @@ export class Hud {
   readonly #main: MainScreen;
   readonly #desk: Desk;
   readonly #board: JobBoard;
-  readonly #shop: ShopScreen;
+  readonly #store: StoreScreen;
+  /** They're in the store. No panel's up then, and the yard waits all the same. */
+  #inStore = false;
+  /** What they've just bought, to say on the board as well. */
+  #bought = '';
   readonly #night: NightScreen;
   readonly #ask: AskPanel;
+  readonly #mini = new Mini();
+  readonly #scrawl: Scrawl;
   readonly #ring = new Ring();
   readonly #ringTimer: RingTimer;
   /** The same for the car, while the brush is out. */
@@ -194,6 +218,8 @@ export class Hud {
   /** What they have with them, and whether the job's finished. */
   #tools: readonly ToolId[] = [];
   #done = false;
+  /** Everything on the clipboard's checked, and it isn't signed yet. */
+  #ready = false;
   /** How far along it is, and what they were paid for it in Career. */
   #share = 0;
   #paid: Worked | null = null;
@@ -235,6 +261,7 @@ export class Hud {
           <label>Look speed<input type="range" id="speed" min="${min}" max="${max}" step="0.05" value="${saved.sensitivity}" /></label>
           <label class="row"><input type="checkbox" id="sound" ${saved.muted ? '' : 'checked'} /> Sound</label>
           <label class="row full-row"><input type="checkbox" id="full" ${saved.full ? 'checked' : ''} /> Full screen</label>
+          <label class="row"><input type="checkbox" id="mini" ${saved.mini ? 'checked' : ''} /> Little clipboard</label>
           <label class="row"><input type="checkbox" id="rate" ${saved.fps ? 'checked' : ''} /> Show frame rate</label>
           <p class="share" hidden>To install it, tap your browser's Share button, then Add to Home Screen.</p>
           <div class="acts"><button class="testing">Controller test</button><button class="install" hidden>Install</button><button class="to-home">Main screen</button></div>
@@ -253,7 +280,7 @@ export class Hud {
       <section class="menu storms" hidden aria-label="Pick your storm"></section>
       <section class="home" hidden aria-label="Main screen"></section>
       <section class="board" hidden aria-label="Job board"></section>
-      <section class="board shop" hidden aria-label="Shop"></section>
+      <section class="store" hidden aria-label="Store"></section>
       <section class="night" hidden aria-label="Good night"></section>
       <section class="menu ask" hidden aria-label="Are you sure?"></section>
       <section class="menu test" hidden aria-label="Controller test">
@@ -280,6 +307,7 @@ export class Hud {
       tool: get('.tool'),
       left: get('.tip.left'),
       right: get('.tip.right'),
+      board: this.#mini.el,
       stick: get('.stick'),
       knob: get('.stick b'),
     };
@@ -300,7 +328,7 @@ export class Hud {
       storms: get('.storms'),
       home: get('.home'),
       board: get('.board'),
-      shop: get('.shop'),
+      store: get('.store'),
       night: get('.night'),
       ask: get('.ask'),
     };
@@ -335,7 +363,9 @@ export class Hud {
       this.#leave();
     });
     // First, so a menu covers it.
-    root.prepend(this.#ring.el);
+    this.#scrawl = new Scrawl({ draw: hooks.scrawl, signed: hooks.sign });
+    root.prepend(this.#ring.el, this.#mini.el, this.#scrawl.el);
+    root.classList.toggle('no-mini', !saved.mini);
     const { screen } = data.look;
     this.#ringTimer = new RingTimer(screen);
     this.#carTimer = new RingTimer(screen);
@@ -380,8 +410,8 @@ export class Hud {
         this.#play('career');
         hooks.career(desk.take(offer));
       },
-      shop: () => {
-        this.#openShop();
+      store: () => {
+        this.#goIn();
       },
       bed: () => {
         this.#bed();
@@ -393,20 +423,19 @@ export class Hud {
         this.goHome();
       },
     });
-    this.#shop = new ShopScreen(this.#el.shop, data, {
-      show: hooks.showing,
+    this.#store = new StoreScreen(this.#el.store, data, desk, {
       buy: (ware) => {
         if (!desk.buy(ware)) return;
-        // The next yard gets laid behind the board, with it in their hands.
-        this.#openBoard();
+        hooks.bought();
         const called = desk.offers().find((o) => o.neighbor.needs === ware.tool);
         const next = called
           ? `, and word got round: ${called.neighbor.name} just called.`
           : '. Try it out on the next job!';
-        this.#board.tell(`The ${toolName(data, ware.tool)} is yours${next}`);
+        this.#bought = `The ${toolName(data, ware.tool)} is yours${next}`;
+        this.#store.tell(this.#bought);
       },
-      back: () => {
-        this.#openBoard();
+      leave: () => {
+        this.leaveStore();
       },
     });
     this.#night = new NightScreen(this.#el.night, data, () => {
@@ -428,9 +457,10 @@ export class Hud {
     window.addEventListener('keydown', (e) => {
       if (e.repeat || e.ctrlKey || e.metaKey) return;
       const panel = this.#panel();
-      const { storms, board, shop, night, ask } = this.#el;
-      const front = [home, storms, board, shop, night, ask].includes(panel as HTMLElement);
-      if (e.code === 'KeyR' && !front) this.#again();
+      const { storms, board, night, ask } = this.#el;
+      const front = [home, storms, board, night, ask].includes(panel as HTMLElement);
+      if (e.code === 'KeyR' && !front && !this.#inStore) this.#again();
+      if (!panel && this.#inStore && e.code === 'Escape') this.leaveStore();
       if (e.code === `Key${HIDE_KEY}` && !panel) this.#hints.dismiss();
       if (!panel || !front) return;
       if (panel === home) this.#main.key(e);
@@ -465,6 +495,11 @@ export class Hud {
     get('#rate').addEventListener('change', (e) => {
       saved.fps = (e.target as HTMLInputElement).checked;
       this.#el.fps.hidden = !saved.fps;
+      save();
+    });
+    get('#mini').addEventListener('change', (e) => {
+      saved.mini = (e.target as HTMLInputElement).checked;
+      root.classList.toggle('no-mini', !saved.mini);
       save();
     });
     get('#full').addEventListener('change', (e) => {
@@ -506,8 +541,8 @@ export class Hud {
   }
 
   #panels(): HTMLElement[] {
-    const { menu, test, lost, storms, home, board, shop, night, ask } = this.#el;
-    return [menu, test, lost, storms, home, board, shop, night, ask];
+    const { menu, test, lost, storms, home, board, night, ask } = this.#el;
+    return [menu, test, lost, storms, home, board, night, ask];
   }
 
   #panel(): HTMLElement | null {
@@ -516,9 +551,8 @@ export class Hud {
 
   /** Puts one panel up and the rest away, or all of them away for the yard. */
   #show(panel: HTMLElement | null): void {
-    const { menu, shop } = this.#el;
+    const { menu } = this.#el;
     for (const p of this.#panels()) p.hidden = p !== panel;
-    if (panel !== shop) this.#hooks.showing(null);
     const only = (sel: string, on: boolean): void => {
       (menu.querySelector(sel) as HTMLElement).hidden = !on;
     };
@@ -550,13 +584,17 @@ export class Hud {
   /** Out of a panel, to wherever it was opened from. */
   #leave(): void {
     if (!this.#el.ask.hidden) this.#ask.no();
-    else if (!this.#el.shop.hidden) this.#openBoard();
+    else if (this.#inStore) this.#show(null);
     else if (this.#atHome && this.#el.home.hidden) this.goHome();
     else this.#stay();
   }
 
   /** From the main screen back to the job under way, if there is one. */
   #stay(): void {
+    if (this.#inStore) {
+      this.#show(null);
+      return;
+    }
     if (!this.#mode) return;
     this.#atHome = false;
     this.#show(null);
@@ -601,10 +639,45 @@ export class Hud {
     if (first && !this.#mode) this.#layFor(first, this.#el.board);
   }
 
-  #openShop(): void {
-    const ready = this.#shop.draw(this.#desk);
-    this.#show(this.#el.shop);
-    this.#pick(ready);
+  /** In through the store's door. */
+  #goIn(): void {
+    this.#inStore = true;
+    this.#bought = '';
+    this.#root.classList.add('in-store');
+    this.#store.open();
+    this.#hooks.store(true);
+    this.#show(null);
+  }
+
+  /** Out again, to the board, with whatever they bought in their hands for the next job. */
+  leaveStore(): void {
+    if (!this.#inStore) return;
+    this.#inStore = false;
+    this.#root.classList.remove('in-store');
+    this.#store.close();
+    this.#hooks.store(false);
+    this.#openBoard();
+    if (this.#bought) this.#board.tell(this.#bought);
+  }
+
+  /** What's still on the store's wall. */
+  get forSale(): WareId[] {
+    return this.#store.left;
+  }
+
+  /** One frame in the store, with what they're looking at. `dt` is 0 while it waits behind a menu. */
+  shopping(at: WareId | null, buy: boolean, dt: number): void {
+    const pad = this.#using === 'pad' && this.#pad;
+    const keys = pad
+      ? {
+          buy: buttonName(pad.brand, yesButton(pad.brand)),
+          leave: buttonName(pad.brand, noButton(pad.brand)),
+        }
+      : this.#using === 'keys'
+        ? { buy: KEY_NAMES.grab, leave: 'Esc' }
+        : { buy: '', leave: '' };
+    this.#store.update(at, keys, dt);
+    if (buy && dt > 0) this.#store.buy();
   }
 
   #put(q: Question): void {
@@ -624,6 +697,24 @@ export class Hud {
     }
     const { quitPays } = this.#data.career;
     const pay = dollars(payFor(this.#data, out.pays, percent));
+    if (this.#ready) {
+      this.#put({
+        title: 'Sign for it first?',
+        says: `Everything's checked off. Sign the clipboard and ${out.neighbor.name} pays the full ${dollars(out.pays)}.`,
+        yes: 'Sign it',
+        no: 'Not yet',
+        onYes: () => {
+          this.#atHome = false;
+          this.#show(null);
+          this.#hooks.sign();
+        },
+        onNo: () => {
+          this.#atHome = false;
+          this.#show(null);
+        },
+      });
+      return;
+    }
     this.#put({
       title: 'Quit this job?',
       says: `You've done ${String(percent)}% of a ${dollars(out.pays)} job. Leaving early pays ${String(quitPays * 100)}% of that share, so ${pay}. ${out.neighbor.name} won't need you again today.`,
@@ -728,7 +819,10 @@ export class Hud {
       const panel = this.#panel();
       if (!panel) {
         if (step === 'menu') this.#show(this.#el.menu);
-        else if (step === 'yes' && !this.#el.finish.hidden) this.#again();
+        else if (this.#inStore) {
+          if (step === 'yes') this.#store.buy();
+          else if (step === 'no') this.leaveStore();
+        } else if (step === 'yes' && !this.#el.finish.hidden) this.#again();
         else if (step === 'no' && this.#hideWith()) this.#hints.dismiss();
         continue;
       }
@@ -788,6 +882,7 @@ export class Hud {
     return text
       .replace('{main}', this.#using === 'touch' ? 'Shovel' : this.#name('shovel'))
       .replace('{tool}', this.#name('swap'))
+      .replace('{board}', this.#name('board'))
       .replace('{left}', this.#side('left'))
       .replace('{right}', this.#side('right'));
   }
@@ -827,6 +922,7 @@ export class Hud {
         ['Scoop by hand, or chop ice', 'F'],
         ['Switch tools', putsDown ? 'Q, B or the wheel' : 'Q, E, B or the wheel'],
         ['Snow from near you or pockets', 'C'],
+        ['Clipboard', 'T'],
         [this.#next(), 'R'],
         ['Free the mouse', 'Esc'],
         hide,
@@ -839,6 +935,7 @@ export class Hud {
       ['Tip a load left or right', 'Two buttons on the left'],
       ['Switch tools', 'Small button'],
       ['Scoop by hand, or chop ice', 'Small button'],
+      ['Clipboard', 'Tap the little one'],
       ['Hide a hint', 'Tap it'],
     ];
   }
@@ -887,6 +984,8 @@ export class Hud {
       else if (e.type === 'snowmanHit' && e.part === 'head' && !e.hard)
         this.#toast('Right in the face!');
       else if (e.type === 'carClear') this.#toast('Ready to roll!');
+      else if (e.type === 'shut') this.#toast('Nearly! Now clear the car a way out');
+      else if (e.type === 'ready') this.#toast('All checked. Time to sign!');
       else if (e.type === 'noCar') this.#toast('Aim at the car to brush it');
       else if (e.type === 'stuck') this.#toast('Stuck! Take it down with a shovel');
       else if (e.type === 'refused') this.#toast('Still too heavy. A shovel can take it down');
@@ -898,6 +997,11 @@ export class Hud {
       else if (e.type === 'pocketFull')
         this.#toast(`You can only carry ${this.#data.throwing.pocket}`);
     }
+  }
+
+  /** Where the line to sign on is right now, for a finger. Null while there's nothing to sign. */
+  signAt(spot: Spot | null, dt: number): void {
+    this.#scrawl.update(this.#using === 'touch' && !this.#panel() ? spot : null, dt);
   }
 
   closeFinish(): void {
@@ -958,6 +1062,9 @@ export class Hud {
     this.#tools = this.#hints.tools = state.tools;
     this.#hints.holding(inHand(state));
     this.#done = state.job.done;
+    this.#ready = state.job.ready && !state.job.done;
+    this.#mini.update(state.job, p.board);
+    this.#root.classList.toggle('reading', p.board);
     this.#share = state.job.share;
     if (using !== this.#using) {
       this.#using = using;
@@ -1074,7 +1181,7 @@ export class Hud {
     this.#el.stamina.classList.toggle('low', powerLeft(p, this.#data) < 1);
 
     // Once the wind has been through, a stray flake in a corner shouldn't hold it at 99.
-    const { name, share, done } = state.job;
+    const { name, share, done, ready } = state.job;
     const finishing = this.#finishIn > 0 || !this.#el.finish.hidden;
     const walk = this.#ringTimer.update(share, done, finishing, dt);
     const car = this.#carTimer.update(state.carShare, state.carDone, false, dt);
@@ -1084,7 +1191,7 @@ export class Hud {
     else {
       this.#ring.set(
         `${name} cleared`,
-        done ? (share > 0.98 ? 1 : share) : shareToSay(share, this.#data),
+        done || ready ? (ready || share > 0.98 ? 1 : share) : shareToSay(share, this.#data),
       );
     }
     this.#ring.el.classList.toggle('on', onCar ? car : walk);

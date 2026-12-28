@@ -40,10 +40,14 @@ describe('the playtest log', () => {
   it('follows a whole walk: every scoop, how it went over time, and the finish', () => {
     const s = new Logged();
     const { scoops, seconds } = clearWalk(s, { turnS: 0.35, thinkS: 0.15 });
+    s.sign();
     expect(s.of('job.start')).toEqual([
       { name: data.jobs[0].name, storm: 'fresh', icy: false, using: 'touch' },
     ]);
 
+    // The clipboard's part in it: when each check came, and when they looked.
+    expect(s.of('clip.checked')).toEqual([{ line: 'path' }]);
+    expect([s.of('clip.up'), s.of('clip.ready')].map((l) => l.length)).toEqual([1, 1]);
     const [end, ...more] = s.of('job.cleared');
     expect(more).toEqual([]);
     expect(end?.['percent']).toBeGreaterThanOrEqual(data.jobs[0].doneShare * 100);

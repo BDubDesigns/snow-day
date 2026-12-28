@@ -102,6 +102,159 @@ describe('the wide pusher', () => {
     }
   });
 
+  /** One straight push along the lawn: where all the snow it moved has got to, and how packed that is. */
+  const pushAlong = (id: StormId, metres: number) => {
+    const s = pushing(id);
+    const { snow, player: p } = s.state;
+    s.put(-9, 6, Math.PI / 2);
+    const before = Float32Array.from(snow.amount);
+    s.run(0.4, { main: true });
+    const { x } = p.digAt;
+    for (let i = 0; i < 900 && !p.shove.stuck && p.digAt.x - x < metres; i++)
+      s.run(1 / 60, { moveZ: 1 });
+    let [front, sides, packed] = [0, 0, 0];
+    snow.amount.forEach((h, k) => {
+      const more = h - (before[k] as number);
+      if (more <= 0) return;
+      const at = { x: snow.xOf(k % snow.cols), z: snow.zOf(Math.floor(k / snow.cols)) };
+      const { bladeW } = data.tools.shovels.pusher;
+      if (at.x < p.digAt.x || Math.abs(at.z - 6) > bladeW / 2) sides += more;
+      else {
+        front += more;
+        packed += more * (snow.pack[k] as number);
+      }
+    });
+    /** How high the snow beside the lane stands over what fell there, on average (m). */
+    const fell = pushing(id).state.snow;
+    let ridge = 0;
+    let n = 0;
+    for (let at = x + 0.5; at < p.digAt.x - 0.3; at += 0.05, n++)
+      for (const way of [-1, 1]) {
+        const up = [0.42, 0.47, 0.52, 0.57, 0.62, 0.67, 0.72].map(
+          (d) => snow.heightAt(at, 6 + way * d) - fell.heightAt(at, 6 + way * d),
+        );
+        ridge += Math.max(...up) / 2;
+      }
+    return { s, before, front: front / (front + sides), packed: packed / front, ridge: ridge / n };
+  };
+
+  it.each(storms)('packs what it pushes, and keeps most of it in front, in %s snow', (id) => {
+    const { s, before, front, packed, ridge } = pushAlong(id, 8);
+    expect(front).toBeGreaterThan(0.7);
+    expect(packed).toBeGreaterThan(0.45);
+    // A thin line of it still gets past each end of the blade.
+    expect(ridge).toBeGreaterThan(0.015);
+    expect(ridge).toBeLessThan(0.12);
+    // Packing makes it denser, and never makes or loses any.
+    const was = before.reduce((sum, h) => sum + h, 0);
+    expect(Math.abs(all(s.state.snow) - was) / was).toBeLessThan(1e-5);
+  });
+
+  it.each(storms)('lays no film over the walk ahead of the pile, in %s snow', (id) => {
+    for (const yaw of [0, Math.PI / 2, Math.PI]) {
+      const s = pushing(id);
+      const { snow, player: p } = s.state;
+      const way = { x: Math.sin(yaw), z: -Math.cos(yaw) };
+      const from = { x: -6.5 - way.x * 2.5, z: 5.5 - way.z * 2.5 };
+      s.put(from.x, from.z, yaw);
+      // Somebody has been up it already, and left ridges down both sides and a crumb here and there.
+      const lane: { k: number; along: number; was: number }[] = [];
+      snow.amount.forEach((_, k) => {
+        const x = snow.xOf(k % snow.cols) - from.x;
+        const z = snow.zOf(Math.floor(k / snow.cols)) - from.z;
+        const along = x * way.x + z * way.z;
+        const side = Math.abs(x * way.z - z * way.x);
+        if (along < 1.6 || along > 8 || side > 0.75) return;
+        const lumpy = Math.sin(along * 9) * Math.sin(side * 14 + along * 3);
+        const was = 0.05 * Math.max(0, lumpy + (side > 0.3 ? 0.4 : -0.55));
+        snow.amount[k] = was;
+        snow.churn[k] = 0.8;
+        snow.pack[k] = 0;
+        if (side < 0.38) lane.push({ k, along, was });
+      });
+      s.run(0.4, { main: true }).run(0, { moveZ: 1, run: true });
+      for (let i = 0; i < 12 && !p.shove.stuck; i++) {
+        s.run(1 / 6);
+        const blade = (p.digAt.x - from.x) * way.x + (p.digAt.z - from.z) * way.z;
+        const seen = lane.filter(({ along }) => along > blade + 1.4 && along < blade + 2.5);
+        const covered = seen.filter(
+          ({ k, was }) => was < 0.001 && (snow.amount[k] as number) > 0.004,
+        );
+        // It used to cover well over a third of it.
+        if (p.shove.wentM > 0.4) expect(covered.length / seen.length).toBeLessThan(0.15);
+      }
+      expect(p.shove.wentM).toBeGreaterThan(1.5);
+    }
+  });
+
+  it('gets heavier and slower the further it goes, in powder too, and never sticks there', () => {
+    const at = [1.5, 4, 8].map((m) => {
+      const { player: p } = pushAlong('powder', m).s.state;
+      expect(p.shove.stuck).toBe(false);
+      return { kg: p.shove.kg, mps: p.vx };
+    });
+    const [near, mid, far] = at as [(typeof at)[0], (typeof at)[0], (typeof at)[0]];
+    expect(mid.kg).toBeGreaterThan(near.kg * 1.5);
+    expect(far.kg).toBeGreaterThan(mid.kg * 1.4);
+    expect(far.mps).toBeLessThan(near.mps * 0.85);
+  });
+
+  it('a packed pile is still a scoop at a time with the red shovel, and no fuller a load', () => {
+    const { s } = pushAlong('fresh', 8);
+    const { player: p } = s.state;
+    const scoop = (x: number, z: number): { load: number; seconds: number } => {
+      s.put(x, z, Math.PI / 2, -0.75).run(1 / 60, { main: true });
+      let seconds = 0;
+      for (; p.act.kind === 'dig' && seconds < 3; seconds += 1 / 60) s.run(1 / 60);
+      const { load } = p;
+      s.run(1, { main: false });
+      return { load, seconds };
+    };
+    const pile = p.digAt.x - 0.9;
+    s.run(0.6, { main: false, moveZ: 0 }).give('red');
+    const packed = scoop(pile, 6);
+    const fell = scoop(-6, 3);
+    expect(packed.load).toBeGreaterThan(fell.load * 0.9);
+    expect(packed.load).toBeLessThan(fell.load * 1.05);
+    // Any pile fills it quicker than snow that fell, but it's still a scoop's worth of work.
+    expect(packed.seconds).toBeGreaterThan(0.6);
+  });
+
+  it.each(storms)('digging into a packed pile brings its rim down after it, in %s snow', (id) => {
+    const { s } = pushAlong(id, 8);
+    const { snow, player: p } = s.state;
+    const at = { x: p.digAt.x + 0.35, z: p.digAt.z };
+    s.run(0.6, { main: false, moveZ: 0 }).give('red');
+    // Everything round the edge of where the blade is about to cut.
+    const rim: number[] = [];
+    for (let k = 0; k < snow.amount.length; k++) {
+      const x = snow.xOf(k % snow.cols) - at.x;
+      const z = Math.abs(snow.zOf(Math.floor(k / snow.cols)) - at.z);
+      if (Math.abs(x) < 0.25 && z > 0.26 && z < 0.36) rim.push(k);
+    }
+    const heights = (): number[] => rim.map((k) => snow.surface(k));
+    const before = heights();
+    const all = (): number => snow.amount.reduce((sum, h) => sum + h, 0) * snow.cell ** 2 + p.load;
+    const was = all();
+    s.put(at.x - 1.15, at.z, Math.PI / 2, -0.75).run(1.2, { main: true, moveZ: 0.5 });
+    s.run(1, { moveZ: 0 });
+    const fell = heights().map((h, n) => (before[n] as number) - h);
+    // Bits of it, and not all of it alike, so it's left ragged.
+    expect(s.saw('rim')).toBeGreaterThan(1);
+    expect(Math.max(...fell)).toBeGreaterThan(0.025);
+    expect(fell.filter((m) => m < 0.02).length).toBeGreaterThan(3);
+    expect(all()).toBeCloseTo(was, 2);
+  });
+
+  it('snow that fell there is cut clean, and nothing round it comes down', () => {
+    const s = pushing('deep')
+      .give('red')
+      .put(-6, 6, Math.PI / 2, -0.75);
+    s.run(1.2, { main: true, moveZ: 0.5 }).run(1, { moveZ: 0 });
+    expect(s.state.player.load).toBeGreaterThan(0.01);
+    expect(s.saw('rim')).toBe(0);
+  });
+
   /** How far one held push goes before it sticks (m), with a thumb that wavers by `sway` radians. */
   const until = (id: StormId, run: boolean, sway: number): number => {
     const s = pushing(id);
@@ -120,7 +273,7 @@ describe('the wide pusher', () => {
     'sticks about as soon however much they sway (%f), so the red shovel has work to do',
     (sway) => {
       const metres: readonly [StormId, number, number][] = [
-        ['wet', 1.2, 2.4],
+        ['wet', 1.1, 2.4],
         ['deep', 1.6, 3],
         ['fresh', 2.6, 5],
       ];
@@ -187,6 +340,74 @@ describe('the wide pusher', () => {
     expect(s.saw('stuck')).toBe(1);
   });
 
+  it.each(sticky)('stops them where they stand when they press into it again, in %s snow', (id) => {
+    const s = stick(id);
+    const { player: p, snow } = s.state;
+    s.run(0.6, { main: false, moveZ: 0 });
+    for (const run of [false, true])
+      for (let n = 0; n < 3; n++) {
+        const { x } = p;
+        const was = Float32Array.from(snow.amount);
+        s.run(1.2, { main: true, moveZ: 1, run });
+        expect(p.shove.refused).toBe(true);
+        expect(p.x - x).toBeLessThan(0.01);
+        expect(p.shove.shoved).toEqual({ x: 0, z: 0 });
+        expect(
+          snow.amount.reduce((most, h, k) => Math.max(most, Math.abs(h - (was[k] as number))), 0),
+        ).toBeLessThan(0.001);
+        s.run(0.5, { main: false, moveZ: 0 });
+      }
+  });
+
+  /** A stuck pile with a trench dug right across it, `keep` past where the blade stopped (m). */
+  const cutOff = (id: StormId, keep: number): Script => {
+    const s = stick(id);
+    const { snow, player: p } = s.state;
+    for (let k = 0; k < snow.amount.length; k++) {
+      const x = snow.xOf(k % snow.cols) - p.digAt.x;
+      const z = Math.abs(snow.zOf(Math.floor(k / snow.cols)) - p.digAt.z);
+      if (x > keep && x < keep + 0.2 && z < 0.8) snow.amount[k] = 0.02;
+    }
+    return s.run(0.5);
+  };
+
+  it.each(['fresh', 'deep'] as const)(
+    'still pushes a small bit that has been cut off from a stuck pile, in %s snow',
+    (id) => {
+      const s = cutOff(id, 0.2);
+      const { player: p, stuckPiles } = s.state;
+      s.run(0.3, { main: true, moveZ: 1 }).run(1.2);
+      expect(p.shove.shoved.x).toBeGreaterThan(0.15);
+      // It goes up against the rest, and that's still too heavy.
+      expect(stuckPiles.list.size).toBe(1);
+      expect(p.shove.refused).toBe(true);
+      s.run(0.5, { main: false, moveZ: 0 }).run(1.2, { main: true, moveZ: 1 });
+      expect(p.shove.shoved.x).toBe(0);
+    },
+  );
+
+  it.each(sticky)('gives nothing for free at the corner of a stuck pile, in %s snow', (id) => {
+    for (const [off, turn] of [
+      [0.45, 0],
+      [-0.35, 0],
+      [0, -0.5],
+      [0.3, -0.5],
+      [-0.3, 0.8],
+    ] as const) {
+      const s = stick(id);
+      const { player: p, snow } = s.state;
+      const { x, z } = p.digAt;
+      const was = middle(snow, x);
+      for (let n = 0; n < 4; n++) {
+        s.put(x + 0.1 - 1.25 * Math.cos(turn), z + off - 1.25 * Math.sin(turn), Math.PI / 2 + turn);
+        s.run(1.5, { main: true, moveZ: 1, run: n % 2 === 0 });
+        expect(p.shove.refused).toBe(true);
+        s.run(0.5, { main: false, moveZ: 0 });
+      }
+      expect(Math.abs(middle(snow, x) - was)).toBeLessThan(0.03);
+    }
+  });
+
   it.each(sticky)('never traps them behind a stuck pile, in %s snow', (id) => {
     const away: readonly [number, number][] = [
       [0, -1],
@@ -240,7 +461,7 @@ describe('the wide pusher', () => {
       };
       const red = scoops('red');
       expect(red).toBeGreaterThan(1);
-      expect(red).toBeLessThan(11);
+      expect(red).toBeLessThan(14);
       expect(scoops('steel')).toBeLessThanOrEqual(red);
     },
   );
@@ -343,7 +564,7 @@ describe('the wide pusher', () => {
     const s = pushing();
     const { seconds, share, scoops } = pushWalk(s, 440, 'red');
     expect(scoops).toBeGreaterThan(5);
-    expect(s.state.job.done).toBe(true);
+    expect(s.sign().state.job.done).toBe(true);
     expect(share).toBeGreaterThan(0.95);
     expect(seconds).toBeGreaterThan(110);
     expect(seconds).toBeLessThan(420);

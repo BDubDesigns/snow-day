@@ -29,7 +29,18 @@ export class Controls {
   /** What they used last, so the screen can talk about that. */
   using: DeviceKind;
   /** Seconds a tap stays pressed, so one made mid-swing still counts when the hands are free. */
-  readonly #taps = { grab: 0, swap: 0, source: 0, tool: 0, toolBack: 0, dumpLeft: 0, dumpRight: 0 };
+  readonly #taps = {
+    grab: 0,
+    swap: 0,
+    source: 0,
+    tool: 0,
+    toolBack: 0,
+    dumpLeft: 0,
+    dumpRight: 0,
+    board: 0,
+    /** Signed some other way than with the big button. */
+    sign: 0,
+  };
   /**
    * Set when the button was let go for them: a menu opened, the page lost focus, or the controller
    * dropped out. The shovel stays up until they press again, so nothing gets thrown by accident.
@@ -93,6 +104,11 @@ export class Controls {
     for (const d of this.#devices) d.release();
   }
 
+  /** Signs the clipboard, all at once: a finger did it, or a button in a panel. */
+  sign(): void {
+    this.#taps.sign = this.#data.controls.tapS;
+  }
+
   /** Drops any press still being kept, for starting over. */
   clear(): void {
     this.release();
@@ -127,6 +143,7 @@ export class Controls {
       if (m.toolBack) this.#taps.toolBack = c.tapS;
       if (m.dumpLeft) this.#taps.dumpLeft = c.tapS;
       if (m.dumpRight) this.#taps.dumpRight = c.tapS;
+      if (m.board) this.#taps.board = c.tapS;
     }
     if (main) this.#kept = false;
     input.main = this.#main = main || this.#kept;
@@ -142,6 +159,10 @@ export class Controls {
     input.toolBack = this.#taps.toolBack > 0;
     input.dumpLeft = this.#taps.dumpLeft > 0;
     input.dumpRight = this.#taps.dumpRight > 0;
+    input.board = this.#taps.board > 0;
+    input.sign = this.#taps.sign > 0;
+    this.#taps.sign -= dt;
+    this.#taps.board -= dt;
     this.#taps.grab -= dt;
     this.#taps.swap -= dt;
     this.#taps.source -= dt;

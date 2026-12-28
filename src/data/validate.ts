@@ -13,9 +13,13 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
   };
   const halfX = ((data.snow.cols - 1) * data.snow.cellM) / 2;
   const halfZ = ((data.snow.rows - 1) * data.snow.cellM) / 2;
+  const { midZM } = data.snow;
   const check = (yard: Yard, at: Path): void => {
     const { walk, spawn } = yard;
-    if (Math.max(-walk.minX, walk.maxX) > halfX || Math.max(-walk.minZ, walk.maxZ) > halfZ) {
+    if (
+      Math.max(-walk.minX, walk.maxX) > halfX ||
+      Math.max(midZM - walk.minZ, walk.maxZ - midZM) > halfZ
+    ) {
       issue([...at, 'walk'], 'The player could walk off the snow grid');
     }
     const inWalk = (p: { x: number; z: number }): boolean =>
@@ -25,6 +29,9 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
     yard.shovelSpots.forEach((s, i) => {
       if (!inWalk(s)) issue([...at, 'shovelSpots', i], 'This shovel is out of reach');
     });
+    if (yard.apron && yard.apron.toZ - midZM > halfZ - data.tools.reachM / 2) {
+      issue([...at, 'apron', 'toZ'], 'The player could walk out onto the road');
+    }
     if (yard.steps && yard.steps.riseM >= data.player.climbM) {
       issue([...at, 'steps', 'riseM'], 'The steps are too tall to climb');
     }
@@ -41,6 +48,9 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
     const same = (Object.keys(car) as (keyof typeof car)[]).every(
       (k) => car[k] === data.yard.boxes.car[k],
     );
+    if (yard.across && !data.houses.some((h) => h.id === yard.across?.house)) {
+      issue(['houses', i, 'yard', 'across', 'house'], 'There is no house with this id');
+    }
     if (!same) issue(['houses', i, 'yard', 'boxes', 'car'], 'The car has to stay where it is');
   });
   if (data.snow.slopeLoose >= data.snow.slopeFresh) {
@@ -85,6 +95,18 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
       issue(['career', 'shop', i, 'tool'], 'The shop sells this twice');
     }
   });
+  const { store } = data;
+  if (store.slots.length < career.shop.length) {
+    issue(['store', 'slots'], 'The shop sells more than the store has pegs for');
+  }
+  store.slots.forEach(({ x, y }, i) => {
+    if (Math.abs(x) > store.room.w / 2 || y > store.room.h)
+      issue(['store', 'slots', i], 'This peg is outside the store');
+  });
+  // Starting at the door would be leaving again at once.
+  if (store.start.z >= store.room.d / 2 - store.door.leaveM) {
+    issue(['store', 'start'], 'They would walk in and straight out again');
+  }
   // A blade narrower than two grid squares can miss every one of them.
   for (const [name, tool] of Object.entries({ hands: data.tools.hands, ...data.tools.shovels })) {
     if (Math.min(tool.bladeW, tool.bladeL) < data.snow.cellM * 2) {

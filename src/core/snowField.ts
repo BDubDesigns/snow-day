@@ -1,7 +1,7 @@
 import type { GameData } from '../data';
 import type { Box, Storm } from '../data/schema';
 import { CarShape } from './carShape';
-import { Bumps, fallenDepth, fencesOf, stepAt } from './ground';
+import { Bumps, fallenDepth, fencesOf, roadside, stepAt } from './ground';
 import { Rng } from './rng';
 import { snowUnder, stormOf } from './storm';
 
@@ -37,6 +37,13 @@ export const REDRAW = 9;
 /** How far out the snow beside a cleared sidewalk takes to reach its full depth (m). */
 const SWEPT_EDGE_M = 0.2;
 
+/** What a square that takes no snow is: under a wall or a tyre, or inside something the snow lies round. */
+const WALL = 1;
+const BURIED = 2;
+
+/** A tree is drawn a little thinner than what a body bumps into, and so is the foot of a snowman's ball. */
+const TRUNK = 0.75;
+
 /** Which side of a blade a square is on. No two of the same side add up to one of each. */
 const BEHIND = 1;
 const IN_FRONT = 2;
@@ -51,6 +58,22 @@ export function distToBox(box: Omit<Box, 'h'>, x: number, z: number): number {
   const dx = Math.max(0, Math.abs(x - box.x) - box.w / 2);
   const dz = Math.max(0, Math.abs(z - box.z) - box.d / 2);
   return Math.hypot(dx, dz);
+}
+
+/** A block of a packed pile that's about to let go, and the hole it's going into. */
+interface Loosened {
+  ticks: number;
+  squares: Set<number>;
+  hole: { x: number; z: number };
+}
+
+/** One that just did: where it was, which way it's going, and all the snow in it down to the ground (m³). */
+export interface Crumble {
+  x: number;
+  y: number;
+  z: number;
+  dir: { x: number; z: number };
+  volume: number;
 }
 
 /**
@@ -71,8 +94,16 @@ export class SnowField {
   readonly pack: Float32Array;
   /** How dug-up each square is (0 fresh, 1 loose). Loose snow slides more easily. */
   readonly churn: Float32Array;
-  /** Squares under a building or a tyre: no snow goes in or out. */
+  /** The middle of the grid, south of the yard's own (m). */
+  readonly midZ: number;
+  /** Squares under a building or a tyre, or inside a fence, a tree or the snowman: no snow goes in or out. */
   readonly solid: Uint8Array;
+  /** The thin things among those, which snow is drawn right up to: the open squares beside each one. */
+  readonly #beside = new Map<number, readonly number[]>();
+  /** Boxes round them, for telling when snow might be about to go through one. */
+  readonly #thin: { x0: number; x1: number; z0: number; z1: number }[] = [];
+  /** How much fell on each square, which is what lies on past the edge of the grid. */
+  readonly #fell: Float32Array;
   /** Squares under the car, where nothing falls. */
   readonly roofed: Uint8Array;
   /** The ice stuck to the ground under the snow (m), and how much salt is on it. */
@@ -83,8 +114,13 @@ export class SnowField {
   readonly broken: Float32Array;
   /** There's an icy patch this morning. Without one, none of the four above are ever touched. */
   icy = false;
-  /** What the last bit of snow a blade took was like, and which side of it that was on (-1 to 1). */
-  took = { wet: 0, broken: 0, side: 0 };
+  /** How far ahead of its blade the last push set any snow down (m). */
+  shovedM = 0;
+  /**
+   * What the last bit of snow a blade took was like, which side of it that was on (-1 to 1), and how much of
+   * it a pusher had packed.
+   */
+  took = { wet: 0, broken: 0, side: 0, firm: 0 };
   /** Which plate of ice each square belongs to, and the middle of every plate. */
   readonly #plate: Int16Array;
   readonly plates: { x: number; z: number }[] = [];
@@ -111,6 +147,14 @@ export class SnowField {
   /** Squares just behind and just in front of a blade that's holding a pile back, for this tick. */
   readonly #held: Uint8Array;
   #holding: number[] = [];
+  /** Snow a blade has pushed and packed. It holds together, where snow a boot trod on just crumbles. */
+  readonly #pressed: Uint8Array;
+  /** Blocks of a packed pile that a scoop has left standing over its hole, and what each is waiting for. */
+  readonly #loosened = new Map<number, Loosened>();
+  /** The blocks that let go this tick, for the view to break up. */
+  crumbled: Crumble[] = [];
+  /** Squares of the pile being pushed, while it's worked out. */
+  readonly #inPile: Uint8Array;
   /** Which stuck pile each square belongs to, or 0. */
   readonly #claim: Uint16Array;
   /** Where the snow has changed, and where it may still slide. Places far apart are kept apart. */
@@ -118,13 +162,15 @@ export class SnowField {
   #sliding: Patch[] = [];
 
   constructor(data: GameData, storm = stormOf(data)) {
-    const { cols, rows, cellM } = data.snow;
+    const { cols, rows, cellM, midZM } = data.snow;
     this.#data = data;
     this.#storm = storm;
     this.#snow = snowUnder(data, storm);
     this.cols = cols;
     this.rows = rows;
     this.cell = cellM;
+    this.midZ = midZM;
+    this.#fell = new Float32Array(cols * rows);
     this.amount = new Float32Array(cols * rows);
     this.pack = new Float32Array(cols * rows);
     this.churn = new Float32Array(cols * rows);
@@ -142,8 +188,11 @@ export class SnowField {
     this.ground = new Float32Array(cols * rows);
     this.#held = new Uint8Array(cols * rows);
     this.#claim = new Uint16Array(cols * rows);
+    this.#inPile = new Uint8Array(cols * rows);
+    this.#pressed = new Uint8Array(cols * rows);
     this.stepped = data.yard.steps !== undefined || data.yard.decks.length > 0;
     this.#build();
+    this.#stand();
     const rng = new Rng(data.yard.seed);
     this.#grip = Float32Array.from({ length: cols * rows }, () => rng.range(-1, 1));
     this.fall();
@@ -167,6 +216,74 @@ export class SnowField {
     }
   }
 
+  /** Stands the fences, the trees and the snowman in it, so snow piles up against them. */
+  #stand(): void {
+    const { yard, snowman } = this.#data;
+    const { cols, cell } = this;
+    const half = cell / 2;
+    // A fence is one square thick, and the snow on both sides of it shows.
+    for (const f of fencesOf(yard)) {
+      const along = f.d > f.w;
+      const [long, wide] = along ? [f.w, f.d] : [f.d, f.w];
+      this.#thin.push(around(f.x, f.z, (along ? long : wide) / 2, (along ? wide : long) / 2));
+      const p = this.#patch(f.x, f.z, wide / 2 + cell);
+      for (let j = p.j0; j <= p.j1; j++)
+        for (let i = p.i0; i <= p.i1; i++) {
+          const dx = this.xOf(i) - f.x;
+          const dz = this.zOf(j) - f.z;
+          const [over, on] = along ? [dx, dz] : [dz, dx];
+          if (over <= -half - 1e-6 || over > half - 1e-6 || Math.abs(on) > wide / 2) continue;
+          const k = j * cols + i;
+          const by = along ? 1 : cols;
+          this.solid[k] = BURIED;
+          this.#beside.set(k, [k - by, k + by]);
+        }
+    }
+    const rounds = [
+      ...yard.posts.map(({ x, z, r }) => ({ x, z, r: r * TRUNK })),
+      { x: yard.snowman.x, z: yard.snowman.z, r: snowman.base.r * TRUNK },
+    ];
+    for (const { x, z, r } of rounds) {
+      this.#thin.push(around(x, z, r, r));
+      const p = this.#patch(x, z, r + cell);
+      const inside = (i: number, j: number): boolean =>
+        Math.hypot(this.xOf(i) - x, this.zOf(j) - z) < r;
+      for (let j = p.j0; j <= p.j1; j++)
+        for (let i = p.i0; i <= p.i1; i++) {
+          if (!inside(i, j)) continue;
+          // The nearest square out from the middle that isn't in it.
+          const [dx, dz] = [this.xOf(i) - x, this.zOf(j) - z];
+          const d = Math.hypot(dx, dz) || 1;
+          let out = 1;
+          const step = (n: number): [number, number] => [
+            Math.round(i + (dx / d) * n),
+            Math.round(j + (dz / d) * n),
+          ];
+          while (inside(...step(out)) && out < 40) out++;
+          const [oi, oj] = step(out);
+          this.solid[j * cols + i] = BURIED;
+          this.#beside.set(j * cols + i, [oj * cols + oi]);
+        }
+    }
+  }
+
+  /** Whether a patch reaches anything thin enough for snow to skip through. */
+  #byThin(p: Patch): boolean {
+    const [x0, x1] = [this.xOf(p.i0), this.xOf(p.i1)];
+    const [z0, z1] = [this.zOf(p.j0), this.zOf(p.j1)];
+    return this.#thin.some((b) => b.x0 < x1 && b.x1 > x0 && b.z0 < z1 && b.z1 > z0);
+  }
+
+  /** Whether snow can go straight from one spot to another, with no fence, tree or snowman between. */
+  #clear(x0: number, z0: number, x1: number, z1: number): boolean {
+    const n = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / (this.cell * 0.7));
+    for (let i = 1; i <= n; i++) {
+      const k = this.#at(x0 + ((x1 - x0) * i) / n, z0 + ((z1 - z0) * i) / n);
+      if (k >= 0 && this.solid[k] === BURIED) return false;
+    }
+    return true;
+  }
+
   /** On a raised floor, but for the last square before its edge, so the snow drawn there starts inside it. */
   #onDeck(deck: Box, x: number, z: number): boolean {
     const { w, d } = deck;
@@ -183,12 +300,15 @@ export class SnowField {
     this.#storm = storm;
     this.icy = icy;
     this.#claim.fill(0);
+    this.#pressed.fill(0);
+    this.#loosened.clear();
+    this.crumbled = [];
     this.#snow = snowUnder(this.#data, storm);
     const { yard } = this.#data;
     const snow = this.#snow;
     const bumps = this.#bumps;
     const { house, porch, garage } = yard.boxes;
-    const { plowBank, sidewalk, blocks, decks } = yard;
+    const { plowBank, sidewalk, apron, blocks, decks } = yard;
     const solids = [house, porch, garage, ...blocks].filter((b) => b !== undefined);
     const car = new CarShape(this.#data);
     const { under } = this.#data.car;
@@ -201,8 +321,9 @@ export class SnowField {
         const x = this.xOf(i);
         const z = this.zOf(j);
         this.pack[k] = 0;
+        if (this.solid[k] === BURIED) continue;
         if (solids.some((b) => distToBox(b, x, z) < this.cell * 0.4)) {
-          this.solid[k] = 1;
+          this.solid[k] = WALL;
           continue;
         }
         // There's a roof over it, so it's as dry as it was yesterday.
@@ -219,22 +340,34 @@ export class SnowField {
         depth -= yard.driveway.lessM * inside(yard.driveway, x, z);
         const bank = plowBank ? inside(plowBank, x, z) : 0;
         if (plowBank) depth += plowBank.extraM * bank * (0.85 + 0.3 * bumps.at(x * 1.9, z * 1.9));
-        // Somebody's been along the sidewalk already, and left a clean edge and a few scraps.
-        const swept = sidewalk ? 1 - smooth(distToBox(sidewalk, x, z) / SWEPT_EDGE_M) : 0;
-        if (sidewalk && swept > 0) {
-          const scraps = sidewalk.leftM * Math.max(0, bumps.at(x * 2.3, z * 2.3));
-          depth += (scraps - depth) * swept;
+        const { road, bank: thrown } = roadside(this.#data, bumps, x, z);
+        depth += thrown * (0.9 + 0.2 * bumps.at(x * 2.1, z * 2.1));
+        // Somebody's been along the sidewalk already, and left a clean edge and a few scraps. The end of
+        // a driveway that's been opened up is the same.
+        let swept = 0;
+        for (const box of [sidewalk, apron]) {
+          if (!box) continue;
+          const on = 1 - smooth(distToBox(box, x, z) / SWEPT_EDGE_M);
+          if (on <= 0) continue;
+          const scraps = box.leftM * Math.max(0, bumps.at(x * 2.3, z * 2.3));
+          depth += (scraps - depth) * on;
+          swept = Math.max(swept, on);
         }
+        // The road's been ploughed, and what's left is driven flat.
+        depth += (this.#data.street.leftM - depth) * road;
+        this.pack[k] = road;
         // The car was here before the snow, so the ground under it is bare but for what blew in at the
         // edges, further in some places than others.
         if (byCar < 0) {
           this.roofed[k] = 1;
           const inM = under.blownM * (1 + 0.6 * bumps.at(x * 2.7, z * 2.7));
           depth *= smooth(1 + byCar / inM);
-          if (car.under(x - car.x, z - car.z) < 0.02) this.solid[k] = 1;
+          if (car.under(x - car.x, z - car.z) < 0.02) this.solid[k] = WALL;
         }
         this.amount[k] = this.solid[k] ? 0 : Math.max(0, depth);
-        this.churn[k] = Math.max(bank * 0.8, swept * 0.7);
+        this.#fell[k] = this.amount[k];
+        const dug = Math.max(bank * 0.8, Math.min(0.8, thrown * 2.4), road * 0.6);
+        this.churn[k] = Math.max(dug * (1 - swept), swept * 0.7);
       }
     }
     this.#freeze();
@@ -256,7 +389,8 @@ export class SnowField {
     this.plates.length = 0;
     if (!this.icy) return;
     const { patch, plateM } = this.#data.ice;
-    const { path } = this.#data.yard;
+    const { area } = this.#data.jobs[0];
+    const path = this.#data.yard[area === 'driveway' ? 'driveway' : 'path'];
     // Plates: one middle in each square of a coarse grid, nudged about so no two are the same shape.
     const rng = new Rng('ice');
     const across = Math.ceil(patch.w / plateM) + 2;
@@ -277,7 +411,7 @@ export class SnowField {
       const out = Math.hypot(((x - patch.x) * 2) / patch.w, ((z - patch.z) * 2) / patch.d);
       const rough = this.#bumps.at(x * 1.7 + 9, z * 1.7) * patch.ragged;
       const on = smooth((1 - out + rough * 0.5) * 4);
-      // It froze on the concrete. On the lawn it would have soaked away.
+      // It froze on the concrete, or the asphalt. On the lawn it would have soaked away.
       const onWalk = Math.abs(x - path.x) < path.w / 2 + 0.01;
       this.ice[k] = on > 0.12 && onWalk ? patch.thickM * (0.45 + 0.55 * on) : 0;
       let near = Infinity;
@@ -299,12 +433,12 @@ export class SnowField {
   }
 
   zOf(j: number): number {
-    return (j - (this.rows - 1) / 2) * this.cell;
+    return (j - (this.rows - 1) / 2) * this.cell + this.midZ;
   }
 
   #at(x: number, z: number): number {
     const i = Math.round(x / this.cell + (this.cols - 1) / 2);
-    const j = Math.round(z / this.cell + (this.rows - 1) / 2);
+    const j = Math.round((z - this.midZ) / this.cell + (this.rows - 1) / 2);
     if (i < 0 || j < 0 || i >= this.cols || j >= this.rows) return -1;
     return j * this.cols + i;
   }
@@ -314,8 +448,30 @@ export class SnowField {
     return (this.amount[k] as number) * (1 - this.#snow.packSquash * (this.pack[k] as number));
   }
 
-  /** How high the top of the snow is in one square (m), steps and all. */
+  /** How high the top of the snow is in one square (m), steps and all. Inside a fence, it's as high as beside it. */
   surface(k: number): number {
+    if (this.solid[k] === BURIED) return this.#rim(k, (n) => this.#top(n));
+    return this.#top(k);
+  }
+
+  /** One of the numbers above as it should look in a square. A fence hasn't any of its own, so it's what's beside it. */
+  shown(a: Float32Array, k: number): number {
+    if (this.solid[k] === BURIED) return this.#rim(k, (n) => a[n] as number);
+    return a[k] as number;
+  }
+
+  /** Whether a square is under a building or a tyre. */
+  walled(k: number): boolean {
+    return this.solid[k] === WALL;
+  }
+
+  #rim(k: number, of: (n: number) => number): number {
+    let most = 0;
+    for (const n of this.#beside.get(k) ?? []) if (!this.solid[n]) most = Math.max(most, of(n));
+    return most;
+  }
+
+  #top(k: number): number {
     return (this.ground[k] as number) + this.depth(k);
   }
 
@@ -340,7 +496,10 @@ export class SnowField {
   /** The surface at any spot, smoothed between squares. `packed` asks how high it would hold you. */
   heightAt(x: number, z: number, packed = false): number {
     const fi = Math.min(this.cols - 1.001, Math.max(0, x / this.cell + (this.cols - 1) / 2));
-    const fj = Math.min(this.rows - 1.001, Math.max(0, z / this.cell + (this.rows - 1) / 2));
+    const fj = Math.min(
+      this.rows - 1.001,
+      Math.max(0, (z - this.midZ) / this.cell + (this.rows - 1) / 2),
+    );
     const i = Math.floor(fi);
     const j = Math.floor(fj);
     const u = fi - i;
@@ -370,7 +529,7 @@ export class SnowField {
 
   #patch(x: number, z: number, reach: number): Patch {
     const ci = x / this.cell + (this.cols - 1) / 2;
-    const cj = z / this.cell + (this.rows - 1) / 2;
+    const cj = (z - this.midZ) / this.cell + (this.rows - 1) / 2;
     const r = reach / this.cell;
     return {
       i0: Math.max(0, Math.floor(ci - r)),
@@ -459,7 +618,9 @@ export class SnowField {
    * An upright blade shoves everything just behind its edge out in front of it, where it piles up and
    * slumps by itself, but not back through the blade. `lean` is how far ahead it comes to rest, `roll`
    * how much a tall pile works its way out to the sides, and `crest` how high it stands before what's
-   * on top tumbles down the front. Returns how much it moved (m³).
+   * on top tumbles down the front. The pile gets squeezed as it's shoved `went` further (m): `firm` says
+   * how fast, how far that reaches ahead of the blade, and how packed it can get. Returns how much it
+   * moved (m³).
    */
   doze(
     at: { x: number; z: number },
@@ -470,12 +631,14 @@ export class SnowField {
     roll: number,
     crest: number,
     wall: { wide: number; pack: number; churn: number },
+    went: number,
+    firm: { perM: number; reachM: number; most: number; evens: number },
     next: () => number,
   ): number {
     const sin = Math.sin(yaw);
     const cos = Math.cos(yaw);
     const { byAdd } = this.#snow.churn;
-    const load: [number, number, number, number, number, number][] = [];
+    const load: [number, number, number, number, number, number, number][] = [];
     let moved = 0;
     let furthest = lean;
     this.#ahead(at, yaw, w, -thick, 0, (k, side) => {
@@ -493,24 +656,32 @@ export class SnowField {
       )
         ahead += this.cell;
       furthest = Math.max(furthest, ahead);
-      load.push([k, side, ahead, has, this.wet[k] as number, this.broken[k] as number]);
+      const packed = this.pack[k] as number;
+      load.push([k, side, ahead, has, this.wet[k] as number, this.broken[k] as number, packed]);
+      this.pack[k] = 0;
     });
     this.#ahead(at, yaw, w, 0, this.cell * 1.5, (k) => {
       this.#hold(k, IN_FRONT);
     });
+    this.shovedM = moved > 0 ? furthest : 0;
     if (moved <= 0) return 0;
-    for (const [k, side, ahead, has, wet, broken] of load) {
+    const thin = this.#byThin(this.#patch(at.x, at.z, furthest + w));
+    for (const [k, side, ahead, has, wet, broken, packed] of load) {
       const x = at.x + cos * side + sin * ahead;
       const z = at.z + sin * side - cos * ahead;
       // Against a tall pile, more of it squeezes out toward the ends of the blade.
       const high = Math.min(1, this.depthAt(x, z) / 0.45);
-      const out = side + (side / (w / 2)) * roll * high * next();
+      const out = side + (side / (w / 2)) * roll * high * (1 - packed) * next();
       const to = { x: at.x + cos * out + sin * ahead, z: at.z + sin * out - cos * ahead };
-      if (this.#drop(to.x, to.z, has, byAdd, wet, broken)) continue;
+      const by = { x: at.x + cos * side, z: at.z + sin * side };
+      const open = !thin || this.#clear(by.x, by.z, to.x, to.z);
+      if (open && this.#drop(to.x, to.z, has, byAdd, wet, broken, packed)) continue;
       // Nowhere for it to go, up against a wall: it stays where it was.
       this.amount[k] = (this.amount[k] as number) + has;
+      this.pack[k] = packed;
       moved -= has;
     }
+    if (went > 0) this.#squeeze(at, yaw, w, went, firm);
     // The ends of the blade smooth the walls on either side as they go by, so the lane stays open.
     this.#ahead(at, yaw, w + wall.wide * 2, -thick - this.cell, this.cell, (k, side) => {
       if (Math.abs(side) <= w / 2) return;
@@ -525,6 +696,99 @@ export class SnowField {
       true,
     );
     return moved * this.cell * this.cell;
+  }
+
+  /**
+   * The squares of the pile a blade is pushing on, row by row, and how far ahead of it each one is (m). The
+   * scraps and ridges further up a cleared walk aren't part of it, and smoothing those out from here
+   * would lay a film of snow down ahead of it.
+   */
+  #pileAhead(
+    at: { x: number; z: number },
+    yaw: number,
+    w: number,
+    far: number,
+  ): [number, number][] {
+    const thinM = this.#data.tools.shovels.pusher.push?.firm.thinM ?? 0;
+    const near = new Map<number, number>();
+    const next: number[] = [];
+    this.#ahead(at, yaw, w, 0, far, (k, _, ahead) => {
+      if ((this.churn[k] as number) <= DUG || (this.amount[k] as number) < thinM) return;
+      near.set(k, ahead);
+      if (ahead <= this.cell * 1.5) next.push(k);
+    });
+    const pile: [number, number][] = [];
+    for (let k = next.pop(); k !== undefined; k = next.pop()) {
+      const ahead = near.get(k);
+      if (ahead === undefined) continue;
+      near.delete(k);
+      pile.push([k, ahead]);
+      next.push(k - 1, k + 1, k - this.cols, k + this.cols);
+    }
+    return pile.sort((a, b) => a[0] - b[0]);
+  }
+
+  /** Whether a square is part of a pile that's stuck, so nothing moves it along. */
+  stuckAt(k: number): boolean {
+    return this.#claim[k] !== 0;
+  }
+
+  /** The squares of the pile ahead of a blade, up to `far` from it, for the view to move along. */
+  pile(at: { x: number; z: number }, yaw: number, w: number, far: number): number[] {
+    return this.#pileAhead(at, yaw, w + this.cell * 2, far).map(([k]) => k);
+  }
+
+  /** The square of a pile that a blade has come up against, or -1 for none. */
+  pileAt(at: { x: number; z: number }, yaw: number, w: number): number {
+    const [nearest] = this.#pileAhead(at, yaw, w, 0.5).sort((a, b) => a[1] - b[1]);
+    return nearest ? nearest[0] : -1;
+  }
+
+  /**
+   * Squeezed between the blade and the snow ahead, a pile gets denser, most of all by the blade. It
+   * rolls over itself as it goes, so whatever sticks up gets rounded off.
+   */
+  #squeeze(
+    at: { x: number; z: number },
+    yaw: number,
+    w: number,
+    went: number,
+    firm: { perM: number; reachM: number; most: number; evens: number },
+  ): void {
+    const pile = this.#pileAhead(at, yaw, w, TUMBLE_M);
+    for (const [k, ahead] of pile) {
+      const was = this.pack[k] as number;
+      const by = 1 - Math.exp(-went * firm.perM * Math.max(0, 1 - ahead / firm.reachM));
+      if (was < firm.most) this.pack[k] = was + (firm.most - was) * by;
+      this.#inPile[k] = this.#pressed[k] = 1;
+    }
+    const { packSquash } = this.#snow;
+    const share = 0.22 * (1 - Math.exp(-went * firm.evens));
+    for (const [k] of pile)
+      for (const n of [k + 1, k + this.cols]) {
+        if (!this.#inPile[n]) continue;
+        const diff = this.#top(k) - this.#top(n);
+        const [high, low] = diff > 0 ? [k, n] : [n, k];
+        const packed = this.pack[high] as number;
+        const has = this.amount[high] as number;
+        this.#shift(high, low, Math.min(has, (Math.abs(diff) * share) / (1 - packSquash * packed)));
+      }
+    for (const [k] of pile) this.#inPile[k] = 0;
+  }
+
+  /** Some of one square's snow goes over to the next, as packed, wet and icy as it was. */
+  #shift(from: number, to: number, move: number): void {
+    const before = this.amount[to] as number;
+    this.amount[from] = (this.amount[from] as number) - move;
+    this.amount[to] = before + move;
+    // Lumps of a packed pile stay packed as they roll down onto looser snow.
+    const packed = (this.pack[from] as number) - (this.pack[to] as number);
+    if (this.#pressed[from] && packed > 0 && move > 0) {
+      this.pack[to] = (this.pack[to] as number) + (packed * move) / (before + move);
+      this.#pressed[to] = 1;
+    }
+    if (this.icy && move > 0)
+      this.#stirIn(to, before, move, this.wet[from] as number, this.broken[from] as number);
   }
 
   #hold(k: number, where: number): void {
@@ -548,6 +812,7 @@ export class SnowField {
     const cos = Math.cos(yaw);
     const n = Math.max(1, Math.round((w * 1.5) / this.cell));
     const each = volume / (this.cell * this.cell) / n;
+    const thin = this.#byThin(this.#patch(at.x, at.z, w / 2 + lean + this.cell));
     let left = 0;
     for (let i = 0; i < n; i++) {
       // Thickest in the middle, since the ends spill first.
@@ -557,16 +822,42 @@ export class SnowField {
       const z = at.z + sin * side - cos * ahead;
       // Pressed together, it stands steeper than snow that was thrown there.
       const churn = this.#snow.churn.byAdd * 0.4;
-      if (!this.#drop(x, z, each, churn, this.took.wet, this.took.broken)) left += each;
+      const open = !thin || this.#clear(at.x + cos * side, at.z + sin * side, x, z);
+      if (!open || !this.#drop(x, z, each, churn, this.took.wet, this.took.broken)) left += each;
     }
     this.#touch(this.#patch(at.x, at.z, w / 2 + lean + this.cell * 3), true);
     return left * this.cell * this.cell;
   }
 
-  /** Lays a square's worth of loose snow (m) down between the squares nearest a spot, if any are open. */
-  #drop(x: number, z: number, depth: number, churn: number, wet = 0, broken = 0): boolean {
+  /** Whether a spot is off the edge of the grid. */
+  #off(x: number, z: number): boolean {
+    const half = this.cell / 2;
+    return (
+      Math.abs(x) > -this.xOf(0) + half ||
+      z < this.zOf(0) - half ||
+      z > this.zOf(this.rows - 1) + half
+    );
+  }
+
+  /**
+   * Lays a square's worth of loose snow (m) down between the squares nearest a spot, if any are open.
+   * Past the edge of the grid it's off onto the road or the lawns beyond, and gone.
+   */
+  #drop(
+    x: number,
+    z: number,
+    depth: number,
+    churn: number,
+    wet = 0,
+    broken = 0,
+    packed = 0,
+  ): boolean {
+    if (this.#off(x, z)) return true;
     const fi = Math.min(this.cols - 1.001, Math.max(0, x / this.cell + (this.cols - 1) / 2));
-    const fj = Math.min(this.rows - 1.001, Math.max(0, z / this.cell + (this.rows - 1) / 2));
+    const fj = Math.min(
+      this.rows - 1.001,
+      Math.max(0, (z - this.midZ) / this.cell + (this.rows - 1) / 2),
+    );
     const i = Math.floor(fi);
     const j = Math.floor(fj);
     const u = fi - i;
@@ -586,7 +877,7 @@ export class SnowField {
       const before = this.amount[n] as number;
       if (add <= 0) continue;
       this.amount[n] = before + add;
-      this.pack[n] = ((this.pack[n] as number) * before) / (before + add);
+      this.pack[n] = ((this.pack[n] as number) * before + packed * add) / (before + add);
       this.churn[n] = Math.max(this.churn[n] as number, churn);
       if (this.icy) this.#stirIn(n, before, add, wet, broken);
     }
@@ -614,12 +905,27 @@ export class SnowField {
     let sum = 0;
     let dug = 0;
     let open = 0;
-    this.#ahead(at, yaw, w, 0, far, (k) => {
+    const sin = Math.sin(yaw);
+    const cos = Math.cos(yaw);
+    const near = this.#patch(at.x, at.z, Math.hypot(w / 2, far) + this.cell);
+    const thin = this.#byThin(near);
+    this.#ahead(at, yaw, w, 0, far, (k, side) => {
+      // What's on the other side of a fence isn't in the way, and there's no room there either.
+      if (thin) {
+        const x = this.xOf(k % this.cols);
+        const z = this.zOf(Math.floor(k / this.cols));
+        if (!this.#clear(at.x + cos * side, at.z + sin * side, x, z)) return;
+      }
       sum += this.amount[k] as number;
       if ((this.churn[k] as number) > DUG) dug += this.amount[k] as number;
       open++;
     });
     const area = this.cell * this.cell;
+    // Past the edge of the grid there's always room.
+    if (near.i0 === 0 || near.j0 === 0 || near.i1 === this.cols - 1 || near.j1 === this.rows - 1) {
+      const off = this.#off(at.x + sin * far, at.z - cos * far);
+      if (off) open = Math.max(open, (w * far) / area);
+    }
     return {
       m3: sum * area,
       deepM: sum / Math.max(1, open),
@@ -638,7 +944,7 @@ export class SnowField {
     });
   }
 
-  /** Marks the pile ahead of a blade, wherever moved snow stands over `overM` deep, and returns its squares. */
+  /** Marks the pile ahead of a blade, wherever over `overM` of moved snow lies, and returns its squares. */
   claim(
     at: { x: number; z: number },
     yaw: number,
@@ -649,7 +955,7 @@ export class SnowField {
   ): number[] {
     const cells: number[] = [];
     this.#ahead(at, yaw, w, 0, far, (k) => {
-      if ((this.churn[k] as number) <= DUG || this.depth(k) < overM) return;
+      if ((this.churn[k] as number) <= DUG || (this.amount[k] as number) < overM) return;
       this.#claim[k] = id;
       cells.push(k);
     });
@@ -665,6 +971,75 @@ export class SnowField {
       if (this.#claim[k]) mine++;
     });
     return all ? mine / all : 0;
+  }
+
+  /**
+   * The part of a stuck pile that's right in front of a blade, up to `far` ahead of it: its `piece`, all of
+   * what stands `tall` or more that hangs together with that, and `all`, that and the low snow round it that
+   * is nearer to it than to the rest of the pile. `whole` is when there is no rest.
+   */
+  pieceAhead(
+    at: { x: number; z: number },
+    yaw: number,
+    w: number,
+    far: number,
+    tall: number,
+    id: number,
+    cells: readonly number[],
+  ): { piece: number[]; all: number[]; whole: boolean } {
+    const stands = (k: number): boolean => (this.amount[k] as number) >= tall;
+    const near: number[] = [];
+    const front: [number, number][] = [];
+    this.#ahead(at, yaw, w, -this.cell, far, (k, _, ahead) => {
+      if (this.#claim[k] !== id) return;
+      near.push(k);
+      if (stands(k)) front.push([k, ahead]);
+    });
+    // Only as far as the first gap right across the blade.
+    front.sort((a, b) => a[1] - b[1]);
+    const gap = front.findIndex(
+      ([, ahead], n) => n > 0 && ahead - (front[n - 1] as [number, number])[1] > this.cell * 1.6,
+    );
+    const first = (gap < 0 ? front : front.slice(0, gap)).map(([k]) => k);
+    /** Every square that's been reached, and whether it goes with the piece in front. */
+    const mine = new Map<number, boolean>();
+    const spread = (
+      from: readonly number[],
+      ours: boolean,
+      over: (k: number) => boolean,
+    ): number[] => {
+      const got: number[] = [];
+      const next = [...from];
+      for (const k of from) mine.set(k, ours);
+      for (let k = next.pop(); k !== undefined; k = next.pop()) {
+        got.push(k);
+        for (const n of [k - 1, k + 1, k - this.cols, k + this.cols]) {
+          if (this.#claim[n] !== id || mine.has(n) || !over(n)) continue;
+          mine.set(n, ours);
+          next.push(n);
+        }
+      }
+      return got;
+    };
+    const piece = spread(first, true, stands);
+    // Out from everything that stands, a square at a time, the low snow goes with whichever gets there first.
+    let edge = cells.filter((k) => {
+      if (this.#claim[k] === id && stands(k) && !mine.has(k)) mine.set(k, false);
+      return mine.has(k);
+    });
+    const whole = edge.length === piece.length;
+    while (edge.length) {
+      const next: number[] = [];
+      for (const k of edge)
+        for (const n of [k - 1, k + 1, k - this.cols, k + this.cols]) {
+          if (this.#claim[n] !== id || mine.has(n)) continue;
+          mine.set(n, mine.get(k) as boolean);
+          next.push(n);
+        }
+      edge = next;
+    }
+    for (const k of near) if (!mine.has(k)) mine.set(k, true);
+    return { piece, all: [...mine].flatMap(([k, ours]) => (ours ? [k] : [])), whole };
   }
 
   /** Takes a pile's marks off again. */
@@ -743,10 +1118,11 @@ export class SnowField {
 
   #within(box: { x: number; z: number; w: number; d: number }, each: (k: number) => void): void {
     const at = (v: number, n: number): number => v / this.cell + (n - 1) / 2;
+    const { midZ } = this;
     const i0 = Math.max(0, Math.ceil(at(box.x - box.w / 2, this.cols)));
     const i1 = Math.min(this.cols - 1, Math.floor(at(box.x + box.w / 2, this.cols)));
-    const j0 = Math.max(0, Math.ceil(at(box.z - box.d / 2, this.rows)));
-    const j1 = Math.min(this.rows - 1, Math.floor(at(box.z + box.d / 2, this.rows)));
+    const j0 = Math.max(0, Math.ceil(at(box.z - midZ - box.d / 2, this.rows)));
+    const j1 = Math.min(this.rows - 1, Math.floor(at(box.z - midZ + box.d / 2, this.rows)));
     for (let j = j0; j <= j1; j++) {
       for (let i = i0; i <= i1; i++) {
         const k = j * this.cols + i;
@@ -758,7 +1134,7 @@ export class SnowField {
   /** Is this spot under a building or the car, or off the edge? */
   blocked(x: number, z: number): boolean {
     const k = this.#at(x, z);
-    return k < 0 || this.solid[k] === 1;
+    return k < 0 || this.solid[k] !== 0;
   }
 
   /**
@@ -806,6 +1182,7 @@ export class SnowField {
     let wet = 0;
     let broken = 0;
     let across = 0;
+    let firm = 0;
     for (let j = p.j0; j <= p.j1; j++) {
       for (let i = p.i0; i <= p.i1; i++) {
         const k = j * this.cols + i;
@@ -815,14 +1192,87 @@ export class SnowField {
         wet += t * (this.wet[k] as number);
         broken += t * (this.broken[k] as number);
         across += t * ((this.xOf(i) - mx) * cos + (this.zOf(j) - mz) * sin);
+        if (this.#pressed[k]) firm += t;
         this.churn[k] = Math.max(this.churn[k] as number, churn.byShave);
       }
     }
     const each = area / (want * share);
     const side = Math.max(-1, Math.min(1, (across * each) / (w / 2)));
-    this.took = { wet: wet * each, broken: broken * each, side };
+    this.took = { wet: wet * each, broken: broken * each, side, firm: firm * each };
     this.#touch(p, true);
+    if (firm > 0) this.#loosen(p, { x: to.x, z: to.z }, floor);
     return want * share;
+  }
+
+  /**
+   * Which block of a packed pile a square breaks off with: they're about `blockM` across, and none of them
+   * square.
+   */
+  #blockOf(k: number): number {
+    const wide = this.#snow.crumble.blockM / this.cell;
+    const i = (k % this.cols) / wide;
+    const j = Math.floor(k / this.cols) / wide;
+    let near = Infinity;
+    let block = 0;
+    for (let q = 0; q < 9; q++) {
+      const [a, b] = [Math.floor(i) + (q % 3) - 1, Math.floor(j) + Math.floor(q / 3) - 1];
+      const n = (b + 1) * BLOCKS + a + 1;
+      const d = (a + chance(n) - i) ** 2 + (b + chance(n + 0.5) - j) ** 2;
+      if (d < near) [near, block] = [d, n];
+    }
+    return block;
+  }
+
+  /** A scoop out of a packed pile leaves its rim standing over the hole. Bits of it are about to let go. */
+  #loosen(cut: Patch, hole: { x: number; z: number }, floor: number): void {
+    const { rimM, standM, share, waitS } = this.#snow.crumble;
+    const p = clampPatch(wider(cut, Math.round(rimM / this.cell)), this.cols, this.rows);
+    for (let j = p.j0; j <= p.j1; j++)
+      for (let i = p.i0; i <= p.i1; i++) {
+        const k = j * this.cols + i;
+        if (!this.#pressed[k] || this.#top(k) - floor < standM) continue;
+        const block = this.#blockOf(k);
+        const going = this.#loosened.get(block);
+        if (going) {
+          going.squares.add(k);
+          continue;
+        }
+        // Some of them hold, so what's left of the rim is ragged.
+        if (chance(block + 0.25) > share) continue;
+        const wait = waitS[0] + (waitS[1] - waitS[0]) * chance(block + 0.75);
+        const ticks = Math.ceil(wait / this.#data.timing.tickS);
+        this.#loosened.set(block, { ticks, squares: new Set([k]), hole });
+      }
+  }
+
+  /** The blocks whose time has come lose their hold, and slide into the hole. */
+  #crumble(): void {
+    this.crumbled = [];
+    for (const [block, going] of this.#loosened) {
+      if (--going.ticks > 0) continue;
+      this.#loosened.delete(block);
+      const at = { x: 0, y: 0, z: 0 };
+      let n = 0;
+      let amount = 0;
+      for (const k of going.squares) {
+        if (!this.#pressed[k]) continue;
+        this.#pressed[k] = 0;
+        this.churn[k] = 1;
+        const i = k % this.cols;
+        at.x += this.xOf(i);
+        at.z += this.zOf((k - i) / this.cols);
+        at.y = Math.max(at.y, this.surface(k));
+        amount += this.amount[k] as number;
+        n++;
+      }
+      if (!n) continue;
+      Object.assign(at, { x: at.x / n, z: at.z / n });
+      const { hole } = going;
+      const far = Math.hypot(hole.x - at.x, hole.z - at.z) || 1;
+      const dir = { x: (hole.x - at.x) / far, z: (hole.z - at.z) / far };
+      this.crumbled.push({ ...at, dir, volume: amount * this.cell * this.cell });
+      this.#touch(this.#patch(at.x, at.z, this.#snow.crumble.blockM), true);
+    }
   }
 
   /**
@@ -832,11 +1282,15 @@ export class SnowField {
   add(x: number, z: number, spread: number, volume: number, broken = 0): void {
     const { lumps } = this.#storm.toss;
     const p = this.#patch(x, z, spread * 2);
+    if (this.#off(x, z)) return;
+    const within = this.solid[this.#at(x, z)] === BURIED;
+    const thin = !within && this.#byThin(p);
     const weight = (i: number, j: number): number => {
       const k = j * this.cols + i;
       if (this.solid[k] || this.roofed[k]) return 0;
       const px = this.xOf(i);
       const pz = this.zOf(j);
+      if (thin && !this.#clear(x, z, px, pz)) return 0;
       const d2 = (px - x) ** 2 + (pz - z) ** 2;
       const lump = lumps > 0 ? Math.max(0, 1 + lumps * this.#bumps.at(px * 8.5, pz * 8.5)) : 1;
       return Math.exp(-d2 / (spread * spread)) * lump;
@@ -1278,6 +1732,7 @@ export class SnowField {
 
   /** Lets steep, dug-up snow slide a little way down. Call once a tick. */
   settle(): void {
+    this.#crumble();
     this.#slump();
     for (const k of this.#holding) this.#held[k] = 0;
     this.#holding = [];
@@ -1288,14 +1743,14 @@ export class SnowField {
     const areas = this.#sliding;
     this.#sliding = [];
     const held = this.#holding.length ? this.#held : null;
-    const { settle, slopeFresh, slopeLoose, slopeCrag, packSquash } = this.#snow;
+    const { settle, slopeFresh, slopeLoose, slopeCrag, slopePacked, packSquash } = this.#snow;
     const { slush } = this.#data.ice;
     let moved: Patch = { i0: Infinity, i1: -1, j0: Infinity, j1: -1 };
     const slide = (k: number, n: number, i: number, j: number): void => {
       if (this.solid[k] || this.solid[n]) return;
       // The blade is in the way, and the pile leans on it until it moves off.
       if (held && (held[k] as number) + (held[n] as number) === BEHIND + IN_FRONT) return;
-      const diff = this.surface(k) - this.surface(n);
+      const diff = this.#top(k) - this.#top(n);
       const high = diff > 0 ? k : n;
       const low = diff > 0 ? n : k;
       const loose = this.churn[high] as number;
@@ -1304,7 +1759,9 @@ export class SnowField {
       const hold =
         stands *
         (slopeFresh +
-          (slopeLoose * (1 + slopeCrag * (this.#grip[high] as number)) - slopeFresh) * loose) *
+          (slopeLoose * (1 + slopeCrag * (this.#grip[high] as number)) - slopeFresh) * loose +
+          // Packed together, it stands steeper.
+          (this.#pressed[high] ? slopePacked * (this.pack[high] as number) * loose : 0)) *
         this.cell;
       const over = Math.abs(diff) - hold;
       if (over < settle.minM) return;
@@ -1313,21 +1770,23 @@ export class SnowField {
         (over * settle.share) / (1 - packSquash * (this.pack[high] as number)),
       );
       if (move < settle.minM * 0.1) return;
-      this.amount[high] = (this.amount[high] as number) - move;
-      this.amount[low] = (this.amount[low] as number) + move;
-      if (this.icy)
-        this.#stirIn(
-          low,
-          this.amount[low] - move,
-          move,
-          this.wet[high] as number,
-          this.broken[high] as number,
-        );
+      this.#shift(high, low, move);
       this.churn[low] = Math.max(this.churn[low] as number, loose * 0.96);
       if (i < moved.i0) moved.i0 = i;
       if (i + 1 > moved.i1) moved.i1 = i + 1;
       if (j < moved.j0) moved.j0 = j;
       if (j + 1 > moved.j1) moved.j1 = j + 1;
+    };
+    // The snow goes on past the edge of the grid as it fell, so a pile there runs down onto it.
+    const spill = (k: number, i: number, j: number): void => {
+      if (this.solid[k]) return;
+      const over = (this.amount[k] as number) - (this.#fell[k] as number) - slopeLoose * this.cell;
+      if (over < settle.minM) return;
+      this.amount[k] = (this.amount[k] as number) - over * settle.share;
+      moved.i0 = Math.min(moved.i0, i);
+      moved.i1 = Math.max(moved.i1, i);
+      moved.j0 = Math.min(moved.j0, j);
+      moved.j1 = Math.max(moved.j1, j);
     };
     for (const area of areas) {
       moved = { i0: Infinity, i1: -1, j0: Infinity, j1: -1 };
@@ -1338,6 +1797,7 @@ export class SnowField {
             const k = j * this.cols + i;
             if (i < this.cols - 1) slide(k, k + 1, i, j);
             if (j < this.rows - 1) slide(k, k + this.cols, i, j);
+            if (i === 0 || j === 0 || i === this.cols - 1 || j === this.rows - 1) spill(k, i, j);
           }
         }
       }
@@ -1352,6 +1812,15 @@ export class SnowField {
     return all;
   }
 }
+
+/** More blocks across than there ever are. */
+const BLOCKS = 1024;
+
+/** A number from 0 to 1 that's always the same for the same block. */
+const chance = (n: number): number => {
+  const v = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+  return v - Math.floor(v);
+};
 
 const areaOf = (p: Patch): number => (p.i1 - p.i0 + 1) * (p.j1 - p.j0 + 1);
 
@@ -1383,6 +1852,18 @@ function note(list: Patch[], patch: Patch, edge: number): void {
   }
   list.push(p === patch ? { ...p } : p);
 }
+
+const around = (
+  x: number,
+  z: number,
+  w: number,
+  d: number,
+): { x0: number; x1: number; z0: number; z1: number } => ({
+  x0: x - w,
+  x1: x + w,
+  z0: z - d,
+  z1: z + d,
+});
 
 function join(a: Patch, b: Patch): Patch {
   return {

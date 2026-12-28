@@ -7,8 +7,10 @@ export class Sound {
   #out: GainNode | null = null;
   #noise: AudioBuffer | null = null;
   #dig: { gain: GainNode; band: BiquadFilterNode } | null = null;
+  #gusts: GainNode | null = null;
   #digFor = 0;
   #brush: { gain: GainNode; band: BiquadFilterNode } | null = null;
+  #pencil: { gain: GainNode; band: BiquadFilterNode } | null = null;
   /** How loud the bristles are, and how long until they go quiet (s). */
   #sweeping = { loud: 0, s: 0 };
   muted = false;
@@ -36,6 +38,7 @@ export class Sound {
       this.#wind(ctx, out, buf);
       this.#dig = this.#scrunch(ctx, out, buf);
       this.#brush = this.#scrunch(ctx, out, buf);
+      this.#pencil = this.#scrunch(ctx, out, buf);
     } catch {
       // No sound on this device. The game plays on without it.
       this.#ctx = null;
@@ -69,7 +72,9 @@ export class Sound {
     much.gain.value = 0.018;
     slow.connect(much).connect(g.gain);
     slow.start();
-    this.#loop(ctx, buf).connect(low).connect(g).connect(out);
+    // Shut out by a door, when there is one (indoors, below).
+    this.#gusts = ctx.createGain();
+    this.#loop(ctx, buf).connect(low).connect(g).connect(this.#gusts).connect(out);
   }
 
   #scrunch(
@@ -169,6 +174,56 @@ export class Sound {
     this.#puff(170, 0.8, vol * 1.1 * loud, 0.008, 0.07);
   }
 
+  /** One stroke of a pencil on paper: a dry little scratch that climbs as it speeds up. */
+  #scratch(length: number, delay: number, from: number, to: number): void {
+    this.#puff(from, 3.2, 0.085, 0.012, length, delay, to);
+    this.#puff(from * 1.9, 5, 0.035, 0.008, length * 0.8, delay + 0.006, to * 1.7);
+    // The board under it answers, very quietly.
+    this.#puff(430, 2, 0.03, 0.006, length * 0.7, delay);
+  }
+
+  /** One struck note of a small bell: a few tones that aren't quite in tune, the high ones dying first. */
+  #ding(freq: number, vol: number, long: number, delay = 0): void {
+    this.#tone(freq, freq, vol, long, 'sine', delay);
+    this.#tone(freq * 2.76, freq * 2.76, vol * 0.45, long * 0.6, 'sine', delay);
+    this.#tone(freq * 5.4, freq * 5.4, vol * 0.18, long * 0.35, 'sine', delay);
+  }
+
+  /** The bell over the store's door, on the way in and the way out. The wind stays outside. */
+  indoors(inside: boolean): void {
+    if (this.#ctx) this.#gusts?.gain.setTargetAtTime(inside ? 0.15 : 1, this.#ctx.currentTime, 0.2);
+    this.#ding(1980, 0.05, 1, 0.05);
+    this.#ding(2230, 0.04, 0.9, 0.19);
+    this.#ding(1980, 0.025, 0.8, 0.36);
+  }
+
+  /** A sale: keys, the drawer, and its bell. */
+  till(): void {
+    this.#puff(1700, 2, 0.12, 0.003, 0.04);
+    this.#puff(1300, 2, 0.12, 0.003, 0.05, 0.09);
+    this.#ding(2640, 0.07, 1.3, 0.17);
+    this.#puff(420, 0.8, 0.2, 0.01, 0.16, 0.2, 180);
+  }
+
+  /** A boot on floorboards. */
+  tread(hard: number): void {
+    this.#puff(210 + Math.random() * 40, 1.1, 0.16 * hard, 0.004, 0.07, 0, 110);
+    this.#puff(900 + Math.random() * 300, 1.4, 0.025 * hard, 0.003, 0.03);
+  }
+
+  /** While a name's being written. `share` is how far along it is (0 to 1), or null once the pencil's up. */
+  write(share: number | null): void {
+    const ctx = this.#ctx;
+    if (!ctx || !this.#pencil) return;
+    const { gain, band } = this.#pencil;
+    const t = ctx.currentTime;
+    // It swells and drops with every hump of the writing.
+    const swing = share === null ? 0 : 0.5 + 0.5 * Math.sin(share * 46);
+    band.Q.setTargetAtTime(2.6, t, 0.02);
+    band.frequency.setTargetAtTime(2700 + 1700 * swing, t, 0.02);
+    gain.gain.setTargetAtTime(share === null ? 0 : 0.025 + 0.05 * swing, t, 0.018);
+  }
+
   react(events: readonly GameEvent[], dt: number): void {
     const ctx = this.#ctx;
     if (!ctx) return;
@@ -252,6 +307,26 @@ export class Sound {
         case 'carClear':
           for (const [i, f] of [494, 587, 784, 988].entries())
             this.#tone(f, f * 1.005, 0.13, 0.42, 'triangle', 0.15 + i * 0.09);
+          break;
+        case 'checked':
+          // Down, and a longer flick up.
+          this.#scratch(0.07, 0.02, 2300, 2900);
+          this.#scratch(0.15, 0.115, 2500, 4300);
+          break;
+        case 'erased':
+          // Rubber on paper: dull, back and forth, with a last sweep of the crumbs.
+          for (let i = 0; i < 5; i++)
+            this.#puff(i % 2 ? 980 : 760, 1.5, 0.11, 0.025, 0.055, i * 0.085, i % 2 ? 760 : 1050);
+          this.#puff(2600, 0.9, 0.035, 0.03, 0.13, 0.47, 1500);
+          break;
+        case 'board':
+          // The page flaps, and the clip ticks.
+          this.#puff(e.up ? 1500 : 1900, 0.8, 0.07, 0.03, 0.12, 0, e.up ? 2600 : 900);
+          this.#tone(e.up ? 1250 : 900, e.up ? 1100 : 760, 0.018, 0.05, 'triangle', 0.06);
+          break;
+        case 'ready':
+          for (const [i, f] of [587, 784].entries())
+            this.#tone(f, f * 1.004, 0.1, 0.32, 'triangle', 0.32 + i * 0.13);
           break;
         case 'progress':
           this.#tone(523, 784, 0.1, 0.22, 'triangle');

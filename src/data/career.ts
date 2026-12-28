@@ -10,6 +10,8 @@ export const career = {
   quitPays: 0.75,
   /** A night's rate rounds each job to a whole number of these. */
   roundTo: 5,
+  /** What a car to clear adds to a job, for somebody with a brush. The same every night. */
+  carPays: 15,
   // The usual pay for a walk, by about how long it takes with the red shovel. The first two together
   // come to $45, and that's what the first upgrade is meant to cost. `firstCalls` is how many jobs into
   // the first day they ring: one at a time, shortest walk first. After that they've all called by morning.
@@ -67,6 +69,11 @@ export const career = {
       tool: 'pusher',
       says: 'Shoves a wide strip clear in one go. Steps and heavy piles still need your red shovel.',
       price: 45,
+    },
+    {
+      tool: 'brush',
+      says: 'Clears a parked car without a scratch. Jobs with a car pay $15 more once you own it.',
+      price: 20,
     },
   ],
 } satisfies GameDataInput['career'];

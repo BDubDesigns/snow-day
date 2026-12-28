@@ -32,6 +32,10 @@ export interface Input {
   /** With a load up on a shovel, roll it over and tip the snow out to that side. */
   dumpLeft: boolean;
   dumpRight: boolean;
+  /** Bring the clipboard up, or put it away. */
+  board: boolean;
+  /** They've signed it some way of their own, all in one go: with a finger, say. */
+  sign: boolean;
 }
 
 export const IDLE: Input = {
@@ -49,6 +53,8 @@ export const IDLE: Input = {
   toolBack: false,
   dumpLeft: false,
   dumpRight: false,
+  board: false,
+  sign: false,
 };
 
 export type ActKind =
@@ -186,6 +192,8 @@ export interface Player {
      * Null until they've stretched all the way out once.
      */
     beat: { shoving: boolean; s: number; from: number } | null;
+    /** How far this push has moved snow along, east and south (m). The blade can shift and move none. */
+    shoved: { x: number; z: number };
   };
   /** Where a toss is going: settled the moment it starts. `gentle` is 1 for tipping it out close by. */
   tossTo: { x: number; y: number; z: number; gentle: number };
@@ -200,6 +208,10 @@ export interface Player {
   sourceSpent: boolean;
   toolSpent: boolean;
   dumpSpent: boolean;
+  boardSpent: boolean;
+  /** The clipboard is up in front of them, or will be as soon as their hands are free. */
+  board: boolean;
+  boardDue: boolean;
 }
 
 export interface ShovelItem {
@@ -369,6 +381,7 @@ export function newGame(
         stuckM: 0,
         ran: false,
         beat: null,
+        shoved: { x: 0, z: 0 },
       },
       tossTo: { x: spawn.x, y: 0, z: spawn.z, gentle: 0 },
       dumpTo: -1,
@@ -380,6 +393,9 @@ export function newGame(
       sourceSpent: false,
       toolSpent: false,
       dumpSpent: false,
+      boardSpent: false,
+      board: false,
+      boardDue: false,
     },
     tools,
     shovels: [
@@ -398,7 +414,7 @@ export function newGame(
     nextBody: 1,
     snowman: newSnowman(data),
     ice: { left: snow.icy ? 1 : 0, shown: 0, slush: 0, seen: false, told: false },
-    job: newJob(data),
+    job: newJob(data, tools),
     events: [],
     last: { ...IDLE, yaw, pitch },
   };

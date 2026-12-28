@@ -1,5 +1,5 @@
-import { affordable, hourOf, lastNight, madeToday, type Offer, wares } from '../core/career';
-import type { GameData, Hour, ShovelId } from '../data';
+import { affordable, hourOf, lastNight, madeToday, type Offer } from '../core/career';
+import type { GameData, Hour, WareId } from '../data';
 import { cardPicture } from './cardPictures';
 import type { Desk } from './desk';
 
@@ -25,9 +25,12 @@ const HOURS: Record<Hour, { name: string; icon: string }> = {
 const icon = (d: string): string =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 
-/** What to call a shovel in a sentence. */
-export const toolName = (data: GameData, id: ShovelId): string =>
-  data.tools.shovels[id].name.toLowerCase();
+/** What something from the shop is called. */
+export const wareName = (data: GameData, id: WareId): string =>
+  id === 'brush' ? data.tools.brush.name : data.tools.shovels[id].name;
+
+/** The same in the middle of a sentence. */
+export const toolName = (data: GameData, id: WareId): string => wareName(data, id).toLowerCase();
 
 export const dollars = (n: number): string => `$${n.toLocaleString('en-US')}`;
 
@@ -46,7 +49,7 @@ export class JobBoard {
     data: GameData,
     hooks: {
       take: (offer: Offer) => void;
-      shop: () => void;
+      store: () => void;
       bed: () => void;
       over: () => void;
       back: () => void;
@@ -58,13 +61,13 @@ export class JobBoard {
     root.innerHTML = `<header><h2></h2><ol class="day"></ol><p class="purse"><b></b><small>saved</small></p></header>
       <p class="news"></p>
       <div class="calls"></div>
-      <footer><button class="out">Main screen</button><button class="over">Start over</button><button class="door"></button><button class="bed">Go to sleep</button></footer>`;
+      <footer><button class="out">Main screen</button><button class="over">Start over</button><button class="door">Visit the store</button><button class="bed">Go to sleep</button></footer>`;
     const on = (sel: string, does: () => void): void => {
       root.querySelector(sel)?.addEventListener('click', does);
     };
     on('.out', hooks.back);
     on('.over', hooks.over);
-    on('.door', hooks.shop);
+    on('.door', hooks.store);
     on('.bed', hooks.bed);
   }
 
@@ -102,23 +105,20 @@ export class JobBoard {
     const calls = this.#root.querySelector('.calls') as HTMLElement;
     calls.innerHTML = '';
     this.#calls = waiting.map((offer) => {
-      const { neighbor, pays } = offer;
+      const { neighbor, pays, car } = offer;
       const el = document.createElement('button');
       el.className = 'call';
-      el.innerHTML = `<img src="${cardPicture(neighbor.house, storm.id, hour) ?? ''}" alt=""><b>${plain(neighbor.name)}</b><i>${dollars(pays)}</i><small>${plain(neighbor.says)}</small>`;
+      el.innerHTML = `<img src="${cardPicture(neighbor.house, storm.id, hour) ?? ''}" alt=""><b>${plain(neighbor.name)}</b><i>${dollars(pays)}</i><small>${plain(neighbor.says)}${car ? '. Clear the car too' : ''}</small>`;
       el.addEventListener('click', () => {
         this.#hooks.take(offer);
       });
       calls.append(el);
       return el;
     });
-    // The shop is there from the first morning, to save up for, and says so once they can buy something.
+    // The store is open from the first morning, to look round and save up for, and its door lights up once
+    // they can buy something.
     const can = affordable(this.#data, career);
     const door = this.#root.querySelector('.door') as HTMLElement;
-    door.hidden = wares(this.#data, career).length === 0;
-    door.textContent = can
-      ? `Shop: ${toolName(this.#data, can.tool)}, ${dollars(can.price)}`
-      : 'Shop';
     door.classList.toggle('can', can !== undefined);
     const bed = this.#root.querySelector('.bed') as HTMLButtonElement;
     bed.classList.toggle('due', hour === 'evening');

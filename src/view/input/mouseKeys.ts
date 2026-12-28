@@ -14,6 +14,7 @@ export class MouseKeys implements Device {
     source: false,
     tool: false,
     toolBack: false,
+    board: false,
     left: false,
     right: false,
   };
@@ -84,6 +85,7 @@ export class MouseKeys implements Device {
       if (e.code === 'KeyQ') this.#tapped.swap = this.#tapped.left = true;
       if (e.code === 'KeyC') this.#tapped.source = true;
       if (e.code === 'KeyB') this.#tapped.tool = true;
+      if (e.code === 'KeyT') this.#tapped.board = true;
     });
     window.addEventListener('keyup', (e) => {
       this.#keys.delete(e.code);
@@ -124,8 +126,8 @@ export class MouseKeys implements Device {
       lookX += pastEdge(this.#at.x, w, c.edge.px) * c.edge.radPerS * dt;
       lookY -= pastEdge(this.#at.y, h, c.edge.px) * c.edge.radPerS * dt * 0.6;
     }
-    const { grab, swap, source, tool, toolBack, left, right } = this.#tapped;
-    this.#tapped.left = this.#tapped.right = false;
+    const { grab, swap, source, tool, toolBack, board, left, right } = this.#tapped;
+    this.#tapped.left = this.#tapped.right = this.#tapped.board = false;
     this.#tapped.tool = this.#tapped.toolBack = false;
     this.#tapped.grab = this.#tapped.swap = this.#tapped.source = false;
     return {
@@ -143,6 +145,7 @@ export class MouseKeys implements Device {
       toolBack,
       dumpLeft: left,
       dumpRight: right,
+      board,
     };
   }
 }

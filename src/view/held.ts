@@ -6,6 +6,7 @@ import { Arm, REACH_M } from './gear/arm';
 import { SHAPES, type HandShape } from './gear/hand';
 import { Heap } from './gear/heap';
 import { asGear, SNOW } from './gear/material';
+import { Board } from './clipboard/board';
 import {
   blend,
   clamp01,
@@ -25,6 +26,7 @@ import { bristleGeometry, BRISTLE_M, handleGeometry, headGeometry, JOINT_M } fro
 import { SALT_GRIP_M, saltGeometry } from './gear/salt';
 import { Slabs } from './gear/slabs';
 import { shovelGeometry, shovelShape, type ShovelShape } from './gear/shovel';
+import { HANDS_LAST } from './leftover';
 import { lumpyBall } from './snowmanView';
 
 const COAT = 0x1d3557;
@@ -39,6 +41,22 @@ const OUT_OF_SIGHT_M = 0.1;
 const BEND_M = 0.27;
 
 const SHOVELS = ['red', 'steel', 'pusher'] as const;
+
+/** The clipboard up in front of them, and where it comes from: down by the hip. */
+const BOARD_UP = tipped(
+  { p: new THREE.Vector3(-0.012, -0.004, -0.322), q: new THREE.Quaternion() },
+  0,
+);
+const BOARD_DOWN = {
+  p: new THREE.Vector3(-0.1, -0.42, -0.26),
+  q: new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.05, 0.25, 0.2)),
+};
+/** How long it takes to come up, and to go (s). */
+const BOARD_S = 0.3;
+/** The way a pencil runs back from its point, and the hand round it, on a page that faces them. */
+const PENCIL_BACK = new THREE.Vector3(0.52, -0.16, 0.84).normalize();
+const HOLDING = handPose([-0.124, -0.1, -0.03], [0.34, 0.94, -0.05], [-0.2, 0.05, -0.98]);
+const WRITING = handPose([0.06, 0.002, 0.106], [-0.66, 0.36, -0.66], [0.3, 0.4, 0.86]);
 
 const RIGHT = new THREE.Vector3(1, 0, 0);
 const UP = new THREE.Vector3(0, 1, 0);
@@ -149,6 +167,10 @@ export class Held {
   #metal: (v: THREE.Vector3) => boolean = () => false;
   /** The way from the car to the player, in their own space, or null when it's too far off to matter. */
   #back: THREE.Vector3 | null = null;
+  /** The clipboard, how far up it is (0 to 1), and where its pencil has got to on the page. */
+  readonly board: Board;
+  #boardUp = 0;
+  readonly #point = Board.rest(false);
   /** Where the hand was when it closed on a handful. */
   #scooped = newPose();
 
@@ -180,6 +202,9 @@ export class Held {
       handle: part(handleGeometry(data), 'brush handle'),
     };
     this.#salt = part(saltGeometry(), 'salt');
+    this.board = new Board(gear);
+    this.board.group.visible = this.board.pencil.visible = false;
+    this.group.add(this.board.group, this.board.pencil);
     this.#right = new Arm(1, gear, cloth, COAT);
     this.#left = new Arm(-1, gear, cloth, COAT);
     this.#heap = new Heap(gear);
@@ -197,6 +222,9 @@ export class Held {
     );
     this.#right.hand.shape(SHAPES.relaxed, 1e6, 1);
     this.#left.hand.shape(SHAPES.relaxed, 1e6, 1);
+    this.group.traverse((part) => {
+      part.renderOrder = HANDS_LAST;
+    });
   }
 
   /** The middle of the snow being held, in the world: where a toss throws its powder from. */
@@ -278,6 +306,20 @@ export class Held {
       out.p.x *= narrow;
       return out;
     };
+
+    const wrote = this.board.update(
+      state,
+      dt,
+      p.board && this.#boardUp > 0.9,
+      p.board || this.#boardUp > 0,
+    );
+    this.#boardUp = clamp01(this.#boardUp + (p.board ? dt : -dt * 1.4) / BOARD_S);
+    const boarding = this.#boardUp > 0;
+    this.board.group.visible = this.board.pencil.visible = boarding;
+    if (boarding) {
+      this.#withBoard(state, wrote, dt);
+      return;
+    }
 
     this.#load(state, dt);
     for (const id of SHOVELS) this.#shovels[id].mesh.visible = p.shovel === id;
@@ -473,6 +515,54 @@ export class Held {
     const tip = new THREE.Vector3(0, 0, -0.1).applyQuaternion(a.q).add(a.p);
     const back = this.#tooFar([a.p, tip]);
     return back > 0 ? { p: a.p.clone().addScaledVector(this.#back, back), q: a.q } : a;
+  }
+
+  /** The clipboard in the left hand and a pencil in the right. What they had is put by till it's away again. */
+  #withBoard(state: GameState, wrote: THREE.Vector3 | null, dt: number): void {
+    const { hand: left } = this.#left;
+    const { hand: right } = this.#right;
+    for (const id of SHOVELS) this.#shovels[id].mesh.visible = false;
+    for (const m of [this.#brush.head, this.#brush.bristles, this.#brush.handle, this.#salt])
+      m.visible = false;
+    this.#ball.visible = this.#slabs.mesh.visible = false;
+    this.#heap.shape(1, 1, 0, 0, 0, 0);
+    // Whatever comes back out comes up from below, as if it had just been picked up.
+    this.#shovel = null;
+    this.#mode = '';
+    this.#brushOut = this.#touch = this.#aside = this.#strain = 0;
+
+    const k = smooth(this.#boardUp);
+    const pose = tipped(blend(BOARD_DOWN, BOARD_UP, k), this.#pitch);
+    // It stays where they're looking however the body moves, with the least bit of sway.
+    const lean = new THREE.Vector3(this.lean.x, this.lean.y, this.lean.z);
+    pose.p.add(lean).add(new THREE.Vector3(0, Math.sin(this.#time * 1.6) * 0.0009, 0));
+    this.board.group.position.copy(pose.p);
+    this.board.group.quaternion.copy(pose.q);
+    const placed = (a: Pose): Pose => ({
+      p: a.p.clone().applyQuaternion(pose.q).add(pose.p),
+      q: pose.q.clone().multiply(a.q),
+    });
+
+    const { job } = state;
+    const to = wrote ?? Board.rest(job.ready && !job.done);
+    // Straight to it while it's writing, and an easy move between times.
+    this.#point.lerp(to, 1 - Math.exp(-(wrote ? 60 : 12) * dt));
+    const back = PENCIL_BACK.clone();
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), back);
+    const pen = placed({ p: this.#point.clone(), q });
+    this.board.pencil.matrix.compose(pen.p, pen.q, new THREE.Vector3(1, 1, 1));
+    this.board.pencil.matrixWorldNeedsUpdate = true;
+
+    const r = placed({ p: WRITING.p.clone().add(this.#point), q: WRITING.q.clone() });
+    const l = placed(HOLDING);
+    this.#now.r = r;
+    this.#now.l = l;
+    const pole = (x: number): THREE.Vector3 =>
+      new THREE.Vector3(x, -0.95, 0.35).applyAxisAngle(RIGHT, this.#pitch);
+    this.#right.set(r, (wrist) => this.#shoulder(1, wrist), pole(0.75));
+    this.#left.set(l, (wrist) => this.#shoulder(-1, wrist), pole(-0.75));
+    right.shape(SHAPES.pen, 18, dt);
+    left.shape(SHAPES.hold, 60, dt);
   }
 
   /** The spreader hangs from the right hand, and gets shaken from side to side to use it. */

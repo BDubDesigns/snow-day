@@ -51,6 +51,15 @@ export class Script {
     });
   }
 
+  /** Brings the clipboard up and signs it, if everything on it's checked. */
+  sign(): this {
+    const { job, player } = this.state;
+    if (!job.ready || job.done) return this;
+    this.run(1, { main: false });
+    if (!player.board) this.run(0.05, { board: true }).run(0.05, { board: false });
+    return this.run(data.jobs[0].signS + 0.1, { main: true }).run(0.1, { main: false });
+  }
+
   /** Counts events of one type, wherever they are in the log. */
   saw(type: string): number {
     return this.state.events.filter((e) => e.type === type).length;

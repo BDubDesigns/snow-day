@@ -3,6 +3,7 @@ import { arcadeJob, type Mode } from './core/recipe';
 import { newGame, restart, type GameState } from './core/state';
 import { SnowField } from './core/snowField';
 import { step } from './core/step';
+import { enterStore, type Shopper, stepStore } from './core/store';
 import { stormOf } from './core/storm';
 import { loadGameData, type Recipe } from './data';
 import { Controls } from './view/controls';
@@ -31,6 +32,7 @@ function settings(start: number, coarse: boolean): Saved {
     sensitivity: start,
     muted: false,
     fps: false,
+    mini: true,
     full: coarse,
     pads: {},
     hints: [],
@@ -45,6 +47,7 @@ function settings(start: number, coarse: boolean): Saved {
     if (typeof old.sensitivity === 'number') saved.sensitivity = old.sensitivity;
     saved.muted = old.muted === true;
     saved.fps = old.fps === true;
+    saved.mini = old.mini !== false;
     if (old.mode === 'career') saved.mode = old.mode;
     if (typeof old.storm === 'string') saved.storm = old.storm;
     saved.icy = old.icy !== false;
@@ -95,6 +98,9 @@ function start(): void {
     controls.release();
     controls.paused = menu || screen.upright;
   };
+  /** Them, while they're in the store. The yard waits outside. */
+  let shopper: Shopper | null = null;
+  let buying = false;
   const screen = new WideScreen(element('turn'), saved.full, coarse);
 
   /** What's being played, for the log. */
@@ -123,6 +129,12 @@ function start(): void {
     sound.snow = storm.sound;
     controls.clear();
     controls.face(state.player.yaw, state.player.pitch);
+    // The clipboard says whose job it is, whichever way of playing it came from.
+    const who = data.career.neighbors.find((n) => n.house === house)?.name;
+    view.title({
+      who: who ?? houseOf(data, house).name,
+      what: `Overnight: ${storm.name.toLowerCase()}`,
+    });
   };
 
   const hud = new Hud(element('hud'), data, saved, new Desk(data, notes), {
@@ -141,8 +153,17 @@ function start(): void {
     hour: (hour) => {
       view.setHour(hour);
     },
-    showing: (tool) => {
-      view.showcase(tool);
+    store: (inside) => {
+      // Their feet and eyes start fresh on either side of the door.
+      shopper = inside ? enterStore(data) : null;
+      view.visit(shopper, hud.forSale);
+      const { yaw, pitch } = shopper ?? state.player;
+      controls.clear();
+      controls.face(yaw, pitch);
+      sound.indoors(inside);
+    },
+    bought: () => {
+      sound.till();
     },
     opened: (open) => {
       menu = open;
@@ -160,6 +181,12 @@ function start(): void {
     sendLog: () => notes.send(),
     goOn: () => {
       controls.using = coarse ? 'touch' : 'keys';
+    },
+    sign: () => {
+      controls.sign();
+    },
+    scrawl: (strokes) => {
+      view.scrawl(strokes);
     },
   });
   const controls = new Controls(data, hud.parts, {
@@ -194,6 +221,8 @@ function start(): void {
 
   let last = performance.now();
   let ready = false;
+  /** How much of the name was written last frame. */
+  let wrote = 0;
   const rate = { frames: 0, s: 0, settled: 0 };
 
   function frame(now: number): void {
@@ -205,24 +234,38 @@ function start(): void {
     // The controller is looked at even while a menu is up, since it can work the menu.
     const input = controls.read(dt);
     hud.nav(controls.pad.navs());
-    if (!controls.paused) step(state, input, dt, here);
+    if (shopper && !controls.paused) {
+      stepStore(shopper, input, dt, data, hud.forSale);
+      view.visit(shopper, hud.forSale);
+      if (shopper.trod) sound.tread(input.run ? 1.3 : 1);
+      // A press buys once, however long it's held.
+      const buy = input.grab || (input.main && controls.using !== 'touch');
+      hud.shopping(shopper.at, buy && !buying, dt);
+      buying = buy;
+      if (shopper.out) hud.leaveStore();
+    } else if (!shopper && !controls.paused) step(state, input, dt, here);
     const events = state.events.splice(0);
     view.react(events);
     view.render(state, Math.min(dt, data.timing.maxStepS));
     sound.react(events, dt);
+    const { ready: due, done, signed } = state.job;
+    sound.write(signed > wrote && signed < 1 && !controls.paused ? signed : null);
+    wrote = signed;
     hud.react(events);
-    hud.update(state, controls.using, controls.kept, input, controls.paused ? 0 : dt);
+    hud.signAt(due && !done && state.player.board && !shopper ? view.signAt() : null, dt);
+    const still = controls.paused || shopper !== null;
+    hud.update(state, controls.using, controls.kept, input, still ? 0 : dt);
     notes.frame(
       state,
       events,
       {
         using: controls.using,
         ...(controls.using === 'pad' && { brand: controls.pad.brand }),
-        screen: menu ? 'menu' : screen.upright ? 'upright' : 'yard',
+        screen: menu ? 'menu' : screen.upright ? 'upright' : shopper ? 'store' : 'yard',
         house,
         ...(mode && { mode }),
       },
-      controls.paused ? 0 : dt,
+      still ? 0 : dt,
       { ms: dt * 1000, pixelRatio: view.pixelRatio },
     );
 

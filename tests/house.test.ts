@@ -31,9 +31,28 @@ it('every mailbox stands out by the street, where a person walking the yard neve
   for (const { id } of data.houses) {
     const { posts, walk } = atHouse(data, id).yard;
     const boxes = posts.filter((p) => p.kind === 'mailbox');
-    // The town hall's is by its door.
-    expect(boxes).toHaveLength(id === 'hall' ? 0 : 1);
+    // Two of them have a letter box by the door.
+    expect(boxes).toHaveLength(id === 'hall' || id === 'brick' ? 0 : 1);
     for (const b of boxes) expect(b.z).toBeGreaterThan(walk.maxZ + b.r + data.player.radiusM);
+  }
+});
+
+it('there is room to walk in behind the car and shovel there, wherever it is up by a garage', () => {
+  for (const { id } of data.houses) {
+    const here = atHouse(data, id);
+    const { car, garage } = here.yard.boxes;
+    if (here.yard.noCar || !garage) continue;
+    const [door, tail] = [garage.z + garage.d / 2, car.z - car.d / 2];
+    expect(tail - door, id).toBeGreaterThan(1.6);
+    const s = new Script('test', here);
+    const { player: p } = s.state;
+    const mid = (door + tail) / 2;
+    s.put(car.x - car.w / 2 - 0.8, mid, Math.PI / 2).run(1.6, { moveZ: 1 });
+    expect(p.x, id).toBeGreaterThan(car.x + 0.4);
+    expect(Math.abs(p.z - mid), id).toBeLessThan(0.1);
+    // The driveway goes all the way in, so what's behind the car is part of the job.
+    const { driveway } = here.yard;
+    expect(driveway.z - driveway.d / 2 - door, id).toBeLessThan(0.25);
   }
 });
 
@@ -93,7 +112,7 @@ describe('porch steps', () => {
   it('come clear along with the rest of the walk', { timeout: 60_000 }, () => {
     const s = new Script('steps', next);
     const { seconds } = clearLegs(s);
-    expect(s.state.job.done).toBe(true);
+    expect(s.sign().state.job.done).toBe(true);
     expect(seconds).toBeLessThan(900);
     s.run(2);
     expect(s.state.job.share).toBeGreaterThan(0.98);
@@ -142,7 +161,7 @@ describe('the single wide', () => {
     restart(s.state, single, 'single', stormOf(single, id));
     expect(s.state.player.shovel).toBe('red');
     const { seconds } = clearWalk(s, { turnS: 0.55, thinkS: 0.5, slopM: 0.12, early: 0.15 }, 400);
-    expect(s.state.job.done).toBe(true);
+    expect(s.sign().state.job.done).toBe(true);
     expect(seconds).toBeGreaterThan(60);
     expect(seconds).toBeLessThan(id === 'deep' ? 300 : 180);
   });
@@ -241,15 +260,98 @@ describe('the town hall', () => {
   it('is done in a few minutes with the red shovel, and sooner with the pusher', () => {
     const s = after('fresh');
     const red = clearLegs(s);
-    expect(s.state.job.done).toBe(true);
+    expect(s.state.job.ready).toBe(true);
     const both = after('fresh');
     const { snow, car } = both.state;
     Object.assign(both.state, newGame(hall, 'hall', snow, car, ['red', 'pusher']));
     both.input = { ...both.state.last };
     const pushed = pushLegs(both);
-    expect(both.state.job.done).toBe(true);
+    expect(both.state.job.ready).toBe(true);
     expect(red.seconds).toBeGreaterThan(240);
     expect(red.seconds).toBeLessThan(660);
     expect(pushed.seconds).toBeLessThan(red.seconds * 0.8);
   }, 60_000);
+});
+
+describe('the brick porch', () => {
+  const brick = atHouse(data, 'brick');
+  const { decks, posts, path, steps: flight, sidewalk, across, boxes } = brick.yard;
+  const [porch] = decks;
+  const { fenceSouthWest: before, fenceSouth: beyond } = boxes;
+  if (!porch || !flight || !sidewalk || !before || !beyond) throw new Error('something is missing');
+  const after = (storm: string): Script => {
+    const s = new Script('brick', brick);
+    restart(s.state, brick, 'brick', stormOf(brick, storm));
+    return s;
+  };
+
+  it('has a short walk from the sidewalk, through the gate, to its steps and porch', () => {
+    expect(walkLegs(brick.yard)).toHaveLength(2);
+    expect(path.z + path.d / 2).toBeCloseTo(sidewalk.z - sidewalk.d / 2, 5);
+    expect(path.z - path.d / 2).toBeCloseTo(flight.z, 5);
+    const back = flight.z - (flight.rises - 1) * flight.treadM - flight.topM;
+    expect(back).toBeCloseTo(porch.z + porch.d / 2, 5);
+    // One more step up onto the porch, no taller than the others.
+    expect(porch.h).toBeCloseTo((flight.rises + 1) * flight.riseM, 5);
+    // The gate is over the walk, and a little wider than it.
+    expect(before.x + before.w / 2).toBeLessThan(path.x - path.w / 2);
+    expect(beyond.x - beyond.w / 2).toBeGreaterThan(path.x + path.w / 2);
+  });
+
+  it('lets you in at the gate, up the steps and to the door, and nowhere else along the fence', () => {
+    const s = after('fresh').put(path.x, sidewalk.z);
+    s.run(9, { moveZ: 1 });
+    expect(s.state.player.y).toBeCloseTo(porch.h, 1);
+    expect(s.state.player.z).toBeLessThan(porch.z);
+    for (const x of [-9, -2, 6, 10]) {
+      s.put(x, sidewalk.z).run(2, { moveZ: 1 });
+      expect(s.state.player.z).toBeGreaterThan(before.z + data.player.radiusM - 0.02);
+    }
+  });
+
+  it('has a rail up both sides of the steps', () => {
+    const s = after('powder');
+    for (const side of [-1, 1]) {
+      s.put(flight.x, flight.z - 0.45).run(2, { moveZ: 0, moveX: side });
+      expect(Math.abs(s.state.player.x - flight.x)).toBeLessThan(flight.w / 2);
+    }
+  });
+
+  it.each(data.storms.map((s) => s.id))('keeps %s off the porch, and off the job', (storm) => {
+    const s = after(storm);
+    const { snow } = s.state;
+    for (let u = -0.45; u <= 0.46; u += 0.05)
+      for (const v of [-0.4, 0, 0.4])
+        expect(snow.depthAt(porch.x + u * porch.w, porch.z + v * porch.d)).toBe(0);
+    expect(snow.depthAt(flight.x, flight.z - 0.17)).toBeGreaterThan(0.04);
+    s.run(0.5);
+    expect(s.state.job.share).toBeLessThan(0.01);
+  });
+
+  it.each(data.storms.map((s) => s.id))(
+    'is a quick job with the red shovel after %s',
+    (storm) => {
+      const s = after(storm);
+      const { seconds } = clearLegs(s);
+      expect(s.state.job.ready).toBe(true);
+      expect(seconds).toBeGreaterThan(60);
+      expect(seconds).toBeLessThan(storm === 'deep' ? 480 : 330);
+    },
+    60_000,
+  );
+
+  it('has nothing to walk through: not the posts, the barrels, or the maple', () => {
+    for (const { x, z, r, kind } of posts) {
+      const s = after('powder').put(x, z + 1.2);
+      s.run(3, { moveZ: 1 });
+      const { player } = s.state;
+      expect(Math.hypot(player.x - x, player.z - z), kind).toBeGreaterThan(
+        r + data.player.radiusM - 0.02,
+      );
+    }
+  });
+
+  it('looks over the road at the town hall', () => {
+    expect(across?.house).toBe('hall');
+  });
 });

@@ -142,7 +142,7 @@ export function carMaterial(
       .replace(
         '#include <common>',
         `#include <common>
-        uniform float uClingCell; uniform vec2 uClingSize; uniform vec3 uPaint;
+        uniform vec3 uGlowCol; uniform float uGlow; uniform float uClingCell; uniform vec2 uClingSize; uniform vec3 uPaint;
         ${COMMON}
         ${skinMap(shape)}
         float cRough; float cMetal; float cHeight; float cDark; vec3 cGlow;`,
@@ -269,7 +269,9 @@ export function carMaterial(
         if (sticks > .5) {
           float on = patchy(cp, cn, clingAt(cp, cn));
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.78, .825, .905) * (.9 + .16 * nB.b), on);
-          cRough = mix(cRough, .95, on); cMetal *= 1. - on; cGlow *= 1. - on; cDark *= 1. - on;
+          float left = uGlow * on * step(.3, clingAt(cp, cn));
+          diffuseColor.rgb = mix(diffuseColor.rgb, uGlowCol * .5, left * .9);
+          cRough = mix(cRough, .95, on); cMetal *= 1. - on; cGlow = mix(cGlow, uGlowCol * uGlow * .5, on); cDark *= 1. - on;
           cHeight = mix(cHeight, .004 + (nB.a - .5) * .006 + (nA.a - .5) * .008, on);
         }`,
       )
@@ -315,7 +317,7 @@ export function glassMaterial(
       .replace(
         '#include <common>',
         `#include <common>
-        uniform float uClingCell; uniform vec2 uClingSize; ${COMMON} ${skinMap(shape)}
+        uniform vec3 uGlowCol; uniform float uGlow; uniform float uClingCell; uniform vec2 uClingSize; ${COMMON} ${skinMap(shape)}
         float cRough; float cHeight; float cOn;`,
       )
       .replace(
@@ -335,6 +337,7 @@ export function glassMaterial(
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.8, .86, .93), max(smear, 0.));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.004), seal);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.78, .825, .905) * (.9 + .16 * nB.b), cOn);
+        diffuseColor.rgb = mix(diffuseColor.rgb, uGlowCol * .7, uGlow * cOn * .9);
         vec3 toEye = normalize(vViewPosition);
         float glance = pow(1. - abs(dot(toEye, normalize(vNormal))), 4.);
         diffuseColor.a = max(max(.5 + .45 * glance, smear * .8), max(cOn, seal));

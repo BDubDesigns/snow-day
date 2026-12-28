@@ -41,7 +41,8 @@ export const look = {
   hourInCloud: 0.3,
   fog: { colour: 0xcfdcea, nearM: 26, farM: 135 },
   exposure: 1.02,
-  snow: { fresh: 0xf4f7ff, churned: 0xe3ebf8, deep: 0x7fa3dc, sparkle: 2.4 },
+  snow: { fresh: 0xf4f7ff, churned: 0xe3ebf8, deep: 0x7fa3dc, sparkle: 2.4, chunky: 1 },
+  clods: { max: 140, perM: 34, smallM: 0.01, bigM: 0.042, offEnds: 0.5 },
   car: { paint: 0x1d4a4f },
   ground: {
     grass: 0xa09a5c,
@@ -51,17 +52,9 @@ export const look = {
     brick: 0x96594a,
   },
   flakes: { share: 1, size: 1, fall: 1 },
+  // The breeze a flag flies in, off the hills to the west: the same way the chimney smoke goes.
+  wind: { headingDeg: 4, swingDeg: 9, gustS: 11, ripplesPerS: 0.85 },
   fov: { uprightDeg: 80, sidewaysDeg: 58, wideDeg: 66, acrossDeg: 104 },
-  show: {
-    besideM: 0.1,
-    aheadM: 1.5,
-    sinkM: 0.09,
-    leanDeg: -30,
-    turnDeg: 212,
-    eyeM: 1.25,
-    lookM: 0.6,
-    sideDeg: 15,
-  },
   tiers: {
     phone: {
       maxPixelRatio: 1.7,
@@ -84,6 +77,9 @@ export const look = {
   },
   slowFps: 42,
   minPixelRatio: 0.9,
+  // What's still to clear lights up while the clipboard's out, and for a few seconds after. It shows
+  // `through` as strongly where the house or the snowman is in the way.
+  left: { colour: 0xff7000, lingerS: 4, fadeS: 1.2, through: 0.34 },
   // What's written over the yard, and how soon it gets out of the way. The ring shows while they're
   // clearing and for ringS after, and from ringStaysAt it stays up to help find the last scraps.
   screen: { ringS: 3, ringMove: 0.002, ringStaysAt: 0.9, hintS: 6, labelUses: 3, labelS: 25 },
@@ -114,5 +110,7 @@ export const controls = {
     letGoAt: 0.25,
   },
   tapS: 0.25,
+  // The shortest a press on a big button can be. A quick one could otherwise fall between two frames.
+  pressS: 0.04,
   sensitivity: { min: 0.4, max: 2, start: 1 },
 } satisfies GameDataInput['controls'];
