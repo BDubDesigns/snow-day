@@ -1,5 +1,5 @@
 import type { GameData } from '../../data';
-import { type Device, type Feel, type Moves, pastEdge, walk } from './moves';
+import { type Device, type Feel, type Moves, gasOf, pastEdge, walk } from './moves';
 
 /** The parts of the page the controls listen to. The HUD owns how they look. */
 export interface ControlParts {
@@ -203,8 +203,11 @@ export class Touch implements Device {
     const second = this.#held.second.size > 0 || this.#atLeast.second > 0;
     this.#atLeast.main -= dt;
     this.#atLeast.second -= dt;
+    const way = walk(this.#stick?.dx ?? 0, this.#stick?.dy ?? 0, c);
     return {
-      ...walk(this.#stick?.dx ?? 0, this.#stick?.dy ?? 0, c),
+      ...way,
+      gas: gasOf(way),
+      slide: main,
       lookX,
       lookY,
       main,

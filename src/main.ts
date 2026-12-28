@@ -1,5 +1,6 @@
 import { atHouse, houseOf } from './core/house';
 import { arcadeJob, type Mode } from './core/recipe';
+import { behind, parkedAt } from './core/drive';
 import { cross, crossing, letOut, townOf } from './core/roam';
 import { newGame, restart, type GameState } from './core/state';
 import { SnowField } from './core/snowField';
@@ -141,6 +142,8 @@ function start(): void {
       storm === state.snow.storm && icy === state.snow.icy && tools.join() === state.tools.join();
     if (!same || state.ticks > 0) restart(state, here, 'snow-day', storm, icy, tools);
     letOut(state, here, town);
+    // Their own car's by the road out front. In a career they haven't bought one yet.
+    state.motor = from === 'arcade' ? parkedAt(data, house) : null;
     yards.begin(house, { storm, icy, everyYard: from === 'arcade' });
     sound.snow = storm.sound;
     controls.clear();
@@ -269,9 +272,16 @@ function start(): void {
       buying = buy;
       if (shopper.out) hud.leaveStore();
     } else if (!shopper && !controls.paused) step(state, input, dt, here);
+    // The view turns as smoothly as the screen does, however often the rules tick.
+    if (state.motor?.on && !controls.paused) state.player.yaw = input.yaw;
+    const still = controls.paused || shopper !== null;
     const events = state.events.splice(0);
+    if (events.some((e) => e.type === 'gotIn')) controls.settle();
     view.react(events);
-    if (!shopper && !controls.paused) walkOn();
+    if (!shopper && !controls.paused) {
+      walkOn();
+      if (state.motor?.on && state.town) controls.follow(behind(state.motor, state.town.place), dt);
+    }
     const { playing, waiting, share } = data.timing.readyMs;
     yards.work(
       state,
@@ -279,12 +289,12 @@ function start(): void {
     );
     view.render(state, Math.min(dt, data.timing.maxStepS));
     sound.react(events, dt);
+    sound.drive(still ? null : state.motor);
     const { ready: due, done, signed } = state.job;
     sound.write(signed > wrote && signed < 1 && !controls.paused ? signed : null);
     wrote = signed;
     hud.react(events);
     hud.signAt(due && !done && state.player.board && !shopper ? view.signAt() : null, dt);
-    const still = controls.paused || shopper !== null;
     hud.update(state, controls.using, controls.kept, input, still ? 0 : dt);
     notes.frame(
       state,
@@ -309,6 +319,9 @@ function start(): void {
       if (++rate.settled > 4 && fps < data.look.slowFps && fps > 5) view.soften();
       rate.frames = rate.s = 0;
     }
+    // Test hook: where they are in the yard, to the nearest metre.
+    const at = `${String(Math.round(state.player.x))} ${String(Math.round(state.player.z))}`;
+    if (document.body.dataset['at'] !== at) document.body.dataset['at'] = at;
     // Test hook: set once the first frame is drawn.
     if (!ready) {
       ready = true;

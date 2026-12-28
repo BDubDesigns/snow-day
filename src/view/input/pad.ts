@@ -254,6 +254,18 @@ export class Pad implements Device {
     };
   }
 
+  /** What lets the back of the car slide: the bottom and right buttons, unless they've been given another job. */
+  slides(binds = this.binds()): number[] {
+    const taken = Object.values(binds).flat();
+    return [AT.bottom, AT.right].filter((b) => !taken.includes(b));
+  }
+
+  /** How far in the furthest of them is, 0 to 1. */
+  #squeezed(which: readonly number[]): number {
+    const far = Math.max(0, ...which.map((b) => this.#now[b] ?? 0));
+    return far < 0.06 ? 0 : far;
+  }
+
   /** Whether a button has just gone down. */
   #went(b: number): boolean {
     const { pressAt } = this.#data.controls.pad;
@@ -329,6 +341,7 @@ export class Pad implements Device {
     this.#hardS = push > 0.95 ? this.#hardS + dt : 0;
     const swing = 1 + (c.pad.swing - 1) * Math.min(1, this.#hardS / c.pad.swingS);
     const k = push > 0 ? (push ** c.pad.curve / push) * dt : 0;
+    const binds = this.binds();
     const { grab, swap, source, tool, toolBack, board, left, right } = this.#tapped;
     this.#tapped.left = this.#tapped.right = this.#tapped.board = false;
     this.#tapped.tool = this.#tapped.toolBack = false;
@@ -338,6 +351,8 @@ export class Pad implements Device {
       lookX: x * k * c.pad.turnRadPerS * swing,
       lookY: -y * k * c.pad.tiltRadPerS,
       ...this.#down,
+      gas: this.#squeezed(binds.shovel) - this.#squeezed(binds.second),
+      slide: this.slides(binds).some((b) => (this.#now[b] ?? 0) > 0.5),
       grab,
       swap,
       source,

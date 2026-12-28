@@ -56,7 +56,11 @@ export class Solids {
     }
     for (const plain of [...town.others, ...town.landmarks])
       put(lotAt(town, plain), { x: 0, z: 0, w: plain.w, d: plain.d });
-    for (const row of [town.poles, town.lamps])
+    for (const mark of town.landmarks)
+      for (const { x, z, r } of mark.posts)
+        this.#add({ ...toTown(lotAt(town, mark), { x, z }), r });
+    for (const pile of town.closed) this.#add(pile);
+    for (const row of [town.poles, town.lamps, ...town.lines])
       for (const { x, z } of rowOf(town, row)) this.#add({ x, z, r: 0.17 });
     for (const { x, z, h } of plant(town)) this.#add({ x, z, r: h * TRUNK });
   }

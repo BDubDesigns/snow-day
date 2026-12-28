@@ -80,11 +80,16 @@ function checkTown(data: GameData, issue: (path: Path, message: string) => void)
       }),
     ),
   ].map((g) => (g.place.faces.x ? { ...g, w: g.d, d: g.w } : g));
-  for (const row of ['poles', 'lamps'] as const) {
-    lot(['town', row], town[row]);
+  const rows: [Path, typeof town.poles][] = [
+    [['town', 'poles'], town.poles],
+    [['town', 'lamps'], town.lamps],
+    ...town.lines.map((l, i): [Path, typeof l] => [['town', 'lines', i], l]),
+  ];
+  for (const [path, row] of rows) {
+    lot(path, row);
     if (bad.length) return;
-    rowOf(town, town[row]).forEach(({ x, z }, i) => {
-      const at = ['town', row, 'at', i];
+    rowOf(town, row).forEach(({ x, z }, i) => {
+      const at = [...path, 'at', i];
       if (ground.some((g) => Math.abs(x - g.x) < g.w && Math.abs(z - g.z) < g.d))
         issue(at, "It stands in somebody's yard");
       const pad = town.pads.some((p) => Math.abs(x - p.x) < p.w / 2 && Math.abs(z - p.z) < p.d / 2);

@@ -117,6 +117,16 @@ export const HINTS: readonly Hint[] = [
     tool: 'pusher',
   },
   {
+    id: 'drive',
+    say: {
+      touch: 'Left thumb goes and steers, back is brake. Hold Drift in a turn to slide',
+      keys: 'W goes, S brakes, A and D steer. Hold Space in a turn to slide',
+      pad: '{gas} goes, {brake} brakes. Hold {slide} in a turn to slide',
+    },
+    when: (e) => e.type === 'gotIn',
+    done: (e) => e.type === 'gotOut',
+  },
+  {
     id: 'ice',
     has: 'salt',
     say: 'Ice! Chop it, or shake salt on it',

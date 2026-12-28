@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Rng } from '../core/rng';
-import { type Place, rowOf } from '../core/town';
+import { FACES, type Place, rowOf } from '../core/town';
 import type { Town } from '../data';
 import { board, cut, PAINTED, quilt, type Slope, slab, type Spot } from './houseKit';
 import { words } from './lettering';
@@ -220,7 +220,126 @@ function bar(p: Pieces, lit: Pieces, glows: Glow[], { w, d, h }: Landmark): void
   }
 }
 
-const BUILD = { bar, station };
+/** The store: one long low front of windows under a deep roof, and a roof on posts out over the pumps. */
+function store(p: Pieces, lit: Pieces, glows: Glow[], { w, d, h, posts }: Landmark): void {
+  const eave = 3.3;
+  const front = d / 2;
+  const [wall, trim, green] = [0xd8cdb6, 0x5a4636, 0x2f5a46];
+  p.box(w, eave, d - 0.1, { colour: wall, pattern: SIDING, at: [0, eave / 2, -0.05] });
+  // The ridge runs along the road, and the front of the roof comes down over the walk.
+  const over = 2.1;
+  for (const s of [-1, 1]) {
+    const out = front + (s > 0 ? over : 0.5);
+    const slope: Slope = [
+      [-w / 2 - 0.5, h, 0],
+      [w / 2 + 0.5, h, 0],
+      [-w / 2 - 0.5, eave - 0.1, s * out],
+      [w / 2 + 0.5, eave - 0.1, s * out],
+    ];
+    const way: Slope = s > 0 ? slope : [slope[1], slope[0], slope[3], slope[2]];
+    slab(p, way, 0.12, green);
+    quilt(p, way, { deep: 0.32, bare: 0.3, seed: 12 + s, ragged: 0.22 });
+  }
+  for (const s of [-1, 1])
+    p.add(
+      cut(
+        [
+          [-front, eave - 0.1],
+          [front, eave - 0.1],
+          [0, h - 0.1],
+        ],
+        0.14,
+      ),
+      { colour: wall, pattern: SIDING, at: [s * (w / 2 - 0.08), 0, 0], turn: [0, Math.PI / 2, 0] },
+    );
+  // A walk along the front, up a step, with posts to hold the roof.
+  p.box(w, 0.16, over - 0.1, { colour: 0x9a968e, at: [0, 0.08, front + over / 2] });
+  for (let i = 0; i <= 6; i++) {
+    const x = -w / 2 + 0.3 + (i * (w - 0.6)) / 6;
+    p.box(0.17, eave - 0.2, 0.17, { colour: trim, at: [x, eave / 2, front + over - 0.35] });
+    p.ball(0.24, { colour: WHITE, at: [x, 0.16, front + over - 0.35], scale: [1, 0.5, 1] }, 8);
+  }
+  const z = front + 0.04;
+  for (const x of [-9.4, -6, 3.4, 6.8, 10.2]) {
+    p.box(2.9, 1.85, 0.08, { colour: trim, at: [x, 1.6, z] });
+    lit.box(2.66, 1.6, 0.03, { colour: 0xffc069, at: [x, 1.6, z + 0.05] });
+    for (const m of [-0.45, 0.45])
+      p.box(0.06, 1.62, 0.04, { colour: trim, at: [x + m * 1.95, 1.6, z + 0.07] });
+    glows.push({ x, y: 1.6, z: z + 0.5, colour: 0xffa94f, size: 3 });
+  }
+  // Two glass doors, and the ice chest next to them.
+  for (const x of [-1.95, -0.85]) {
+    p.box(1.06, 2.3, 0.08, { colour: 0x2d3034, at: [x, 1.3, z] });
+    lit.box(0.84, 1.95, 0.03, { colour: 0xffca7c, at: [x, 1.32, z + 0.05] });
+    p.box(0.05, 0.5, 0.06, { colour: STEEL, at: [x + (x < -1.5 ? 0.36 : -0.36), 1.2, z + 0.1] });
+  }
+  glows.push({ x: -1.4, y: 1.5, z: z + 0.6, colour: 0xffb560, size: 3.2 });
+  p.box(1.5, 1.5, 0.75, { colour: 0xe9edf0, at: [0.85, 0.92, front + 0.42] });
+  p.box(1.3, 0.34, 0.02, { colour: 0x2b5fa6, at: [0.85, 1.36, front + 0.81] });
+  p.box(0.62, 0.8, 0.02, { colour: 0xcfd6db, at: [0.52, 0.72, front + 0.81] });
+  p.box(0.62, 0.8, 0.02, { colour: 0xcfd6db, at: [1.18, 0.72, front + 0.81] });
+  p.soft(1.5, 0.14, 0.75, 0.06, { colour: WHITE, at: [0.85, 1.72, front + 0.42] }, 3);
+  // Its name, on a long board standing up from the edge of the roof.
+  const signZ = front + over + 0.05;
+  p.box(11.4, 1.3, 0.12, { colour: 0x3b2a1c, at: [-1.4, eave + 0.72, signZ] });
+  p.soft(11.3, 0.24, 0.3, 0.1, { colour: WHITE, at: [-1.4, eave + 1.42, signZ] }, 4);
+  sign(p, 'STORE', [-1.4, eave + 0.72], 0.8, signZ + 0.07);
+  for (const x of [-5.6, -1.4, 2.8]) {
+    lit.ball(0.07, { colour: 0xffe2ad, at: [x, eave + 1.62, signZ + 0.4] }, 6);
+    glows.push({ x, y: eave + 1.55, z: signZ + 0.45, colour: 0xffc27a, size: 1.7 });
+  }
+  // The roof over the pumps.
+  const xs = posts.map((o) => o.x);
+  const at = { x: (Math.min(...xs) + Math.max(...xs)) / 2, z: posts[0]?.z ?? front + 8 };
+  const long = Math.max(...xs) - Math.min(...xs) + 4.4;
+  const top = 4.5;
+  p.box(long, 0.62, 5.6, { colour: 0xf0f1ef, at: [at.x, top + 0.31, at.z] });
+  p.box(long + 0.04, 0.2, 5.64, { colour: 0xb23329, at: [at.x, top + 0.26, at.z] });
+  p.soft(long - 0.1, 0.4, 5.5, 0.16, { colour: WHITE, at: [at.x, top + 0.76, at.z] }, 4);
+  for (const o of posts) {
+    p.box(0.26, top, 0.26, { colour: 0xe6e8e6, at: [o.x, top / 2, o.z] });
+    for (const s of [-1, 1]) {
+      p.box(0.62, 1.62, 0.5, { colour: 0xe9ebe9, at: [o.x, 0.95, o.z + s * 0.5] });
+      p.box(0.64, 0.34, 0.52, { colour: 0xb23329, at: [o.x, 1.66, o.z + s * 0.5] });
+      p.box(0.4, 0.3, 0.02, { colour: 0x20262b, at: [o.x, 1.25, o.z + s * 0.76] });
+    }
+    p.box(1.3, 0.16, 2.2, { colour: 0x9a968e, at: [o.x, 0.08, o.z] });
+    for (const s of [-1.3, 1.3]) {
+      lit.box(0.9, 0.05, 0.5, { colour: 0xfdf6e2, at: [o.x, top - 0.03, o.z + s] });
+      glows.push({ x: o.x, y: top - 0.2, z: o.z + s, colour: 0xfff0cf, size: 2.6 });
+    }
+  }
+}
+
+/** A painted board on two posts, on the way into town. */
+function welcome(p: Pieces, _lit: Pieces, _glows: Glow[], { w, h }: Landmark): void {
+  const wood = 0x5a4230;
+  for (const s of [-1, 1]) {
+    p.box(0.2, h, 0.2, { colour: wood, at: [s * (w / 2 - 0.12), h / 2, 0] });
+    p.ball(0.16, { colour: WHITE, at: [s * (w / 2 - 0.12), h + 0.02, 0], scale: [1, 0.6, 1] }, 8);
+  }
+  p.box(w - 0.36, 1.35, 0.1, { colour: 0x2f5a46, at: [0, h - 0.85, 0] });
+  p.box(w - 0.5, 1.2, 0.12, { colour: 0x274b3b, at: [0, h - 0.85, 0] });
+  p.soft(w - 0.4, 0.2, 0.24, 0.08, { colour: WHITE, at: [0, h - 0.1, 0] }, 3);
+  sign(p, 'WELCOME TO', [0, h - 0.52], 0.22, 0.07);
+  sign(p, "WILLIAMSON'S LANDING", [0, h - 0.98], 0.21, 0.07);
+}
+
+/** The board in front of a pile that shuts a road off. */
+function roadClosed(p: Pieces, lit: Pieces): void {
+  for (const s of [-1, 1]) p.box(0.09, 1.75, 0.09, { colour: STEEL, at: [s * 0.95, 0.85, 0] });
+  p.box(2.5, 0.72, 0.05, { colour: 0xe9e6dc, at: [0, 1.38, 0] });
+  p.box(2.5, 0.22, 0.05, { colour: 0xd9622b, at: [0, 0.72, 0] });
+  for (let i = -2; i <= 2; i++)
+    p.box(0.16, 0.24, 0.06, { colour: 0xe9e6dc, at: [i * 0.5, 0.72, 0.005], turn: [0, 0, 0.6] });
+  const letters = new Pieces();
+  words(letters, 'ROAD CLOSED', [0, 1.38], 0.24, 0.035, 0x23262a);
+  p.join(letters, p.frame);
+  p.soft(2.5, 0.14, 0.14, 0.06, { colour: WHITE, at: [0, 1.79, 0] }, 3);
+  for (const s of [-1, 1]) lit.ball(0.09, { colour: 0xffab3d, at: [s * 0.95, 1.9, 0.02] }, 8);
+}
+
+const BUILD = { bar, station, store, welcome };
 
 /** Puts up one of the buildings, wherever the pieces' frame says. */
 export function landmark(p: Pieces, lit: Pieces, glows: Glow[], which: Landmark): void {
@@ -305,14 +424,23 @@ export function alongTheRoad(
   frame: (place: Place) => THREE.Matrix4,
 ): THREE.BufferGeometry {
   const rng = new Rng('poles');
-  const poles = rowOf(town, town.poles);
-  poles.forEach((place, i) => {
-    p.frame = frame(place);
-    pole(p, town.poles.highM, rng, i % 3 === 1);
-  });
+  const rows = [town.poles, ...town.lines].map((row) => ({ row, poles: rowOf(town, row) }));
+  for (const { row, poles } of rows)
+    poles.forEach((place, i) => {
+      p.frame = frame(place);
+      pole(p, row.highM, rng, i % 3 === 1);
+    });
   for (const place of rowOf(town, town.lamps)) {
     p.frame = lit.frame = frame(place);
     lamp(p, lit, town.lamps.highM);
+  }
+  for (const { x, z, w, d, faces } of town.closed) {
+    // The other way from a house on that side of a street.
+    const [fx, fz] = [-FACES[faces].x, -FACES[faces].z];
+    const way = { x: fx, z: fz };
+    const out = (way.x ? w : d) / 2 + 1.9;
+    p.frame = lit.frame = frame({ x: x + way.x * out, z: z + way.z * out, faces: way });
+    roadClosed(p, lit);
   }
   const at = town.landmarks.find((l) => l.id === 'station');
   const [pad] = town.pads;
@@ -326,17 +454,18 @@ export function alongTheRoad(
   }
   const wires: number[] = [];
   const spans = 9;
-  for (let i = 0; i + 1 < poles.length; i++) {
-    const [a, b] = [poles[i], poles[i + 1]] as [Place, Place];
-    for (const { x, down, sagM } of WIRES) {
-      const spot = (t: number): [number, number, number] => [
-        a.x + (b.x - a.x) * t + x * a.faces.x,
-        town.poles.highM - down - 4 * sagM * t * (1 - t),
-        a.z + (b.z - a.z) * t + x * a.faces.z,
-      ];
-      for (let k = 0; k < spans; k++) wires.push(...spot(k / spans), ...spot((k + 1) / spans));
+  for (const { row, poles } of rows)
+    for (let i = 0; i + 1 < poles.length; i++) {
+      const [a, b] = [poles[i], poles[i + 1]] as [Place, Place];
+      for (const { x, down, sagM } of WIRES) {
+        const spot = (t: number): [number, number, number] => [
+          a.x + (b.x - a.x) * t + x * a.faces.x,
+          row.highM - down - 4 * sagM * t * (1 - t),
+          a.z + (b.z - a.z) * t + x * a.faces.z,
+        ];
+        for (let k = 0; k < spans; k++) wires.push(...spot(k / spans), ...spot((k + 1) / spans));
+      }
     }
-  }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(wires, 3));
   return g;

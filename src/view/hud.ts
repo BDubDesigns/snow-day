@@ -32,6 +32,9 @@ const ICONS: Record<ButtonIcon, string> = {
   chop: line(
     '<path d="M30 5L24 20"/><path d="M15 17l17 6-3 9-17-6z" fill="currentColor" fill-opacity=".22"/><path d="M6 41h36M20 41l-3-6M20 41l6-5"/>',
   ),
+  drift: line(
+    '<path d="M18 9l11 4-5 14-11-4z" fill="currentColor" fill-opacity=".22"/><path d="M12 30c-1 6 2 11 8 12M21 33c0 5 3 8 8 8M36 13c4 4 5 10 3 16M39 29l-6-3M39 29l4-6"/>',
+  ),
   salt: line(
     '<path d="M14 7h16l3 17H11z" fill="currentColor" fill-opacity=".22"/><path d="M30 11h7c3 0 4 3 3 6l-2 5"/><path d="M14 32v.1M22 31v.1M30 32v.1M10 39v.1M18 39v.1M26 40v.1M34 39v.1"/>',
   ),
@@ -90,6 +93,9 @@ const KEY_NAMES: Record<Exclude<PadAction, 'menu'>, string> = {
   source: 'C',
   board: 'T',
 };
+
+/** Standing by a shovel or the car is news every time, so those never fade. */
+const NEWS = /^(Grab|Get in)/;
 
 /** The key that waves a hint away. */
 const HIDE_KEY = 'X';
@@ -863,6 +869,19 @@ export class Hud {
     return KEY_NAMES[action];
   }
 
+  /** What drives the car: what slides it, the gas, what gets them out, and the brake. */
+  #pedals(): string[] {
+    if (this.#using !== 'pad' || !this.#pad) return ['Space', 'W', this.#name('grab'), 'S', ''];
+    const [slide] = this.#pad.slides();
+    return [
+      slide === undefined ? 'nothing yet' : buttonName(this.#pad.brand, slide),
+      this.#name('shovel'),
+      this.#name('grab'),
+      this.#name('second'),
+      '',
+    ];
+  }
+
   /** What tips a load out to one side, on whatever they're using. */
   #side(way: 'left' | 'right'): string {
     if (this.#using !== 'pad' || !this.#pad) return way === 'left' ? 'Q' : 'E';
@@ -885,6 +904,9 @@ export class Hud {
     const text = typeof say === 'string' ? say : say[this.#using ?? 'touch'];
     return text
       .replace('{main}', this.#using === 'touch' ? 'Shovel' : this.#name('shovel'))
+      .replace('{gas}', this.#name('shovel'))
+      .replace('{brake}', this.#name('second'))
+      .replace('{slide}', this.#pedals()[0] ?? '')
       .replace('{tool}', this.#name('swap'))
       .replace('{board}', this.#name('board'))
       .replace('{left}', this.#side('left'))
@@ -1089,7 +1111,11 @@ export class Hud {
       using === 'touch'
         ? ''
         : [
-            ...(['shovel', 'second', 'grab', 'source', 'swap'] as const).map((a) => this.#name(a)),
+            ...(b.drives
+              ? this.#pedals()
+              : (['shovel', 'second', 'grab', 'source', 'swap'] as const).map((a) =>
+                  this.#name(a),
+                )),
             this.#side('left'),
             this.#side('right'),
           ];
@@ -1109,7 +1135,7 @@ export class Hud {
       tool.classList.toggle('alone', !b.second);
       grab.hidden = !b.grab;
       grab.textContent = b.grab ?? '';
-      grab.classList.toggle('near', !!b.grab?.startsWith('Grab'));
+      grab.classList.toggle('near', !!b.grab && NEWS.test(b.grab));
       source.hidden = !b.source;
       this.#el.sourceName.textContent = b.source === 'carried' ? 'pockets' : 'near me';
       [...this.#el.pips.children].forEach((pip, i) => {
@@ -1119,9 +1145,10 @@ export class Hud {
       const press = names || ['Big', 'Small', 'Pill', 'Snow', 'Tool', 'Left', 'Right'];
       const label = (i: number, does: string | undefined): Label | null =>
         does ? { press: press[i] ?? '', does } : null;
+      this.#root.classList.toggle('driving', !!b.drives);
       this.#now = [
         label(0, b.main.label),
-        label(1, b.second?.label),
+        label(1, b.drives && using !== 'touch' ? 'Gas' : b.second?.label),
         // With a load up, those buttons tip it out instead.
         label(2, b.tip && using !== 'touch' ? undefined : (b.grab ?? undefined)),
         label(
@@ -1130,7 +1157,9 @@ export class Hud {
             ? b.source === 'carried'
               ? 'Snow from pockets'
               : 'Snow from near me'
-            : undefined,
+            : b.drives && using !== 'touch'
+              ? 'Brake'
+              : undefined,
         ),
         label(4, b.tip && using !== 'touch' ? undefined : b.tool?.label),
         label(5, b.tip ? 'Tip left' : undefined),
@@ -1153,10 +1182,10 @@ export class Hud {
     this.#labels.update(
       this.#now,
       [
-        input.main,
-        input.second,
+        b.drives ? input.slide : input.main,
+        b.drives ? input.gas > 0 : input.second,
         input.grab,
-        input.source,
+        b.drives ? input.gas < 0 : input.source,
         input.tool || input.swap || (!this.#data.tools.putsDown && input.grab),
         input.dumpLeft,
         input.dumpRight,
@@ -1165,7 +1194,7 @@ export class Hud {
     );
     this.#now.forEach((l, i) => {
       // Standing by a shovel is news every time.
-      const known = !!l && !l.does.startsWith('Grab') && this.#labels.known(l);
+      const known = !!l && !NEWS.test(l.does) && this.#labels.known(l);
       this.#el.tips.children[i]?.classList.toggle('known', known);
       [main, second, grab, null, tool, left, right][i]?.classList.toggle('known', known);
     });

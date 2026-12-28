@@ -3,6 +3,7 @@
 
 import { car } from './car';
 import { career } from './career';
+import { drive } from './drive';
 import { houses } from './houses';
 import { ice } from './ice';
 import { jobs } from './jobs';
@@ -36,6 +37,7 @@ export const rawGameData: GameDataInput = {
   jobs,
   career,
   store,
+  drive,
   timing,
   look,
   controls,

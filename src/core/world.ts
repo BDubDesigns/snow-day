@@ -1,4 +1,5 @@
 import type { GameData } from '../data';
+import { besideCar } from './drive';
 import type { Surface } from './events';
 import { deepOf, fencesOf } from './ground';
 import type { GameState } from './state';
@@ -94,7 +95,8 @@ export function pushOut(
   const { town } = state;
   if (town) {
     // Past the gate it's the town that's in their way, as far as the edge of it.
-    const at = town.solids.keepOut(...pair(toTown(town.place, { x: px, z: pz })), r, town.house);
+    const past = town.solids.keepOut(...pair(toTown(town.place, { x: px, z: pz })), r, town.house);
+    const at = state.motor ? besideCar(state.motor, data, past, r) : past;
     const { minX, maxX, minZ, maxZ } = data.town.walk;
     return toYard(town.place, {
       x: Math.min(maxX, Math.max(minX, at.x)),

@@ -189,9 +189,13 @@ export const townSchema = z.object({
         halfM: positive,
         /** Which sides have a sidewalk. */
         walks: z.array(compass).default([]),
+        /** It's there under the snow, but no plough has been along it. */
+        snowed: z.boolean().default(false),
       }),
     )
     .min(1),
+  /** Piles too deep for a car or a person, where a road is shut. `faces` is the side you'd come up to it from. */
+  closed: z.array(patch.extend({ h: positive, faces: compass })).default([]),
   /** From a street's edge to the middle of its sidewalks, and how wide those are. */
   sidewalk: z.object({ offM: positive, wideM: positive }),
   /** Where each of the houses is. `frontM` is from the middle of its yard to the middle of its street. */
@@ -211,23 +215,35 @@ export const townSchema = z.object({
   /** Buildings with a look of their own, and no yard to play in. `w` is along the street. */
   landmarks: z.array(
     lotSchema.extend({
-      id: z.enum(['bar', 'station']),
+      id: z.enum(['bar', 'station', 'store', 'welcome']),
       frontM: positive,
       w: positive,
       d: positive,
       h: positive,
+      /** What stands out in front of it, from its own middle. */
+      posts: z.array(z.object({ x: z.number(), z: z.number(), r: positive })).default([]),
     }),
   ),
   /** Concrete somebody keeps clear, out as far as the road. */
   pads: z.array(patch).default([]),
   /** What stands in a row between a road's edge and its sidewalk, `offM` out, at each of these places. */
   poles: rowSchema,
+  /** More poles, out along other roads. */
+  lines: z.array(rowSchema).default([]),
   lamps: rowSchema,
-  /** The trees: how many to a hectare, and in the belt past the last street to the south. `clearM` is how far they keep from a road's edge. */
+  /** The trees. `clearM` is how far they keep from a road's edge. */
   woods: z.object({
     seed: z.string().min(1),
-    perHa: positive,
-    beltPerHa: positive,
+    /** Where they grow, and how many to a hectare. Past `beltZ` there are more of them. */
+    areas: z
+      .array(
+        patch.extend({
+          perHa: positive,
+          beltZ: z.number().optional(),
+          beltPerHa: positive.optional(),
+        }),
+      )
+      .min(1),
     clearM: positive,
     /** Open ground, with nothing growing on it. */
     lawns: z.array(patch).default([]),
@@ -746,6 +762,55 @@ export const carSchema = z.object({
   }),
 });
 
+/** Their own car. drive.ts says what each number does. */
+export const driveSchema = z.object({
+  paint: colour,
+  frontM: positive,
+  rearM: positive,
+  twist: positive,
+  settles: positive,
+  topMps: positive,
+  pullMps2: positive,
+  brakeMps2: positive,
+  backMps: positive,
+  rollMps2: positive,
+  windPerM: positive,
+  steer: z.object({ mostRad: positive, perS: positive, halfAtMps: positive, catches: share }),
+  grip: z.object({
+    front: positive,
+    rear: positive,
+    onSnow: positive,
+    onBare: positive,
+    stiff: positive,
+    pullTakes: share,
+    slideLeaves: share,
+  }),
+  slideMps2: positive,
+  deep: z.object({
+    fromM: positive,
+    perM: positive,
+    creepMps2: positive,
+    creepMps: positive,
+  }),
+  sinks: share,
+  ridePerS: positive,
+  bounce: share,
+  /** It bumps into things as three circles in a row. */
+  round: z.object({ r: positive, alongM: positive }),
+  reachM: positive,
+  outMps: positive,
+  parked: z.object({ x: z.number(), offM: positive }),
+  thereM: positive,
+  camera: z.object({
+    backM: positive,
+    lookUpM: positive,
+    easePerS: positive,
+    idleS: positive,
+    fovMore: positive,
+    pitchDeg: z.number(),
+  }),
+});
+
 export const timingSchema = z.object({
   /** Longest frame step the rules accept (s): a hitch or a backgrounded tab can't jump the game. */
   maxStepS: positive,
@@ -1002,6 +1067,7 @@ export const gameDataShape = z.object({
   houses: z.tuple([houseSchema]).rest(houseSchema),
   ice: iceSchema,
   car: carSchema,
+  drive: driveSchema,
   player: playerSchema,
   tools: toolsSchema,
   throwing: throwingSchema,

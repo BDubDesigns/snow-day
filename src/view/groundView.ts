@@ -28,6 +28,9 @@ interface Rect {
 export class GroundView {
   readonly group = new THREE.Group();
   readonly #uniforms: Uniforms;
+  /** Where each square is, and all there is of it. */
+  readonly #squares: { x: number; z: number; group: THREE.Group }[] = [];
+  readonly #seenM: number;
   readonly #patches = new Map<string, THREE.Object3D[]>();
   /** How deep the snow was when it was built (m). */
   readonly #builtM: number;
@@ -36,6 +39,7 @@ export class GroundView {
     const lies = new TownSnow(data);
     const { town, street, snow } = data;
     this.#builtM = snow.depthM;
+    this.#seenM = town.seenM;
     const legs = lies.swept.map((l) => new THREE.Vector4(l.x, l.z, l.w / 2, l.d / 2));
     const roads = lies.lanes.map(asLane);
     this.#uniforms = {
@@ -81,6 +85,12 @@ export class GroundView {
             if (on + long < near || on - long > far) continue;
             for (const o of [-half - 0.2, -half, half, half + 0.2]) out.push(mid + o);
           }
+          // The piles that shut a road off are too steep for big squares.
+          for (const p of town.closed) {
+            if (!meet(square, spread(p, 3))) continue;
+            const [mid, half] = alongX ? [p.z, p.d / 2 + 2] : [p.x, p.w / 2 + 2];
+            for (let o = -half; o <= half; o += 0.7) out.push(mid + o);
+          }
           const edges = inIt.flatMap((h) => (alongX ? [h.z0, h.z1] : [h.x0, h.x1]));
           const every = busy ? ALONG_M : LAWN_M;
           for (let v = lo; v < hi; v += every) out.push(v);
@@ -122,12 +132,18 @@ export class GroundView {
         const k = j * w + i;
         index.push(k, k + w, k + 1, k + 1, k + w, k + w + 1);
       }
+    const lying = new THREE.BufferGeometry();
+    lying.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    lying.setIndex([...open, ...[...over.values()].flat()]);
+    lying.computeVertexNormals();
+    const ups = [...(lying.getAttribute('normal').array as Float32Array)];
     // The edges hang down a little, so there's no crack where the next square's corners are elsewhere.
     const skirt = (row: number[]): void => {
       const base = pos.length / 3;
       row.forEach((k, i) => {
         pos.push(pos[k * 3] as number, (pos[k * 3 + 1] as number) - 0.4, pos[k * 3 + 2] as number);
         dug.push(dug[k] as number);
+        ups.push(ups[k * 3] as number, ups[k * 3 + 1] as number, ups[k * 3 + 2] as number);
         const next = row[i + 1];
         if (next === undefined) return;
         const n = base + i;
@@ -143,8 +159,11 @@ export class GroundView {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('aDug', new THREE.Float32BufferAttribute(dug, 1));
-    // Which way it faces is worked out for each pixel, so any will do here.
-    geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(pos.length).fill(1), 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(ups, 3));
+    const group = new THREE.Group();
+    this.group.add(group);
+    const mid = (all: number[]): number => ((all[0] as number) + (all.at(-1) as number)) / 2;
+    this.#squares.push({ x: mid(xs), z: mid(zs), group });
     const mesh = (index: number[]): THREE.Mesh => {
       const own = new THREE.BufferGeometry();
       for (const [name, a] of Object.entries(geo.attributes)) own.setAttribute(name, a);
@@ -152,7 +171,7 @@ export class GroundView {
       own.computeBoundingSphere();
       const m = new THREE.Mesh(own, mat);
       m.receiveShadow = true;
-      this.group.add(m);
+      group.add(m);
       return m;
     };
     mesh(open);
@@ -173,8 +192,11 @@ export class GroundView {
     (this.#uniforms['uLift'] as THREE.IUniform<number>).value = lift;
   }
 
-  /** Where the eyes are, in the town's own metres. */
+  /** Where the eyes are, in the town's own metres. What's lost in the haze from there isn't drawn. */
   setEye(eye: THREE.Vector3): void {
+    const far = this.#seenM + SQUARE_M * 0.72;
+    for (const { x, z, group } of this.#squares)
+      group.visible = Math.hypot(x - eye.x, z - eye.z) < far;
     (this.#uniforms['uEye'] as THREE.IUniform<THREE.Vector3>).value.copy(eye);
   }
 }
@@ -200,6 +222,14 @@ function yardIn(data: GameData, house: House['id']): Rect {
     z1: Math.max(a.z, b.z),
   };
 }
+
+/** All the ground a pile stands on, and this much more round it (m). */
+const spread = (p: { x: number; z: number; w: number; d: number }, by: number): Rect => ({
+  x0: p.x - p.w / 2 - by,
+  x1: p.x + p.w / 2 + by,
+  z0: p.z - p.d / 2 - by,
+  z1: p.z + p.d / 2 + by,
+});
 
 const meet = (a: Rect, b: Rect): boolean =>
   a.x0 < b.x1 && a.x1 > b.x0 && a.z0 < b.z1 && a.z1 > b.z0;

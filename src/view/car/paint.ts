@@ -136,13 +136,17 @@ export function carMaterial(
     side: THREE.DoubleSide,
   });
   mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms, { uPaint: { value: new THREE.Color(paint) } });
+    Object.assign(
+      shader.uniforms,
+      { uPaint: { value: new THREE.Color(paint) }, uBrake: { value: 0 } },
+      uniforms,
+    );
     for (const [a, b] of VERTEX) shader.vertexShader = shader.vertexShader.replace(a, b);
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
-        uniform vec3 uGlowCol; uniform float uGlow; uniform float uClingCell; uniform vec2 uClingSize; uniform vec3 uPaint;
+        uniform vec3 uGlowCol; uniform float uGlow; uniform float uClingCell; uniform vec2 uClingSize; uniform vec3 uPaint; uniform float uBrake;
         ${COMMON}
         ${skinMap(shape)}
         float cRough; float cMetal; float cHeight; float cDark; vec3 cGlow;`,
@@ -172,7 +176,8 @@ export function carMaterial(
             cHeight -= .003 * smoothstep(.02, .012, g) * smoothstep(.0, .008, g);
             float seam = seamAt(cp, cn);
             float w = max(length(fwidth(cp)) * .75, .0006);
-            float gap = 1. - smoothstep(.0022, .0022 + w * 1.4, seam);
+            // From further off, a gap that's thinner than a dot only darkens it a little.
+            float gap = (1. - smoothstep(.0022, .0022 + w * 1.4, seam)) * clamp(.005 / w, .22, 1.);
             col *= 1. - .93 * gap; cRough = mix(cRough, .9, gap); cMetal *= 1. - gap; cDark = gap * .8;
             cHeight -= .0035 * exp(-pow(seam / .005, 2.));
             float nose = smoothstep(1.6, 1.75, cp.z), tail = smoothstep(-1.6, -1.75, cp.z);
@@ -230,7 +235,7 @@ export function carMaterial(
                 col = mix(mix(vec3(.42, .012, .016), vec3(.75, .77, .78), clear), vec3(.7, .24, .02), amber) * grid;
                 col *= 1. - .7 * step(abs(cp.y - lampY + .01), .002) * step(abs(ax - .445), .05);
                 col *= 1. - .7 * step(abs(ax - .497), .002);
-                cRough = .14; cMetal = .05; cGlow = vec3(.07, .0, .002) * (1. - clear) * (1. - amber);
+                cRough = .14; cMetal = .05; cGlow = vec3(.07 + .85 * uBrake, .03 * uBrake, .002 + .02 * uBrake) * (1. - clear) * (1. - amber);
               }
               float edge = 1. - smoothstep(.002, .0065, min(abs(lamp), abs(panel) + step(-1.9, cp.z)));
               col *= 1. - .85 * edge; cDark = max(cDark, edge * .6);

@@ -15,6 +15,7 @@ import { asGear, gearMaterial, SNOW } from './gear/material';
 import { heapColour } from './gear/heap';
 import { Lit } from './leftover';
 import { shovelGeometry } from './gear/shovel';
+import { Driving } from './driving';
 import { Held } from './held';
 import { clodBlock, noiseTexture } from './noise';
 import { Clods } from './clods';
@@ -58,6 +59,8 @@ const CLOSE_M = 10;
 const FINE_M = 4;
 /** They're this far off the ground of the one they were last in before it's drawn any simpler (m). */
 const OFF_M = 3;
+/** How far the shadows go at a time in the car (m). */
+const DRIVE_SHADE_M = 6;
 /** The shadows cover this much ground either side of them (m), and move along in steps, so they don't shimmer. */
 const SHADE = { x: 16.5, z: 13.5, insideM: 9, stepM: 2 };
 
@@ -77,6 +80,10 @@ export class GameView {
   readonly #town: TownView;
   readonly #ground: GroundView;
   readonly #tracks = new Tracks();
+  /** Their own car, made the first time there is one. */
+  #driving: Driving | null = null;
+  /** How wide the view is on foot (degrees). In the car it widens with speed. */
+  #fov = 70;
   /** What's over the town rather than in it, which only turns: the sky and the mountains. */
   readonly #over = new THREE.Group();
   readonly #held: Held;
@@ -284,6 +291,7 @@ export class GameView {
     this.#laid.clear();
     for (const yard of this.#yards.values()) yard.trodden = false;
     this.#tracks.clear();
+    this.#driving?.dawn();
   }
 
   /** What solid things are drawn with. Walls with a shape to them have one of their own, made the first time. */
@@ -302,6 +310,7 @@ export class GameView {
     const turn = -Math.atan2(place.faces.x, place.faces.z);
     this.#over.rotation.y = turn;
     for (const m of this.#gear) m.envMapRotation.y = turn;
+    this.#driving?.car.turn(turn);
     for (const { car, place: p } of this.#yards.values())
       car?.turn(turn + Math.atan2(p.faces.x, p.faces.z));
     this.#aimSun();
@@ -316,10 +325,10 @@ export class GameView {
   }
 
   /** Keeps the shadows where they are. Within a yard they cover all of it. */
-  #shade({ x, z }: THREE.Vector3): void {
+  #shade({ x, z }: { x: number; z: number }, stepM: number): void {
     const off = (v: number): number => {
       const past = v - Math.min(SHADE.insideM, Math.max(-SHADE.insideM, v));
-      return Math.round(past / SHADE.stepM) * SHADE.stepM;
+      return Math.round(past / stepM) * stepM;
     };
     const { position } = this.#sun.target;
     const [to, down] = [off(x), off(z)];
@@ -479,6 +488,7 @@ export class GameView {
     this.#env = this.#kit.taker.fromScene(around, 0, 0.1, 500);
     clear(inside);
     for (const m of this.#gear) m.envMap = this.#env.texture;
+    this.#driving?.setLook(look);
     const snow = snowUnder(this.#data, storm);
     this.#ground.setLook(look, snow);
     for (const yard of this.#yards.values()) yard.dress(look, snow.packSquash);
@@ -519,7 +529,7 @@ export class GameView {
     this.#renderer.setPixelRatio(this.#ratio);
     this.#renderer.setSize(w, h, false);
     this.#camera.aspect = w / h;
-    this.#camera.fov = fovFor(w, h, this.#data);
+    this.#camera.fov = this.#fov = fovFor(w, h, this.#data);
     this.#camera.updateProjectionMatrix();
     this.#upright = h >= w;
     this.#scale();
@@ -527,7 +537,7 @@ export class GameView {
 
   /** Tells everything drawn as dots how big a metre is on the screen. */
   #scale(): void {
-    const pxPerM = (this.#size.h * this.#ratio) / 2 / Math.tan((this.#camera.fov * Math.PI) / 360);
+    const pxPerM = (this.#size.h * this.#ratio) / 2 / Math.tan((this.#fov * Math.PI) / 360);
     this.#particles.setScale(pxPerM);
     const glows = [...this.#yards.values()].map((y) => y.glows);
     for (const p of [this.#flakes, ...glows, ...this.#town.glows]) {
@@ -734,6 +744,25 @@ export class GameView {
             life: 0.35,
           });
           break;
+        case 'knock':
+        case 'plough': {
+          // A thump into something shakes snow off it, and into a bank sends it up over the nose.
+          const hard = Math.min(1, e.speed / 14);
+          const n = Math.round((e.type === 'plough' ? 26 : 12) * (0.3 + hard));
+          const dir = { x: 0, y: 1.2 + 2.2 * hard, z: 0 };
+          this.#puff({ at: e, n, dir, spread: 1.2 + 1.6 * hard, size: 0.05, life: 0.7 });
+          this.#puff({
+            at: e,
+            n: Math.round(n / 3),
+            dir: { x: 0, y: 0.8, z: 0 },
+            spread: 1 + hard,
+            size: 0.5,
+            life: 1,
+            mist: 1,
+            alpha: 0.4,
+          });
+          break;
+        }
         case 'stab':
           this.#puff({
             at: e,
@@ -921,7 +950,7 @@ export class GameView {
     const speed = Math.hypot(p.vx, p.vz);
     const step = Math.sin(this.#time * 10.5) * Math.min(1, speed / 4) * 0.012;
     // The body moves with the work. It shifts the eyes a little and never where they're aimed.
-    this.#held.update(state, dt, this.#upright, (cam.fov * Math.PI) / 360);
+    this.#held.update(state, dt, this.#upright, (this.#fov * Math.PI) / 360);
     const { lean } = this.#held;
     const ahead = { x: Math.sin(p.yaw), z: -Math.cos(p.yaw) };
     cam.position.set(
@@ -930,6 +959,7 @@ export class GameView {
       eye.z + ahead.x * lean.x - ahead.z * lean.z,
     );
     cam.rotation.set(p.pitch + lean.pitch, -p.yaw, lean.roll, 'YXZ');
+    const drives = this.#drive(state, dt);
     cam.updateMatrixWorld();
 
     this.#dress(state.snow.storm);
@@ -937,10 +967,14 @@ export class GameView {
     const at = this.#at;
     const went = at.ride?.update(state, pusher.bladeW) ?? 0;
     this.#loose.update(state, went, pusher.bladeW, this.#chunky, dt);
-    if (at.update(state, dt)) this.#shadowDue = true;
+    // Wheels press down snow the whole way, and nobody at that speed sees its shadows wait a moment.
+    if (at.update(state, dt) && (!drives || this.#frame % 20 === 0)) this.#shadowDue = true;
     this.#sight(cam.position);
-    this.#shade(cam.position);
-    const spot = p.board ? null : workSpot(state, this.#data);
+    // Shadows are the dearest thing to draw, so at speed they come along in longer steps.
+    this.#shade(drives ?? cam.position, drives ? DRIVE_SHADE_M : SHADE.stepM);
+    // The mountains are always as far off, however far they go.
+    this.#over.position.set(cam.position.x, 0, cam.position.z);
+    const spot = p.board || drives ? null : workSpot(state, this.#data);
     this.#spotOn += ((spot ? 1 : 0) - this.#spotOn) * (1 - Math.exp(-14 * dt));
     at.snow?.setSpot(spot, this.#spotOn * (p.act.kind === 'dig' ? 0.35 : 0.8));
 
@@ -952,7 +986,7 @@ export class GameView {
 
     this.#placeShovels(state);
     this.#placeBodies(state);
-    this.#air(dt, cam);
+    this.#air(dt, drives ? null : cam);
     for (const yard of this.#yards.values()) yard.blow(dt);
     this.#town.update(dt);
     this.#particles.update(dt);
@@ -969,6 +1003,40 @@ export class GameView {
     if (draw) this.#renderer.render(this.#scene, cam);
   }
 
+  /**
+   * Their own car, wherever it is, and the view from behind it while they're in it. Returns the ground the
+   * shadows should cover then: what's ahead of the car.
+   */
+  #drive(state: GameState, dt: number): { x: number; z: number } | null {
+    const { motor, town, player: p } = state;
+    if (this.#driving) this.#driving.group.visible = motor !== null;
+    if (!motor || !town) {
+      this.#held.group.visible = true;
+      if (this.#camera.fov !== this.#fov) {
+        this.#camera.fov = this.#fov;
+        this.#camera.updateProjectionMatrix();
+      }
+      return null;
+    }
+    if (!this.#driving) {
+      this.#driving = new Driving(this.#data, this.#kit);
+      this.#driving.setLook(this.#look);
+      this.#town.group.add(this.#driving.group);
+      this.#settle();
+    }
+    const puff = (b: Burst): void => {
+      this.#puff(b);
+    };
+    this.#driving.update(state, motor, dt, puff);
+    this.#driving.idle(state, motor, dt, (b) => {
+      this.#particles.burst(b);
+    });
+    this.#driving.aim(state, motor, this.#camera, this.#fov, dt);
+    this.#held.group.visible = this.#driving.out < 0.02;
+    if (!motor.on) return null;
+    return { x: p.x + Math.sin(p.yaw) * 5, z: p.z - Math.cos(p.yaw) * 5 };
+  }
+
   /** A still from anywhere, with nobody in it. For the pictures on the job cards (tools/cards). */
   still(state: GameState, from: THREE.Vector3Like, to: THREE.Vector3Like, fovDeg: number): void {
     const cam = this.#camera;
@@ -979,6 +1047,7 @@ export class GameView {
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
     this.#sight(cam.position);
+    this.#over.position.set(cam.position.x, 0, cam.position.z);
     this.#at.snow?.setSpot(null, 0);
     const mine = [this.#held.group, this.#flakes, this.#particles.points];
     for (const m of mine) m.visible = false;
@@ -1054,9 +1123,9 @@ export class GameView {
   }
 
   /** Breath in the cold, and smoke from the chimney. */
-  #air(dt: number, cam: THREE.PerspectiveCamera): void {
+  #air(dt: number, cam: THREE.PerspectiveCamera | null): void {
     this.#breath -= dt;
-    if (this.#breath < 0) {
+    if (cam && this.#breath < 0) {
       this.#breath = 3.6;
       const f = new THREE.Vector3(0, -0.14, -0.42).applyMatrix4(cam.matrixWorld);
       const d = new THREE.Vector3(0, -0.12, -0.5).applyQuaternion(cam.quaternion);

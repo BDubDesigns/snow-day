@@ -366,6 +366,7 @@ export function snowMaterial(
         `#include <common>
         varying vec3 vAt;
         varying vec4 vSnow;
+        ${yard ? '' : 'varying vec3 vUp;'}
         ${yard ? '' : 'attribute float aDug; uniform float uLift;'}
                 ${yard ? `uniform sampler2D uField; uniform vec2 uTexel; uniform float uCell; uniform vec2 uHalf; uniform vec4 uFine; ${PLACE}` : ''}`,
       )
@@ -386,7 +387,7 @@ export function snowMaterial(
           ? `vSnow = texture2D(uField, fuv0);
              vec3 transformed = vec3(fieldAt.x, vSnow.r - sunk(position), fieldAt.y);
              vAt = vec3(fieldAt.x, vSnow.r, fieldAt.y);`
-          : `vec3 transformed = position; vSnow = vec4(position.y, .4, 0., 0.); vAt = position;
+          : `vec3 transformed = position; vSnow = vec4(position.y, .4, 0., 0.); vAt = position; vUp = normal;
              transformed.y -= uLift * aDug;`,
       );
     shader.fragmentShader = shader.fragmentShader
@@ -395,6 +396,7 @@ export function snowMaterial(
         `#include <common>
         varying vec3 vAt;
         varying vec4 vSnow;
+        ${yard ? '' : 'varying vec3 vUp;'}
         uniform mat3 normalMatrix;
         uniform vec4 uDriveAt, uPathAt[${legs}];
         uniform sampler2D uNoise; uniform float uShoulder; uniform vec4 uLanes[${lanes}];
@@ -422,10 +424,11 @@ export function snowMaterial(
                float fN = texture2D(uField, fuv - vec2(0., uTexel.y)).r;
                float fS = texture2D(uField, fuv + vec2(0., uTexel.y)).r;
                vec3 upW = normalize(vec3(fL - fR, 2. * uCell, fN - fS));`
-            : `vec4 field = vSnow; vec3 upW = normalize(cross(dFdy(vAt), dFdx(vAt))); if (upW.y < 0.) upW = -upW;`
+            : `vec4 field = vSnow; vec3 upW = normalize(vUp);`
         }
         // What lies on a road that hasn't just been driven flat.
         ${LANES.replace('LANE_COUNT', String(lanes))}
+        ${yard ? '' : '// Nobody has driven up the piles that shut a road off.\n        onRoad *= smoothstep(.34, .16, vAt.y);'}
         ${yard ? `field.g -= onRoad * ${ROAD_FILM_M.toFixed(3)};` : 'field.g *= 1. - onRoad;'}
         float away = distance(uEye, vAt);
         float close = 1. - smoothstep(3., 16., away);

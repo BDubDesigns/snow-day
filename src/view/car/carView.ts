@@ -327,19 +327,21 @@ export class CarView {
 }
 
 /** The bodywork and the panes, worked out once for each colour and shared by every car that's painted it. */
-const models = new Map<number, { geo: THREE.BufferGeometry; pane: THREE.BufferGeometry }>();
+const models = new Map<string, { geo: THREE.BufferGeometry; pane: THREE.BufferGeometry }>();
 
-function modelled(
+export function modelled(
   shape: CarSnow['shape'],
   paint: number,
+  wheels = true,
 ): { geo: THREE.BufferGeometry; pane: THREE.BufferGeometry } {
-  const had = models.get(paint);
+  const key = `${String(paint)}${wheels ? '' : ' bare'}`;
+  const had = models.get(key);
   if (had) return had;
   const shell = new Shell();
   const windows = shape.parked(() => {
     bodySkin(shape, shell);
     const n = shell.index.length;
-    fittings(shape, shell, paint);
+    fittings(shape, shell, paint, wheels);
     return n;
   });
   const geo = shell.geometry();
@@ -350,7 +352,7 @@ function modelled(
       return [0, 1, 2].some((n) => (shell.pos[(all[t + n] as number) * 3 + 1] as number) > 0.93);
     }),
   );
-  models.set(paint, { geo, pane });
+  models.set(key, { geo, pane });
   return { geo, pane };
 }
 

@@ -32,7 +32,8 @@ interface Patch {
   d: number;
 }
 
-const FACES = {
+/** The way a house on this side of its street faces. */
+export const FACES = {
   north: { x: 0, z: 1 },
   south: { x: 0, z: -1 },
   east: { x: -1, z: 0 },
@@ -78,16 +79,18 @@ function patchFrom(place: Place, p: Patch): Patch {
   return { ...toYard(place, p), w: sideways ? p.d : p.w, d: sideways ? p.w : p.d };
 }
 
-/** Every street, as they lie round a yard. */
+/** Every street that's been ploughed, as they lie round a yard. */
 export function lanesRound(town: Town, place: Place): Lane[] {
-  return town.streets.map(({ runs, at, from, to, halfM }) => {
-    const [a, b] = [from, to].map((t) =>
-      toYard(place, runs === 'east' ? { x: t, z: at } : { x: at, z: t }),
-    ) as [Spot, Spot];
-    const alongX = Math.abs(a.x - b.x) > Math.abs(a.z - b.z);
-    const [p, q] = alongX ? [a.x, b.x] : [a.z, b.z];
-    return { alongX, at: alongX ? a.z : a.x, from: Math.min(p, q), to: Math.max(p, q), halfM };
-  });
+  return town.streets
+    .filter((s) => !s.snowed)
+    .map(({ runs, at, from, to, halfM }) => {
+      const [a, b] = [from, to].map((t) =>
+        toYard(place, runs === 'east' ? { x: t, z: at } : { x: at, z: t }),
+      ) as [Spot, Spot];
+      const alongX = Math.abs(a.x - b.x) > Math.abs(a.z - b.z);
+      const [p, q] = alongX ? [a.x, b.x] : [a.z, b.z];
+      return { alongX, at: alongX ? a.z : a.x, from: Math.min(p, q), to: Math.max(p, q), halfM };
+    });
 }
 
 /** Every pad of concrete that's kept clear, as they lie round a yard. */

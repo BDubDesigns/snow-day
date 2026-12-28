@@ -14,6 +14,9 @@ const BLOCK_M = 70;
 
 /** They have to go this far (m) before what's in sight is worked out again. */
 const STEP_M = 8;
+/** Trees are counted in rings this wide round them, out to where the haze has them (m). */
+const RING_M = 2;
+const RINGS = 110;
 
 /** Something standing in the town. */
 interface Standing {
@@ -159,15 +162,32 @@ export class TownView {
     }
   }
 
+  /**
+   * About as many of the nearest trees as may be drawn. They're counted into rings instead of sorted, since
+   * there are thousands, and from the car this comes round a few times a second.
+   */
+  #nearest(at: Spot): Pine[] {
+    const most = this.#tier.farPines;
+    const rings = new Uint16Array(RINGS);
+    const ring = (t: Pine): number => Math.floor(Math.hypot(t.x - at.x, t.z - at.z) / RING_M);
+    for (const t of this.#trees) {
+      const r = ring(t);
+      if (r < RINGS) (rings[r] as number)++;
+    }
+    let far = 0;
+    for (let n = rings[0] as number; far < RINGS - 1; n += rings[far] as number) {
+      if (n + (rings[far + 1] as number) > most) break;
+      far++;
+    }
+    return this.#trees.filter((t) => ring(t) <= far).slice(0, most);
+  }
+
   /** Picks what's near enough to be seen from a spot in the town. */
   seenFrom(at: Spot): void {
     if (this.#from && Math.hypot(at.x - this.#from.x, at.z - this.#from.z) < STEP_M) return;
     this.#from = { x: at.x, z: at.z };
     this.#sort();
-    const near = this.#trees
-      .map((t) => ({ ...t, off: Math.hypot(t.x - at.x, t.z - at.z) }))
-      .sort((a, b) => a.off - b.off)
-      .slice(0, this.#tier.farPines);
+    const near = this.#nearest(at);
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);

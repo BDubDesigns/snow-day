@@ -14,6 +14,11 @@ interface At {
 }
 
 export type GameEvent =
+  /** The car's met something that doesn't move, this fast (m/s), or gone into a bank of snow. */
+  | ({ type: 'knock'; speed: number } & At)
+  | ({ type: 'plough'; speed: number } & At)
+  | { type: 'gotIn' }
+  | { type: 'gotOut' }
   | ({ type: 'step'; deep: number; run: boolean } & At)
   | ({ type: 'stab'; tool: string } & At)
   /** `firm` is how much of it a pusher had packed. */

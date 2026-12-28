@@ -47,6 +47,8 @@ export class Controls {
    */
   #kept = false;
   #main = false;
+  /** How long since they last looked round by themselves (s). */
+  #idleS = 0;
   /** Called when the controller they're playing with goes away. */
   onLost: () => void = () => undefined;
 
@@ -93,6 +95,20 @@ export class Controls {
     this.#pitch = pitch;
   }
 
+  /** Eases the view round to look along with the car, unless they're looking about for themselves. */
+  follow(yaw: number, dt: number): void {
+    const { easePerS, idleS, pitchDeg } = this.#data.drive.camera;
+    if (this.#idleS < idleS) return;
+    const ease = 1 - Math.exp(-easePerS * Math.min(1, (this.#idleS - idleS) * 2 + 0.1) * dt);
+    this.#yaw += Math.atan2(Math.sin(yaw - this.#yaw), Math.cos(yaw - this.#yaw)) * ease;
+    this.#pitch += ((pitchDeg * Math.PI) / 180 - this.#pitch) * ease;
+  }
+
+  /** Lets the view follow from now on, as if they hadn't been looking about. */
+  settle(): void {
+    this.#idleS = Infinity;
+  }
+
   /** Whether the shovel is only up because the button was let go for them. */
   get kept(): boolean {
     return this.#kept;
@@ -131,6 +147,8 @@ export class Controls {
         input.moveX = m.moveX;
         input.moveZ = m.moveZ;
       }
+      if (Math.abs(m.gas) > Math.abs(input.gas)) input.gas = m.gas;
+      input.slide ||= m.slide;
       input.run ||= m.run;
       lookX += m.lookX;
       lookY += m.lookY;
@@ -147,6 +165,7 @@ export class Controls {
     }
     if (main) this.#kept = false;
     input.main = this.#main = main || this.#kept;
+    this.#idleS = lookX || lookY ? 0 : this.#idleS + dt;
     const rate = (this.busy ? c.busySlow : 1) * this.sensitivity;
     this.#yaw += lookX * rate;
     this.#pitch = Math.min(HALF_TURN, Math.max(-HALF_TURN, this.#pitch + lookY * rate));

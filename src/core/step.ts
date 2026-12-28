@@ -1,6 +1,7 @@
 import type { GameData } from '../data';
 import { stepBodies, stepSnowman } from './bodies';
 import { stepCar } from './brush';
+import { drive } from './drive';
 import { stepIce } from './ice';
 import { stepJob } from './job';
 import { useHands, walk } from './player';
@@ -10,8 +11,10 @@ import { stepStuck } from './stuckPiles';
 /** One tick of the rules. */
 export function tick(state: GameState, input: Input, data: GameData): void {
   const dt = data.timing.tickS;
-  walk(state, data, input, dt);
-  useHands(state, data, input, dt);
+  if (!drive(state, data, input, dt)) {
+    walk(state, data, input, dt);
+    useHands(state, data, input, dt);
+  }
   stepCar(state, data);
   stepBodies(state, data, dt);
   stepSnowman(state, data, dt);
