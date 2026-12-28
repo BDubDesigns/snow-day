@@ -304,6 +304,16 @@ if (onRoad > 0.) {
 }`;
 
 /**
+ * A hill stands up in front of the sky, which the haze is never quite the same colour as. So the far side of
+ * one thins out to nothing, a dot at a time, and there's no hard edge along the top of it.
+ */
+const LOST_IN_HAZE = /* glsl */ `
+#ifdef USE_FOG
+  float lost = smoothstep(mix(fogNear, fogFar, .42), fogFar * .97, vFogDepth) * smoothstep(1., 4., vAt.y);
+  if (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) < lost) discard;
+#endif`;
+
+/**
  * An old parking lot: gray asphalt with the stones showing in it, cracks somebody has run tar along, darker
  * where it's been patched or cars have dripped on it, and a dusting of snow blown into the low spots.
  */
@@ -378,6 +388,7 @@ export function snowMaterial(
   bricks: number,
   worn: number,
   tarred: readonly [number, number] = [0, 0],
+  hilly = false,
 ): THREE.MeshLambertMaterial {
   const lot = tarred[1] > tarred[0];
   const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
@@ -546,6 +557,10 @@ export function snowMaterial(
          vec3 nonPerturbedNormal = normal;`,
       )
       .replace(
+        '#include <fog_fragment>',
+        hilly ? `#include <fog_fragment>\n${LOST_IN_HAZE}` : '#include <fog_fragment>',
+      )
+      .replace(
         '#include <aomap_fragment>',
         `// Less sky gets in under the car and close beside it.
         vec2 byCar = abs(vAt.xz - uCarAt.xy) - uCarAt.zw;
@@ -561,7 +576,7 @@ export function snowMaterial(
       );
   };
   mat.customProgramCacheKey = () =>
-    `${yard ? 'snow-yard' : 'snow-far'}-${legs}-${lanes}${tarmac ? '-tarmac' : ''}${bricks ? `-brick${bricks}` : ''}${worn ? `-worn${worn}` : ''}${lot ? `-lot${tarred.join()}` : ''}`;
+    `${yard ? 'snow-yard' : 'snow-far'}-${legs}-${lanes}${tarmac ? '-tarmac' : ''}${bricks ? `-brick${bricks}` : ''}${worn ? `-worn${worn}` : ''}${lot ? `-lot${tarred.join()}` : ''}${hilly ? '-hilly' : ''}`;
   return mat;
 }
 

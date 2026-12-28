@@ -28,7 +28,7 @@ test('driving to the store, walking in through its doors, and back out to the ca
   const walk = async (key: string, axis: 0 | 1, to: number): Promise<void> => {
     await page.keyboard.down(key);
     await page.waitForFunction(
-      ([a, least]) => Number(document.body.dataset['at']?.split(' ')[a as number]) >= Number(least),
+      ([a, least]) => Number(document.body.dataset['at']?.split(' ')[a as number]) >= least,
       [axis, to] as const,
     );
     await page.keyboard.up(key);
