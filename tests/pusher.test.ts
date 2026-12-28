@@ -340,6 +340,74 @@ describe('the wide pusher', () => {
     expect(s.saw('stuck')).toBe(1);
   });
 
+  it.each(sticky)('stops them where they stand when they press into it again, in %s snow', (id) => {
+    const s = stick(id);
+    const { player: p, snow } = s.state;
+    s.run(0.6, { main: false, moveZ: 0 });
+    for (const run of [false, true])
+      for (let n = 0; n < 3; n++) {
+        const { x } = p;
+        const was = Float32Array.from(snow.amount);
+        s.run(1.2, { main: true, moveZ: 1, run });
+        expect(p.shove.refused).toBe(true);
+        expect(p.x - x).toBeLessThan(0.01);
+        expect(p.shove.shoved).toEqual({ x: 0, z: 0 });
+        expect(
+          snow.amount.reduce((most, h, k) => Math.max(most, Math.abs(h - (was[k] as number))), 0),
+        ).toBeLessThan(0.001);
+        s.run(0.5, { main: false, moveZ: 0 });
+      }
+  });
+
+  /** A stuck pile with a trench dug right across it, `keep` past where the blade stopped (m). */
+  const cutOff = (id: StormId, keep: number): Script => {
+    const s = stick(id);
+    const { snow, player: p } = s.state;
+    for (let k = 0; k < snow.amount.length; k++) {
+      const x = snow.xOf(k % snow.cols) - p.digAt.x;
+      const z = Math.abs(snow.zOf(Math.floor(k / snow.cols)) - p.digAt.z);
+      if (x > keep && x < keep + 0.2 && z < 0.8) snow.amount[k] = 0.02;
+    }
+    return s.run(0.5);
+  };
+
+  it.each(['fresh', 'deep'] as const)(
+    'still pushes a small bit that has been cut off from a stuck pile, in %s snow',
+    (id) => {
+      const s = cutOff(id, 0.2);
+      const { player: p, stuckPiles } = s.state;
+      s.run(0.3, { main: true, moveZ: 1 }).run(1.2);
+      expect(p.shove.shoved.x).toBeGreaterThan(0.15);
+      // It goes up against the rest, and that's still too heavy.
+      expect(stuckPiles.list.size).toBe(1);
+      expect(p.shove.refused).toBe(true);
+      s.run(0.5, { main: false, moveZ: 0 }).run(1.2, { main: true, moveZ: 1 });
+      expect(p.shove.shoved.x).toBe(0);
+    },
+  );
+
+  it.each(sticky)('gives nothing for free at the corner of a stuck pile, in %s snow', (id) => {
+    for (const [off, turn] of [
+      [0.45, 0],
+      [-0.35, 0],
+      [0, -0.5],
+      [0.3, -0.5],
+      [-0.3, 0.8],
+    ] as const) {
+      const s = stick(id);
+      const { player: p, snow } = s.state;
+      const { x, z } = p.digAt;
+      const was = middle(snow, x);
+      for (let n = 0; n < 4; n++) {
+        s.put(x + 0.1 - 1.25 * Math.cos(turn), z + off - 1.25 * Math.sin(turn), Math.PI / 2 + turn);
+        s.run(1.5, { main: true, moveZ: 1, run: n % 2 === 0 });
+        expect(p.shove.refused).toBe(true);
+        s.run(0.5, { main: false, moveZ: 0 });
+      }
+      expect(Math.abs(middle(snow, x) - was)).toBeLessThan(0.03);
+    }
+  });
+
   it.each(sticky)('never traps them behind a stuck pile, in %s snow', (id) => {
     const away: readonly [number, number][] = [
       [0, -1],

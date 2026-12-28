@@ -60,6 +60,31 @@ describe('the clods in a pile', () => {
     expect(Math.max(...moved) - Math.min(...moved)).toBeLessThan(0.01);
   });
 
+  it('stay where they are in a stuck pile, however often they push at it', () => {
+    const s = new Script();
+    restart(s.state, data, 'test', stormOf(data, 'fresh'));
+    s.tap('tool').put(-9, 6, Math.PI / 2);
+    const { snow, player: p } = s.state;
+    const ride = new Ride(snow);
+    go(s, ride, 0.4, { main: true });
+    for (let n = 0; n < 200 && !p.shove.stuck; n++) go(s, ride, 0.1, { moveZ: 1 });
+    expect(p.shove.stuck).toBe(true);
+    const before = clods({ s, ride });
+    expect(before.size).toBeGreaterThan(40);
+    const still = (): void => {
+      for (const [k, at] of before) if (snow.stuckAt(k)) expect(ride.carried(k)).toEqual(at);
+    };
+    for (let n = 0; n < 4; n++) {
+      go(s, ride, 0.5, { main: false, moveZ: 0 });
+      expect(go(s, ride, 1, { main: true, moveZ: 1 })).toBe(0);
+      still();
+    }
+    // Backing off and running at it shoves the loose snow at its foot, and still not the pile.
+    go(s, ride, 0.6, { main: false, moveZ: -1 });
+    go(s, ride, 1.5, { main: true, moveZ: 1, run: true });
+    still();
+  });
+
   it('leave none in the walls either side once the blade has gone by, or they show as rows of dents', () => {
     const { s, ride } = pushed(1.6);
     const { snow, player: p } = s.state;

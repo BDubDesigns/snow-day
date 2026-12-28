@@ -6,6 +6,7 @@ export interface StuckPile {
   /** Its squares of snow, how deep the snow lay there before (m), and what was piled on top of that when it stuck (kg). */
   cells: readonly number[];
   overM: number;
+  /** What it weighed when it stuck, all of it, even once a bit has been let go. */
   kg: number;
 }
 
@@ -43,6 +44,45 @@ export function atStuck(
 ): boolean {
   const { touchM, touch } = data.tools.stuckPile;
   return state.stuckPiles.list.size > 0 && state.snow.claimed(at, yaw, w, touchM) > touch;
+}
+
+/**
+ * Lets go of what's in front of a blade if that's a light bit of a stuck pile, cut off from the rest of
+ * it. The rest stays stuck. The edge of a heavy one counts as heavy as all of it, however little of it the
+ * blade is up against, so nobody works it along a corner at a time.
+ */
+export function freeLight(
+  state: GameState,
+  data: GameData,
+  at: { x: number; z: number },
+  yaw: number,
+  w: number,
+): void {
+  const { list } = state.stuckPiles;
+  const { lightShare, cutShare, frontM, apartM } = data.tools.stuckPile;
+  for (const [id, pile] of list) {
+    const { cells, overM, kg } = pile;
+    const { piece, all, whole } = state.snow.pieceAhead(
+      at,
+      yaw,
+      w,
+      frontM,
+      overM + apartM,
+      id,
+      cells,
+    );
+    const light =
+      weight(state, piece, overM) <= kg * lightShare ||
+      (!whole && weight(state, all, 0) <= state.snow.storm.stickKg * cutShare);
+    if (!all.length || !light) continue;
+    state.snow.unclaim(all, id);
+    const gone = new Set(all);
+    pile.cells = cells.filter((k) => !gone.has(k));
+    if (!pile.cells.length) {
+      list.delete(id);
+      state.events.push({ type: 'unstuck' });
+    }
+  }
 }
 
 /** Lets go of the ones that have been dug down far enough to push again. */
