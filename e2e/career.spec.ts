@@ -92,7 +92,7 @@ test('two jobs buy the wide pusher, and it is still theirs after closing the pag
   const board = boardOf(page);
   const store = page.getByRole('region', { name: 'Store' });
   // There and back without buying changes nothing.
-  await board.getByRole('button', { name: 'Store: wide pusher, $45' }).tap();
+  await board.getByRole('button', { name: 'Visit the store' }).tap();
   await expect(store).toContainText('Walk up to a tool');
   await expect(board).toBeHidden();
   await picture(page, 'store');

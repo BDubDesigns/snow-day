@@ -61,7 +61,7 @@ export class JobBoard {
     root.innerHTML = `<header><h2></h2><ol class="day"></ol><p class="purse"><b></b><small>saved</small></p></header>
       <p class="news"></p>
       <div class="calls"></div>
-      <footer><button class="out">Main screen</button><button class="over">Start over</button><button class="door"></button><button class="bed">Go to sleep</button></footer>`;
+      <footer><button class="out">Main screen</button><button class="over">Start over</button><button class="door">Visit the store</button><button class="bed">Go to sleep</button></footer>`;
     const on = (sel: string, does: () => void): void => {
       root.querySelector(sel)?.addEventListener('click', does);
     };
@@ -115,13 +115,10 @@ export class JobBoard {
       calls.append(el);
       return el;
     });
-    // The store is open from the first morning, to look round and save up for, and says so once they can
-    // buy something.
+    // The store is open from the first morning, to look round and save up for, and its door lights up once
+    // they can buy something.
     const can = affordable(this.#data, career);
     const door = this.#root.querySelector('.door') as HTMLElement;
-    door.textContent = can
-      ? `Store: ${toolName(this.#data, can.tool)}, ${dollars(can.price)}`
-      : 'Visit the store';
     door.classList.toggle('can', can !== undefined);
     const bed = this.#root.querySelector('.bed') as HTMLButtonElement;
     bed.classList.toggle('due', hour === 'evening');
