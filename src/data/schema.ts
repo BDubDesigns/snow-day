@@ -632,12 +632,12 @@ export const storeSchema = z.object({
   /** What the front of it is painted, out of the looks it can have. */
   paint: z.string().min(1),
   paints: z.record(z.string(), z.object({ boards: colour, posts: colour, edge: colour })),
-  room: z.object({ w: positive, d: positive, h: positive }),
+  room: z.object({ x: z.number(), w: positive, d: positive, h: positive }),
   start: z.object({ x: z.number(), z: z.number(), yawDeg: z.number(), pitchDeg: z.number() }),
   door: z.object({ x: z.number(), w: positive, leaveM: positive }),
+  rack: z.object({ z: z.number() }),
   slots: z.tuple([slot]).rest(slot),
   look: z.object({
-    nearM: positive,
     reachM: positive,
     withinDeg: positive,
     outM: z.number().min(0),
@@ -646,14 +646,19 @@ export const storeSchema = z.object({
   takeS: positive,
   newsS: positive,
   solids: z.object({
+    rack: solid,
     counter: solid,
     behind: solid,
-    stove: solid,
-    bench: solid,
-    shelves: solid,
-    sacks: solid,
-    barrel: solid,
+    coffee: solid,
+    salt: solid,
+    freezer: solid,
+    produce: solid,
+    dairy: solid,
+    drinks: solid,
+    endWall: solid,
+    sideWall: solid,
   }),
+  runs: z.array(solid),
 });
 
 /** ice.ts says what each one does. */
