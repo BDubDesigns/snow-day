@@ -12,18 +12,22 @@ const from = (name: string, x: number, z: number, yawDeg: number, pitchDeg: numb
   for (let i = 0; i < 40; i++) r.view.render(r.state, 1 / 60, false);
   r.save(name);
 };
-from('store-1in', 0, 1.9, 0, -2);
-from('store-2tools', 0, -0.9, 6, -4, true);
-from('store-3left', 0.6, 0.6, -50, -8);
-from('store-4right', -0.6, 0.6, 52, -8);
-from('store-5door', 0, -1.6, 180, -4);
+const { start, rack } = data.store;
+from('store-1in', start.x, start.z, 0, -2);
+from('store-2tools', start.x, rack.z + 2.1, 6, -4, true);
+from('store-3left', start.x - 0.2, 4.2, -62, 0);
+// The same way round as the photos: up the front past the coolers, and down an aisle.
+from('store-4coolers', -7, 4.1, 121, 6);
+from('store-5aisle', 1.5, 1.7, -90, 2);
+from('store-6door', start.x, rack.z + 2.4, 180, -2);
+from('store-7back', 2.2, -4.2, -70, 2);
 console.log('store', r.view.cost);
-from('store-7close', 0, -2.15, 0, -6, true);
-from('store-8brush', 0.5, -2.15, 40, -10);
+from('store-8close', start.x, rack.z + 1.2, 0, -6, true);
+from('store-8brush', start.x + 0.5, rack.z + 1.2, 40, -10);
 // Just as it's bought: off its peg, and on the way to their hands.
 {
   const s = enterStore(data);
-  Object.assign(s, { z: -1.6 });
+  Object.assign(s, { z: rack.z + 1.4 });
   r.view.visit(s, all);
   r.view.render(r.state, 1 / 60, false);
   r.view.visit(s, all.slice(1));
@@ -31,5 +35,5 @@ from('store-8brush', 0.5, -2.15, 40, -10);
   r.save('store-9bought');
 }
 r.view.visit(null);
-r.save('store-6yard');
+r.save('store-10yard');
 console.log('yard', r.view.cost);

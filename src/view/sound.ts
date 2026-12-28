@@ -293,10 +293,10 @@ export class Sound {
     this.#puff(420, 0.8, 0.2, 0.01, 0.16, 0.2, 180);
   }
 
-  /** A boot on floorboards. */
+  /** A boot on hard tile. */
   tread(hard: number): void {
-    this.#puff(210 + Math.random() * 40, 1.1, 0.16 * hard, 0.004, 0.07, 0, 110);
-    this.#puff(900 + Math.random() * 300, 1.4, 0.025 * hard, 0.003, 0.03);
+    this.#puff(260 + Math.random() * 40, 1.1, 0.12 * hard, 0.003, 0.05, 0, 150);
+    this.#puff(1500 + Math.random() * 500, 1.6, 0.035 * hard, 0.002, 0.025);
   }
 
   /** While a name's being written. `share` is how far along it is (0 to 1), or null once the pencil's up. */

@@ -29,11 +29,11 @@ const RUN = 8.4;
 /** The tall front stands this far back from the wall under it (m). */
 const BACK = 1;
 /** The windows: from the stone up to here (m). The wall's this thick. */
-const [SILL, HEAD, THICK] = [0.62, 2.72, 0.24];
+export const [SILL, HEAD, THICK] = [0.62, 2.72, 0.24];
 /** The room that shows through the glass goes back this far from the front, and starts this far along it. */
 const [DEEP, FROM] = [6.4, 3.2];
-/** The window round the side: how far back from the front it starts and ends (m). */
-const [SIDE0, SIDE1] = [1.7, 4.7];
+/** The window round the side: how far back from the front it starts and ends, and how high it starts (m). */
+export const [SIDE0, SIDE1, SIDE_SILL] = [1.7, 4.7, 0.95];
 
 const roofAt = (inM: number): number => EAVE + PITCH * inM;
 
@@ -45,7 +45,7 @@ interface Gap {
 }
 
 /** Where the windows and the door go along the front: the door last. */
-function gapsOf({ way }: GameData['store']): { panes: Gap[]; door: Gap } {
+export function gapsOf({ way }: GameData['store']): { panes: Gap[]; door: Gap } {
   const [d0, d1] = [way.x - way.w / 2 - 0.08, way.x + way.w / 2 + 0.08];
   return {
     panes: [
@@ -112,6 +112,16 @@ export function storeFront(
     p.box(0.11, HEAD - 0.95, 0.07, { ...frame, at: [side, (HEAD + 0.95) / 2, Z - z] });
   for (const y of [0.98, HEAD - 0.04])
     p.box(0.12, 0.07, SIDE1 - SIDE0, { ...frame, at: [side, y, Z - mid] });
+
+  // High windows over the coolers, tucked up under the roof, with the lights on inside.
+  const [h0, h1] = [store.room.x - store.room.w / 2, FROM - 0.12];
+  const high = { colour: 0x4d3a27, keep: true };
+  lit.box(h1 - h0, 0.4, 0.02, { ...high, at: [(h0 + h1) / 2, 2.86, Z + 0.005] });
+  for (let x = h0 + 0.5; x < h1; x += 1) {
+    lit.box(0.62, 0.03, 0.01, { colour: 0xfffbea, at: [x, 2.94, Z + 0.02], turn: [0, 0, 0.14] });
+    p.box(0.07, 0.4, 0.06, { ...frame, at: [x - 0.5, 2.86, Z + 0.01] });
+  }
+  p.box(h1 - h0, 0.06, 0.08, { ...frame, at: [(h0 + h1) / 2, 2.66, Z + 0.01] });
 
   // Round the way in: the frame the doors slide behind, the box over them that sees people coming, and
   // boards over that.
