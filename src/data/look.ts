@@ -44,6 +44,20 @@ export const look = {
   exposure: 1.02,
   snow: { fresh: 0xf4f7ff, churned: 0xe3ebf8, deep: 0x7fa3dc, sparkle: 2.4, chunky: 1 },
   clods: { max: 140, perM: 34, smallM: 0.01, bigM: 0.042, offEnds: 0.5 },
+  // Lumps of packed snow and pieces of ice, lying where a shovel threw them. `perM3` is how many come down
+  // with a cubic metre, `wideM` how far round the spot, and `sits` how far out of the snow they stand.
+  thrown: {
+    packed: { max: 220, perM3: 800, smallM: 0.018, bigM: 0.062, wideM: 0.19, sits: [-0.5, 0.05] },
+    ice: {
+      max: 180,
+      perM3: 3800,
+      smallM: 0.02,
+      bigM: 0.075,
+      wideM: 0.17,
+      sits: [0, 0.3],
+      tips: 0.95,
+    },
+  },
   car: { paint: 0x1d4a4f },
   ground: {
     grass: 0xa09a5c,

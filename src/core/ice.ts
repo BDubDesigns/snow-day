@@ -117,7 +117,9 @@ export function pry(state: GameState, data: GameData, dt: number): 'free' | 'cau
   const { ice, snow: lying } = snow.takeUp(plates);
   const room = Math.max(0, liftM3 - p.load);
   const slab = Math.min(room, ice * how.bulk + lying);
-  takeOn(state, data, slab, { wet: 0, broken: 1 });
+  // Slabs lie every which way with gaps between them, and those don't land with the ice.
+  const solid = (ice + lying) / Math.max(1e-9, ice * how.bulk + lying);
+  takeOn(state, data, slab, { wet: 0, broken: 1, packed: 0, solid });
   ride(p, slab, 0);
   state.events.push({
     type: 'pry',
@@ -177,18 +179,23 @@ export function ride(p: Player, volume: number, side: number): void {
   p.load += volume;
 }
 
-/** Snow taken onto a shovel brings along how wet it is, and how much of it is broken ice. */
+/** Snow taken onto a shovel brings along how wet it is, how much of it is broken ice, and how packed it is. */
 export function takeOn(
   state: GameState,
   data: GameData,
   volume: number,
-  took: { wet: number; broken: number },
+  took: { wet: number; broken: number; packed: number; solid?: number },
 ): void {
   const p = state.player;
   const all = p.load + volume;
   if (volume <= 0 || all <= 0) return;
   const share = Math.min(1, volume / all);
-  if (p.load < bladeOf(state, data).liftM3 * 1e-4) p.wet = p.broken = 0;
+  if (p.load < bladeOf(state, data).liftM3 * 1e-4) {
+    p.wet = p.broken = p.packed = 0;
+    p.solid = 1;
+  }
   p.wet += (took.wet - p.wet) * share;
   p.broken += (took.broken - p.broken) * share;
+  p.packed += (took.packed - p.packed) * share;
+  p.solid += ((took.solid ?? 1) - p.solid) * share;
 }

@@ -42,6 +42,16 @@ export const snowSchema = z.object({
     share,
     waitS: z.tuple([positive, positive]),
   }),
+  /**
+   * Packed snow and broken ice landing on loose snow: how fast a metre of it squashes what's under it, how
+   * many times that for ice, how packed that can get (0 to 1), and how knobbly it lies.
+   */
+  sinks: z.object({
+    perM: z.number().min(0),
+    iceTimes: positive,
+    most: share,
+    lumps: z.number().min(0),
+  }),
   /** How "dug up" snow looks and behaves after each thing that touches it (0 fresh, 1 loose). */
   churn: z.object({ byCut: share, byShave: share, byAdd: share }),
 });
@@ -491,8 +501,18 @@ export const toolsSchema = z.object({
     frontM: positive,
     apartM: positive,
   }),
-  /** A tossed load flies as clumps of about m3Each, and each lands as a mound spreadM wide. */
-  clump: z.object({ m3Each: positive, max: count, scatterM: positive, spreadM: positive }),
+  /**
+   * A tossed load flies as clumps of about m3Each, and each lands as a mound spreadM wide. Packed snow and
+   * broken ice fly apart `heavyScatter` times as far and come to rest `heavySpread` times as wide.
+   */
+  clump: z.object({
+    m3Each: positive,
+    max: count,
+    scatterM: positive,
+    spreadM: positive,
+    heavyScatter: positive,
+    heavySpread: positive,
+  }),
   grabM: positive,
   putDownM: positive,
   /** Whether a shovel can be put down and picked up again. If not, that button changes tools. */
@@ -966,6 +986,15 @@ const tier = z.object({
   antialias: z.boolean(),
 });
 
+const thrown = z.object({
+  max: z.number().int().min(1),
+  perM3: z.number().min(0),
+  smallM: positive,
+  bigM: positive,
+  wideM: positive,
+  sits: z.tuple([z.number(), z.number()]),
+});
+
 export const lookSchema = z.object({
   sun: z.object({ x: z.number(), y: positive, z: z.number(), colour, strength: positive }),
   /** `clear` is how much of the sun itself shows through (0 is solid cloud). */
@@ -1003,6 +1032,15 @@ export const lookSchema = z.object({
     smallM: positive,
     bigM: positive,
     offEnds: share,
+  }),
+  /**
+   * Lumps of packed snow and pieces of ice lying where they were thrown: the most there ever are, how many
+   * come down with a cubic metre, their size (m, half across), how far round the spot they lie (m), how far
+   * out of the snow they stand (a share of their size), and the furthest a piece of ice tips (radians).
+   */
+  thrown: z.object({
+    packed: thrown,
+    ice: thrown.extend({ tips: z.number().min(0) }),
   }),
   car: z.object({ paint: colour }),
   ground: z.object({

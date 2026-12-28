@@ -99,7 +99,8 @@ export type GameEvent =
       power: number;
       part?: SnowmanPart;
     } & At)
-  | ({ type: 'land'; volume: number } & At)
+  /** Snow comes down: how much of it was broken ice, and how packed the rest was (0 to 1). */
+  | ({ type: 'land'; volume: number; broken: number; packed: number } & At)
   | ({ type: 'snowmanHit'; part: SnowmanPart; power: number; hard: boolean; dist: number } & At)
   | ({ type: 'headOff' | 'crumble' } & At)
   | { type: 'rebuilt' }

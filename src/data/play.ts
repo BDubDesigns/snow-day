@@ -145,7 +145,14 @@ export const tools = {
     frontM: 0.6,
     apartM: 0.05,
   },
-  clump: { m3Each: 0.006, max: 7, scatterM: 0.1, spreadM: 0.21 },
+  clump: {
+    m3Each: 0.006,
+    max: 7,
+    scatterM: 0.1,
+    spreadM: 0.21,
+    heavyScatter: 2,
+    heavySpread: 1.25,
+  },
   grabM: 1.7,
   putDownM: 0.85,
   // Off until there's a truck to load: with every tool a press away, it only ever happened by accident.
