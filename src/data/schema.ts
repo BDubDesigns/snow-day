@@ -172,6 +172,10 @@ const rowSchema = z.object({
  * at 0, 0. A yard's own floor plan stays in its own metres, and this says where that is.
  */
 export const townSchema = z.object({
+  /** What the lie of the snow all over town comes from. */
+  seed: z.string().min(1),
+  /** As far as anybody can walk. */
+  walk: z.object({ minX: z.number(), maxX: z.number(), minZ: z.number(), maxZ: z.number() }),
   streets: z
     .array(
       z.object({

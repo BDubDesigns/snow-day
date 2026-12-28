@@ -72,7 +72,7 @@ function plowed({ shoulderM, bank }: GameData['street'], pastM: number) {
   };
 }
 
-const ragged = (bumps: Bumps, x: number, z: number): number => 0.8 + 0.4 * bumps.at(x, z);
+export const ragged = (bumps: Bumps, x: number, z: number): number => 0.8 + 0.4 * bumps.at(x, z);
 
 /**
  * The same again for the rest of the town's streets. Where two cross, the plough went through both ways,

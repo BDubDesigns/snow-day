@@ -9,7 +9,7 @@ export interface Place {
 }
 
 /** A spot, or a way to go. */
-interface Spot {
+export interface Spot {
   x: number;
   z: number;
 }

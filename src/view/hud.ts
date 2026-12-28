@@ -987,6 +987,8 @@ export class Hud {
       else if (e.type === 'shut') this.#toast('Nearly! Now clear the car a way out');
       else if (e.type === 'ready') this.#toast('All checked. Time to sign!');
       else if (e.type === 'noCar') this.#toast('Aim at the car to brush it');
+      else if (e.type === 'noYard') this.#toast("Save it for somebody's yard");
+      else if (e.type === 'notMine') this.#toast("This yard's not your job");
       else if (e.type === 'stuck') this.#toast('Stuck! Take it down with a shovel');
       else if (e.type === 'refused') this.#toast('Still too heavy. A shovel can take it down');
       else if (e.type === 'clunk') this.#toast('Solid ice. Chop a hole to start from');

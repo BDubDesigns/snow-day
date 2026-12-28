@@ -6,6 +6,8 @@ import type { GameDataInput } from './schema';
 const plain = { w: 11, d: 7, h: 5.2 };
 
 export const town = {
+  seed: 'town-snow',
+  walk: { minX: -78, maxX: 172, minZ: -226, maxZ: 108 },
   streets: [
     { id: 'main', runs: 'south', at: 0, from: -210, to: 88, halfM: 5, walks: ['east', 'west'] },
     { id: 'back', runs: 'south', at: 126, from: -124, to: 88, halfM: 2.6 },

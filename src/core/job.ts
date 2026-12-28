@@ -44,6 +44,8 @@ export interface Job {
   saltLb: number;
   /** How far the wind has got with the last scraps (s), once it's done. */
   sweptS: number;
+  /** Nobody's asked for this yard. They can dig here all the same. */
+  off: boolean;
   /** Quarters already called out. */
   quarters: number;
 }
@@ -75,6 +77,7 @@ export function newJob(data: GameData, tools: readonly ToolId[], index = 0): Job
     liftedM3: 0,
     saltLb: 0,
     sweptS: 0,
+    off: false,
     quarters: 0,
   };
 }
@@ -184,6 +187,7 @@ export function sign(state: GameState, more: number): void {
 /** One tick: measure what's clear, mark the clipboard, and once it's signed let the wind take what's left. */
 export function stepJob(state: GameState, data: GameData, dt: number): void {
   const { job, snow } = state;
+  if (job.off) return;
   const j = jobData(state, data);
   const areas = jobAreas(state, data);
   if (job.started && !job.ready && !job.done) job.workedS += dt;

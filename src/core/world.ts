@@ -2,6 +2,7 @@ import type { GameData } from '../data';
 import type { Surface } from './events';
 import { deepOf, fencesOf } from './ground';
 import type { GameState } from './state';
+import { toTown, toYard } from './town';
 
 /** Solid boxes and what they're made of, from the yard's floor plan. The car has a shape of its own. */
 export function solidBoxes(
@@ -35,7 +36,9 @@ const OUT_M = 0.4;
 /** Between the plough's banks, no further to the side than this and it's a brush with one of them (m). */
 const BRUSH_M = 0.1;
 
-/** Pushes a round body out of everything solid, and keeps it in the yard. */
+const pair = ({ x, z }: { x: number; z: number }): [number, number] => [x, z];
+
+/** Pushes a round body out of everything solid, and keeps it in the yard, or in the town. */
 export function pushOut(
   state: GameState,
   data: GameData,
@@ -87,6 +90,16 @@ export function pushOut(
     const s = d > 1e-6 ? gap / d : 0;
     px = d > 1e-6 ? c.x + dx * s : c.x + gap;
     pz = d > 1e-6 ? c.z + dz * s : c.z;
+  }
+  const { town } = state;
+  if (town) {
+    // Past the gate it's the town that's in their way, as far as the edge of it.
+    const at = town.solids.keepOut(...pair(toTown(town.place, { x: px, z: pz })), r, town.house);
+    const { minX, maxX, minZ, maxZ } = data.town.walk;
+    return toYard(town.place, {
+      x: Math.min(maxX, Math.max(minX, at.x)),
+      z: Math.min(maxZ, Math.max(minZ, at.z)),
+    });
   }
   const { walk: w, apron, onRoad } = data.yard;
   const beside = apron ? Math.abs(px - apron.x) - apron.w / 2 : Infinity;

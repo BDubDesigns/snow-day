@@ -738,6 +738,10 @@ function useBoard(
   if (input.sign) sign(state, 1);
   const asked = input.board && !p.boardSpent;
   p.boardSpent ||= asked;
+  if (asked && job.off && !p.board) {
+    state.events.push({ type: 'notMine' });
+    return false;
+  }
   // Asked for with a load up or mid-swing, it comes once that's done. Asked again, it doesn't.
   if (asked && !p.board) p.boardDue = !p.boardDue;
   const show = (up: boolean): void => {
@@ -856,6 +860,15 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
     begin(p, 'toss');
   };
   const secondNew = input.second && !p.secondSpent;
+  // Out in the town there's nothing to dig, so whatever they've got only waves about.
+  const work =
+    p.shovel !== null || p.salting ? mainNew : secondNew || (mainNew && p.source === 'near');
+  if (work && p.load <= 0 && !p.ball && p.act.kind === 'none' && !state.snow.holds(p.x, p.z)) {
+    p.mainSpent ||= input.main;
+    p.secondSpent ||= input.second;
+    if (state.town) state.events.push({ type: 'noYard' });
+    return;
+  }
   if (p.salting) {
     if (!input.main) begin(p, 'none');
     else {
