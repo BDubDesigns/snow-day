@@ -192,6 +192,8 @@ export interface Player {
      * Null until they've stretched all the way out once.
      */
     beat: { shoving: boolean; s: number; from: number } | null;
+    /** How far this push has moved snow along, east and south (m). The blade can shift and move none. */
+    shoved: { x: number; z: number };
   };
   /** Where a toss is going: settled the moment it starts. `gentle` is 1 for tipping it out close by. */
   tossTo: { x: number; y: number; z: number; gentle: number };
@@ -379,6 +381,7 @@ export function newGame(
         stuckM: 0,
         ran: false,
         beat: null,
+        shoved: { x: 0, z: 0 },
       },
       tossTo: { x: spawn.x, y: 0, z: spawn.z, gentle: 0 },
       dumpTo: -1,

@@ -136,7 +136,15 @@ export const tools = {
   // With a load up: the shovel rolls over and the snow slides off beside you.
   dump: { tipS: 0.26, againS: 0.48, totalS: 0.66, asideM: 1.1, aheadM: 0.75 },
   // A pile the pusher got stuck in has to lose two thirds of its weight before it'll push again.
-  stuckPile: { lightShare: 0.33, touchM: 0.08, touch: 0.12 },
+  // A bit cut off from the rest goes too, if it's under half of what sticks.
+  stuckPile: {
+    lightShare: 0.33,
+    cutShare: 0.45,
+    touchM: 0.08,
+    touch: 0.12,
+    frontM: 0.6,
+    apartM: 0.05,
+  },
   clump: { m3Each: 0.006, max: 7, scatterM: 0.1, spreadM: 0.21 },
   grabM: 1.7,
   putDownM: 0.85,
