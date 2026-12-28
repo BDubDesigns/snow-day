@@ -7,9 +7,19 @@ test('getting in the car by the road, and driving it to the yard next door', asy
   };
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
+  // With live tuning on, since that's how it's played on a call.
+  const sent: { n: number; what: string; value: number; ago: number }[] = [];
+  await page.route('**/api/tuning*', async (route) => {
+    const after = Number(new URL(route.request().url()).searchParams.get('after'));
+    await route.fulfill({ json: { sent: sent.filter((s) => s.n > after) } });
+  });
+  await page.addInitScript(() => {
+    localStorage.setItem('snow-day-settings', JSON.stringify({ full: false, tuning: true }));
+  });
   await openYard(page);
   const body = page.locator('body');
   await expect(body).toHaveAttribute('data-yard', 'short');
+  await expect(body).toHaveAttribute('data-tuning', 'listening');
   // Next door takes a moment to get ready, and longer with no graphics chip.
   await page.waitForTimeout(8000);
   // The car's out on the road, off to the left of the gate they start in.
@@ -21,6 +31,10 @@ test('getting in the car by the road, and driving it to the yard next door', asy
   await page.keyboard.up('KeyA');
   await page.keyboard.press('KeyE');
   await expect(body).toHaveAttribute('data-main', 'Drift');
+  // A change from away gets to them behind the wheel.
+  sent.push({ n: 1, what: 'drive.pullMps2', value: 20, ago: 1 });
+  await page.keyboard.press('KeyL');
+  await expect(page.locator('.tune-news')).toContainText('Acceleration: 20 mph/s, was 15.7 mph/s');
   // It's pointing toward next door.
   await page.keyboard.down('KeyW');
   await expect(body).toHaveAttribute('data-yard', 'brick', { timeout: 60_000 });
