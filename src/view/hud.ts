@@ -290,7 +290,7 @@ export class Hud {
           <label class="row"><input type="checkbox" id="rate" ${saved.fps ? 'checked' : ''} /> Show frame rate</label>
           <p class="share" hidden>To install it, tap your browser's Share button, then Add to Home Screen.</p>
           <div class="acts"><button class="testing">Controller test</button><button class="install" hidden>Install</button><button class="to-home">Main screen</button></div>
-          <div class="acts"><button class="fresh">New storm</button><button class="back">Back to the yard</button></div>
+          <div class="acts"><button class="fresh">New storm</button><button class="see-map" hidden>Map</button><button class="back">Back to the yard</button></div>
         </div>
         <div>
           <div class="guide"></div>
@@ -388,6 +388,11 @@ export class Hud {
       this.#show(null);
     });
     get('.to-map').addEventListener('click', () => {
+      this.#toggleMap();
+    });
+    // A controller has no button of its own for it, so it's in Settings too.
+    get('.see-map').addEventListener('click', () => {
+      this.#show(null);
       this.#toggleMap();
     });
     get('.shut').addEventListener('click', () => {
@@ -598,6 +603,7 @@ export class Hud {
     };
     only('.to-home', !this.#atHome);
     only('.fresh', !this.#atHome);
+    only('.see-map', !this.#atHome && !this.#el.toMap.hidden);
     (menu.querySelector('.fresh') as HTMLElement).textContent =
       this.#desk.out && this.#percent() > 0 ? 'Quit this job' : this.#next();
     (menu.querySelector('.back') as HTMLElement).textContent = this.#atHome
@@ -1000,6 +1006,8 @@ export class Hud {
         ['Switch tools', putsDown ? 'Q, B or the wheel' : 'Q, E, B or the wheel'],
         ['Snow from near you or pockets', 'C'],
         ['Clipboard', 'T'],
+        ['Get in or out of the car', 'E'],
+        ['Map', 'M'],
         [this.#next(), 'R'],
         ['Free the mouse', 'Esc'],
         hide,
