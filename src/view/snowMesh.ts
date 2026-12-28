@@ -161,6 +161,9 @@ if (pushed > .01) {
   vec4 way = f.x < .5 ? (f.y < .5 ? four[0] : four[2]) : (f.y < .5 ? four[1] : four[3]);
   vec4 same = vec4(distance(four[0], way), distance(four[1], way), distance(four[2], way), distance(four[3], way));
   pushed *= smoothstep(.45, 1., dot(w, step(same, vec4(.001))));
+  // Snow the blade has gone by and left behind has none.
+  pushed *= 1. - smoothstep(0., .5, dot(w, step(vec4(3.999), vec4(
+    dot(four[0], vec4(1.)), dot(four[1], vec4(1.)), dot(four[2], vec4(1.)), dot(four[3], vec4(1.))))));
   way *= 255.;
   vec3 on = vec3(vAt.x, vAt.y, vAt.z) / ${CARRY_M.toFixed(4)};
   on.xz -= (way.xz * 256. + way.yw) / 65536.;

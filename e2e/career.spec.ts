@@ -99,7 +99,7 @@ test('two jobs buy the wide pusher, and it is still theirs after closing the pag
   await store.getByRole('button', { name: 'Leave' }).tap();
   await expect(board.locator('.purse')).toContainText('$45');
   // Up to the pusher this time, straight ahead on the back wall.
-  await board.getByRole('button', { name: /^Store/ }).tap();
+  await board.getByRole('button', { name: 'Visit the store' }).tap();
   await walkUpTo(page, 'pusher');
   await expect(store).toContainText('Wide pusher');
   await picture(page, 'store-pusher');
