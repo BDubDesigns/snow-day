@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { fencesOf, walkLegs } from '../src/core/ground';
 import { atHouse } from '../src/core/house';
 import { distToBox } from '../src/core/snowField';
+import { restart } from '../src/core/state';
+import { stormOf } from '../src/core/storm';
 import type { GameData } from '../src/data';
 import { data, Script } from './play';
 
@@ -107,21 +109,124 @@ describe('a driveway that has been opened up', () => {
       expect(snow.depthAt(driveway.x + side * (driveway.w / 2 + 1.2), top)).toBeGreaterThan(0.4);
   });
 
-  it('can be walked out as far as the road, and no wider than it is', () => {
+  it('can be walked out onto the road, and there along it both ways, but not over the bank', () => {
+    const { onRoad } = at.yard;
+    if (!onRoad) throw new Error('no room on the road');
+    const { street } = at;
     const s = new Script('edges', at).put(apron.x, 8, Math.PI);
-    s.run(3, { moveZ: 1 });
-    expect(s.state.player.z).toBeCloseTo(apron.toZ, 2);
-    s.run(2, { moveZ: 0, moveX: 1 });
-    expect(Math.abs(s.state.player.x - apron.x)).toBeLessThan(apron.w / 2 + 0.01);
-    s.run(3, { moveX: 0, moveZ: -1 });
-    expect(s.state.player.z).toBeLessThan(8);
+    const p = s.state.player;
+    // Between the banks, no wider than the driveway.
+    s.run(0.8, { moveZ: 1 }).run(1.5, { moveZ: 0, moveX: 1 });
+    expect(p.z).toBeLessThan(street.z - street.bank.outM);
+    expect(Math.abs(p.x - apron.x)).toBeLessThan(apron.w / 2 + 0.01);
+    s.put(apron.x, 10, Math.PI).run(4, { moveX: 0, moveZ: 1 });
+    expect(p.z).toBeCloseTo(apron.toZ, 2);
+    const curb = street.z - street.halfM - street.shoulderM;
+    for (const [moveX, x] of [
+      [1, onRoad.minX],
+      [-1, onRoad.maxX],
+    ] as const) {
+      s.run(8, { moveZ: 0, moveX });
+      expect(p.x).toBeCloseTo(x, 2);
+      // Back toward the yard from here, the bank's in the way, and nothing jumps.
+      let was = p.z;
+      for (let i = 0; i < 240; i++) {
+        s.run(1 / 60, { moveX: 0, moveZ: -1 });
+        expect(Math.abs(p.z - was)).toBeLessThan(0.1);
+        was = p.z;
+      }
+      expect(p.z).toBeCloseTo(curb, 2);
+    }
+    s.put(apron.x, curb + 1, Math.PI).run(4, { moveZ: -1 });
+    expect(p.z).toBeLessThan(8);
+  });
+});
+
+describe('snow out on the road', () => {
+  const at = atHouse(data, 'drive');
+  const { apron, driveway, onRoad } = at.yard;
+  if (!apron || !onRoad) throw new Error('no way out');
+  const { street } = at;
+  const curb = street.z - street.halfM - street.shoulderM;
+  /** All the snow from the near edge of the road on (m³). */
+  const outThere = ({ snow }: Script['state']): number => {
+    let sum = 0;
+    snow.amount.forEach((h, k) => {
+      if (snow.zOf(Math.floor(k / snow.cols)) > curb) sum += h;
+    });
+    return sum * snow.cell ** 2;
+  };
+  const push = (s: Script, x: number, z: number, yaw: number, seconds: number): void => {
+    s.put(x, z, yaw, -0.6).run(0.3, { main: true });
+    for (let i = 0; i < seconds * 60 && !s.state.player.shove.stuck; i++)
+      s.run(1 / 60, { moveZ: 1 });
+    s.run(0.6, { main: false, moveZ: 0 });
+  };
+
+  it('stays there, every bit of it, in a pile that can be pushed along and dug up again', () => {
+    const s = new Script('edges', at);
+    const { state } = s;
+    restart(state, at, 'edges', stormOf(at, 'powder'));
+    s.tap('tool');
+    const before = state.snow.total();
+    const was = outThere(state);
+    for (const u of [-0.8, 0, 0.8]) push(s, driveway.x + u, 4.6, Math.PI, 6.2);
+    expect(state.snow.total()).toBeCloseTo(before, 4);
+    expect(outThere(state)).toBeGreaterThan(was + 0.2);
+    const top = (): { h: number; x: number; z: number } => {
+      const { snow } = state;
+      let best = { h: 0, x: 0, z: 0 };
+      snow.amount.forEach((_, k) => {
+        const [x, z] = [snow.xOf(k % snow.cols), snow.zOf(Math.floor(k / snow.cols))];
+        if (Math.abs(x - driveway.x) > 1.3 || z < curb || z > street.z + 2.4) return;
+        if (snow.depth(k) > best.h) best = { h: snow.depth(k), x, z };
+      });
+      return best;
+    };
+    const pile = top();
+    expect(pile.h).toBeGreaterThan(0.12);
+    // Off along the curb with it.
+    push(s, pile.x + 1.7, pile.z, -Math.PI / 2, 4);
+    expect(state.snow.depthAt(pile.x, pile.z)).toBeLessThan(0.05);
+    expect(state.snow.total()).toBeCloseTo(before, 4);
+    s.give('red');
+    s.put(driveway.x, 12, Math.PI / 2, -0.7).run(1.5, { main: true, moveZ: 0.3 });
+    expect(state.player.load).toBeGreaterThan(0);
   });
 
-  it('snow shoved out onto the road is gone', () => {
+  it('never goes off the far side or the ends, pushed or thrown', () => {
     const s = new Script('edges', at).tap('tool');
+    const { state } = s;
+    const before = state.snow.total();
+    for (let n = 0; n < 4; n++) {
+      push(s, 6.6 + n * 0.3, 8, Math.PI, 7);
+      push(s, 6, 13 + n * 0.3, Math.PI / 2, 5);
+      push(s, 4, 13 + n * 0.3, -Math.PI / 2, 5);
+    }
+    s.give('red');
+    let thrown = 0;
+    for (const x of [onRoad.minX, onRoad.maxX])
+      for (const yaw of [0.5, 0.75, 1, 1.25, 1.5]) {
+        s.put(x, apron.toZ, yaw * Math.PI, 0.2).run(0.1);
+        const had = state.player.load;
+        state.player.load = 0.04;
+        thrown += 0.04 - had;
+        s.run(0.05, { main: false }).run(2);
+      }
+    expect(state.snow.total() + state.player.load).toBeCloseTo(before + thrown, 3);
+  });
+
+  it.each(houses)('lands in sight when it comes from the front of the yard at %s', (id) => {
+    const here = atHouse(data, id);
+    const { walk } = here.yard;
+    const s = new Script('edges', here).give('red');
     const before = s.state.snow.total();
-    s.put(apron.x, 6.5, Math.PI, -0.6).run(0.3, { main: true }).run(5, { moveZ: 1 });
-    expect(s.state.snow.total()).toBeLessThan(before - 0.03);
+    for (const x of [walk.minX, 0, walk.maxX]) {
+      s.put(x, walk.maxZ, Math.PI, 0.2).run(0.1);
+      s.state.player.load = 0.04;
+      s.run(0.05, { main: false }).run(2);
+    }
+    expect(s.state.snow.total()).toBeCloseTo(before + 0.12, 3);
   });
 });
 

@@ -98,12 +98,13 @@ export type Left = Area & { overM: number };
 
 /** Where to look for what's left: everything the job measures, and the car's way out to the road. */
 export function leftAreas(state: GameState, data: GameData): Left[] {
-  const { area, clearM, out } = jobData(state, data);
+  const { area, clearM, insetM, out } = jobData(state, data);
   const all = jobAreas(state, data).map((a) => ({ ...a, overM: clearM }));
   const { apron, driveway } = data.yard;
   if (area !== 'driveway' || !apron) return all;
   const { car } = data.yard.boxes;
-  const from = driveway.z + driveway.d / 2;
+  // From where the driveway stops being measured, a little short of its end, so nothing in between is missed.
+  const from = driveway.z + driveway.d / 2 - insetM;
   const w = car.w + out.spareM * 2;
   const d = roadEdge(data) - from;
   return [...all, { x: car.x, z: from + d / 2, w, d, overM: out.openM }];

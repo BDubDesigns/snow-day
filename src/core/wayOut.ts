@@ -4,7 +4,7 @@ import type { SnowField } from './snowField';
 /** How far apart the rows across the driveway are that get looked at (m). */
 const ROW_M = 0.1;
 
-/** How far out the car's way has to be clear (z). */
+/** How far out the car's way has to be clear (z): across the road, so it can pull out and drive off. */
 export function roadEdge({ street, jobs }: GameData): number {
   return street.z - street.halfM - street.shoulderM + jobs[0].out.intoM;
 }

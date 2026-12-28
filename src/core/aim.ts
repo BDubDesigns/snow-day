@@ -55,6 +55,8 @@ export function aimAtSnow(
     }
   }
   reach = Math.min(far, Math.max(near, reach));
+  // Nothing they throw at the road goes further than the snow there does, or it'd be gone when it landed.
+  if (throwing) reach = state.snow.reachOver(p, p.yaw, reach);
   const x = p.x + Math.sin(p.yaw) * reach;
   const z = p.z - Math.cos(p.yaw) * reach;
   return { x, y: heightAt(x, z), z };

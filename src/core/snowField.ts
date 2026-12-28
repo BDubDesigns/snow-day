@@ -37,6 +37,9 @@ export const REDRAW = 9;
 /** How far out the snow beside a cleared sidewalk takes to reach its full depth (m). */
 const SWEPT_EDGE_M = 0.2;
 
+/** How far inside the edge of the grid a throw at the road comes down (m). */
+const ROAD_EDGE_M = 0.7;
+
 /** What a square that takes no snow is: under a wall or a tyre, or inside something the snow lies round. */
 const WALL = 1;
 const BURIED = 2;
@@ -757,6 +760,22 @@ export class SnowField {
     return left * this.cell * this.cell;
   }
 
+  /** Whether a spot is out by the road, where snow stays on the grid whatever happens to it. */
+  #byRoad(z: number): boolean {
+    const { z: road, bank } = this.#data.street;
+    return z > road - bank.outM;
+  }
+
+  /** How far a throw can go that way (m), if it's thrown at the road: always somewhere it'll still be seen. */
+  reachOver(from: { x: number; z: number }, yaw: number, far: number): number {
+    if (!this.#byRoad(from.z - Math.cos(yaw) * far)) return far;
+    const [x, z] = [-this.xOf(0) - ROAD_EDGE_M, this.zOf(this.rows - 1) - ROAD_EDGE_M];
+    const along = Math.sin(yaw);
+    const over = -Math.cos(yaw);
+    const side = Math.abs(along) > 1e-6 ? (x - Math.sign(along) * from.x) / Math.abs(along) : far;
+    return Math.max(0, Math.min(far, side, over > 1e-6 ? (z - from.z) / over : far));
+  }
+
   /** Whether a spot is off the edge of the grid. */
   #off(x: number, z: number): boolean {
     const half = this.cell / 2;
@@ -769,7 +788,7 @@ export class SnowField {
 
   /**
    * Lays a square's worth of loose snow (m) down between the squares nearest a spot, if any are open.
-   * Past the edge of the grid it's off onto the road or the lawns beyond, and gone.
+   * Past the edge of the grid it's off onto the lawns beyond, and gone. On the road it stops at the edge.
    */
   #drop(
     x: number,
@@ -780,7 +799,7 @@ export class SnowField {
     broken = 0,
     packed = 0,
   ): boolean {
-    if (this.#off(x, z)) return true;
+    if (this.#off(x, z) && !this.#byRoad(z)) return true;
     const fi = Math.min(this.cols - 1.001, Math.max(0, x / this.cell + (this.cols - 1) / 2));
     const fj = Math.min(
       this.rows - 1.001,
@@ -1563,7 +1582,7 @@ export class SnowField {
     };
     // The snow goes on past the edge of the grid as it fell, so a pile there runs down onto it.
     const spill = (k: number, i: number, j: number): void => {
-      if (this.solid[k]) return;
+      if (this.solid[k] || this.#byRoad(this.zOf(j))) return;
       const over = (this.amount[k] as number) - (this.#fell[k] as number) - slopeLoose * this.cell;
       if (over < settle.minM) return;
       this.amount[k] = (this.amount[k] as number) - over * settle.share;

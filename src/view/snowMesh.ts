@@ -195,6 +195,9 @@ if (laid > .5) {
   nW = normalize(nW + (legAcross ? vec3(tip.y, 0., tip.x) : vec3(tip.x, 0., tip.y)));
 }`;
 
+/** Snow on the road this thin is just what's driven flat there (m). It hides a scrape or two. */
+const ROAD_FILM_M = 0.02;
+
 /** How wide the border down each side of a worn walk is (m). */
 const BORDER_M = 0.17;
 
@@ -229,6 +232,22 @@ if (worn.y > .5 && laid < .5) {
   slabCol = mix(slabCol, vec3(.82, .88, .95), smoothstep(.002, .03, field.g) * .55);
 }`;
 
+/**
+ * The road: snow the plough left driven flat and grey, worn through to wet asphalt where the wheels go.
+ * It's part of the ground, so whatever gets pushed out onto it stands out, and so does clearing it off.
+ */
+const ROAD = /* glsl */ `
+if (onRoad > 0.) {
+  vec4 dirt = texture2D(uNoise, vAt.xz * vec2(.21, 1.3));
+  float over = vAt.z - uRoad.x + (wide.r - .5) * .35;
+  float wheels = smoothstep(.42, .1, abs(abs(over) - .8) + (dirt.b - .5) * .3);
+  vec3 driven = mix(vec3(.66, .71, .78), vec3(.8, .85, .91), smoothstep(.35, .7, dirt.a * .6 + near.b * .4));
+  driven *= .93 + .14 * grain.b;
+  vec3 wetRoad = uDrive * (.5 + .22 * grain.a + .2 * (pebble.b - .5) * close);
+  float worn = smoothstep(.5, .85, wheels * .8 + (near.a - .5) * .7 + (grain.g - .5) * .3);
+  hard = mix(hard, mix(driven, wetRoad, worn * .8), onRoad);
+}`;
+
 /** What the yard's snow and the snow beyond the fence share: colour, soft bumps, and sparkle. */
 function snowMaterial(
   uniforms: Uniforms,
@@ -248,7 +267,8 @@ function snowMaterial(
         `#include <common>
         varying vec3 vAt;
         varying vec4 vSnow;
-        ${yard ? '' : 'uniform vec2 uWalk; uniform float uLift; uniform vec3 uRoad;'}
+        ${yard ? '' : 'uniform vec2 uWalk; uniform float uLift;'}
+        uniform vec3 uRoad;
                 ${yard ? `uniform sampler2D uField; uniform vec2 uTexel; uniform float uCell; uniform vec2 uHalf; uniform vec4 uFine; ${PLACE}` : ''}`,
       )
       .replace(
@@ -280,7 +300,7 @@ function snowMaterial(
         varying vec3 vAt;
         varying vec4 vSnow;
                 uniform vec4 uDriveAt, uPathAt[${legs}];
-        uniform sampler2D uNoise;
+        uniform sampler2D uNoise; uniform vec3 uRoad;
         uniform vec3 uSun, uFresh, uChurned, uDeep, uGrass, uGrassDark, uDrive, uPath, uEye;
         uniform float uSparkle;
         uniform vec4 uSpot;
@@ -309,6 +329,9 @@ function snowMaterial(
             : `vec4 field = vSnow; vec3 upW = normalize(cross(dFdy(vAt), dFdx(vAt))); if (upW.y < 0.) upW = -upW;`
         }
         ${!yard && sidewalk ? 'if (abs(vAt.z - uWalk.x) < uWalk.y) field.g = .012 + .03 * near.a;' : ''}
+        // How far onto the road this is, and what lies there that hasn't just been driven flat.
+        float onRoad = 1. - smoothstep(.1, 1., (abs(vAt.z - uRoad.x) - uRoad.y) / uRoad.z + (grain.a - .5) * .5);
+        ${yard ? `field.g -= onRoad * ${ROAD_FILM_M.toFixed(3)};` : 'field.g *= 1. - onRoad;'}
         float away = distance(uEye, vAt);
         float close = 1. - smoothstep(3., 16., away);
         float loose = field.b;
@@ -378,7 +401,8 @@ function snowMaterial(
         ${worn ? WORN_WALK : ''}
         ${bricks ? BRICK_WALK : ''}
         hard = mix(hard, slabCol, onPath);
-        vec3 floorCol = mix(turf, hard, max(onDrive, onPath));
+        ${ROAD}
+        vec3 floorCol = mix(turf, hard, max(max(onDrive, onPath), onRoad));
         ${yard ? ICE_LOOK : ''}
         diffuseColor.rgb = mix(snowCol, floorCol * (1. - clamp(field.a, 0., 1.) * .12), bare);
         ${

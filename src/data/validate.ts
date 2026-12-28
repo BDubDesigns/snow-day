@@ -30,7 +30,13 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
       if (!inWalk(s)) issue([...at, 'shovelSpots', i], 'This shovel is out of reach');
     });
     if (yard.apron && yard.apron.toZ - midZM > halfZ - data.tools.reachM / 2) {
-      issue([...at, 'apron', 'toZ'], 'The player could walk out onto the road');
+      issue([...at, 'apron', 'toZ'], 'The player could push snow off the far side of the road');
+    }
+    if (
+      yard.onRoad &&
+      Math.max(-yard.onRoad.minX, yard.onRoad.maxX) > halfX - data.tools.reachM - 0.5
+    ) {
+      issue([...at, 'onRoad'], 'The player could push snow off the end of the road');
     }
     if (yard.steps && yard.steps.riseM >= data.player.climbM) {
       issue([...at, 'steps', 'riseM'], 'The steps are too tall to climb');
