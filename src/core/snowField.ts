@@ -31,6 +31,9 @@ const TUMBLE_M = 2.5;
 /** Snow looser than this has been dug, pushed or thrown there, and didn't just fall or drift. */
 const DUG = 0.1;
 
+/** Where enough packed snow has landed that what's there holds together (0 to 1). */
+const PACKED = 0.4;
+
 /** How far past a change the picture of the snow has to be redrawn, in squares. */
 export const REDRAW = 9;
 
@@ -117,10 +120,10 @@ export class SnowField {
   /** How far ahead of its blade the last push set any snow down (m). */
   shovedM = 0;
   /**
-   * What the last bit of snow a blade took was like, which side of it that was on (-1 to 1), and how much of
-   * it a pusher had packed.
+   * What the last bit of snow a blade took was like, which side of it that was on (-1 to 1), how much of
+   * it a pusher had packed. `packed` is how hard it had, which lasts after a pile's been broken up.
    */
-  took = { wet: 0, broken: 0, side: 0, firm: 0 };
+  took = { wet: 0, broken: 0, side: 0, firm: 0, packed: 0 };
   /** Which plate of ice each square belongs to, and the middle of every plate. */
   readonly #plate: Int16Array;
   readonly plates: { x: number; z: number }[] = [];
@@ -149,6 +152,11 @@ export class SnowField {
   #holding: number[] = [];
   /** Snow a blade has pushed and packed. It holds together, where snow a boot trod on just crumbles. */
   readonly #pressed: Uint8Array;
+  /**
+   * How packed what's in each square was when a pusher last had it (0 to 1). Once a pile has been dug into,
+   * bits of it lie loose, but they're still dense lumps, and that's what comes up on a shovel.
+   */
+  readonly #lumpy: Float32Array;
   /** Blocks of a packed pile that a scoop has left standing over its hole, and what each is waiting for. */
   readonly #loosened = new Map<number, Loosened>();
   /** The blocks that let go this tick, for the view to break up. */
@@ -190,6 +198,7 @@ export class SnowField {
     this.#claim = new Uint16Array(cols * rows);
     this.#inPile = new Uint8Array(cols * rows);
     this.#pressed = new Uint8Array(cols * rows);
+    this.#lumpy = new Float32Array(cols * rows);
     this.stepped = data.yard.steps !== undefined || data.yard.decks.length > 0;
     this.#build();
     this.#stand();
@@ -301,6 +310,7 @@ export class SnowField {
     this.icy = icy;
     this.#claim.fill(0);
     this.#pressed.fill(0);
+    this.#lumpy.fill(0);
     this.#loosened.clear();
     this.crumbled = [];
     this.#snow = snowUnder(this.#data, storm);
@@ -761,6 +771,7 @@ export class SnowField {
       const by = 1 - Math.exp(-went * firm.perM * Math.max(0, 1 - ahead / firm.reachM));
       if (was < firm.most) this.pack[k] = was + (firm.most - was) * by;
       this.#inPile[k] = this.#pressed[k] = 1;
+      this.#lumpy[k] = this.pack[k] as number;
     }
     const { packSquash } = this.#snow;
     const share = 0.22 * (1 - Math.exp(-went * firm.evens));
@@ -781,6 +792,7 @@ export class SnowField {
     const before = this.amount[to] as number;
     this.amount[from] = (this.amount[from] as number) - move;
     this.amount[to] = before + move;
+    if (move > 0) this.#mixIn(to, before, move, this.#lumpy[from] as number);
     // Lumps of a packed pile stay packed as they roll down onto looser snow.
     const packed = (this.pack[from] as number) - (this.pack[to] as number);
     if (this.#pressed[from] && packed > 0 && move > 0) {
@@ -789,6 +801,12 @@ export class SnowField {
     }
     if (this.icy && move > 0)
       this.#stirIn(to, before, move, this.wet[from] as number, this.broken[from] as number);
+  }
+
+  /** What lies in a square is lumpier or looser for some more going in. */
+  #mixIn(k: number, before: number, add: number, lumpy: number): void {
+    const was = this.#lumpy[k] as number;
+    if (was !== lumpy) this.#lumpy[k] = was + ((lumpy - was) * add) / (before + add);
   }
 
   #hold(k: number, where: number): void {
@@ -810,6 +828,7 @@ export class SnowField {
   ): number {
     const sin = Math.sin(yaw);
     const cos = Math.cos(yaw);
+    const { wet, broken, packed } = this.took;
     const n = Math.max(1, Math.round((w * 1.5) / this.cell));
     const each = volume / (this.cell * this.cell) / n;
     const thin = this.#byThin(this.#patch(at.x, at.z, w / 2 + lean + this.cell));
@@ -823,7 +842,7 @@ export class SnowField {
       // Pressed together, it stands steeper than snow that was thrown there.
       const churn = this.#snow.churn.byAdd * 0.4;
       const open = !thin || this.#clear(at.x + cos * side, at.z + sin * side, x, z);
-      if (!open || !this.#drop(x, z, each, churn, this.took.wet, this.took.broken)) left += each;
+      if (!open || !this.#drop(x, z, each, churn, wet, broken, 0, packed)) left += each;
     }
     this.#touch(this.#patch(at.x, at.z, w / 2 + lean + this.cell * 3), true);
     return left * this.cell * this.cell;
@@ -851,6 +870,7 @@ export class SnowField {
     wet = 0,
     broken = 0,
     packed = 0,
+    lumpy = packed,
   ): boolean {
     if (this.#off(x, z)) return true;
     const fi = Math.min(this.cols - 1.001, Math.max(0, x / this.cell + (this.cols - 1) / 2));
@@ -879,6 +899,7 @@ export class SnowField {
       this.amount[n] = before + add;
       this.pack[n] = ((this.pack[n] as number) * before + packed * add) / (before + add);
       this.churn[n] = Math.max(this.churn[n] as number, churn);
+      this.#mixIn(n, before, add, lumpy);
       if (this.icy) this.#stirIn(n, before, add, wet, broken);
     }
     return true;
@@ -1183,6 +1204,7 @@ export class SnowField {
     let broken = 0;
     let across = 0;
     let firm = 0;
+    let packed = 0;
     for (let j = p.j0; j <= p.j1; j++) {
       for (let i = p.i0; i <= p.i1; i++) {
         const k = j * this.cols + i;
@@ -1193,12 +1215,19 @@ export class SnowField {
         broken += t * (this.broken[k] as number);
         across += t * ((this.xOf(i) - mx) * cos + (this.zOf(j) - mz) * sin);
         if (this.#pressed[k]) firm += t;
+        packed += t * (this.#lumpy[k] as number);
         this.churn[k] = Math.max(this.churn[k] as number, churn.byShave);
       }
     }
     const each = area / (want * share);
     const side = Math.max(-1, Math.min(1, (across * each) / (w / 2)));
-    this.took = { wet: wet * each, broken: broken * each, side, firm: firm * each };
+    this.took = {
+      wet: wet * each,
+      broken: broken * each,
+      side,
+      firm: firm * each,
+      packed: packed * each,
+    };
     this.#touch(p, true);
     if (firm > 0) this.#loosen(p, { x: to.x, z: to.z }, floor);
     return want * share;
@@ -1278,9 +1307,16 @@ export class SnowField {
   /**
    * Drops snow (m³) as a mound about `spread` wide. All of it lands somewhere that isn't solid. Snow
    * that sticks together lands in lumps, so the mound is knobbly.
+   *
+   * Broken ice and snow that was `packed` (0 to 1) come down in lumps too, and heavy ones. They stay as
+   * dense as they were and squash the loose snow they land on, so they sink into it instead of
+   * standing on top. The amounts still add up: it's all in how far down it's packed.
    */
-  add(x: number, z: number, spread: number, volume: number, broken = 0): void {
-    const { lumps } = this.#storm.toss;
+  add(x: number, z: number, spread: number, volume: number, broken = 0, packed = 0): void {
+    const { sinks } = this.#snow;
+    const heavy = Math.min(1, broken + packed);
+    const weighs = packed + sinks.iceTimes * broken;
+    const lumps = Math.max(this.#storm.toss.lumps, sinks.lumps * heavy);
     const p = this.#patch(x, z, spread * 2);
     if (this.#off(x, z)) return;
     const within = this.solid[this.#at(x, z)] === BURIED;
@@ -1308,7 +1344,12 @@ export class SnowField {
         const before = this.amount[k] as number;
         this.amount[k] = before + add;
         // Fresh snow on packed snow is loose again.
-        this.pack[k] = ((this.pack[k] as number) * before) / (before + add);
+        const pack = ((this.pack[k] as number) * before + heavy * add) / (before + add);
+        const down = 1 - Math.exp(-sinks.perM * add * weighs);
+        this.pack[k] = pack + Math.max(0, sinks.most - pack) * down;
+        this.#mixIn(k, before, add, packed);
+        // It goes on holding together, as it did in the pile it came from.
+        if (packed > 0 && this.pack[k] > PACKED) this.#pressed[k] = 1;
         this.churn[k] = Math.max(this.churn[k] as number, byAdd * Math.min(1, add * 50));
         if (this.icy) this.#stirIn(k, before, add, 0, broken);
       }

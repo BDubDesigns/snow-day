@@ -5,7 +5,7 @@ import { sweep } from './brush';
 import { canChop, chop, edgeAhead, iceSpot, pry, ride, spread, stopPrying, takeOn } from './ice';
 import { sign } from './job';
 import { heave, inTheWay, shove, startShove } from './pusher';
-import { spawnBody } from './bodies';
+import { heaviness, spawnBody } from './bodies';
 import { noWork, type ActKind, type GameState, type Input, type Player } from './state';
 import { pushOut } from './world';
 
@@ -133,6 +133,8 @@ function release(
   const how = state.snow.storm.toss;
   const { pieces } = state.snow.storm.air;
   const n = clamp(Math.round(p.load / (clump.m3Each * how.clump)), 1, clump.max);
+  // Lumps come apart in the air, where loose snow holds together in one soft heap.
+  const apart = Math.max(how.scatter, 1 + (clump.heavyScatter - 1) * heaviness(p)) * clump.scatterM;
   const eye = eyeOf(state, data);
   const ahead = lookDir(p.yaw, 0);
   const right = lookDir(p.yaw + Math.PI / 2, 0);
@@ -158,8 +160,8 @@ function release(
       from.x -= ahead.x * 0.05;
       from.z -= ahead.z * 0.05;
     }
-    const tx = to.x + spread.x * off * 0.7 + state.rng.range(-1, 1) * clump.scatterM * how.scatter;
-    const tz = to.z + spread.z * off * 0.7 + state.rng.range(-1, 1) * clump.scatterM * how.scatter;
+    const tx = to.x + spread.x * off * 0.7 + state.rng.range(-1, 1) * apart;
+    const tz = to.z + spread.z * off * 0.7 + state.rng.range(-1, 1) * apart;
     const far = Math.hypot(tx - from.x, tz - from.z);
     const t = (toss.flightS + toss.flightPerM * far) * how.flight * (1 - 0.25 * gentle) + i * 0.014;
     spawnBody(
@@ -169,9 +171,10 @@ function release(
       { x: (tx - from.x) / t, y: (to.y - from.y) / t + (g * t) / 2, z: (tz - from.z) / t },
       {
         r: (0.04 + 0.035 * state.rng.next()) * pieces,
-        volume: p.load / n,
+        volume: (p.load * p.solid) / n,
         wet: p.wet,
         broken: p.broken,
+        packed: p.packed,
       },
     );
   }

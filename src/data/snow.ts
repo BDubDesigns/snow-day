@@ -18,5 +18,8 @@ export const snow = {
   slopePacked: 1.4,
   settle: { passes: 5, share: 0.24, minM: 0.0006 },
   crumble: { blockM: 0.13, rimM: 0.15, standM: 0.1, share: 0.7, waitS: [0.05, 0.75] },
+  // Packed snow and broken ice landing on loose snow. `perM` is how fast it squashes what's under it with
+  // every metre that comes down, `iceTimes` that for ice, `most` how packed that can get, and `lumps` how knobbly it lies.
+  sinks: { perM: 40, iceTimes: 4, most: 0.95, lumps: 1.6 },
   churn: { byCut: 0.9, byShave: 0.3, byAdd: 0.9 },
 } satisfies GameDataInput['snow'];

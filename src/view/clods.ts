@@ -34,6 +34,18 @@ const BARE_M = 0.02;
 /** How many come up with a whole m³ of packed snow. */
 const PER_M3 = 320;
 
+/** A few lumps coming down together: how big they are and how far apart (m), and how they come to rest. */
+export interface Fall {
+  n: number;
+  smallM: number;
+  bigM: number;
+  wideM: number;
+  /** How far out of the snow their middles sit, least and most, as a share of their size. */
+  sits: readonly [number, number];
+  /** The furthest they tip over from lying flat (radians). Without it, they lie any way up. */
+  tips?: number;
+}
+
 type Event<T> = Extract<GameEvent, { type: T }>;
 
 /**
@@ -44,7 +56,7 @@ type Event<T> = Extract<GameEvent, { type: T }>;
 export class Clods {
   readonly mesh: THREE.InstancedMesh;
   readonly #look: Look['clods'];
-  readonly #paint = new THREE.MeshLambertMaterial();
+  readonly #paint: THREE.MeshLambertMaterial | null = null;
   readonly #live: Clod[] = [];
   #owed = 0;
   /** Lumps still owed to the scoop so far. */
@@ -54,9 +66,11 @@ export class Clods {
   #stormWas = '';
   #ticksWere = 0;
 
-  constructor(shape: THREE.BufferGeometry, look: Look['clods']) {
+  /** They're the colour of the snow, unless they're made of something else. */
+  constructor(shape: THREE.BufferGeometry, look: Look['clods'], made?: THREE.Material) {
     this.#look = look;
-    this.mesh = new THREE.InstancedMesh(shape, this.#paint, look.max);
+    if (!made) this.#paint = new THREE.MeshLambertMaterial();
+    this.mesh = new THREE.InstancedMesh(shape, made ?? this.#paint ?? undefined, look.max);
     this.mesh.name = 'clods';
     this.mesh.frustumCulled = false;
     this.mesh.receiveShadow = true;
@@ -65,7 +79,7 @@ export class Clods {
 
   /** Takes on the colour of the snow it's in. */
   setLook({ fresh, churned }: Look['snow']): void {
-    this.#paint.color.set(fresh).lerp(TINT.set(churned), 0.5);
+    this.#paint?.color.set(fresh).lerp(TINT.set(churned), 0.5);
   }
 
   /** `went` is how far the blade has pushed since the last frame (m), and `chunky` how much this snow clumps. */
@@ -158,6 +172,38 @@ export class Clods {
   rimGoes({ dir, volume, ...at }: Event<'rim'>, chunky: number): void {
     const n = Math.round((0.4 + Math.min(1.6, volume * 400) + Math.random()) * chunky);
     this.#breakUp(at, { x: dir.x * 0.55, z: dir.z * 0.55 }, n, 0.05, 0.25);
+  }
+
+  /** Lumps that were thrown come down round a spot, bounce once, and stay half sunk in the snow. */
+  fall(at: { x: number; y: number; z: number }, how: Fall): void {
+    const snow = this.#snow;
+    if (!snow) return;
+    for (let i = 0; i < how.n; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const out = how.wideM * Math.sqrt(Math.random());
+      const x = at.x + Math.cos(a) * out;
+      const z = at.z + Math.sin(a) * out;
+      if (snow.blocked(x, z)) continue;
+      const r = how.smallM + (how.bigM - how.smallM) * Math.random() ** 1.7;
+      const y = Math.max(snow.heightAt(x, z), Math.min(at.y, snow.heightAt(x, z) + 0.12));
+      const go = Math.random() * 0.3;
+      const sits = how.sits[0] + (how.sits[1] - how.sits[0]) * Math.random();
+      this.#add(x, y, z, { x: Math.cos(a) * go, z: Math.sin(a) * go }, 0.3, r, sits);
+      const c = this.#live.at(-1);
+      if (!c || how.tips === undefined) continue;
+      AXIS.set(Math.cos(a * 3), 0, Math.sin(a * 3));
+      c.turn.setFromAxisAngle(UP, a * 5);
+      c.turn.premultiply(TURN.setFromAxisAngle(AXIS, how.tips * Math.sqrt(Math.random())));
+    }
+  }
+
+  /** A blade takes whatever's lying round a spot. */
+  take(x: number, z: number, r: number): void {
+    for (const c of this.#live)
+      if (Math.hypot(c.x - x, c.z - z) < r) {
+        c.gone = true;
+        c.still = 0;
+      }
   }
 
   /** `n` lumps, from anywhere up to `wide` round a spot, going about `go` (m/s). */
@@ -265,6 +311,7 @@ export class Clods {
 }
 
 const TINT = new THREE.Color();
+const UP = new THREE.Vector3(0, 1, 0);
 const AXIS = new THREE.Vector3();
 const TURN = new THREE.Quaternion();
 const SPOT = new THREE.Vector3();

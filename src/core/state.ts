@@ -99,9 +99,12 @@ export interface Player {
   load: number;
   /** Which side of the blade the load came on, on average: -1 is the left end, 0 even, 1 the right. */
   lean: number;
-  /** How much of the load is slush, and how much broken ice (0 to 1). */
+  /** How much of the load is slush, how much broken ice, and how hard a pusher had packed it (0 to 1). */
   wet: number;
   broken: number;
+  packed: number;
+  /** How much of the room the load takes up is snow or ice, and not gaps between slabs (0 to 1). */
+  solid: number;
   /** A snowball in the hand, ready to throw. */
   ball: boolean;
   /** Snowballs carried for later. */
@@ -239,9 +242,10 @@ export interface Body {
   /** Snow it carries (m³), for what it leaves where it lands. */
   volume: number;
   power: number;
-  /** The share of it that's slush, or broken ice. */
+  /** The share of it that's slush, or broken ice, and how packed it is. */
   wet: number;
   broken: number;
+  packed: number;
   ageS: number;
   resting: boolean;
   fromX: number;
@@ -333,6 +337,8 @@ export function newGame(
       lean: 0,
       wet: 0,
       broken: 0,
+      packed: 0,
+      solid: 1,
       ball: false,
       pocket: 0,
       source: 'near',
