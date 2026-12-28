@@ -7,7 +7,7 @@ import { SnowField } from '../src/core/snowField';
 import { type GameState, IDLE, type Input, newGame } from '../src/core/state';
 import { step } from '../src/core/step';
 import { stormOf } from '../src/core/storm';
-import { toTown, toYard } from '../src/core/town';
+import { placeOf, toTown, toYard } from '../src/core/town';
 import { data } from './play';
 
 const town = townOf(data);
@@ -63,6 +63,15 @@ class Trip {
 }
 
 describe('getting in and out', () => {
+  it('leaves it with the house on its right', () => {
+    for (const { house } of data.town.homes) {
+      const m = parkedAt(data, house);
+      const { x, z } = placeOf(data, house);
+      const right = (x - m.x) * Math.cos(m.yaw) + (z - m.z) * Math.sin(m.yaw);
+      expect(right, house).toBeGreaterThan(5);
+    }
+  });
+
   it('leaves the car by the road at every house, clear of everything', () => {
     for (const { house } of data.town.homes) {
       const m = parkedAt(data, house);

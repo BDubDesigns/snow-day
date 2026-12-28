@@ -18,10 +18,10 @@ test('getting in the car by the road, and driving it to the yard next door', asy
   await page.keyboard.up('KeyA');
   await page.keyboard.press('KeyE');
   await expect(body).toHaveAttribute('data-main', 'Drift');
-  // It's pointing away from next door, so back it up.
-  await page.keyboard.down('KeyS');
+  // It's pointing toward next door.
+  await page.keyboard.down('KeyW');
   await expect(body).toHaveAttribute('data-yard', 'brick', { timeout: 60_000 });
-  await page.keyboard.up('KeyS');
+  await page.keyboard.up('KeyW');
   await expect(body).toHaveAttribute('data-main', 'Drift');
   expect(errors).toEqual([]);
 });

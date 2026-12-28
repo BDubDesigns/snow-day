@@ -50,8 +50,8 @@ export function parkedAt(data: GameData, house: string): Motor {
   const { halfM = 0 } = data.town.streets.find((s) => s.id === home?.street) ?? {};
   const { x, offM } = data.drive.parked;
   const at = toTown(place, { x, z: (home?.frontM ?? 0) - halfM + offM });
-  // Nose toward the gate, so it's the first thing they see of it.
-  const nose = toTown(place, { x: x + 1, z: (home?.frontM ?? 0) - halfM + offM });
+  // The house is on its right, the way people park on this side of the ocean.
+  const nose = toTown(place, { x: x - 1, z: (home?.frontM ?? 0) - halfM + offM });
   return standing(at, Math.atan2(nose.x - at.x, -(nose.z - at.z)));
 }
 
