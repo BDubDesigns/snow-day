@@ -31,6 +31,7 @@ from('store-6door', start.x, rack.z + 2.4, 180, -2);
 from('store-7back', 2.2, -4.4, -70, 2);
 console.log('store', r.view.cost);
 from('store-8close', store.slots[0].x, rack.z + 1.2, 0, -6, true);
+from('store-8left', 2.6, rack.z + 1.7, -4, -10);
 from('store-8brush', store.slots[1].x + 0.3, rack.z + 1.3, -10, -10);
 // Just as it's bought: off its peg, and on the way to their hands.
 {

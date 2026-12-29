@@ -47,7 +47,8 @@ export const store = {
   slots: [
     { x: 4.5, y: 1.98 },
     { x: 3.45, y: 1.62 },
-    { x: 2.35, y: 1.8 },
+    { x: 2.75, y: 1.8 },
+    { x: 2.13, y: 1.86 },
   ],
   // What's being looked at: near enough, and near enough to the middle of the view.
   look: { reachM: 3.5, withinDeg: 18, outM: 0.12, easeS: 0.12 },

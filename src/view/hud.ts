@@ -5,6 +5,7 @@ import {
   affordable,
   hourOf,
   type Offer,
+  meltCost,
   payFor,
   rideInReach,
   ridesFor,
@@ -954,6 +955,13 @@ export class Hud {
     this.#stay();
   }
 
+  /** What so much ice melt (lb) puts on the clipboard. It only costs anything on a job in Career. */
+  readonly bill = (lb: number): string => {
+    const pays = this.#desk.out?.pays;
+    const cost = pays === undefined ? 0 : meltCost(this.#data, lb, pays);
+    return cost ? `Ice melt -${dollars(cost)}` : '';
+  };
+
   /** How much of the job they're out on is done, as they'd be paid for it (whole percent). */
   #percent(): number {
     return Math.round(shareToSay(this.#share, this.#data) * 100);
@@ -1104,11 +1112,14 @@ export class Hud {
       return;
     }
     const { quitPays } = this.#data.career;
-    const pay = dollars(payFor(this.#data, out.pays, percent));
+    const meltLb = this.#job?.saltLb ?? 0;
+    const earned = payFor(this.#data, out.pays, percent);
+    const melt = meltCost(this.#data, meltLb, earned);
+    const pay = dollars(earned - melt);
     if (this.#ready) {
       this.#put({
         title: 'Sign for it first?',
-        says: `Everything's checked off. Sign the clipboard and ${out.neighbor.name} pays the full ${dollars(out.pays)}.`,
+        says: `Everything's checked off. Sign the clipboard and ${out.neighbor.name} pays the full ${dollars(out.pays)}${meltLb > 0 ? ', less your ice melt' : ''}.`,
         yes: 'Sign it',
         no: 'Not yet',
         onYes: () => {
@@ -1125,11 +1136,11 @@ export class Hud {
     }
     this.#put({
       title: 'Quit this job?',
-      says: `You've done ${String(percent)}% of a ${dollars(out.pays)} job. Leaving early pays ${String(quitPays * 100)}% of that share, so ${pay}. ${out.neighbor.name} won't need you again today.`,
+      says: `You've done ${String(percent)}% of a ${dollars(out.pays)} job. Leaving early pays ${String(quitPays * 100)}% of that share${melt ? `, less ${dollars(melt)} of ice melt` : ''}, so ${pay}. ${out.neighbor.name} won't need you again today.`,
       yes: `Quit for ${pay}`,
       no: 'Keep shoveling',
       onYes: () => {
-        this.#desk.paid(percent);
+        this.#desk.paid(percent, meltLb);
         this.#openBoard();
       },
       onNo: () => {
@@ -1425,7 +1436,7 @@ export class Hud {
       if (e.type === 'lift' || e.type === 'shoved') this.closeFinish();
       if (e.type === 'cleared') {
         this.#finishIn = this.#data.jobs[0].sweepS;
-        this.#paid = this.#mode === 'career' ? this.#desk.paid(100) : null;
+        this.#paid = this.#mode === 'career' ? this.#desk.paid(100, this.#job?.saltLb ?? 0) : null;
       }
       if (e.type === 'forSale') this.#forSale(e.is);
       if (e.type === 'headOff') this.#toast('Knocked his block off!');
@@ -1482,7 +1493,7 @@ export class Hud {
         : ' saved.';
     (box.querySelector('.more') as HTMLElement).textContent =
       paid && who
-        ? `${who} paid you ${dollars(paid.paid)}. That's ${dollars(career.money)}${enough}`
+        ? `${who} paid you ${dollars(paid.paid)}${paid.melt ? ` after ${dollars(paid.melt)} of ice melt` : ''}. That's ${dollars(career.money)}${enough}`
         : '';
     const m = Math.floor(job.workedS / 60);
     const s = String(Math.floor(job.workedS % 60)).padStart(2, '0');
@@ -1499,8 +1510,15 @@ export class Hud {
     this.#openS = 0;
   }
 
-  /** Every so often, how much salt they've got through. */
+  /** Every so often, how much salt they've got through. In Career the clipboard says, so only once it's all gone. */
   #salted(before: number, now: number): void {
+    const pays = this.#desk.out?.pays;
+    if (pays !== undefined) {
+      const cost = (lb: number): number => meltCost(this.#data, lb, pays);
+      if (cost(now) >= pays && cost(before) < pays)
+        this.#toast(`That's all ${dollars(pays)} of your pay in ice melt!`);
+      return;
+    }
     const { tellLb } = this.#data.ice.salt;
     const n = Math.floor(now / tellLb);
     if (n > Math.floor(before / tellLb)) this.#toast(`${String(n * tellLb)} pounds of salt so far`);
@@ -1538,7 +1556,7 @@ export class Hud {
     this.#hints.holding(inHand(state));
     this.#done = job?.done ?? false;
     this.#ready = !!job && job.ready && !job.done;
-    if (job) this.#mini.update(job, p.board);
+    if (job) this.#mini.update(job, p.board, this.bill(job.saltLb));
     this.#root.classList.toggle('reading', p.board);
     this.#share = job?.share ?? 0;
     if (using !== this.#using) {

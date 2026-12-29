@@ -592,6 +592,20 @@
       .clip li i:empty {
         display: none;
       }
+      /* What the ice melt comes to, on the same paper. */
+      .clip em {
+        display: block;
+        padding: 1px 8px 4px;
+        background: #ece7da;
+        color: #a2432f;
+        font-size: 14px;
+        font-style: normal;
+        line-height: 17px;
+        text-align: center;
+      }
+      .clip em:empty {
+        display: none;
+      }
       .clip li svg {
         width: 30px;
       }
@@ -645,7 +659,7 @@
         height: 48px;
         opacity: 0.8;
       }
-      .no-mini.touch .clip :is(li:nth-child(n + 2), span) {
+      .no-mini.touch .clip :is(li:nth-child(n + 2), span, em) {
         display: none;
       }
       .no-mini.touch .clip ul {

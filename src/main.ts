@@ -149,6 +149,7 @@ function start(): void {
     view.title({
       who: who ?? houseOf(data, house).name,
       what: `Overnight: ${state.snow.storm.name.toLowerCase()}`,
+      bill: hud.bill,
     });
   };
   /** Whoever's shoveling with them, if anybody. Nothing's connected to until they ask for it. */

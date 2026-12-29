@@ -697,6 +697,7 @@ export const careerSchema = z.object({
   quitPays: share,
   roundTo: count,
   carPays: count,
+  ice: z.object({ needs: toolId, everyDays: count, pays: count, meltPerLb: positive }),
   neighbors: z
     .array(
       z.object({
@@ -716,9 +717,11 @@ export const careerSchema = z.object({
     .rest(z.object({ storm: stormId, pays: positive })),
   shop: z.array(
     z.object({
-      tool: z.enum([...shovelId.options, 'brush']),
+      tool: z.enum([...shovelId.options, 'salt', 'brush']),
       says: z.string().min(1),
       price: count,
+      /** It's no use to them before they own this. */
+      needs: toolId.optional(),
     }),
   ),
 });
@@ -812,6 +815,8 @@ export const iceSchema = z.object({
     bulk: positive,
   }),
   salt: z.object({
+    /** What the shop calls it. */
+    name: z.string().min(1),
     nearM: positive,
     farM: positive,
     r: positive,

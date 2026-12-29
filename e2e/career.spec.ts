@@ -154,6 +154,49 @@ test('with the brush, a driveway comes with a car to clear, and pays more', asyn
   await picture(page, 'car-job');
 });
 
+test('an icy job pays more, and what they shake out comes off it', async ({ page }) => {
+  // The shaker's just been bought, and it froze overnight.
+  await openMain(page, '/?with=salt');
+  await page.getByRole('button', { name: 'Career' }).tap();
+  const board = boardOf(page);
+  await expect(board.locator('.news')).toContainText('it froze hard underneath');
+  const first = board.locator('.call').first();
+  await expect(first).toContainText('Icy');
+  await expect(first).toContainText('$30');
+  await picture(page, 'icy-morning');
+  await takeFirstJob(page);
+  const body = page.locator('body');
+  await expect(body).toHaveAttribute('data-main', 'Shovel');
+  await expect(async () => {
+    await page.keyboard.press('KeyQ');
+    await expect(body).toHaveAttribute('data-main', 'Salt', { timeout: 1000 });
+  }).toPass();
+  const clip = page.locator('.clip em');
+  await expect(clip).toBeEmpty();
+  await page.keyboard.down('Space');
+  await expect(clip).toHaveText(/^Ice melt -\$\d/);
+  await page.keyboard.up('Space');
+  await picture(page, 'ice-melt');
+});
+
+test('the shaker waits for the steel shovel', async ({ page }) => {
+  await saved(page, { version: 1, day: 2, money: 200, tools: ['red'], worked: [] });
+  await openMain(page);
+  await page.getByRole('button', { name: 'Career' }).tap();
+  await boardOf(page).getByRole('button', { name: 'Visit the store' }).tap();
+  const store = page.getByRole('region', { name: 'Store' });
+  await walkUpTo(page, 'pusher');
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(3000);
+  await page.keyboard.up('KeyW');
+  // It hangs furthest to the left.
+  await page.keyboard.down('ArrowLeft');
+  await expect(store).toHaveAttribute('data-at', 'salt');
+  await page.keyboard.up('ArrowLeft');
+  await expect(store.getByRole('button', { name: 'Get the steel shovel first' })).toBeDisabled();
+  await picture(page, 'store-shaker');
+});
+
 test('the store says how much more to save', async ({ page }) => {
   await openMain(page);
   await page.getByRole('button', { name: 'Career' }).tap();

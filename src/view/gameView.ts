@@ -20,6 +20,7 @@ import { heapColour } from './gear/heap';
 import { Lit } from './leftover';
 import { shovelGeometry } from './gear/shovel';
 import { Driving } from './driving';
+import type { Title } from './clipboard/board';
 import { Held } from './held';
 import { wearsPlow } from '../core/plow';
 import { PlowView } from './plowView';
@@ -621,7 +622,7 @@ export class GameView {
   }
 
   /** What's written on the clipboard: who the job's for, and the line at the foot of it. */
-  title(title: { who: string; what: string }): void {
+  title(title: Title): void {
     this.#held.board.title = title;
   }
 

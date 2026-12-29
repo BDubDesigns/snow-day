@@ -69,13 +69,13 @@ export class Desk {
     this.#out = null;
   }
 
-  /** Done there, or as good as: paid for whatever share of it (whole percent). */
-  paid(percent: number): Worked | null {
+  /** Done there, or as good as: paid for whatever share of it (whole percent), less the ice melt they used (lb). */
+  paid(percent: number, meltLb: number): Worked | null {
     const offer = this.#out;
     if (!offer) return null;
     this.#out = null;
     const hour = hourOf(this.#data, this.#career);
-    this.#career = getPaid(this.#data, this.#career, offer, percent);
+    this.#career = getPaid(this.#data, this.#career, offer, percent, meltLb);
     this.#save();
     const { day, money, worked } = this.#career;
     const last = worked.at(-1) as Worked;

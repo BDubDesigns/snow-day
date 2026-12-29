@@ -50,8 +50,10 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 - `src/data/career.ts` who calls, what they pay and what falls each night. `src/core/career.ts` Career's
   own rules (the day, pay, sleeping, the save's shape), with no drawing. `src/view/desk.ts` keeps it on the
   device, apart from Settings, and `src/view/jobBoard.ts` draws the board and the night. The shop is `shop` in the same
-  data: one more thing to buy is one more line. A neighbor with `needs` only calls once that's been bought, and opening
-  `/?with=pusher`, `/?with=brush` or `/?with=truck` with no save starts a career right there, for playtests, and `/?money=65`
+  data: one more thing to buy is one more line. A neighbor with `needs` only calls once that's been bought, and
+  something in the shop with `needs` can't be bought before it. `ice` there says who gets icy jobs, how often, what they
+  add and what ice melt costs a pound, which comes off the job's pay and never out of savings. Opening
+  `/?with=pusher`, `/?with=brush`, `/?with=steel`, `/?with=salt` or `/?with=truck` with no save starts a career right there, for playtests, and `/?money=65`
   starts one with that much saved. The sky for each
   part of the day is `hours` in `src/data/look.ts`
 - `src/data/store.ts` the store they buy tools in: its name, its size, where the pegs are, the runs of shelves and
