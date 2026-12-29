@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { standing } from '../src/core/drive';
+import { buttonsFor } from '../src/core/buttons';
+import { carOff, parkedOut, standing, takeOver } from '../src/core/drive';
 import type { GameEvent } from '../src/core/events';
 import { atHouse } from '../src/core/house';
-import { newPlow, type Plow } from '../src/core/plow';
+import { besideBlade, bladeAt, newPlow, type Plow, wearsPlow } from '../src/core/plow';
+import { arcadeJob } from '../src/core/recipe';
 import { RoadSnow } from '../src/core/roadSnow';
 import { cross, crossing, letOut, townOf } from '../src/core/roam';
 import { SnowField } from '../src/core/snowField';
@@ -19,7 +21,7 @@ const LINK = { x: -78.5, z: -230 };
 /** Down the main street, up to the town hall's yard. */
 const MAIN = { x: 2.3, z: 24 };
 
-/** A morning with last night's snow still on the roads, and a blade on the front of their car. */
+/** A morning with last night's snow still on the roads, and a blade on the front of the truck. */
 class Shift {
   readonly state: GameState;
   at = atHouse(data, 'hall');
@@ -31,9 +33,9 @@ class Shift {
     field.fall(stormOf(this.at, storm));
     this.state = newGame(this.at, 'plow', field);
     letOut(this.state, this.at, snowedIn);
-    this.state.motor = standing({ x, z }, 0);
+    this.state.motor = standing({ x, z }, 0, 'truck');
     this.state.motor.on = true;
-    const plow = newPlow(data, data.plow.mounts.car);
+    const plow = newPlow(data, 'truck');
     plow.way = way;
     plow.angle *= way;
     this.state.plow = plow;
@@ -162,7 +164,7 @@ describe('what it does to the driving', () => {
     expect(plowing).toBeLessThan(20);
     // Back to where they began, and down the same lane with the blade up.
     s.tap({ blade: true });
-    s.state.motor = standing(LINK, 0);
+    s.state.motor = standing(LINK, 0, 'truck');
     s.state.motor.on = true;
     s.go(0.5, {}).drive(4, LINK.x);
     expect(s.mph).toBeGreaterThan(plowing * 1.25);
@@ -186,7 +188,7 @@ describe('what it does to the driving', () => {
     wet.go(2.5, { gas: -1 });
     expect(wet.car.z).toBeGreaterThan(z + 1);
     expect(wet.plow.kg).toBeLessThan(5);
-    expect(wet.most(LINK.x - 0.5, LINK.x + 0.5, z - 3.2)).toBeGreaterThan(0.3);
+    expect(wet.most(LINK.x - 0.5, LINK.x + 0.5, z - 3.7)).toBeGreaterThan(0.3);
   });
 
   it('leaves what it was pushing in a pile when it comes up', () => {
@@ -197,7 +199,7 @@ describe('what it does to the driving', () => {
     expect(s.events.filter((e) => e.type === 'blade').map((e) => e.down)).toEqual([true, false]);
   });
 
-  it('changes nothing for a car without one', () => {
+  it('changes nothing with no plow in town', () => {
     const run = (snowy: boolean): number[] => {
       const at = atHouse(data, 'hall');
       const state = newGame(at, 'plain', new SnowField(at, stormOf(at, 'fresh')));
@@ -211,6 +213,74 @@ describe('what it does to the driving', () => {
       return [state.motor.x, state.motor.z, state.motor.yaw];
     };
     expect(run(true)).toEqual(run(false));
+  });
+});
+
+describe('what the blade is on', () => {
+  const press = (s: Shift): Shift => s.go(0.1, {}).go(TICK, { grab: true }).go(0.1, {});
+
+  it('is the truck, which is out front ahead of the car when there are roads to plow', () => {
+    const picked = { house: 'hall', storm: 'fresh', icy: false } as const;
+    expect(arcadeJob(data, { ...picked, plow: true }).rides).toEqual(['truck', 'car']);
+    expect(arcadeJob(data, { ...picked, plow: true }, ['truck']).rides).toEqual(['truck', 'car']);
+    expect(arcadeJob(data, { ...picked, plow: false }).rides).toEqual(['car']);
+    expect(() => newPlow(data, 'car')).toThrow();
+  });
+
+  it('has room to set off in front of every house, with the car out of its way', () => {
+    const { solids } = townOf(data);
+    for (const { house } of data.town.homes) {
+      const [truck, car] = parkedOut(data, house, ['truck', 'car'], true);
+      if (!truck || !car) throw new Error('Nothing out front');
+      const ahead = (m: number): { x: number; z: number } => ({
+        x: truck.x + Math.sin(truck.yaw) * m,
+        z: truck.z - Math.cos(truck.yaw) * m,
+      });
+      for (let m = 0; m < 12; m += 0.5) {
+        const at = ahead(m);
+        const kept = solids.keepOut(at.x, at.z, 1);
+        expect(Math.hypot(kept.x - at.x, kept.z - at.z), `${house} ${String(m)}`).toBeLessThan(
+          0.01,
+        );
+        expect(carOff(car, data, at)).toBeGreaterThan(2);
+      }
+    }
+  });
+
+  it('stays on the truck when they leave that and take the car', () => {
+    const s = new Shift(LINK);
+    const truck = s.car;
+    const car = standing({ x: LINK.x - 2.6, z: LINK.z }, 0);
+    s.state.others = [car];
+    expect(buttonsFor(s.state, s.at).tool?.label).toBe('Drop blade');
+    press(s);
+    expect(truck.on).toBe(false);
+    s.go(0.5, {});
+    press(s);
+    // Whichever they got back into, the blade is still on the front of the truck.
+    if (!car.on) {
+      takeOver(s.state, car);
+      truck.on = false;
+      car.on = true;
+    }
+    expect(wearsPlow(s.state)).toBe(truck);
+    expect(buttonsFor(s.state, s.at).tool).toBeNull();
+    s.events.length = 0;
+    s.tap({ blade: true }).drive(3, LINK.x - 2.6);
+    expect(s.plow.down).toBe(false);
+    expect(s.plow.moved).toBe(0);
+    expect(s.events.some((e) => e.type === 'blade')).toBe(false);
+    expect(s.state.others).toContain(truck);
+  });
+
+  it("can't be walked through when it's parked", () => {
+    const s = new Shift(LINK);
+    s.car.on = false;
+    const at = bladeAt(s.car, s.plow);
+    const kept = besideBlade(s.state, data, { x: at.x, z: at.z - 0.1 }, 0.3);
+    expect(Math.hypot(kept.x - at.x, kept.z - at.z)).toBeGreaterThan(0.4);
+    const clear = { x: at.x, z: at.z - 1.5 };
+    expect(besideBlade(s.state, data, clear, 0.3)).toEqual(clear);
   });
 });
 

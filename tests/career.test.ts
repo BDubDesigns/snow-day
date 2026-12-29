@@ -3,6 +3,7 @@ import { belt, inHand } from '../src/core/belt';
 import {
   affordable,
   buy,
+  buyRide,
   type Career,
   careerJob,
   fromSave,
@@ -15,6 +16,8 @@ import {
   type Offer,
   offers,
   payFor,
+  rideInReach,
+  ridesFor,
   sleep,
   toSave,
   wares,
@@ -46,7 +49,7 @@ const wholeDay = (c: Career): Career =>
 
 describe('a Career day', () => {
   it('starts with nothing but the red shovel and one neighbor, the quickest', () => {
-    expect(start).toEqual({ day: 1, money: 0, tools: ['red'], worked: [] });
+    expect(start).toEqual({ day: 1, money: 0, tools: ['red'], rides: [], worked: [] });
     expect(who(start)).toHaveLength(1);
     expect(next(start).neighbor.house).toBe('single');
     expect(hourOf(data, start)).toBe('morning');
@@ -219,6 +222,57 @@ describe('the shop', () => {
   }, 90_000);
 });
 
+describe('the truck', () => {
+  const { price } = data.vehicles.truck;
+  const rich = { ...start, money: price };
+
+  it('is there from the first day, for whoever has the money', () => {
+    expect(ridesFor(data, start)).toEqual(['truck']);
+    expect(rideInReach(data, { ...start, money: price - 1 })).toBeUndefined();
+    expect(buyRide(data, { ...start, money: price - 1 }, 'truck')).toBeNull();
+    expect(rideInReach(data, rich)).toBe('truck');
+    const owned = buyRide(data, rich, 'truck') as Career;
+    expect(owned).toEqual({ ...start, money: 0, rides: ['truck'] });
+    // Only once, and it's kept.
+    expect(ridesFor(data, owned)).toEqual([]);
+    expect(buyRide(data, { ...owned, money: price }, 'truck')).toBeNull();
+    expect(fromSave(data, toSave(owned))).toEqual(owned);
+  });
+
+  it('is out front of every job from then on', () => {
+    const owned = buyRide(data, rich, 'truck') as Career;
+    const [neighbor] = early;
+    if (!neighbor) throw new Error('No neighbors');
+    expect(careerJob(data, start, neighbor).rides).toEqual([]);
+    expect(careerJob(data, owned, neighbor).rides).toEqual(['truck']);
+  });
+
+  it('takes three or four days of the best paid jobs, with the tools bought on the way', () => {
+    let c = start;
+    let jobs = 0;
+    while (!rideInReach(data, c) || affordable(data, c)) {
+      const ware = affordable(data, c);
+      const [best] = [...offers(data, c)].sort((a, b) => b.pays - a.pays);
+      if (ware) c = buy(data, c, ware.tool) as Career;
+      else if (best) {
+        c = getPaid(data, c, best, 100);
+        jobs++;
+      } else c = sleep(c);
+      if (jobs > 40) throw new Error('Too dear');
+    }
+    expect(c.tools).toContain('brush');
+    expect(jobs).toBeGreaterThan(7);
+    expect(jobs).toBeLessThan(13);
+    expect(c.day).toBe(4);
+  });
+
+  it('can be tried with it just bought', () => {
+    const c = justBought(data, 'truck');
+    expect(c?.rides).toEqual(['truck']);
+    expect(c?.tools).toContain('brush');
+  });
+});
+
 describe('the save', () => {
   const mid = getPaid(data, sleep(wholeDay(start)), next(sleep(wholeDay(start))), 63);
 
@@ -229,7 +283,7 @@ describe('the save', () => {
   it("carries on from before there was a shop, and keeps what they've bought", () => {
     const old = '{"version":1,"day":3,"money":120,"tools":["red"],"worked":[]}';
     const c = fromSave(data, old) as Career;
-    expect(c).toEqual({ day: 3, money: 120, tools: ['red'], worked: [] });
+    expect(c).toEqual({ day: 3, money: 120, tools: ['red'], rides: [], worked: [] });
     const bought = buy(data, c, 'pusher') as Career;
     expect(fromSave(data, toSave(bought))).toEqual(bought);
   });
@@ -251,6 +305,9 @@ describe('the save', () => {
       with_({ money: '45' }),
       with_({ tools: [] }),
       with_({ tools: ['red', 'chainsaw'] }),
+      with_({ rides: 'truck' }),
+      with_({ rides: ['tank'] }),
+      with_({ rides: ['truck', 'truck'] }),
       with_({ worked: null }),
       with_({ worked: [null] }),
       with_({ worked: [{ ...job, neighbor: 'gone' }] }),

@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import type { Motor } from '../core/drive';
+import { rideOf } from '../core/drive';
 import { bladeAt, pileHigh, type Plow } from '../core/plow';
 import type { GameData } from '../data';
 import { asGear, joinGear, METAL, PLASTIC } from './gear/material';
-import { seen } from './ownCar';
+import { seen } from './rideView';
 
 /** The curve of the blade from its edge on the road up to its lip: how far forward and how high, as shares of its height. */
 const CURVE = [
@@ -93,33 +94,54 @@ function bladeShape({ blade: { w, h } }: GameData['plow']): THREE.BufferGeometry
   return joinGear(parts);
 }
 
-/** What holds it to the front of the car: a pair of arms, the ram that swings it, and the one that lifts it. */
-function frameShape(back: number, h: number): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [];
-  const bar = (
-    from: readonly [number, number, number],
-    to: readonly [number, number, number],
-    r: number,
-    colour: number,
-  ): void => {
-    const [a, b] = [new THREE.Vector3(...from), new THREE.Vector3(...to)];
-    const geo = new THREE.CylinderGeometry(r, r, a.distanceTo(b), 8);
-    const q = new THREE.Quaternion().setFromUnitVectors(
-      new THREE.Vector3(0, 1, 0),
-      b.clone().sub(a).normalize(),
-    );
-    geo.applyQuaternion(q);
-    const { x, y, z } = a.add(b).multiplyScalar(0.5);
-    parts.push(asGear(moved(geo, x, y, z), METAL, colour));
-  };
-  const y = h * 0.36;
+const RAM = 0x9aa1a8;
+const LENS = 0xf3ead2;
+type At = readonly [number, number, number];
+
+/** A round steel bar from one spot to another, this thick (m). */
+function bar(from: At, to: At, r: number, colour: number): THREE.BufferGeometry {
+  const [a, b] = [new THREE.Vector3(...from), new THREE.Vector3(...to)];
+  const geo = new THREE.CylinderGeometry(r, r, a.distanceTo(b), 8);
+  geo.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, b.clone().sub(a).normalize()));
+  const { x, y, z } = a.add(b).multiplyScalar(0.5);
+  return asGear(moved(geo, x, y, z), METAL, colour);
+}
+const UP = new THREE.Vector3(0, 1, 0);
+
+/** How far behind the bumper the arms hang from, under the front of it (m), and how thick what lifts them is. */
+const UNDER = 0.42;
+const RAM_R = 0.024;
+
+/** What's bolted to the front of whatever it's on: the post, its foot, and a pair of lights up over the blade. */
+function postShape(low: number, high: number): THREE.BufferGeometry {
+  const parts = [
+    bar([-0.42, low, 0], [0.42, low, 0], 0.04, FRAME),
+    bar([-0.42, low, 0], [-0.42, low, UNDER], 0.035, FRAME),
+    bar([0.42, low, 0], [0.42, low, UNDER], 0.035, FRAME),
+    bar([-0.3, low, 0], [-0.3, high, 0], 0.026, FRAME),
+    bar([0.3, low, 0], [0.3, high, 0], 0.026, FRAME),
+    bar([-0.62, high, 0], [0.62, high, 0], 0.026, FRAME),
+    bar([-0.3, (low + high) / 2, 0], [0.3, (low + high) / 2, 0], 0.022, FRAME),
+  ];
   for (const s of [-1, 1]) {
-    bar([s * 0.07, y, h * 0.32], [s * 0.45, 0.3, back], 0.032, FRAME);
-    bar([s * 0.5, y, h * 0.34], [s * 0.2, 0.32, back * 0.8], 0.02, 0x9aa1a8);
+    const y = high + 0.1;
+    const lamp = (geo: THREE.BufferGeometry, z: number): THREE.BufferGeometry =>
+      moved(geo.rotateX(Math.PI / 2), s * 0.52, y, z);
+    parts.push(asGear(lamp(new THREE.CylinderGeometry(0.09, 0.065, 0.1, 14), 0), PLASTIC, FRAME));
+    parts.push(
+      asGear(lamp(new THREE.CylinderGeometry(0.078, 0.078, 0.012, 14), -0.052), PLASTIC, LENS),
+    );
   }
-  bar([-0.45, 0.32, back], [0.45, 0.32, back], 0.035, FRAME);
-  bar([0, 0.62, back], [0, y + 0.05, h * 0.45], 0.022, 0x9aa1a8);
-  bar([0, 0.3, back], [0, 0.66, back], 0.04, FRAME);
+  return joinGear(parts);
+}
+
+/** The arms that push the blade, back to where they hinge, and the pair of rams that swing it. */
+function armShape(long: number): THREE.BufferGeometry {
+  const parts = [bar([-0.42, 0, 0], [0.42, 0, 0], 0.03, FRAME)];
+  for (const s of [-1, 1]) {
+    parts.push(bar([s * 0.4, 0, 0], [s * 0.09, 0, -long], 0.034, FRAME));
+    parts.push(bar([s * 0.24, 0.03, -long * 0.35], [s * 0.42, 0.03, -long * 0.96], RAM_R, RAM));
+  }
   return joinGear(parts);
 }
 
@@ -129,7 +151,14 @@ export class PlowView {
   readonly group = new THREE.Group();
   readonly #data: GameData;
   readonly #blade: THREE.Mesh;
-  readonly #frame: THREE.Mesh;
+  readonly #post: THREE.Mesh;
+  readonly #arms: THREE.Mesh;
+  readonly #ram: THREE.Mesh;
+  /** From the blade back to the post, and to where the arms hinge, and how high up both ends of the post are (m). */
+  readonly #back: number;
+  readonly #long: number;
+  readonly #low: number;
+  readonly #top: number;
   readonly #pile: THREE.Mesh;
   readonly #pos: THREE.BufferAttribute;
   readonly #lies: THREE.BufferAttribute;
@@ -140,14 +169,17 @@ export class PlowView {
   #rolled = 0;
 
   /** `snow` draws the pile, so it's the same snow as what comes off the road. */
-  constructor(data: GameData, gear: THREE.Material, snow: THREE.Material, { mount }: Plow) {
+  constructor(data: GameData, gear: THREE.Material, snow: THREE.Material, { on, mount }: Plow) {
     this.#data = data;
     const { h, pieces } = data.plow.blade;
+    this.#back = mount.aheadM - rideOf(data, on).d / 2 - 0.02;
+    this.#top = mount.postM;
+    this.#low = mount.postM * 0.42;
+    this.#long = this.#back + UNDER - h * 0.32;
     this.#blade = new THREE.Mesh(bladeShape(data.plow), gear);
-    this.#frame = new THREE.Mesh(
-      frameShape(mount.aheadM - data.yard.boxes.car.d / 2 + 0.05, h),
-      gear,
-    );
+    this.#post = new THREE.Mesh(postShape(this.#low, this.#top), gear);
+    this.#arms = new THREE.Mesh(armShape(this.#long), gear);
+    this.#ram = new THREE.Mesh(bar([0, 0, 0], [0, 1, 0], RAM_R, RAM), gear);
     // Two more at each end, where it runs out round the side of the blade.
     this.#across = pieces + 4;
     this.#high = new Float32Array(pieces);
@@ -170,7 +202,7 @@ export class PlowView {
     this.#pile = new THREE.Mesh(geo, snow);
     this.#pile.frustumCulled = false;
     this.#pile.receiveShadow = true;
-    this.group.add(this.#blade, this.#frame, this.#pile);
+    this.group.add(this.#blade, this.#post, this.#arms, this.#ram, this.#pile);
   }
 
   /** Puts it where it is `ahead` seconds after the last tick. `lies` is how deep the snow is at a spot. */
@@ -184,12 +216,11 @@ export class PlowView {
     const now = seen(m, ahead);
     const at = bladeAt(now, plow);
     const { liftsM, w, pieces } = this.#data.plow.blade;
-    // It drops fast and lands hard, and comes up slowly.
-    const up = plow.up * plow.up * (3 - 2 * plow.up) * liftsM;
+    // Down, it's on the road. Up, it hangs off whatever it's on, however deep the snow under that is.
+    const up = plow.up * plow.up * (3 - 2 * plow.up) * (liftsM + m.y);
     this.#blade.position.set(at.x, up, at.z);
     this.#blade.rotation.set(0, -at.yaw, 0);
-    this.#frame.position.set(at.x, up * 0.6, at.z);
-    this.#frame.rotation.set(0, -now.yaw, 0);
+    this.#hang(now.yaw, at, m.y, up);
 
     const speed = Math.hypot(m.vx, m.vz);
     this.#rolled += speed * dt;
@@ -203,6 +234,29 @@ export class PlowView {
     this.#pile.visible = most > 0.02;
     if (!this.#pile.visible) return;
     this.#heap(plow, at, w, lies);
+  }
+
+  /** Hangs the arms and what lifts them between the blade and the front of what it's on, which is this high up. */
+  #hang(yaw: number, at: { x: number; z: number }, y: number, up: number): void {
+    const { h } = this.#data.plow.blade;
+    const [fx, fz] = [Math.sin(yaw), -Math.cos(yaw)];
+    const spot = (back: number, high: number): THREE.Vector3 =>
+      new THREE.Vector3(at.x - fx * back, high, at.z - fz * back);
+    this.#post.position.copy(spot(this.#back, y));
+    this.#post.rotation.set(0, -yaw, 0);
+    const hinge = spot(this.#back + UNDER, y + this.#low);
+    const front = spot(h * 0.32, up + h * 0.36);
+    this.#arms.position.copy(hinge);
+    this.#arms.rotation.set(
+      Math.asin(Math.max(-0.9, Math.min(0.9, (front.y - hinge.y) / this.#long))),
+      -yaw,
+      0,
+      'YXZ',
+    );
+    const [top, foot] = [spot(this.#back, y + this.#top * 0.97), front.lerp(hinge, 0.2)];
+    this.#ram.position.copy(foot);
+    this.#ram.scale.set(1, top.distanceTo(foot), 1);
+    this.#ram.quaternion.setFromUnitVectors(UP, top.sub(foot).normalize());
   }
 
   /** Shapes the pile: steep against the blade, and running out ahead of it at the foot. */

@@ -61,7 +61,7 @@ function ruler(storm: Storm, usualM: number): string {
 export interface Morning {
   storm: StormId;
   icy: boolean;
-  /** Nobody's plowed the roads, and their car has a blade on it. */
+  /** Nobody's plowed the roads, and the truck's out front with a blade on it. */
   plow: boolean;
   house: string;
 }

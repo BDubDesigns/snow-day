@@ -7,8 +7,8 @@ export const plow = {
   cellM: 0.25,
   chunk: 64,
   blade: {
-    w: 2.35,
-    h: 0.62,
+    w: 2.5,
+    h: 0.7,
     // How far it swings to each side, how quickly, and how long it takes to go up or down.
     angleDeg: 32,
     swingDegPerS: 75,
@@ -34,6 +34,6 @@ export const plow = {
   // Slower than this for this long with the gas down, and it's stuck.
   stuck: { mps: 0.3, s: 0.6 },
   mounts: {
-    car: { aheadM: 2.72, heavy: 1 },
+    truck: { aheadM: 3.22, postM: 1, heavy: 1.4 },
   },
 } satisfies GameDataInput['plow'];

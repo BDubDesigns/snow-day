@@ -805,6 +805,23 @@
       .to-map:not([hidden]) ~ .fps {
         left: calc(var(--left) + 130px);
       }
+      /* Out walking the town between jobs, this goes back to the next one. */
+      .to-board {
+        left: calc(max(12px, env(safe-area-inset-left)) + 58px);
+        top: calc(max(12px, env(safe-area-inset-top)) + 2px);
+        white-space: nowrap;
+      }
+      .to-map:not([hidden]) ~ .to-board {
+        left: calc(max(12px, env(safe-area-inset-left)) + 116px);
+      }
+      .to-board:not([hidden]) ~ .fps,
+      .to-map:not([hidden]) ~ .to-board:not([hidden]) ~ .fps {
+        left: auto;
+        right: calc(var(--gap) + 120px);
+      }
+      .to-board:not([hidden]) ~ .tune-sign {
+        top: calc(max(12px, env(safe-area-inset-top)) + 62px);
+      }
       .fps {
         position: absolute;
         left: calc(var(--left) + 72px);
@@ -1190,6 +1207,7 @@
       }
       .tabs {
         display: flex;
+        flex-wrap: wrap;
         gap: 4px;
       }
       .tabs button {
@@ -1715,6 +1733,7 @@
           .hint,
           .tips,
           .round:not(.gear),
+          .to-board,
           .grab,
           .source,
           .finish,

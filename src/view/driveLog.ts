@@ -1,6 +1,6 @@
 import type { Log } from '@qcfailed/kit/logs';
 import type { Motor } from '../core/drive';
-import type { GameData } from '../data';
+import type { GameData, RideId } from '../data';
 
 const MPH = 2.23694;
 const whole = (n: number): number => Math.round(n);
@@ -33,7 +33,7 @@ export class DriveLog {
     const on = m?.on === true;
     if (on !== this.#on) {
       this.#on = on;
-      if (on) this.#begin();
+      if (on) this.#begin(m.is);
       else this.#end();
     }
     if (!m || !on || dt <= 0) return;
@@ -53,12 +53,12 @@ export class DriveLog {
     this.#log.log('drive.progress', this.#line());
   }
 
-  #begin(): void {
+  #begin(is: RideId): void {
     this.#sums = { ...NOTHING };
     this.#slides = { n: 0, longestS: 0, mostDeg: 0 };
     this.#slide = { s: 0, offS: 0 };
     this.#nextS = this.#rules.everyS;
-    this.#log.log('drive.in');
+    this.#log.log('drive.in', { ride: is });
   }
 
   #end(): void {

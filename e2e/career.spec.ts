@@ -109,11 +109,15 @@ test('two jobs buy the wide pusher, and it is still theirs after closing the pag
   // Its peg's empty, so there's nothing there to look at any more.
   await expect(store).toHaveAttribute('data-at', '');
   await picture(page, 'store-bought');
-  // Out by the door, which is behind them.
+  // Out by the door, which is behind them, and into the lot. The next job's a press away.
   await page.keyboard.down('KeyS');
-  await expect(board).toBeVisible();
+  await expect(store).toBeHidden();
   await page.keyboard.up('KeyS');
-  await expect(board).toContainText('The wide pusher is yours');
+  await expect(page.locator('.toast')).toContainText('The wide pusher is yours');
+  await expect(board).toBeHidden();
+  await picture(page, 'lot');
+  await page.getByRole('button', { name: 'Job board' }).tap();
+  await expect(board).toBeVisible();
   // And somebody with a driveway has heard about it.
   await expect(board.locator('.call')).toHaveCount(2);
   await expect(board.locator('.purse')).toContainText('$0');

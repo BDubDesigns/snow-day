@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { openMain } from './yard';
 
-test('plowing the road out front, with the plow on their own car', async ({ page }) => {
+test('plowing the road out front, with the plow on the truck', async ({ page }) => {
   const picture = async (name: string): Promise<void> => {
     await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
   };
@@ -19,7 +19,7 @@ test('plowing the road out front, with the plow on their own car', async ({ page
   await expect(storms).toBeHidden();
   const body = page.locator('body');
 
-  // The car's out on the road, off to the left of the gate they start in.
+  // The truck's out on the road with the blade on it, off to the left of the gate they start in.
   await page.keyboard.down('KeyS');
   await page.waitForFunction(() => Number(document.body.dataset['at']?.split(' ')[1]) >= 13);
   await page.keyboard.up('KeyS');

@@ -27,6 +27,13 @@ describe('Arcade', () => {
     expect(icy.snow.storm.id).toBe('wet');
   });
 
+  it('has the car out front, and in front of it whatever they drove last', () => {
+    const picked = { house: 'short', storm: 'wet', icy: false } as const;
+    expect(arcadeJob(data, picked).rides).toEqual(['car']);
+    expect(arcadeJob(data, picked, ['truck']).rides).toEqual(['truck', 'car']);
+    expect(arcadeJob(data, picked, ['car', 'truck']).rides).toEqual(['car', 'truck']);
+  });
+
   it('is what the yard lays out by itself', () => {
     expect(new Script().state.tools).toEqual(allTools(data, false));
   });

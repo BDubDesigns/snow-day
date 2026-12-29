@@ -1,17 +1,17 @@
 import { atHouse, houseOf } from './core/house';
 import { arcadeJob, type Mode } from './core/recipe';
-import { behind, parkedAt } from './core/drive';
-import { goTo, reached } from './core/places';
-import { newPlow } from './core/plow';
+import { behind, forSaleAt, type Motor, parkedOut, rideOf, takeOver } from './core/drive';
+import { goTo, reached, stopAt } from './core/places';
+import { newPlow, wearsPlow } from './core/plow';
 import { cross, crossing, letOut, townOf } from './core/roam';
 import { newGame, restart, type GameState } from './core/state';
 import { SnowField } from './core/snowField';
 import { step } from './core/step';
 import { enterStore, type Shopper, stepStore } from './core/store';
-import { leaveStore } from './core/storeDoor';
+import { comeOut, leaveStore } from './core/storeDoor';
 import { stormOf } from './core/storm';
 import { toTown } from './core/town';
-import { loadGameData, type Recipe } from './data';
+import { loadGameData, type Recipe, type VehicleId } from './data';
 import { Controls } from './view/controls';
 import { Desk } from './view/desk';
 import { ACTIONS } from './view/input/padLayout';
@@ -36,7 +36,7 @@ const element = (id: string): HTMLElement => {
   return el;
 };
 
-function settings(start: number, coarse: boolean): Saved {
+function settings(start: number, coarse: boolean, rides: readonly string[]): Saved {
   const saved: Saved = {
     sensitivity: start,
     muted: false,
@@ -53,6 +53,7 @@ function settings(start: number, coarse: boolean): Saved {
     plow: false,
     house: '',
     been: [],
+    driven: [],
   };
   try {
     const old = JSON.parse(localStorage.getItem('snow-day-settings') ?? '{}') as Partial<Saved>;
@@ -67,6 +68,7 @@ function settings(start: number, coarse: boolean): Saved {
     saved.plow = old.plow === true;
     if (typeof old.house === 'string') saved.house = old.house;
     if (Array.isArray(old.been)) saved.been = old.been.filter((b) => typeof b === 'string');
+    if (Array.isArray(old.driven)) saved.driven = old.driven.filter((r) => rides.includes(r));
     if (typeof old.full === 'boolean') saved.full = old.full;
     if (Array.isArray(old.hints)) saved.hints = old.hints.filter((h) => typeof h === 'string');
     for (const [id, l] of Object.entries(old.labels ?? {}))
@@ -91,7 +93,8 @@ function start(): void {
   host.appendChild(canvas);
   const coarse = window.matchMedia('(pointer: coarse)').matches;
   const tier = data.look.tiers[coarse ? 'phone' : 'pc'];
-  const saved = settings(data.controls.sensitivity.start, coarse);
+  const forSale = Object.keys(data.vehicles) as VehicleId[];
+  const saved = settings(data.controls.sensitivity.start, coarse, ['car', ...forSale]);
 
   // The data as it stands at the house they're at. Only the yard's own numbers differ.
   let here = atHouse(data, saved.house);
@@ -165,9 +168,19 @@ function start(): void {
     if (!same || state.ticks > 0) restart(state, here, 'snow-day', storm, icy, tools);
     if (plow) snowedIn ??= townOf(data, true, town.solids);
     letOut(state, here, plow && snowedIn ? snowedIn : town);
-    // Their own car's by the road out front. In a career they haven't bought one yet.
-    state.motor = from === 'arcade' ? parkedAt(data, house) : null;
-    state.plow = state.motor && plow ? newPlow(data, data.plow.mounts.car) : null;
+    // What they came in is by the road out front, and behind it anything else of theirs. What isn't theirs yet
+    // is where it's for sale. In Arcade there's nothing to pay, so they can hop in.
+    const rides = job.rides ?? [];
+    const [motor = null, ...rest] = parkedOut(data, house, rides, plow);
+    state.motor = motor;
+    const sign: Motor['sign'] = from === 'arcade' ? 'try' : 'sale';
+    state.others = [
+      ...rest,
+      ...forSale.filter((v) => !rides.includes(v)).map((v) => forSaleAt(data, v, sign)),
+    ];
+    // With the roads still to plow, one of them has the blade on it.
+    const wears = rides.find((r) => data.plow.mounts[r]);
+    state.plow = plow && wears ? newPlow(data, wears) : null;
     if (state.motor) hud.reached(house, false);
     yards.begin(house, { storm, icy, snowedIn: plow, everyYard: from === 'arcade' });
     sound.snow = storm.sound;
@@ -198,7 +211,7 @@ function start(): void {
       sound.setMuted(v);
     },
     arcade: (morning) => {
-      play('arcade', arcadeJob(data, morning));
+      play('arcade', arcadeJob(data, morning, saved.driven));
     },
     career: (job) => {
       play('career', job);
@@ -217,8 +230,25 @@ function start(): void {
       controls.face(yaw, pitch);
       sound.indoors(inside);
     },
+    toLot: (morning) => {
+      shopper = null;
+      play('career', morning);
+      // Nobody's waiting on them out here.
+      state.job.off = true;
+      // They drove, if they've anything to drive.
+      if (state.motor) state.motor = stopAt(data, 'store', state.motor.is);
+      comeOut(state, data);
+      view.visit(null, hud.forSale);
+      controls.clear();
+      controls.face(state.player.yaw, state.player.pitch);
+      sound.indoors(false);
+    },
     bought: () => {
       sound.till();
+    },
+    boughtRide: (ride) => {
+      const theirs = state.others.find((m) => m.is === ride);
+      if (theirs) takeOver(state, theirs);
     },
     opened: (open) => {
       menu = open;
@@ -311,22 +341,25 @@ function start(): void {
       const buy = input.grab || (input.main && controls.using !== 'touch');
       hud.shopping(shopper.at, buy && !buying, dt);
       buying = buy;
-      if (shopper.out) hud.leaveStore();
+      if (shopper.out) hud.walkOut();
     } else if (!shopper && !controls.paused) step(state, input, dt, here);
     // The view turns as smoothly as the screen does, however often the rules tick.
     if (state.motor?.on && !controls.paused) state.player.yaw = input.yaw;
     const still = controls.paused || shopper !== null;
     const events = state.events.splice(0);
-    if (events.some((e) => e.type === 'gotIn')) {
-      controls.settle();
-      tuning.drove();
-    }
+    for (const e of events)
+      if (e.type === 'gotIn') {
+        controls.settle();
+        tuning.drove();
+        hud.drove(e.is);
+      }
     view.react(events);
     if (events.some((e) => e.type === 'wentIn')) hud.walkIn();
     if (!shopper && !controls.paused) {
       walkOn();
       if (state.motor?.on && state.town) {
-        controls.follow(behind(state.motor, state.town.place), dt);
+        const { camera } = rideOf(data, state.motor.is).goes;
+        controls.follow(behind(state.motor, state.town.place), camera, dt);
         const there = reached(data, state.motor);
         if (there) hud.reached(there, true);
       }
@@ -338,8 +371,9 @@ function start(): void {
     );
     view.render(state, Math.min(dt, data.timing.maxStepS));
     sound.react(events, dt);
-    sound.drive(still ? null : state.motor);
-    sound.plow(still ? null : state.plow, state.motor);
+    const { motor } = state;
+    sound.drive(still ? null : motor, motor ? rideOf(data, motor.is).goes.sound : undefined);
+    sound.plow(still || wearsPlow(state) !== motor ? null : state.plow, motor);
     const { ready: due, done, signed } = state.job;
     sound.write(signed > wrote && signed < 1 && !controls.paused ? signed : null);
     wrote = signed;

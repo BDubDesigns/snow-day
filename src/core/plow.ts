@@ -1,5 +1,5 @@
-import type { GameData, PlowMount } from '../data';
-import type { Motor } from './drive';
+import type { GameData, PlowMount, RideId } from '../data';
+import { type Motor, rideOf } from './drive';
 import type { BladeAt, Whose } from './roadSnow';
 import { yardAt } from './roam';
 import type { GameState, Input } from './state';
@@ -10,7 +10,8 @@ import { type Place, type Spot, toYard } from './town';
  * it's angled to and off the end, and all that's still in front of it holds them back.
  */
 export interface Plow {
-  /** Where it goes on what it's on, and how heavy that is. */
+  /** What it's on, where it goes on that, and how heavy that is. */
+  readonly on: RideId;
   readonly mount: PlowMount;
   /** Whether they want it down, and how far up it is (0 to 1). */
   down: boolean;
@@ -30,7 +31,7 @@ export interface Plow {
   stuckS: number;
   stuck: boolean;
   /** They're at the wheel behind it. */
-  on: boolean;
+  manned: boolean;
   /** How far it's been pushed while it was down (m), and how much it's moved (m³). */
   went: number;
   moved: number;
@@ -41,16 +42,18 @@ export interface Plow {
 }
 
 /** Puts one on, up and out of the way. The curb's on the right, so that's where it throws to begin with. */
-export function newPlow(data: GameData, mount: PlowMount): Plow {
+export function newPlow(data: GameData, on: RideId): Plow {
+  const mount = data.plow.mounts[on];
+  if (!mount) throw new Error(`There is no blade made for the ${on}`);
   return {
-    mount,
+    ...{ on, mount },
     down: false,
     up: 1,
     way: 1,
     angle: (data.plow.blade.angleDeg * Math.PI) / 180,
     load: new Float32Array(data.plow.blade.pieces),
     ...{ kg: 0, holds: 0, takes: 0, off: [0, 0], stuckS: 0, stuck: false, went: 0, moved: 0 },
-    on: false,
+    manned: false,
     was: null,
     spent: { blade: true, left: true, right: true },
   };
@@ -70,6 +73,15 @@ const AHEAD_M = 20;
 const KEEPS = { inM: 0.15, r: 0.16 };
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
+
+/** Everything there's a blade made for. */
+export const plowRides = ({ plow }: GameData): RideId[] => Object.keys(plow.mounts) as RideId[];
+
+/** What the blade's on, wherever that's been left, or null if it isn't in the town. */
+export function wearsPlow({ plow, motor, others }: GameState): Motor | null {
+  if (!plow) return null;
+  return motor?.is === plow.on ? motor : (others.find((m) => m.is === plow.on) ?? null);
+}
 
 /** Where the blade is on the ground of the town. */
 export function bladeAt(m: Pick<Motor, 'x' | 'z' | 'yaw'>, plow: Plow): BladeAt {
@@ -94,13 +106,14 @@ export function pileHigh({ plow: { slope, blade } }: GameData, volume: number): 
 
 /** Everything the blade does in one tick, once whatever it's on has moved. */
 export function stepPlow(state: GameState, data: GameData, input: Input, dt: number): void {
-  const { motor: m, plow, town } = state;
+  const { plow, town } = state;
+  const m = wearsPlow(state);
   if (!m || !plow || !town) return;
   town.snow.roads?.settle(state.snow.under, whose(state, data));
   for (const kept of town.kept.values()) if (kept.plowed) kept.snow.settle();
   plow.takes = plow.off[0] = plow.off[1] = 0;
-  if (m.on && !plow.on) state.events.push({ type: 'plowReady' });
-  plow.on = m.on;
+  if (m.on && !plow.manned) state.events.push({ type: 'plowReady' });
+  plow.manned = m.on;
   steer(state, data, input, m, plow, dt);
   if (m.on) {
     knock(state, data, m, plow);
@@ -321,7 +334,7 @@ function hold(
       plow.mount.heavy
     : 0;
   // Still in deep snow itself, it can only crawl. What it could push on a clear road doesn't stop it there.
-  const { pullMps2, deep } = data.drive;
+  const { pullMps2, deep } = rideOf(data, m.is).goes;
   if (m.deep > 0 && speed < deep.creepMps && plow.holds < pullMps2 * 0.9)
     plow.holds = Math.min(plow.holds, deep.creepMps2 * 0.55);
   const [fx, fz] = [Math.sin(m.yaw), -Math.cos(m.yaw)];
@@ -364,6 +377,30 @@ function knock(state: GameState, data: GameData, m: Motor, plow: Plow): void {
         y: m.y + 0.4,
       });
   }
+}
+
+/** How thick a blade is to somebody on foot (m). */
+const THICK_M = 0.3;
+
+/** Keeps a round body out of the blade, when nobody's driving it. */
+export function besideBlade(
+  state: GameState,
+  { plow: { blade } }: GameData,
+  at: Spot,
+  r: number,
+): Spot {
+  const { plow } = state;
+  const m = wearsPlow(state);
+  if (!plow || !m || m.on) return at;
+  const b = bladeAt(m, plow);
+  const [s, c] = [Math.sin(b.yaw), Math.cos(b.yaw)];
+  const [dx, dz] = [at.x - b.x, at.z - b.z];
+  const [along, ahead] = [dx * c + dz * s, dx * s - dz * c];
+  const [ends, front] = [blade.w / 2 + r - Math.abs(along), THICK_M / 2 + r - Math.abs(ahead)];
+  if (ends <= 0 || front <= 0) return at;
+  return front <= ends
+    ? by(b, along, Math.sign(ahead || 1) * (THICK_M / 2 + r))
+    : by(b, Math.sign(along || 1) * (blade.w / 2 + r), ahead);
 }
 
 /** Which corners of the road's snow are its own, and which only meet a yard's. */

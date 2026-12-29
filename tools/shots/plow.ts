@@ -1,6 +1,6 @@
 // The plow, out on roads nobody has cleared: the blade, a lane down the main street, and a long stretch for what it
 // costs. node plow.mjs [storm] [long]
-import { behind, standing } from '../../src/core/drive';
+import { behind, parkedAt, standing } from '../../src/core/drive';
 import { newPlow, pileHigh } from '../../src/core/plow';
 import { cross, crossing, letOut, townOf } from '../../src/core/roam';
 import type { Input } from '../../src/core/state';
@@ -22,8 +22,8 @@ letOut(state, r.data, townOf(data, true));
 const began = performance.now();
 yards.begin('hall', { storm, icy: false, everyYard: true, snowedIn: true });
 console.log('ground ms', (performance.now() - began).toFixed(0));
-state.plow = newPlow(data, data.plow.mounts.car);
-state.motor = standing({ x: 2.6, z: 60 }, 0);
+state.plow = newPlow(data, 'truck');
+state.motor = standing({ x: 2.6, z: 60 }, 0, 'truck');
 for (let i = 0; i < 3000; i++) {
   yards.work(state, 4);
   if (i % 40 === 0) await new Promise((go) => setTimeout(go, 1));
@@ -96,7 +96,7 @@ const shoot = (name: string): void => {
   took = [];
 };
 const put = (x: number, z: number, yawDeg: number): void => {
-  state.motor = standing({ x, z }, (yawDeg * Math.PI) / 180);
+  state.motor = standing({ x, z }, (yawDeg * Math.PI) / 180, 'truck');
   state.motor.on = true;
   if (state.town) r.input.yaw = behind(state.motor, state.town.place);
   go(0.3, {});
@@ -181,4 +181,19 @@ if (what === 'long' || what === 'cruise') {
   );
   go(0.05, { blade: true });
   look('after');
+}
+
+if (what === 'parked') {
+  // As it's found, out front, with the car behind it.
+  state.motor = parkedAt(data, 'hall', 'truck', 0);
+  state.others = [parkedAt(data, 'hall', 'car', 1)];
+  const eye = (name: string, x: number, z: number, yaw: number, pitch: number): void => {
+    Object.assign(state.player, { x, z });
+    r.input.yaw = (yaw * Math.PI) / 180;
+    r.input.pitch = (pitch * Math.PI) / 180;
+    r.run(0.4);
+    shoot(name);
+  };
+  eye('gate', 0, 9.5, 180, -8);
+  eye('walk', -1.5, 13, 262, -10);
 }

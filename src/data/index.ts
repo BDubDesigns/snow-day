@@ -17,6 +17,7 @@ import { store } from './store';
 import { storms } from './storms';
 import { town } from './town';
 import { tuning } from './tuning';
+import { vehicles } from './vehicles';
 import { parseGameData } from './validate';
 import { street, yard } from './yard';
 
@@ -41,6 +42,7 @@ export const rawGameData: GameDataInput = {
   store,
   drive,
   plow,
+  vehicles,
   tuning,
   timing,
   look,

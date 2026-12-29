@@ -1,5 +1,5 @@
 // Their own car: getting in, along the main street, sliding round a corner and out through deep snow.
-// node drive.mjs [storm]
+// node drive.mjs [storm] [truck]
 import { behind, standing } from '../../src/core/drive';
 import { cross, crossing, letOut, townOf } from '../../src/core/roam';
 import { stormOf } from '../../src/core/storm';
@@ -15,7 +15,7 @@ const storm = stormOf(r.data, id);
 const yards = new Yards(data, view, { data: r.data, snow: state.snow, car: state.car }, 'hall');
 letOut(state, r.data, townOf(data));
 yards.begin('hall', { storm, icy: false, everyYard: true });
-state.motor = parkedAt(data, 'hall');
+state.motor = parkedAt(data, 'hall', process.argv[3] === 'truck' ? 'truck' : 'car');
 for (let i = 0; i < 4000; i++) {
   yards.work(state, 4);
   if (i % 40 === 0) await new Promise((go) => setTimeout(go, 1));
@@ -68,8 +68,8 @@ const shoot = (name: string): void => {
   most = { triangles: 0, calls: 0 };
 };
 const put = (x: number, z: number, yawDeg: number): void => {
-  const on = state.motor?.on ?? false;
-  state.motor = standing({ x, z }, (yawDeg * Math.PI) / 180);
+  const { on = false, is = 'car' } = state.motor ?? {};
+  state.motor = standing({ x, z }, (yawDeg * Math.PI) / 180, is);
   state.motor.on = on;
   go(0.2, {});
   r.input.yaw = behind(state.motor, state.town?.place ?? { x: 0, z: 0, faces: { x: 0, z: 1 } });

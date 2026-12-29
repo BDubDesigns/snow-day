@@ -1,4 +1,4 @@
-import type { GameData } from '../data';
+import type { GameData, RideId } from '../data';
 import { type Motor, parkedAt, standing } from './drive';
 import { houseOf } from './house';
 import { begin } from './player';
@@ -26,10 +26,10 @@ export function goalsIn(data: GameData): Goal[] {
   ];
 }
 
-/** Where the car ends up in front of one of them. */
-export function stopAt(data: GameData, id: string): Motor {
+/** Where the car ends up in front of one of them, or whatever else they're driving. */
+export function stopAt(data: GameData, id: string, is: RideId = 'car'): Motor {
   const mark = data.town.landmarks.find((m) => m.id === id);
-  if (!mark) return parkedAt(data, id);
+  if (!mark) return parkedAt(data, id, is);
   const place = lotAt(data.town, mark);
   const { halfM = 0 } = data.town.streets.find((s) => s.id === mark.street) ?? {};
   const at = mark.stop ?? { x: 0, z: mark.frontM - halfM + data.drive.parked.offM };
@@ -38,7 +38,7 @@ export function stopAt(data: GameData, id: string): Motor {
     place,
     mark.stop?.noseIn ? { x: at.x, z: at.z - 1 } : { x: at.x - 1, z: at.z },
   );
-  return standing(spot, Math.atan2(nose.x - spot.x, -(nose.z - spot.z)));
+  return standing(spot, Math.atan2(nose.x - spot.x, -(nose.z - spot.z)), is);
 }
 
 /** Which of them a car this far along has got to, if any. */
@@ -56,7 +56,7 @@ export function reached(data: GameData, m: Motor): string | null {
 export function goTo(state: GameState, data: GameData, id: string): void {
   const { town, player: p } = state;
   if (!town || !state.motor) return;
-  const m = stopAt(data, id);
+  const m = stopAt(data, id, state.motor.is);
   m.on = true;
   state.motor = m;
   begin(p, 'none');
@@ -64,5 +64,5 @@ export function goTo(state: GameState, data: GameData, id: string): void {
   p.board = false;
   const at = toYard(town.place, m);
   Object.assign(p, { x: at.x, z: at.z, y: 0, vx: 0, vz: 0 });
-  state.events.push({ type: 'gotIn' });
+  state.events.push({ type: 'gotIn', is: m.is });
 }

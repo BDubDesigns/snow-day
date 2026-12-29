@@ -215,6 +215,25 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
       issue(['career', 'shop', i, 'tool'], 'The shop sells this twice');
     }
   });
+  for (const [id, { stands, size }] of Object.entries(data.vehicles)) {
+    const at: Path = ['vehicles', id, 'stands'];
+    const mark = data.town.landmarks.find((m) => m.id === stands.at);
+    if (!mark) {
+      issue([...at, 'at'], 'There is no landmark with this id');
+      continue;
+    }
+    // Whichever way it's turned, it fits in this circle.
+    const r = Math.hypot(size.w, size.d) / 2;
+    const apart = Math.hypot(
+      Math.max(0, Math.abs(stands.x) - mark.w / 2),
+      Math.max(0, Math.abs(stands.z) - mark.d / 2),
+    );
+    const near = (p: { x: number; z: number }, room: number): boolean =>
+      Math.hypot(stands.x - p.x, stands.z - p.z) < room;
+    if (apart < r || mark.posts.some((p) => near(p, r + p.r)))
+      issue(at, 'It stands in the way of what is there already');
+    if (mark.stop && near(mark.stop, r * 2)) issue(at, 'It stands where they pull in');
+  }
   const { store } = data;
   if (store.slots.length < career.shop.length) {
     issue(['store', 'slots'], 'The shop sells more than the store has pegs for');

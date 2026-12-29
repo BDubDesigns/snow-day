@@ -1,7 +1,8 @@
 export interface Question {
   title: string;
   says: string;
-  yes: string;
+  /** Null when there's nothing to say yes to yet. */
+  yes: string | null;
   no: string;
   onYes: () => void;
   onNo: () => void;
@@ -30,7 +31,9 @@ export class AskPanel {
     this.#q = q;
     (this.#root.querySelector('h2') as HTMLElement).textContent = q.title;
     (this.#root.querySelector('p') as HTMLElement).textContent = q.says;
-    (this.#root.querySelector('.yes') as HTMLElement).textContent = q.yes;
+    const yes = this.#root.querySelector('.yes') as HTMLElement;
+    yes.hidden = q.yes === null;
+    yes.textContent = q.yes ?? '';
     this.#no.textContent = q.no;
     return this.#no;
   }
