@@ -209,8 +209,13 @@ export const townSchema = z.object({
       }),
     )
     .min(1),
-  /** Piles too deep for a car or a person, where a road is shut. `faces` is the side you'd come up to it from. */
-  closed: z.array(patch.extend({ h: positive, faces: compass })).default([]),
+  /**
+   * Piles too deep for a car or a person, where a road is shut. `faces` is the side you'd come up to it from, and
+   * with `gives` a plow can break through.
+   */
+  closed: z
+    .array(patch.extend({ h: positive, faces: compass, gives: z.boolean().default(false) }))
+    .default([]),
   /** From a street's edge to the middle of its sidewalks, and how wide those are. */
   sidewalk: z.object({ offM: positive, wideM: positive }),
   /** Where each of the houses is. `frontM` is from the middle of its yard to the middle of its street. */
@@ -603,6 +608,25 @@ export const jobSchema = z.object({
   stakes: z.object({ everyM: positive, outM: z.number().min(0), highM: positive }),
 });
 
+/** Roads to plow as a job. routes.ts says what each one does. */
+export const routeSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  /** What it's called where they pick it. */
+  pick: z.string().min(1),
+  streets: z.array(z.string().min(1)).min(1),
+  house: z.string().min(1),
+  start: spot.extend({ yawDeg: z.number() }),
+  wideM: positive,
+  clearM: positive,
+  cornerM: z.number().min(0),
+  doneShare: share,
+  eraseShare: share,
+  gate: z.object({ wideM: positive, overM: positive }),
+  everyTicks: count,
+  lines: z.object({ gate: z.string().min(1), road: z.string().min(1) }),
+});
+
 /** Everything they can drive that isn't the little car. */
 const vehicleId = z.enum(['truck']);
 
@@ -620,6 +644,8 @@ export const recipeSchema = z.object({
   tools: z.array(toolId).min(1),
   /** Nobody has plowed the roads yet, and there's something with a blade on it out front. */
   plow: z.boolean().optional(),
+  /** The road they're to plow, if that's the job and not the yard. */
+  route: z.string().min(1).optional(),
   /** What the sky's like. Without one it's the look's own, a winter afternoon. */
   hour: hour.optional(),
   /** What they've come in, and anything else of theirs, left out front in this order. */
@@ -953,6 +979,18 @@ export const plowSchema = z.object({
     scrape: z.number().min(0),
   }),
   stuck: z.object({ mps: positive, s: positive }),
+  rams: z.object({
+    fromMps: positive,
+    overM: positive,
+    fromM: positive,
+    perMps: z.number().min(0),
+    mostM: positive,
+    widerM: z.number().min(0),
+    leavesM: z.number().min(0),
+    flankM: positive,
+    keeps: share,
+    creepMps: positive,
+  }),
   mounts: z.partialRecord(z.enum(['car', ...vehicleId.options]), plowMount),
 });
 
@@ -1421,6 +1459,7 @@ export const gameDataShape = z.object({
   throwing: throwingSchema,
   snowman: snowmanSchema,
   jobs: z.tuple([jobSchema]).rest(jobSchema),
+  routes: z.array(routeSchema),
   career: careerSchema,
   store: storeSchema,
   timing: timingSchema,
@@ -1458,6 +1497,7 @@ export type Pickup = Vehicle['body'];
 export type ShovelId = keyof GameData['tools']['shovels'];
 export type ToolId = z.output<typeof toolId>;
 /** What a line on the clipboard is about. */
-export type LineId = keyof GameData['jobs'][number]['lines'];
+export type LineId = keyof GameData['jobs'][number]['lines'] | keyof Route['lines'];
+export type Route = GameData['routes'][number];
 export type Tier = z.output<typeof tier>;
 export type PlowMount = z.output<typeof plowMount>;

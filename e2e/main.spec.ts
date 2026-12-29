@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 import { openMain, scoopAndThrow, takeFirstJob } from './yard';
 
 const picture = async (page: Page, name: string): Promise<void> => {
@@ -114,7 +114,11 @@ test('up and down go between the rows on the setup screen, and left and right al
   const storms = page.getByRole('region', { name: 'Pick your storm' });
   const cards = storms.locator('.card');
   const houses = storms.locator('.which button');
-  const [ice, plow] = [storms.getByRole('switch').nth(0), storms.getByRole('switch').nth(1)];
+  const [ice, plow, loop] = [0, 1, 2].map((i) => storms.getByRole('switch').nth(i)) as [
+    Locator,
+    Locator,
+    Locator,
+  ];
   await expect(cards.nth(0)).toHaveClass(/picked/);
   // The arrow keys take the same steps the D-pad does.
   await page.keyboard.press('ArrowRight');
@@ -140,8 +144,11 @@ test('up and down go between the rows on the setup screen, and left and right al
   await expect(plow).toHaveAttribute('aria-checked', 'false');
   await expect(ice).toHaveAttribute('aria-checked', 'true');
   await page.keyboard.press('ArrowDown');
+  await expect(loop).toHaveClass(/picked/);
+  await page.keyboard.press('ArrowDown');
   await expect(storms.getByRole('button', { name: 'Back' })).toHaveClass(/picked/);
   // All the way back up, to the house that's chosen and the card they were on.
+  await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowUp');

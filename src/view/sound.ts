@@ -510,6 +510,15 @@ export class Sound {
           this.#puff(520, 0.8, 0.16 + 0.3 * hard, 0.003, 0.12, 0, 200);
           break;
         }
+        case 'rammed': {
+          // A deep thump, the blade ringing, and a lot of snow coming down after.
+          const hard = Math.min(1, e.speed / 6);
+          this.#tone(95, 34, 0.32 + 0.3 * hard, 0.3, 'triangle');
+          this.#tone(410, 330, 0.05 + 0.05 * hard, 0.28, 'triangle');
+          this.#flump(420, 0.5, 0.35 + 0.3 * hard, 0.005, 0.5, 120);
+          this.#puff(900, 0.6, 0.16 + 0.16 * hard, 0.12, 0.8, 0.12, 260);
+          break;
+        }
         case 'plough':
           this.#flump(360, 0.5, 0.2 + Math.min(0.3, e.speed * 0.02), 0.01, 0.4, 150);
           break;

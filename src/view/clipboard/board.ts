@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Job } from '../../core/job';
+import { type Job, jobOn } from '../../core/job';
 import type { GameState } from '../../core/state';
 import { asGear, joinGear, METAL, NYLON, PLASTIC } from '../gear/material';
 import { softBox } from '../propKit';
@@ -172,7 +172,7 @@ export class Board {
    * writes once it's all the way `up`. Returns where the pencil's writing.
    */
   update(state: GameState, dt: number, up: boolean, seen = up): THREE.Vector3 | null {
-    const { job } = state;
+    const job = jobOn(state);
     if (job !== this.#job) {
       this.#job = job;
       this.#marks = job.lines.map(() => ({ checked: false, mark: 0, rub: 0 }));

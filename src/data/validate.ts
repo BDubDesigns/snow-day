@@ -185,6 +185,14 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
       issue(['storms', i, 'id'], 'Two storms share this id');
     }
   });
+  data.routes.forEach(({ house, streets }, i) => {
+    if (!data.houses.some((h) => h.id === house))
+      issue(['routes', i, 'house'], 'There is no house with this id');
+    streets.forEach((id, j) => {
+      if (!data.town.streets.some((s) => s.id === id))
+        issue(['routes', i, 'streets', j], 'There is no street with this id');
+    });
+  });
   const { career } = data;
   career.neighbors.forEach(({ id, house, needs }, i) => {
     if (!data.houses.some((h) => h.id === house)) {

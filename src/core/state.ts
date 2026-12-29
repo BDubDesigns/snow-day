@@ -7,6 +7,7 @@ import { Rng } from './rng';
 import type { Motor } from './drive';
 import type { Plow } from './plow';
 import type { Around } from './roam';
+import type { RouteJob } from './route';
 import type { StuckPile } from './stuckPiles';
 import { newSnowman, type Snowman } from './snowman';
 import { SnowField } from './snowField';
@@ -295,6 +296,8 @@ export interface GameState {
   /** The icy patch, as shares of what there was: ice left, ice in plain sight, and slush. */
   ice: { left: number; shown: number; slush: number; seen: boolean; told: boolean };
   job: Job;
+  /** The road they're here to plow, if that's the job. Nobody has asked for any of the yards then. */
+  route: RouteJob | null;
   /** The town round this yard, or null if the yard's all there is and they can't leave it. */
   town: Around | null;
   /** What they're driving, or came in, wherever in the town that is. Null if they've only got their feet. */
@@ -448,6 +451,7 @@ export function newGame(
     snowman: newSnowman(data),
     ice: { left: snow.icy ? 1 : 0, shown: 0, slush: 0, seen: false, told: false },
     job: newJob(data, tools),
+    route: null,
     town: null,
     motor: null,
     plow: null,

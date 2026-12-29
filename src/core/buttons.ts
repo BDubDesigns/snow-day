@@ -3,6 +3,7 @@ import { inHand, nextTool, type ToolId } from './belt';
 import { atDoor, rideOf } from './drive';
 import { canChop } from './ice';
 import { dumps, shovelInReach } from './player';
+import { jobOn } from './job';
 import type { GameState } from './state';
 
 export type ButtonIcon =
@@ -65,7 +66,7 @@ export function buttonsFor(
     };
   }
   if (p.board) {
-    const { ready, done } = state.job;
+    const { ready, done } = jobOn(state);
     return {
       main: ready && !done ? { icon: 'sign', label: 'Sign' } : { icon: 'away', label: 'Put away' },
       second: null,

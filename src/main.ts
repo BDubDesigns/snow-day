@@ -2,8 +2,10 @@ import { atHouse, houseOf } from './core/house';
 import { arcadeJob, arcadeRides, type Mode } from './core/recipe';
 import { behind, forSaleAt, type Motor, parkedOut, rideOf, takeOver } from './core/drive';
 import { goTo, reached, stopAt } from './core/places';
+import { jobOn } from './core/job';
 import { newPlow, wearsPlow } from './core/plow';
 import { cross, crossing, letOut, townOf } from './core/roam';
+import { newRoute, type RouteJob, startOut } from './core/route';
 import { newGame, restart, type GameState } from './core/state';
 import { SnowField } from './core/snowField';
 import { walkedIn, walkedOut, walkIn, walkOut } from './core/threshold';
@@ -12,6 +14,7 @@ import { enterStore, type Shopper, stepStore } from './core/store';
 import { comeOut, leaveStore } from './core/storeDoor';
 import { stormOf } from './core/storm';
 import { toTown } from './core/town';
+import type { Unplowed } from './core/townSnow';
 import { loadGameData, type Recipe, type RideId, type VehicleId } from './data';
 import { where } from './report/where';
 import { Controls } from './view/controls';
@@ -57,6 +60,7 @@ function settings(start: number, coarse: boolean, rides: readonly string[]): Sav
     icy: true,
     plow: false,
     house: '',
+    route: '',
     been: [],
     driven: [],
   };
@@ -72,6 +76,7 @@ function settings(start: number, coarse: boolean, rides: readonly string[]): Sav
     saved.icy = old.icy !== false;
     saved.plow = old.plow === true;
     if (typeof old.house === 'string') saved.house = old.house;
+    if (typeof old.route === 'string') saved.route = old.route;
     if (Array.isArray(old.been)) saved.been = old.been.filter((b) => typeof b === 'string');
     if (Array.isArray(old.driven)) saved.driven = old.driven.filter((r) => rides.includes(r));
     if (typeof old.full === 'boolean') saved.full = old.full;
@@ -85,8 +90,10 @@ function settings(start: number, coarse: boolean, rides: readonly string[]): Sav
   } catch {
     // No storage here, or it's garbled. The defaults will do.
   }
-  // A link can come with the plow already on.
-  if (new URLSearchParams(location.search).has('plow')) saved.plow = true;
+  // A link can come with the plow already on, or with a road to plow picked: ?route=loop.
+  const link = new URLSearchParams(location.search);
+  if (link.has('plow')) saved.plow = true;
+  saved.route = link.get('route') ?? saved.route;
   return saved;
 }
 
@@ -139,15 +146,20 @@ function start(): void {
   let house = houseOf(data, saved.house).id;
   const yards = new Yards(data, view, { data: here, snow: state.snow, car: state.car }, house);
   const town = townOf(data);
-  /** The same with last night's snow still on its roads, made the first time somebody's to plow them. */
-  let snowedIn: typeof town | null = null;
+  /** The same with last night's snow still on some of its roads, made the first time somebody's to plow them. */
+  const towns = new Map<Unplowed, typeof town>([[false, town]]);
+  const townWith = (unplowed: Unplowed): typeof town => {
+    const there = towns.get(unplowed) ?? townOf(data, unplowed, town.solids);
+    towns.set(unplowed, there);
+    return there;
+  };
   /** Whose job it is, for the clipboard. */
   const heading = (): void => {
     // Test hook, like the one for the view.
     document.body.dataset['yard'] = house;
     const who = data.career.neighbors.find((n) => n.house === house)?.name;
     view.title({
-      who: who ?? houseOf(data, house).name,
+      who: state.route?.route.name ?? who ?? houseOf(data, house).name,
       what: `Overnight: ${state.snow.storm.name.toLowerCase()}`,
     });
   };
@@ -181,7 +193,12 @@ function start(): void {
    * What they came in is by the road out front, and behind it anything else of theirs. What isn't theirs yet is
    * where it's for sale. In Arcade there's nothing to pay, so they can hop in.
    */
-  const bring = (from: Mode, rides: readonly RideId[], plow = false): void => {
+  const bring = (
+    from: Mode,
+    rides: readonly RideId[],
+    plow = false,
+    route: RouteJob | null = null,
+  ): void => {
     const [motor = null, ...rest] = parkedOut(data, house, rides, plow);
     state.motor = motor;
     const sign: Motor['sign'] = from === 'arcade' ? 'try' : 'sale';
@@ -192,7 +209,9 @@ function start(): void {
     // With the roads still to plow, one of them has the blade on it.
     const wears = rides.find((r) => data.plow.mounts[r]);
     state.plow = plow && wears ? newPlow(data, wears) : null;
-    if (motor) hud.reached(house, false);
+    state.route = route;
+    if (route && motor) startOut(state, route);
+    else if (motor) hud.reached(house, false);
   };
 
   /**
@@ -201,9 +220,11 @@ function start(): void {
    */
   const play = (from: Mode, job: Recipe, shared = false): void => {
     mode = from;
-    house = job.house;
+    const route = !shared && job.route !== undefined ? newRoute(data, job.route) : null;
+    house = route?.route.house ?? job.house;
     const { icy, tools, hour, rides = [] } = job;
-    const plow = !shared && job.plow === true;
+    const plow = !shared && !route && job.plow === true;
+    const unplowed: Unplowed = route ? 'loop' : plow;
     view.setHour(hour);
     const storm = stormOf(data, job.storm);
     const next = atHouse(data, house);
@@ -225,17 +246,20 @@ function start(): void {
     state.snow.snowedIn = plow;
     if (!same || state.ticks > 0) restart(state, here, 'snow-day', storm, icy, tools);
     if (shared) {
-      state.town = state.snow.beyond = state.motor = state.plow = null;
+      state.town = state.snow.beyond = state.motor = state.plow = state.route = null;
       state.others = [];
     } else {
-      if (plow) snowedIn ??= townOf(data, true, town.solids);
-      letOut(state, here, plow && snowedIn ? snowedIn : town);
-      bring(from, rides, plow);
+      letOut(state, here, townWith(unplowed));
+      bring(from, rides, unplowed !== false, route);
+      // Nobody's asked for any of the yards.
+      state.job.off = route !== null;
     }
-    yards.begin(house, { storm, icy, snowedIn: plow, everyYard: from === 'arcade' });
+    yards.begin(house, { storm, icy, unplowed, everyYard: from === 'arcade' && !route });
     sound.snow = storm.sound;
     controls.clear();
-    controls.face(state.player.yaw, state.player.pitch);
+    if (route && state.motor && state.town)
+      controls.face(behind(state.motor, state.town.place), state.player.pitch);
+    else controls.face(state.player.yaw, state.player.pitch);
     // The clipboard says whose job it is, whichever way of playing it came from.
     heading();
   };
@@ -250,7 +274,7 @@ function start(): void {
     view.cross(gone);
     controls.face(state.player.yaw, state.player.pitch);
     // In a career they keep the clipboard they came with.
-    if (mode === 'arcade') heading();
+    if (mode === 'arcade' && !state.route) heading();
   };
 
   const desk = new Desk(data, notes);
@@ -468,6 +492,8 @@ function start(): void {
       Math.max(controls.paused || shopper ? waiting : playing, share * Math.min(dt, 0.1) * 1000),
     );
     view.render(state, Math.min(dt, data.timing.maxStepS));
+    const hit = view.knocked();
+    if (hit !== null) events.push({ type: 'knock', speed: hit, ...state.player });
     const asked = controls.pad.asked();
     if (asked === 'down') reports.look(true);
     else if (asked === 'held') hud.report();
@@ -478,7 +504,7 @@ function start(): void {
     const { motor } = state;
     sound.drive(still ? null : motor, motor ? rideOf(data, motor.is).goes.sound : undefined);
     sound.plow(still || wearsPlow(state) !== motor ? null : state.plow, motor);
-    const { ready: due, done, signed } = state.job;
+    const { ready: due, done, signed } = jobOn(state);
     sound.write(signed > wrote && signed < 1 && !controls.paused ? signed : null);
     wrote = signed;
     hud.react(events);

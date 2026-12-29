@@ -11,7 +11,7 @@ import {
   type Worked,
 } from '../core/career';
 import type { GameEvent } from '../core/events';
-import { type Job, shareToSay } from '../core/job';
+import { type Job, jobOn, shareToSay } from '../core/job';
 import { powerLeft } from '../core/player';
 import type { Mode } from '../core/recipe';
 import type { GameState, Input } from '../core/state';
@@ -199,8 +199,9 @@ export interface Saved {
   icy: boolean;
   /** They want to plow the roads. */
   plow: boolean;
-  /** The house they picked. */
+  /** The house they picked, and the road to plow if it's that instead. */
   house: string;
+  route: string;
   /** Everywhere they've got to in the car. */
   been: string[];
   /** What they've driven in Arcade besides the car, the last one first. Those wait out front there. */
@@ -542,10 +543,13 @@ export class Hud {
       this.#el.storms,
       data.storms,
       data.houses.filter((h) => h.arcade),
+      data.routes,
       data.snow.depthM,
       saved,
       (morning) => {
-        Object.assign(saved, morning);
+        // On a road there's no ice, and it's no use asking about the rest. What they like in a yard is left as it was.
+        const { storm, icy, plow, house, route = '' } = morning;
+        Object.assign(saved, route ? { storm, route } : { storm, icy, plow, house, route });
         const shared = this.#sharing;
         this.#play('arcade');
         if (shared) hooks.share(morning);
@@ -1434,6 +1438,9 @@ export class Hud {
       else if (e.type === 'noYard') this.#toast("Save it for somebody's yard");
       else if (e.type === 'notMine') this.#toast("This yard's not your job");
       else if (e.type === 'plowStuck') this.#toast('Too much snow! Lift the blade and back up');
+      else if (e.type === 'needsRun') this.#toast('Back up and take a run at it!');
+      else if (e.type === 'checked' && e.line === 'gate')
+        this.#toast('Broke through! Now clear the loop');
       else if (e.type === 'stuck') this.#toast('Stuck! Take it down with a shovel');
       else if (e.type === 'refused') this.#toast('Still too heavy. A shovel can take it down');
       else if (e.type === 'clunk') this.#toast('Solid ice. Chop a hole to start from');
@@ -1519,7 +1526,7 @@ export class Hud {
     const p = state.player;
     const { main, second, grab, source, tool, left, right } = this.parts;
     // Off in a yard that's not the job, the job is still however they left it.
-    const job = state.job.off ? this.#job : state.job;
+    const job = state.job.off && !state.route ? this.#job : jobOn(state);
     if (job !== this.#job) this.#saltLb = job?.saltLb ?? 0;
     this.#job = job;
     const salt = job?.saltLb ?? 0;
@@ -1527,6 +1534,7 @@ export class Hud {
     this.#saltLb = salt;
     const b = buttonsFor(state, this.#data);
     this.#tools = this.#hints.tools = state.tools;
+    this.#hints.driving = b.drives === true;
     this.#hints.holding(inHand(state));
     this.#done = job?.done ?? false;
     this.#ready = !!job && job.ready && !job.done;
@@ -1671,7 +1679,7 @@ export class Hud {
     this.#el.stamina.classList.toggle('low', powerLeft(p, this.#data) < 1);
 
     // Once the wind has been through, a stray flake in a corner shouldn't hold it at 99.
-    const { name, share, done, ready } = job ?? state.job;
+    const { name, share, done, ready } = job ?? jobOn(state);
     const finishing = this.#finishIn > 0 || !this.#el.finish.hidden;
     const walk = this.#ringTimer.update(share, done, finishing, dt);
     const car = this.#carTimer.update(state.carShare, state.carDone, false, dt);
@@ -1686,7 +1694,7 @@ export class Hud {
     }
     this.#ring.el.classList.toggle('on', onCar ? car : walk);
     if (this.#finishIn > 0) {
-      this.#cleared ??= state.job;
+      this.#cleared ??= jobOn(state);
       this.#finishIn -= dt;
       if (this.#finishIn <= 0) this.#finish(this.#cleared, state.snow.storm);
     } else if (!this.#el.finish.hidden && (this.#openS += dt) > FINISH_S && !this.#paid)

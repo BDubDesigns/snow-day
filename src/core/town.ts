@@ -85,9 +85,9 @@ function patchFrom(place: Place, p: Patch): Patch {
 }
 
 /** Every street that's been ploughed, as they lie round a yard. */
-export function lanesRound(town: Town, place: Place): Lane[] {
+export function lanesRound(town: Town, place: Place, snowed = false): Lane[] {
   return town.streets
-    .filter((s) => !s.snowed)
+    .filter((s) => s.snowed === snowed)
     .map(({ id, runs, at, from, to, halfM }) => {
       const [a, b] = [from, to].map((t) =>
         toYard(place, runs === 'east' ? { x: t, z: at } : { x: at, z: t }),

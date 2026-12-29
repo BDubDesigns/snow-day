@@ -5,6 +5,7 @@ import { drive } from './drive';
 import { stepIce } from './ice';
 import { stepJob } from './job';
 import { useHands, walk } from './player';
+import { stepRoute } from './route';
 import type { GameState, Input } from './state';
 import { stepPlow } from './plow';
 import { stepStoreDoor } from './storeDoor';
@@ -28,6 +29,7 @@ export function tick(state: GameState, input: Input, data: GameData): void {
   stepStuck(state, data);
   state.ticks++;
   stepJob(state, data, dt);
+  stepRoute(state, data, input, dt);
   state.last = { ...input };
   state.elapsedS += dt;
 }

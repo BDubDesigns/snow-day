@@ -16,7 +16,7 @@ interface Round {
   r: number;
 }
 /** Something that stops a person, and whose yard it's in if it's one of the ones with a yard. */
-type Solid = (Box | Round) & { of?: string };
+type Solid = (Box | Round) & { of?: string; snow?: boolean };
 
 /** The town is looked up in squares this big (m). */
 const SQUARE_M = 16;
@@ -24,6 +24,8 @@ const SQUARE_M = 16;
 const TRUNK = 0.045;
 /** How far round the car a body keeps, on top of its own size (m). */
 const CAR_M = 0.12;
+/** Snow higher than this is too steep and too soft to get up on (m). */
+const CLIMBS_M = 0.95;
 /** Half as wide as a buried car and the snow packed round it (m). */
 const STUCK_M = 1.2;
 
@@ -63,7 +65,7 @@ export class Solids {
         this.#add({ ...toTown(lotAt(town, mark), { x, z }), r });
     for (const at of parkedIn(town))
       for (const x of [-1.25, 1.25]) this.#add({ ...toTown(at, { x, z: 0 }), r: STUCK_M });
-    for (const pile of town.closed) this.#add(pile);
+    for (const { gives, ...pile } of town.closed) this.#add({ ...pile, snow: gives });
     for (const row of [town.poles, town.lamps, ...town.lines])
       for (const { x, z } of rowOf(town, row)) this.#add({ x, z, r: 0.17 });
     for (const { x, z, h } of plant(town)) this.#add({ x, z, r: h * TRUNK });
@@ -81,12 +83,38 @@ export class Solids {
       }
   }
 
-  /** Pushes a round body out of whatever it's in. What's in the yard called `but` has been seen to already. */
-  keepOut(x: number, z: number, r: number, but?: string): { x: number; z: number } {
+  /**
+   * How high the snow is anywhere, if there's somebody about who can plow. The piles that `give` are only snow
+   * then, and stand in the way for as long as they're too tall to go over. Null, and they're as solid as a wall.
+   */
+  gives: ((x: number, z: number) => number) | null = null;
+
+  /** The nearest spot out of a pile that's taller than anything can climb. */
+  #offPile(x: number, z: number): { x: number; z: number } {
+    const high = this.gives;
+    if (!high || high(x, z) < CLIMBS_M) return { x, z };
+    for (let r = 0.1; r < 3; r += 0.1)
+      for (let i = 0; i < 16; i++) {
+        const a = (i * Math.PI) / 8;
+        const at = { x: x + Math.cos(a) * r, z: z + Math.sin(a) * r };
+        if (high(at.x, at.z) < CLIMBS_M) return at;
+      }
+    return { x, z };
+  }
+
+  /**
+   * Pushes a round body out of whatever it's in. What's in the yard called `but` has been seen to already. A blade
+   * that `digs` goes into the piles that give.
+   */
+  keepOut(x: number, z: number, r: number, but?: string, digs = false): { x: number; z: number } {
     let [px, pz] = [x, z];
     const key = `${Math.floor(x / SQUARE_M)},${Math.floor(z / SQUARE_M)}`;
     for (const s of this.#squares.get(key) ?? []) {
       if (s.of !== undefined && s.of === but) continue;
+      if (s.snow && this.gives) {
+        if (!digs) ({ x: px, z: pz } = this.#offPile(px, pz));
+        continue;
+      }
       const [hw, hd, round] = 'r' in s ? [0, 0, s.r] : [s.w / 2, s.d / 2, 0];
       const [dx, dz] = [px - s.x, pz - s.z];
       const nx = Math.max(-hw, Math.min(hw, dx));

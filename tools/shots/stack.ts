@@ -21,7 +21,7 @@ state.snow.fall(storm, false);
 const yards = new Yards(data, view, { data: r.data, snow: state.snow, car: state.car }, 'hall');
 letOut(state, r.data, townOf(data, true));
 const began = performance.now();
-yards.begin('hall', { storm, icy: false, everyYard: true, snowedIn: true });
+yards.begin('hall', { storm, icy: false, everyYard: true, unplowed: true });
 // The yard was dressed before anybody said its road isn't plowed.
 view.move(state, r.data);
 console.log('ground ms', (performance.now() - began).toFixed(0));

@@ -1,6 +1,6 @@
 import type { Log } from '@qcfailed/kit/logs';
 import type { GameEvent } from '../core/events';
-import type { Job } from '../core/job';
+import { type Job, jobOn } from '../core/job';
 import type { Mode } from '../core/recipe';
 import type { GameState } from '../core/state';
 import type { GameData } from '../data';
@@ -53,7 +53,7 @@ export class PlayLog {
   /** Every frame, with what happened in it. `dt` is 0 while the yard waits. */
   frame(state: GameState, events: readonly GameEvent[], scene: Scene, dt: number): void {
     this.#look(scene);
-    const { job } = state;
+    const job = jobOn(state);
     if (job !== this.#job) this.#begin(job);
     if (job.started && !this.#started) {
       this.#started = true;
@@ -257,6 +257,12 @@ export class PlayLog {
         break;
       case 'plowStuck':
         log.log('plow.stuck', { kg: Math.round(e.kg) });
+        break;
+      case 'rammed':
+        log.log('plow.rammed', { mps: tenth(e.speed), m3: tenth(e.volume) });
+        break;
+      case 'needsRun':
+        log.log('cant.ram');
         break;
       case 'stuck':
         log.log('cant.push');

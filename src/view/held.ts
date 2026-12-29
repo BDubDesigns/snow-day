@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { bladeOf, eyeOf } from '../core/aim';
+import { jobOn } from '../core/job';
 import type { GameState } from '../core/state';
 import type { GameData, ShovelId } from '../data';
 import { Arm, REACH_M } from './gear/arm';
@@ -560,7 +561,7 @@ export class Held {
       q: pose.q.clone().multiply(a.q),
     });
 
-    const { job } = state;
+    const job = jobOn(state);
     const to = wrote ?? Board.rest(job.ready && !job.done);
     // Straight to it while it's writing, and an easy move between times.
     this.#point.lerp(to, 1 - Math.exp(-(wrote ? 60 : 12) * dt));

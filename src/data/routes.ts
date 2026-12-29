@@ -1,0 +1,28 @@
+import type { GameDataInput } from './schema';
+
+// Roads to plow, for somebody with a blade. One of these is a job like a walk is, but it's done from behind the wheel.
+export const routes = [
+  {
+    // The loop out past the trees. No plow has been there all winter, and it's shut off by what the town's left behind.
+    id: 'loop',
+    name: 'The snowed-in loop',
+    pick: 'Plow the loop',
+    streets: ['spur', 'loopTop', 'loopWest', 'loopEnd', 'loopEast'],
+    // Whose yard is the nearest, for somebody who gets out and wanders off.
+    house: 'drive',
+    // In the truck, lined up on the pile with some room for a run at it.
+    start: { x: 340, z: -216.5, yawDeg: 180 },
+    // It's one car wide with a bit over, and this much of it across the middle has to be clear. Less snow than `clearM`
+    // on it is clear. Where two of the streets meet, the corners don't count from this far off (`cornerM`).
+    wideM: 3,
+    clearM: 0.06,
+    cornerM: 6.5,
+    doneShare: 0.8,
+    eraseShare: 0.75,
+    // Once there's a gap this wide right through the pile, with less than this lying in it, it's a road again.
+    gate: { wideM: 2, overM: 0.3 },
+    // It's all looked over once every this many ticks, a little at a time.
+    everyTicks: 40,
+    lines: { gate: 'Blockade', road: 'The loop' },
+  },
+] satisfies GameDataInput['routes'];

@@ -21,6 +21,10 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   powder, and `src/view/tumblers.ts` the lumps that roll down the banks. How much of that there is goes by the
   machine: `tiers` in `src/data/look.ts`. In Arcade, **Plow the roads** leaves last night's snow on the streets and
   parks the pickup out front with the plow on it, and a link with `/?plow` comes with that on
+- `src/core/route.ts` a road to plow as a job, done from behind the wheel, with the roads in `src/data/routes.ts`: one
+  more is one more entry. It keeps track of which spots down the middle are clear. `src/core/blockade.ts` is the pile
+  that shuts one off, which has to be rammed (`rams` in `src/data/plow.ts`), and `src/view/closedBoard.ts` the sign in
+  front of it. In Arcade, **Plow the loop** starts there, and so does a link with `/?route=loop`
 - `src/data/vehicles.ts` everything else to drive, one entry each: the old pickup's price, where it's for sale, its size
   and how it goes, in the same numbers the car has. One more is one more entry. `src/view/rideView.ts` draws any of them,
   and `src/view/pickup/` is what a pickup is built of: its panels, its paint and rust, and the signs on it
