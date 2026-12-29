@@ -8,6 +8,8 @@ export const WOOD = 3;
 export const METAL = 4;
 export const PLASTIC = 5;
 export const SNOW = 6;
+export const SKIN = 7;
+export const WOOL = 8;
 
 /**
  * The material for everything held close to the eye. World things can be simple; these fill a third
@@ -121,6 +123,18 @@ export function gearMaterial(noise: THREE.Texture): THREE.MeshStandardMaterial {
           diffuseColor.rgb *= .86 + .25 * mid.a;
           gHeight = (tiny.b - .5) * .00025 + (scratch.b - .5) * .0004;
           gRough = .42 + .3 * scratch.a;
+        } else if (kind > 7.5) {
+          // Wool, canvas or denim on somebody across the yard: a soft flat weave and slow folds.
+          vec4 fold = texture2D(uNoise, vec2(rp.x * .9 + rp.z * .7, rp.y * 1.6));
+          float weave = 1. - smoothstep(.001, .004, length(fwidth(rp)));
+          gHeight = (fold.a - .5) * .012 + (tiny.a - .5) * .0009 * weave;
+          diffuseColor.rgb *= .78 + .3 * fold.a + .18 * (tiny.b - .5) + .1 * mid.a;
+          gRough = .96;
+        } else if (kind > 6.5) {
+          // Skin, a little blotchy.
+          diffuseColor.rgb *= .94 + .1 * mid.a;
+          gHeight = (tiny.b - .5) * .0002;
+          gRough = .58;
         } else {
           // Fine grain fades out where it's smaller than a pixel, or it breaks up into blocks.
           float px = length(fwidth(rp));
@@ -132,7 +146,7 @@ export function gearMaterial(noise: THREE.Texture): THREE.MeshStandardMaterial {
           gRough = mix(.3, .96, dry);
         }
         // Snow caught in the grain.
-        gSnow = kind > 5.5 ? 0. : smoothstep(.64, .78, big.a * .35 + mid.a * .3 + tiny.b * .2 + vGear.y * .3);
+        gSnow = (kind > 5.5 && kind < 7.5) || (kind > 7.5 && vGear.y <= 0.) ? 0. : smoothstep(.64, .78, big.a * .35 + mid.a * .3 + tiny.b * .2 + vGear.y * .3);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.9, .94, 1.), gSnow);
         gHeight += gSnow * .0011;
         gRough = mix(gRough, .95, gSnow); gMetal *= 1. - gSnow;
@@ -151,7 +165,7 @@ export function gearMaterial(noise: THREE.Texture): THREE.MeshStandardMaterial {
         '#include <aomap_fragment>',
         `float open = 1. - vGear.z;
         reflectedLight.indirectDiffuse *= open; reflectedLight.indirectSpecular *= open * open;
-        if (vGear.x > 5.5) totalEmissiveRadiance += vec3(.05, .075, .12);`,
+        if (vGear.x > 5.5 && vGear.x < 6.5) totalEmissiveRadiance += vec3(.05, .075, .12);`,
       );
   };
   mat.customProgramCacheKey = () => 'gear';

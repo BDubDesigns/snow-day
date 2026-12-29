@@ -1401,6 +1401,61 @@ const coopSchema = z.object({
   }),
 });
 
+/** From and to, for something that takes a different while each time (s). */
+const between = z.tuple([positive, positive]);
+
+/** The people who live here. */
+const peopleSchema = z.object({
+  /** Who's out on their porch: whose it is, where on it (m), which way they face (0 is the street), and what they say to thank somebody. */
+  onPorch: z.array(
+    z.object({
+      house: z.string(),
+      x: z.number(),
+      z: z.number(),
+      faceDeg: z.number(),
+      says: z.string().min(1).max(40),
+      /** The colour of each thing they've got on, and how far off the ground the coat stops (m). */
+      wears: z.object({
+        coat: colour,
+        hemM: positive,
+        trousers: colour,
+        boots: colour,
+        gloves: colour,
+        hat: colour,
+        bobble: colour,
+        scarf: colour,
+        glasses: colour.optional(),
+      }),
+      /** How tall and wide they are, as multiples, and how round (0 to 1). */
+      build: z.object({ tall: positive, wide: positive, belly: share, skin: colour, hair: colour }),
+    }),
+  ),
+  manners: z.object({
+    /** How near somebody has to be to have turned up (m): on foot, and going past in a car this fast (m/s). Past `goneM` they've left. */
+    nearM: positive,
+    passM: positive,
+    goneM: positive,
+    passMps: positive,
+    /** How long after one wave before there's another (s). */
+    restS: positive,
+    /** They look over for this long first (s), and wave once they're this near the middle of the player's view. */
+    beforeS: z.object({ hello: positive, passing: positive }),
+    seenDeg: z.object({ hello: positive.max(90), passing: positive.max(90) }),
+    waveS: z.object({ hello: positive, passing: positive, thanks: positive }),
+    /** How long after a job's signed for they say thank you (s). */
+    thanksAfterS: positive,
+    /** How often they look over while somebody works, and for how long. They look at a new face for `greetS`, and always from `closeM`. */
+    glance: z.object({ everyS: between, forS: between }),
+    greetS: positive,
+    closeM: positive,
+    /** Hit by a snowball: how long they duck (s), how little snow will do it (m³), and how wide and tall they are to hit (m). */
+    flinchS: positive,
+    hitM3: positive,
+    bodyM: positive,
+    tallM: positive,
+  }),
+});
+
 export const gameDataShape = z.object({
   coop: coopSchema,
   snow: snowSchema,
@@ -1421,6 +1476,7 @@ export const gameDataShape = z.object({
   snowman: snowmanSchema,
   jobs: z.tuple([jobSchema]).rest(jobSchema),
   career: careerSchema,
+  people: peopleSchema,
   store: storeSchema,
   timing: timingSchema,
   logs: logsSchema,
@@ -1442,6 +1498,8 @@ export type Recipe = z.output<typeof recipeSchema>;
 export type Neighbor = GameData['career']['neighbors'][number];
 export type Ware = GameData['career']['shop'][number];
 export type WareId = Ware['tool'];
+/** Somebody out on their porch, as the data has them. */
+export type Porch = GameData['people']['onPorch'][number];
 export type Town = z.output<typeof townSchema>;
 export type Home = Town['homes'][number];
 export type Yard = z.output<typeof yardSchema>;

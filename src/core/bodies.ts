@@ -1,5 +1,6 @@
 import type { GameData } from '../data';
 import type { SnowmanPart, Surface } from './events';
+import { type Neighbor, pelted, standsAt } from './neighbors';
 import { standingParts } from './snowman';
 import type { Body, BodyKind, GameState } from './state';
 import { solidBoxes } from './world';
@@ -54,6 +55,8 @@ interface Hit {
   nz: number;
   on: Surface;
   part?: SnowmanPart;
+  /** Whoever it hit. */
+  who?: Neighbor;
 }
 
 function hitBox(
@@ -110,6 +113,14 @@ function findHit(state: GameState, data: GameData, p: Body): Hit | null {
         const n = 1 / Math.max(d, 1e-6);
         return { nx: dx * n, ny: dy * n, nz: dz * n, on: 'snowman', part: s.part };
       }
+    }
+    const { bodyM, tallM } = data.people.manners;
+    for (const who of state.neighbors) {
+      const at = standsAt(state, data, who);
+      if (!at || p.y < who.y || p.y > who.y + tallM) continue;
+      const [dx, dz] = [p.x - at.x, p.z - at.z];
+      const d = Math.max(1e-6, Math.hypot(dx, dz));
+      if (d < bodyM + p.r) return { nx: dx / d, ny: 0, nz: dz / d, on: 'coat', who };
     }
   }
   for (const b of solidBoxes(data)) {
@@ -248,8 +259,9 @@ export function stepBodies(state: GameState, data: GameData, dt: number): void {
 
 /** Something arrives. Returns true if it's used up. */
 function land(state: GameState, data: GameData, p: Body, hit: Hit): boolean {
-  const { nx, ny, nz, on, part } = hit;
+  const { nx, ny, nz, on, part, who } = hit;
   const at = { x: p.x, y: p.y, z: p.z };
+  if (who) pelted(state, data, who, p.volume);
   if (p.kind === 'hat') {
     if (ny > 0.5) {
       p.resting = true;

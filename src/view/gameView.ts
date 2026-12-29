@@ -12,7 +12,7 @@ import { houseIn } from '../core/house';
 import type { Crossed } from '../core/roam';
 import { lookUnder, snowUnder } from '../core/storm';
 import { lotAt, toTown, turned, toYard } from '../core/town';
-import type { GameData, Hour, House, Look, ShovelId, Storm, Tier, WareId } from '../data';
+import type { GameData, Hour, House, Look, Porch, ShovelId, Storm, Tier, WareId } from '../data';
 import type { Stroke } from './clipboard/pencil';
 import type { Spot } from './clipboard/scrawl';
 import { asGear, gearMaterial, SNOW } from './gear/material';
@@ -26,6 +26,7 @@ import { PlowView } from './plowView';
 import { clodBlock, noiseTexture } from './noise';
 import { Clods } from './clods';
 import { FriendView } from './coop/friendView';
+import { NeighborView } from './people/neighborView';
 import { Thrown } from './thrown';
 import { type Burst, fallingSnow, NO_ROOF, Particles } from './particles';
 import { PlowSpray } from './plowSpray';
@@ -110,6 +111,10 @@ export class GameView {
   readonly #held: Held;
   /** The other player, made the first time there is one. */
   #friend: FriendView | null = null;
+  /** Whoever's out on their porch. */
+  readonly #neighbors: NeighborView[];
+  /** They've been got ready to draw, so the first sight of them holds nothing up. */
+  #met = false;
   readonly #particles: Particles;
   readonly #spray: PlowSpray;
   /** Lumps off a plow, where the machine's good for them. */
@@ -239,6 +244,11 @@ export class GameView {
     scene.add(this.#town.group, this.#over);
     this.#town.group.add(this.#ground.group, this.#tracks.mesh);
     if (this.#tumblers) this.#town.group.add(this.#tumblers.mesh);
+    this.#neighbors = state.neighbors.map((n, i) => {
+      const view = new NeighborView(data, n, data.people.onPorch[i] as Porch, gear);
+      this.#town.group.add(view.group);
+      return view;
+    });
     this.#flakes = fallingSnow(tier.flakes);
     const kit: Kit = {
       renderer: r,
@@ -1097,7 +1107,7 @@ export class GameView {
             alpha: 0.5,
           });
           // On the car, it joins the snow you can brush off.
-          if (e.on !== 'snow' && e.on !== 'car') this.#stick(e);
+          if (e.on !== 'snow' && e.on !== 'car' && e.on !== 'coat') this.#stick(e);
           break;
         }
         case 'headOff':
@@ -1213,6 +1223,7 @@ export class GameView {
     this.#placeShovels(state);
     this.#placeBodies(state);
     this.#air(dt, drives ? null : cam);
+    this.#porches(state, dt);
     for (const yard of this.#yards.values()) yard.blow(dt);
     this.#plows(state, dt);
     this.#town.storeDoors(state.town?.door.open ?? 0);
@@ -1414,6 +1425,22 @@ export class GameView {
     this.#balls.instanceMatrix.needsUpdate = true;
     this.#clumps.instanceMatrix.needsUpdate = true;
     if (this.#clumps.instanceColor) this.#clumps.instanceColor.needsUpdate = true;
+  }
+
+  /** Whoever's out on their porch, and their breath. */
+  #porches(state: GameState, dt: number): void {
+    this.#neighbors.forEach((view, i) => {
+      const n = state.neighbors[i];
+      if (!n) return;
+      const moved = view.update(n, state, dt, (b) => {
+        this.#particles.burst(b);
+      });
+      if (moved && this.#at.id === n.house) this.#shadowDue = true;
+    });
+    if (this.#met) return;
+    this.#met = true;
+    for (const { group } of this.#neighbors)
+      this.#renderer.compile(group, this.#camera, this.#scene);
   }
 
   /** Breath in the cold, and smoke from the chimney. */
