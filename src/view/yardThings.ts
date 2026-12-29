@@ -305,3 +305,184 @@ export function sideDoor(p: Pieces, lit: Pieces, door: number, glows: Glow[]): v
   lit.box(0.09, 0.17, 0.09, { colour: 0xffe0a8, at: [0.86, 1.86, 0.11] });
   glows.push({ x: 0.86, y: 1.86, z: 0.22, colour: 0xffb765, size: 1.5 });
 }
+
+/** Split logs stacked for the winter, cut ends to the front (+z), with snow along the top. */
+export function woodpile(p: Pieces, { w, d, h }: Box): void {
+  const rng = new Rng('woodpile');
+  const bark = 0x5b4a3d;
+  const top = h - 0.1;
+  if (p.far) {
+    p.box(w - 0.1, top, d - 0.06, { colour: 0x8a6d50, at: [0, top / 2, 0] });
+    p.soft(w, 0.24, d, 0.1, { colour: WHITE, at: [0, h, 0] }, 5);
+    return;
+  }
+  // Posts to hold it up at the ends, and rails to keep it off the ground.
+  for (const s of [-1, 1])
+    for (const f of [-1, 1])
+      p.box(0.07, h + 0.02, 0.07, {
+        colour: GREY_WOOD,
+        pattern: PLANKS,
+        at: [s * (w / 2 - 0.035), h / 2, f * (d / 2 - 0.12)],
+      });
+  p.box(w - 0.14, 0.95 * top, d - 0.3, { colour: 0x2a211b, at: [0, top / 2, 0] });
+  const r = 0.075;
+  const rows = Math.floor((top - 0.06) / (r * 1.74));
+  for (let j = 0; j < rows; j++) {
+    const shift = j % 2 ? r : 0;
+    for (let x = -w / 2 + 0.16 + shift; x < w / 2 - 0.12; x += r * 2.02) {
+      const y = 0.08 + r + j * r * 1.74 + rng.range(-0.006, 0.006);
+      const out = rng.range(-0.035, 0.035);
+      const thick = r * rng.range(0.9, 1.04);
+      const sides = rng.pick([3, 5, 6, 7]);
+      const spin = rng.range(0, 6.3);
+      const log = new THREE.CylinderGeometry(thick, thick, d - 0.1, sides, 1, true);
+      log.rotateY(spin);
+      log.rotateX(Math.PI / 2);
+      p.add(log, { colour: bark, at: [x, y, out] });
+      const end = new THREE.CircleGeometry(thick * 0.97, sides, spin + Math.PI / 2);
+      const heart = new THREE.CircleGeometry(thick * 0.45, 7);
+      const colour = rng.pick([0xc79e6b, 0xb98d5c, 0xd2ac7a, 0xa97f55]);
+      p.add(end, { colour, at: [x, y, out + d / 2 - 0.05] });
+      p.add(heart, {
+        colour: new THREE.Color(colour).multiplyScalar(0.8).getHex(),
+        at: [x + rng.range(-0.012, 0.012), y, out + d / 2 - 0.048],
+      });
+    }
+  }
+  p.soft(w + 0.06, 0.26, d + 0.05, 0.11, { colour: WHITE, at: [0, h - 0.01, 0] }, 10);
+}
+
+/** One hen, out for a look. She faces +z. */
+function hen(p: Pieces, colour: number): void {
+  const [comb, beak] = [0xb8322a, 0xd9a03c];
+  p.ball(0.12, { colour, at: [0, 0.17, -0.02], scale: [0.86, 0.92, 1.25] }, 12);
+  p.ball(0.075, { colour, at: [0, 0.255, 0.09], scale: [0.8, 1.15, 0.85] }, 10);
+  p.ball(0.048, { colour, at: [0, 0.345, 0.115] }, 10);
+  // Her tail stands up behind.
+  for (const [x, turn] of [
+    [-0.02, 0.5],
+    [0.02, 0.62],
+    [0, 0.38],
+  ] as const)
+    p.box(0.018, 0.15, 0.07, { colour, at: [x, 0.27, -0.16], turn: [-turn, 0, x * 6] });
+  p.box(0.01, 0.034, 0.055, { colour: comb, at: [0, 0.395, 0.11] });
+  p.box(0.012, 0.026, 0.012, { colour: comb, at: [0, 0.305, 0.158] });
+  p.add(new THREE.ConeGeometry(0.013, 0.036, 5), {
+    colour: beak,
+    at: [0, 0.342, 0.172],
+    turn: [Math.PI / 2, 0, 0],
+  });
+  for (const s of [-1, 1]) {
+    p.ball(0.006, { colour: 0x16120f, at: [s * 0.04, 0.355, 0.135] }, 5);
+    p.box(0.012, 0.09, 0.012, { colour: beak, at: [s * 0.04, 0.045, 0] });
+  }
+}
+
+/** A henhouse up on short legs, door to the front (+z), with a lamp on inside to keep them warm. */
+export function henhouse(p: Pieces, lit: Pieces, { w, d, h }: Box, glows: Glow[]): void {
+  const barn = { colour: 0x8c3a30, pattern: PLANKS };
+  const [low, high] = [0.34, 1.62];
+  const [bw, bd] = [w - 0.3, d - 0.5];
+  const front = bd / 2;
+  for (const x of [-1, 1])
+    for (const z of [-1, 1])
+      p.box(0.12, low + 0.1, 0.12, {
+        colour: GREY_WOOD,
+        at: [x * (bw / 2 - 0.08), (low + 0.1) / 2, z * (bd / 2 - 0.08)],
+      });
+  // Dark under it, where the snow never gets in.
+  p.box(bw - 0.3, low, bd - 0.3, { colour: 0x1d1a1a, at: [0, low / 2, 0] });
+  p.box(bw, high - low, bd, { ...barn, at: [0, (low + high) / 2, 0] });
+  if (!p.far)
+    for (let x = -bw / 2 + 0.17; x < bw / 2 - 0.1; x += 0.17)
+      p.box(0.022, high - low, 0.012, {
+        colour: 0x74302a,
+        at: [x, (low + high) / 2, front + 0.005],
+      });
+  for (const x of [-1, 1])
+    for (const z of [-1, 1])
+      p.box(0.1, high - low + 0.02, 0.1, {
+        colour: TRIM,
+        at: [x * (bw / 2 - 0.02), (low + high) / 2, z * (bd / 2 - 0.02)],
+      });
+  p.box(bw + 0.04, 0.09, bd + 0.04, { colour: TRIM, at: [0, low + 0.03, 0] });
+  // The roof, its ridge along the front, and the points at the ends boarded in.
+  const rise = h - high - 0.02;
+  const half = bd / 2 + 0.24;
+  const tilt = Math.atan2(rise, half);
+  const slope = Math.hypot(rise, half) + 0.04;
+  for (const s of [-1, 1]) {
+    const at: At = [0, high + rise / 2 + 0.02, (s * half) / 2];
+    p.box(w, 0.05, slope, { colour: 0x4a4746, pattern: SHINGLES, at, turn: [s * tilt, 0, 0] });
+    p.soft(
+      w + 0.08,
+      0.24,
+      slope + 0.06,
+      0.1,
+      { colour: WHITE, at: [0, at[1] + 0.13, at[2] + s * 0.03], turn: [s * tilt, 0, 0] },
+      9,
+    );
+  }
+  for (const s of [-1, 1]) {
+    const point = new THREE.Shape([
+      new THREE.Vector2(-bd / 2, 0),
+      new THREE.Vector2(bd / 2, 0),
+      new THREE.Vector2(0, rise * (bd / 2 / half)),
+    ]);
+    p.add(new THREE.ShapeGeometry(point), {
+      ...barn,
+      at: [s * (bw / 2 - 0.001), high - 0.01, 0],
+      turn: [0, (s * Math.PI) / 2, 0],
+    });
+  }
+  // The door for people, with a crossed brace and a latch.
+  const door = -0.42;
+  const tall = high - low - 0.12;
+  const mid = low + 0.06 + tall / 2;
+  p.box(0.78, tall + 0.05, 0.03, { colour: TRIM, at: [door, mid + 0.02, front + 0.012] });
+  p.box(0.66, tall - 0.04, 0.035, { ...barn, at: [door, mid, front + 0.028] });
+  for (const s of [-1, 1])
+    p.box(0.055, Math.hypot(0.56, tall - 0.2), 0.012, {
+      colour: TRIM,
+      at: [door, mid, front + 0.05],
+      turn: [0, 0, s * Math.atan2(0.56, tall - 0.2)],
+    });
+  p.box(0.03, 0.12, 0.03, { colour: 0x2b2f35, at: [door + 0.27, mid, front + 0.06] });
+  // A window with the lamp behind it.
+  const [wx, wy] = [-1.13, 1.13];
+  p.box(0.54, 0.46, 0.03, { colour: TRIM, at: [wx, wy, front + 0.012] });
+  lit.box(0.44, 0.36, 0.02, { colour: 0xffa04a, at: [wx, wy, front + 0.022] });
+  p.box(0.03, 0.36, 0.02, { colour: TRIM, at: [wx, wy, front + 0.034] });
+  p.box(0.44, 0.03, 0.02, { colour: TRIM, at: [wx, wy, front + 0.034] });
+  p.soft(0.56, 0.07, 0.1, 0.03, { colour: WHITE, at: [wx, wy - 0.22, front + 0.05] }, 4);
+  glows.push({ x: wx, y: wy, z: front + 0.12, colour: 0xff8a3c, size: 1.3 });
+  // The door for hens: a dark hole with the slide up, and a ramp down from it.
+  const hole = 0.78;
+  p.box(0.44, 0.5, 0.03, { colour: TRIM, at: [hole, low + 0.33, front + 0.012] });
+  p.box(0.32, 0.38, 0.03, { colour: 0x17110e, at: [hole, low + 0.29, front + 0.016] });
+  p.box(0.34, 0.16, 0.025, { ...barn, at: [hole, low + 0.62, front + 0.03] });
+  const run = 0.62;
+  const down = Math.atan2(low + 0.04, run);
+  p.box(0.3, 0.03, Math.hypot(run, low), {
+    colour: GREY_WOOD,
+    pattern: PLANKS,
+    at: [hole, (low + 0.1) / 2, front + 0.02 + run / 2],
+    turn: [down, 0, 0],
+  });
+  for (let i = 1; i < 5; i++) {
+    const t = i / 5;
+    p.box(0.3, 0.02, 0.025, {
+      colour: 0x6d5c4b,
+      at: [hole, (low + 0.1) * (1 - t) + 0.03, front + 0.02 + run * t],
+      turn: [down, 0, 0],
+    });
+  }
+  if (p.far) return;
+  const was = p.frame.clone();
+  const stand = (x: number, y: number, z: number, turn: number): void => {
+    p.frame = was.clone().multiply(new THREE.Matrix4().makeRotationY(turn).setPosition(x, y, z));
+  };
+  stand(hole, low + 0.06, front - 0.02, 0.25);
+  hen(p, 0xa5663a);
+  p.frame = was;
+}

@@ -85,7 +85,7 @@ export const yardSchema = z.object({
   seed: z.string().min(1),
   /** Which way the view builds the house. */
   style: z
-    .enum(['gold', 'blue', 'single', 'red', 'hall', 'brick', 'sage', 'white'])
+    .enum(['gold', 'blue', 'single', 'red', 'hall', 'brick', 'sage', 'white', 'butter'])
     .default('gold'),
   /** Where the player can walk. */
   walk: z.object({ minX: z.number(), maxX: z.number(), minZ: z.number(), maxZ: z.number() }),
@@ -112,7 +112,7 @@ export const yardSchema = z.object({
     .array(
       boxSchema.extend({
         on: z.enum(['wall', 'wood']),
-        is: z.enum(['hedge', 'gate', 'bench']).optional(),
+        is: z.enum(['hedge', 'gate', 'bench', 'coop', 'woodpile']).optional(),
       }),
     )
     .default([]),
@@ -144,6 +144,8 @@ export const yardSchema = z.object({
   /** The front walk, from the street. It can turn: `legs` are the rest of it, in order, and then `steps`. */
   path: patch,
   legs: z.array(patch).default([]),
+  /** Somewhere to dig a way through to, over the lawn from the walk: just outside a door. */
+  trail: z.object({ x: z.number(), z: z.number() }).optional(),
   /** What the walk is laid in. */
   paving: z.enum(['concrete', 'worn']).default('concrete'),
   steps: stepsSchema.optional(),
@@ -599,7 +601,19 @@ export const jobSchema = z.object({
   eraseShare: share,
   signS: positive,
   awayS: positive,
-  lines: z.object({ path: z.string().min(1), driveway: z.string().min(1), car: z.string().min(1) }),
+  lines: z.object({
+    path: z.string().min(1),
+    driveway: z.string().min(1),
+    car: z.string().min(1),
+    trail: z.string().min(1),
+  }),
+  trail: z.object({
+    wideM: positive,
+    openM: positive,
+    shutM: positive,
+    endM: positive,
+    everyNth: count,
+  }),
   car: z.boolean(),
   carCounts: positive,
   out: z.object({

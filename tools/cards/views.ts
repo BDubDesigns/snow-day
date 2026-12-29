@@ -5,5 +5,6 @@ export const VIEWS: Record<string, { from: number[]; to: number[]; fovDeg: numbe
   steps: { from: [2.4, 8.2, 12.6], to: [-3.4, 0.2, 0], fovDeg: 43 },
   side: { from: [-9.6, 5.2, 14.4], to: [-3.4, 0.9, -1.4], fovDeg: 37 },
   ring: { from: [-3.4, 5.4, 15.2], to: [-0.2, 0.9, 1], fovDeg: 38 },
+  hens: { from: [-1.6, 6.6, 15.4], to: [0.6, 0.4, -0.6], fovDeg: 44 },
   drive: { from: [9.2, 4.4, 13.6], to: [5.6, 0.7, 0], fovDeg: 38 },
 };

@@ -156,6 +156,43 @@ export const houses = [
     iceAt: { x: 0, z: 6.4, w: 1.3, d: 1.5 },
   },
   {
+    id: 'hens',
+    name: 'Henhouse',
+    // A short walk to the door, and then somebody has to get out to the hens. Nobody's laid a path there, so
+    // it's up to you which way it goes: round one side of the woodpile, or the other, or by the bush.
+    yard: {
+      seed: 'snow-day-yard',
+      style: 'butter',
+      walk: { minX: -11.35, maxX: 11.35, minZ: -8.2, maxZ: 9 },
+      spawn: { x: -7.6, z: 8.7, yawDeg: 0, pitchDeg: -20 },
+      boxes: {
+        house: { x: -6.6, z: -7.2, w: 8.6, d: 6.6, h: 5.2 },
+        porch: { x: -7.6, z: -3.05, w: 3.2, d: 1.7, h: 0.32 },
+        car: { x: 7.3, z: -2.5, w: 1.72, d: 4.3, h: 1.37 },
+        fenceWest: { x: -11.9, z: -1, w: 0.12, d: 17.2, h: 1.35 },
+        fenceEast: { x: 11.9, z: -1, w: 0.12, d: 17.2, h: 1.35 },
+      },
+      blocks: [
+        { x: 8.6, z: -5.9, w: 3.4, d: 2.6, h: 2.1, on: 'wall', is: 'coop' },
+        { x: 2.4, z: -2.2, w: 2.6, d: 0.9, h: 1.1, on: 'wood', is: 'woodpile' },
+      ],
+      noCar: true,
+      posts: [
+        { kind: 'bare', x: 0.6, z: 3.4, r: 0.2, h: 5.6 },
+        { kind: 'pine', x: 10.2, z: 5.2, r: 0.26, h: 5.6 },
+        { kind: 'bush', x: 5.4, z: 0.9, r: 0.8, h: 1.4 },
+        { kind: 'mailbox', x: -5.9, z: 9.75, r: 0.12, h: 1.2 },
+      ],
+      driveway: { x: 0, z: 40, w: 1, d: 1, lessM: 0 },
+      path: { x: -7.6, z: 2.875, w: 1.2, d: 10.15 },
+      trail: { x: 8.2, z: -4.1 },
+      sidewalk: { x: 0, z: 8.6, w: 190, d: 1.3, leftM: 0.02 },
+      shovelSpots: [],
+      snowman: { x: -2.8, z: 4.6, yawDeg: -20 },
+    },
+    iceAt: { x: -7.6, z: 5.2, w: 1.2, d: 1.6 },
+  },
+  {
     id: 'drive',
     name: 'Driveway',
     // Just the driveway: wide and flat, with the car up by the garage and off to one side, so a wide

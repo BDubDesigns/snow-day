@@ -22,7 +22,7 @@ import { singleWide } from './singleWide';
 import type { Hoist } from './flag';
 import { birch, bush, flagpole, hoistOn, marker, townHall } from './townHall';
 import { Wire, wireFence, wireGate } from './wireFence';
-import { bench, boardGate, hedge, oldMaple, sideDoor } from './yardThings';
+import { bench, boardGate, hedge, henhouse, oldMaple, sideDoor, woodpile } from './yardThings';
 
 const PINE = 0x2c5240;
 const BARK_BROWN = 0x5a4638;
@@ -674,6 +674,16 @@ const FRONTS: Record<
     tree: { x: 5.1, y: 1.65 },
     shrubs: [-6.1, -5.1, -4.2, 4.3, 5.2, 6.1],
   },
+  butter: {
+    look: { wall: 0xdcc88f, door: 0x35564a, roof: 0x4c4a4f, seed: 'hens', detail: true },
+    windows: [
+      [1.9, 1.75, 1.8, 1.4],
+      [-2.7, 1.9, 0.8, 1.15],
+      [0.45, 1.9, 0.8, 1.15],
+    ],
+    tree: { x: 1.9, y: 1.7 },
+    shrubs: [1.3, 2.4, 3.5],
+  },
 };
 
 /** The ones built whole from the yard's own numbers, steps, porch posts and all. */
@@ -802,6 +812,14 @@ export function buildYard(data: GameData, far = false): YardModels {
     else if (b.is === 'gate')
       at(place(b.x, 0, b.z), () => {
         boardGate(p, b);
+      });
+    else if (b.is === 'coop')
+      at(place(b.x, 0, b.z), (own) => {
+        henhouse(p, lit, b, own);
+      });
+    else if (b.is === 'woodpile')
+      at(place(b.x, 0, b.z), () => {
+        woodpile(p, b);
       });
     else if (b.is === 'bench')
       // Its back's to the fence, so it looks out at the yard.

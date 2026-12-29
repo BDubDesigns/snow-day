@@ -56,6 +56,8 @@ export const town = {
     // Over the road from there, side by side.
     { house: 'side', street: 'main', side: 'west', at: 23, frontM: 16.9 },
     { house: 'ring', street: 'main', side: 'west', at: 48.6, frontM: 16.9 },
+    // Next door to the first job, with hens out the side.
+    { house: 'hens', street: 'lower', side: 'north', at: 89.6, frontM: 14.5 },
     // Round the corner, with a driveway onto the side street.
     { house: 'drive', street: 'middle', side: 'north', at: 98, frontM: 14.5 },
     // The first job is out at the edge of town, on the last street before the river.
@@ -77,9 +79,8 @@ export const town = {
     { street: 'middle', side: 'south', at: 83, wall: 0xa9584a, door: 0xe7e2d5, roof: 0x555a66 },
     { street: 'middle', side: 'south', at: 106, wall: 0x7f9aa8, door: 0x6d2f2f, roof: 0x4c4540 },
     { street: 'middle', side: 'south', at: -48, wall: 0xb9a98c, door: 0x2f5d50, roof: 0x54505c },
-    // Along the lower one, either side of the single wide.
+    // Along the lower one, past the single wide.
     { street: 'lower', side: 'north', at: 38.5, wall: 0x7f9aa8, door: 0xe7e2d5, roof: 0x4b4a55 },
-    { street: 'lower', side: 'north', at: 90, wall: 0xcbb68e, door: 0x3a5570, roof: 0x4c4540 },
     // The far side of the back street, and up by the upper one.
     { street: 'back', side: 'east', at: -92, wall: 0xb8bfc9, door: 0x6d2f2f, roof: 0x4f4a48 },
     { street: 'back', side: 'east', at: -56, wall: 0x8fa583, door: 0xe7e2d5, roof: 0x555a66 },

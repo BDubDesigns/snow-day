@@ -72,6 +72,15 @@ export const career = {
       firstCalls: 0,
       comes: { from: 3, every: 3, notAfter: ['deep'] },
     },
+    {
+      id: 'juniper',
+      name: 'Miss Juniper',
+      says: 'The walk, and a way to the hens',
+      house: 'hens',
+      pays: 40,
+      firstCalls: 0,
+      comes: { from: 4, every: 3 },
+    },
   ],
   // What falls each night, over and over, and what that does to the pay. The first is the easiest going.
   // No ice yet: they've nothing for it.

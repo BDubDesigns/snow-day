@@ -1,6 +1,7 @@
 import type { Box, GameData, LineId, ToolId } from '../data';
 import { stepAt, walkLegs } from './ground';
 import type { GameState } from './state';
+import { wayThrough } from './trail';
 import { roadEdge, wayOut } from './wayOut';
 
 /** One line on the clipboard: something to get clear, and its check box. */
@@ -67,7 +68,11 @@ export function newJob(data: GameData, tools: readonly ToolId[], index = 0): Job
     index,
     name,
     // Nobody can be asked to clear a car without a brush. It goes first, since its snow lands on the rest.
-    lines: [...(car && tools.includes('brush') ? [line('car')] : []), line(area)],
+    lines: [
+      ...(car && tools.includes('brush') ? [line('car')] : []),
+      line(area),
+      ...(data.yard.trail ? [line('trail')] : []),
+    ],
     ready: false,
     signed: 0,
     sinceS: 0,
@@ -109,7 +114,12 @@ export type Left = Area & { overM: number };
 export function leftAreas(state: GameState, data: GameData): Left[] {
   const { area, clearM, insetM, out } = jobData(state, data);
   const all = jobAreas(state, data).map((a) => ({ ...a, overM: clearM }));
-  const { apron, driveway } = data.yard;
+  const { apron, driveway, trail } = data.yard;
+  // Which way they go is up to them, so it's only where it has to get to that's lit.
+  if (trail) {
+    const { endM, openM } = jobData(state, data).trail;
+    return [...all, { x: trail.x, z: trail.z, w: endM, d: endM, overM: openM }];
+  }
   if (area !== 'driveway' || !apron) return all;
   const { car } = data.yard.boxes;
   // From where the driveway stops being measured, a little short of its end, so nothing in between is missed.
@@ -227,10 +237,15 @@ export function stepJob(state: GameState, data: GameData, dt: number): void {
   const { clear, left } = snow.measure(areas, j.clearM, j.iceAs);
   job.startM3 ??= left;
   const gone = job.startM3 > 0 ? 1 - left / job.startM3 : 1;
+  const whole = state.ticks % (j.everyTicks * j.trail.everyNth) === 0;
   let [sum, weight] = [0, 0];
   for (const line of job.lines) {
     const car = line.id === 'car';
-    line.share = car ? state.carShare : line.before ? clear : progress(clear, gone, j.doneShare);
+    if (line.id === 'trail') {
+      // Finding the best way across a whole yard takes a moment, so it's done less often.
+      if (whole) line.share = wayThrough(snow, data, line.checked ? j.trail.shutM : j.trail.openM);
+    } else
+      line.share = car ? state.carShare : line.before ? clear : progress(clear, gone, j.doneShare);
     const counts = car ? j.carCounts : 1;
     sum += line.share * counts;
     weight += counts;
