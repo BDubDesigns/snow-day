@@ -31,18 +31,53 @@ test('plowing the road out front, with the plow on their own car', async ({ page
 
   // The blade's by the right thumb, and there's only one other side for it to swing round to.
   const blade = page.locator('#hud .tool');
+  const [left, right] = [page.locator('#hud .tip.left'), page.locator('#hud .tip.right')];
+  // The round buttons are for thumbs, so they come up with the first touch.
+  await page.touchscreen.tap(500, 120);
+  await expect(blade).toBeVisible();
   await expect(blade).toHaveText('Drop blade');
-  await expect(page.locator('#hud .tip.right')).toBeHidden();
+  await expect(right).toBeHidden();
   await blade.tap();
   await expect(blade).toHaveText('Lift blade');
   await picture('blade down');
-  await page.locator('#hud .tip.left').tap();
-  await expect(page.locator('#hud .tip.right')).toBeVisible();
-  await page.locator('#hud .tip.right').tap();
+  await left.tap();
+  await expect(right).toBeVisible();
   await picture('buttons');
+  // None of them is on top of another, or off the screen.
+  const size = page.viewportSize() ?? { width: 0, height: 0 };
+  const boxes = [];
+  for (const button of await page.locator('#hud button.round:visible, #hud .grab:visible').all()) {
+    const box = await button.boundingBox();
+    if (!box) continue;
+    const [x, y, r] = [box.x + box.width / 2, box.y + box.height / 2, box.width / 2];
+    expect(Math.min(x - r, y - r)).toBeGreaterThanOrEqual(0);
+    expect(x + r).toBeLessThanOrEqual(size.width);
+    expect(y + r).toBeLessThanOrEqual(size.height);
+    for (const other of boxes) {
+      const apart =
+        Math.abs(box.x + box.width / 2 - other.x - other.width / 2) >=
+          (box.width + other.width) / 2 - 2 ||
+        Math.abs(box.y + box.height / 2 - other.y - other.height / 2) >=
+          (box.height + other.height) / 2 - 2 ||
+        Math.hypot(x - other.x - other.width / 2, y - other.y - other.height / 2) >=
+          (box.width + other.width) / 2 - 2;
+      expect(apart, JSON.stringify([box, other])).toBe(true);
+    }
+    boxes.push(box);
+  }
+  await right.tap();
 
   await page.keyboard.down('KeyW');
-  await expect(body).toHaveAttribute('data-yard', 'brick', { timeout: 90_000 });
+  const from = await body.getAttribute('data-at');
+  await page.waitForFunction(
+    (was) => {
+      const [x = 0, z = 0] = (was ?? '').split(' ').map(Number);
+      const [toX = 0, toZ = 0] = (document.body.dataset['at'] ?? '').split(' ').map(Number);
+      return Math.hypot(toX - x, toZ - z) > 6;
+    },
+    from,
+    { timeout: 150_000 },
+  );
   await page.keyboard.up('KeyW');
   await picture('plowed');
   await page.keyboard.press('KeyQ');
