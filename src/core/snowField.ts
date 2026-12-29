@@ -858,7 +858,7 @@ export class SnowField {
     const packed = (this.pack[from] as number) - (this.pack[to] as number);
     if (this.#pressed[from] && packed > 0 && move > 0) {
       this.pack[to] = (this.pack[to] as number) + (packed * move) / (before + move);
-      this.#pressed[to] = this.#pressed[to] || (this.#pressed[from]);
+      this.#pressed[to] = this.#pressed[to] || this.#pressed[from];
     }
     if (this.icy && move > 0)
       this.#stirIn(to, before, move, this.wet[from] as number, this.broken[from] as number);

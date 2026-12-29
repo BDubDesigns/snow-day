@@ -4,7 +4,17 @@ import type { GameData } from '../../data';
 import { Pieces } from '../propKit';
 import { gapsOf, HEAD, SIDE0, SIDE1, SIDE_SILL, SILL, THICK } from '../storeFront';
 import { type Section, Stock } from './goods';
-import { aisleSign, arched, carved, exitSign, type Hanging, produceSign } from './signs';
+import {
+  aisleSign,
+  arched,
+  carved,
+  exitSign,
+  type Hanging,
+  iceCreamSign,
+  lit,
+  produceSign,
+  slate,
+} from './signs';
 import { BAY_M, LIGHTS_M } from './sizes';
 import {
   BLOCK,
@@ -78,6 +88,7 @@ export function buildRoom({ store }: GameData): Room {
   tools();
   tills();
   coffee();
+  dry();
   freezer();
   salt();
   stand(solids.endWall.x - solids.endWall.w / 2, solids.endWall.z, Math.PI / 2, (m) => {
@@ -545,8 +556,9 @@ export function buildRoom({ store }: GameData): Room {
     for (const { x, y } of store.slots) for (const s of [-1, 1]) peg(x + s * 0.045, y);
     // Gloves in pairs, on cards.
     const gloves = [0x23272b, 0x7c2622, 0x2d4a6b, 0x5b4a2f];
-    for (const [i, x] of [5.36, 5.56, 5.36, 5.56, 3.98, 4.16].entries()) {
-      const y = i < 2 ? 1.78 : i < 4 ? 1.36 : 1.84;
+    for (const [i, off] of [0.29, 0.47, -0.55, -0.37].entries()) {
+      const x = b.x + off;
+      const y = i < 2 ? 1.78 : 1.84;
       const colour = gloves[(i * 3) % 4] as number;
       peg(x, y + 0.06, 0.07);
       solid.box(0.12, 0.07, 0.008, { colour: 0xe8e2cf, at: [x, y, face + 0.045] });
@@ -563,8 +575,8 @@ export function buildRoom({ store }: GameData): Room {
     }
     // Wool hats under those on the left, and boots along the deck.
     for (const [x, colour] of [
-      [3.98, 0x6d2430],
-      [4.18, 0x2f4d44],
+      [b.x - 0.55, 0x6d2430],
+      [b.x - 0.35, 0x2f4d44],
     ] as const) {
       peg(x, 1.42, 0.07);
       solid.soft(0.15, 0.15, 0.05, 0.024, { colour, pattern: CLOTH, at: [x, 1.32, face + 0.05] });
@@ -573,7 +585,8 @@ export function buildRoom({ store }: GameData): Room {
         at: [x, 1.24, face + 0.05],
       });
     }
-    for (const [i, x] of [3.62, 3.76, 3.98, 4.12, 5.42, 5.56].entries()) {
+    for (const [i, off] of [-0.62, -0.48, -0.26, -0.12, 0.3, 0.44].entries()) {
+      const x = b.x + off;
       const colour = [0x4a3524, 0x23272b, 0x3c4a38][i >> 1] as number;
       const leather = { colour, pattern: CLOTH };
       solid.soft(0.105, 0.085, 0.29, 0.035, { ...leather, at: [x, 0.2, face + 0.26] });
@@ -584,18 +597,18 @@ export function buildRoom({ store }: GameData): Room {
         at: [x, 0.45, face + 0.18],
       });
     }
-    snowshoes(solid, 3.32, 1.28, face + 0.05);
+    snowshoes(solid, b.x - 1.12, 1.28, face + 0.05);
     // Jugs and bags of ice melt along the deck, at the ends where nothing hangs.
     const deck = new THREE.Matrix4().makeTranslation(0, 0.14, face);
-    for (const [x, z] of [
-      [2.98, 0.32],
-      [3.18, 0.3],
-      [6.5, 0.3],
-      [6.32, 0.34],
-      [6.5, 0.56],
+    for (const [off, z] of [
+      [-1.46, 0.32],
+      [-1.26, 0.3],
+      [-1.36, 0.56],
+      [1.56, 0.3],
+      [1.4, 0.52],
     ] as const)
       stock.add('salt', 'bottle', deck, {
-        at: [x, 0, z],
+        at: [b.x + off, 0, z],
         size: [0.17, 0.27, 0.13],
         turn: rng.range(-0.2, 0.2),
         cap: new THREE.Color(0x2f62a8),
@@ -606,154 +619,410 @@ export function buildRoom({ store }: GameData): Room {
     });
   }
 
-  /** The way out past the till: a belt, the till and its screen, and sweets to reach for. */
+  /**
+   * Where they pay, all down the right-hand wall: one long bar with a till at each of the two places to stand
+   * behind it, sweets along the front, and shelves behind up to the window.
+   */
   function tills(): void {
-    const { x, z, w, d } = solids.counter;
-    const top = 0.92;
-    solid.box(w, top - 0.04, d, { colour: 0x64292c, pattern: PAINT, at: [x, (top - 0.04) / 2, z] });
-    solid.box(w + 0.01, 0.1, d + 0.01, { colour: 0x2c2a2a, at: [x, 0.05, z] });
-    solid.box(w + 0.05, 0.05, d + 0.05, {
-      colour: COUNTER,
-      pattern: PAINT,
-      at: [x, top - 0.02, z],
-    });
-    solid.box(1.15, 0.012, d - 0.2, {
-      colour: 0x1c1d1f,
-      pattern: CLOTH,
-      at: [x + 0.32, top + 0.01, z],
-    });
-    solid.box(0.3, 0.01, 0.3, { colour: STEEL, pattern: IRON, at: [x - 0.45, top + 0.01, z] });
-    bright.box(0.12, 0.004, 0.12, { colour: 0x5a1412, at: [x - 0.45, top + 0.016, z] });
-    // The screen on its stand, the card reader, and the pole with the number on it.
-    const dark = { colour: 0x25282b, pattern: PAINT };
-    solid.post(0.02, 0.02, 0.36, { ...dark, at: [x - 0.78, top + 0.18, z + 0.2] });
-    solid.box(0.36, 0.26, 0.03, {
-      ...dark,
-      at: [x - 0.76, top + 0.42, z + 0.2],
-      turn: [0, 0.5, 0],
-    });
-    solid.soft(0.4, 0.14, 0.42, 0.02, { ...dark, at: [x - 0.72, top + 0.07, z + 0.14] });
-    solid.post(0.012, 0.012, 0.22, { ...dark, at: [x - 0.12, top + 0.11, z - 0.24] });
-    solid.box(0.1, 0.16, 0.04, {
-      ...dark,
-      at: [x - 0.12, top + 0.24, z - 0.26],
-      turn: [-0.6, 0, 0],
-    });
-    solid.post(0.02, 0.02, 1.25, {
-      colour: STEEL,
-      pattern: IRON,
-      at: [x - 0.86, top + 0.6, z - 0.26],
-    });
-    bright.box(0.26, 0.26, 0.16, { colour: 0xf3efe2, at: [x - 0.86, top + 1.34, z - 0.26] });
-    signs.push({
-      ...{ w: 0.24, h: 0.24, px: 260, both: true },
-      at: [x - 0.86, top + 1.34, z - 0.26],
-      turn: Math.PI / 2,
-      thick: 0.13,
-      paint: (ink, a, b) => {
-        ink.fillStyle = '#f7f3e6';
-        ink.fillRect(0, 0, a, b);
-        ink.fillStyle = '#64292c';
-        ink.font = `700 ${String(Math.round(b * 0.8))}px Georgia, serif`;
-        ink.textAlign = 'center';
-        ink.textBaseline = 'middle';
-        ink.fillText('1', a / 2, b * 0.55);
-      },
-    });
-    // Sweets along the front of it.
-    stand(x + 0.25, z - d / 2 - 0.001, Math.PI, (m) => {
-      for (const y of [0.3, 0.52, 0.74]) {
-        solid.box(1.2, 0.012, 0.14, { colour: 0x3a3d40, at: [0, y, 0.07] });
-        stock.fill({
-          frame: m.clone().multiply(new THREE.Matrix4().makeTranslation(-0.6, y + 0.006, 0.13)),
-          long: 1.2,
-          gap: 0.18,
-          section: 'candy',
+    const { counter, backBar, gate, farGate } = solids;
+    const top = 0.96;
+    const long = counter.d;
+    // From the bar's back edge, looking at it the way somebody paying does: +x is toward the doors.
+    stand(counter.x + counter.w / 2, counter.z, -Math.PI / 2, (m) => {
+      const deep = counter.w;
+      const maroon = { colour: 0x64292c, pattern: PAINT };
+      const oak = { colour: 0x8a5f38, pattern: WOOD_X };
+      solid.box(long, top - 0.05, deep - 0.04, { ...maroon, at: [0, (top - 0.05) / 2, deep / 2] });
+      solid.box(long + 0.002, 0.1, deep - 0.02, { colour: 0x2c2a2a, at: [0, 0.05, deep / 2] });
+      solid.box(long + 0.04, 0.05, deep + 0.08, {
+        ...{ colour: COUNTER, pattern: PAINT },
+        at: [0, top - 0.025, deep / 2],
+      });
+      solid.box(long + 0.05, 0.055, 0.02, { ...oak, at: [0, top - 0.026, deep + 0.05] });
+      // Oak battens up the front of it, so it reads as panels and not one long slab.
+      for (let i = 0; i <= 8; i++)
+        solid.box(0.06, top - 0.15, 0.018, {
+          ...{ colour: 0x8a5f38, pattern: WOOD_Y },
+          at: [(i / 8 - 0.5) * (long - 0.06), (top + 0.05) / 2, deep - 0.012],
         });
-      }
+      store.tills.forEach((z, i) => {
+        till(z - counter.z, i + 1, top, deep);
+      });
+      // Sweets to reach for, either side of the place to stand at each till.
+      for (const [at, wide] of [
+        [0.55, 1.5],
+        [3.12, 0.9],
+        [-1.95, 0.75],
+      ] as const)
+        for (const [k, y] of [0.24, 0.45, 0.66].entries()) {
+          const out = 0.2 - k * 0.045;
+          solid.box(wide, 0.014, out, { colour: 0x3a3d40, at: [at, y, deep + out / 2 - 0.02] });
+          stock.fill({
+            frame: m
+              .clone()
+              .multiply(
+                new THREE.Matrix4().makeTranslation(at - wide / 2, y + 0.007, deep + out - 0.03),
+              ),
+            long: wide,
+            gap: 0.19,
+            section: 'candy',
+          });
+        }
     });
-    // Behind it, a low cupboard under the window.
-    const { behind } = solids;
-    solid.box(behind.w, 0.6, 0.4, {
-      colour: 0x6d5a44,
-      pattern: WOOD_X,
-      at: [behind.x, 0.3, Z - 0.2],
+    // Little swing doors, to get in behind it.
+    for (const g of [gate, farGate]) {
+      solid.box(g.w - 0.06, 0.62, 0.04, {
+        ...{ colour: 0x8a5f38, pattern: WOOD_X },
+        at: [g.x, 0.6, g.z],
+      });
+      solid.box(g.w, 0.04, 0.09, { colour: COUNTER, pattern: PAINT, at: [g.x, 0.94, g.z] });
+    }
+    // Soft mats where they stand all day.
+    for (const z of store.tills)
+      solid.box(0.62, 0.016, 1.3, {
+        ...{ colour: 0x26282b, pattern: CLOTH },
+        at: [gate.x, 0.008, z],
+      });
+    // The wall behind: a low cupboard under the window, and shelves all the way up past it.
+    const sill = Z + THICK - SIDE1 - 0.1;
+    const ends = [backBar.z - backBar.d / 2, backBar.z + backBar.d / 2] as const;
+    const deep = backBar.w;
+    solid.box(deep, 0.84, ends[1] - sill, {
+      ...{ colour: 0x6d5a44, pattern: WOOD_Z },
+      at: [backBar.x, 0.42, (ends[1] + sill) / 2],
+    });
+    solid.box(deep + 0.04, 0.04, ends[1] - sill, {
+      ...{ colour: COUNTER, pattern: PAINT },
+      at: [backBar.x - 0.01, 0.86, (ends[1] + sill) / 2],
+    });
+    const shelves = sill - ends[0];
+    stand(X, (sill + ends[0]) / 2, -Math.PI / 2, (m) => {
+      shelving(m, shelves, 'odds', 1.85, deep);
+    });
+    // Paper bags, a roll of tickets and the like, along the top of the cupboard.
+    stand(X, 5.3, -Math.PI / 2, (m) => {
+      stock.fill({
+        frame: m.clone().multiply(new THREE.Matrix4().makeTranslation(-0.3, 0.88, deep - 0.03)),
+        long: 0.62,
+        gap: 0.3,
+        section: 'paper',
+      });
     });
   }
 
-  /** Coffee under the window with the sign in it. */
+  /** One till on the bar: `u` is where along it, and everything's laid out for whoever's paying at it. */
+  function till(u: number, n: number, top: number, deep: number): void {
+    const dark = { colour: 0x25282b, pattern: PAINT };
+    // The mat things get put down on, and the glass they're run over.
+    solid.box(0.95, 0.012, deep - 0.14, {
+      ...{ colour: 0x1c1d1f, pattern: CLOTH },
+      at: [u - 0.72, top + 0.006, deep / 2 + 0.02],
+    });
+    solid.box(0.32, 0.012, 0.36, {
+      colour: STEEL,
+      pattern: IRON,
+      at: [u - 0.06, top + 0.006, 0.36],
+    });
+    bright.box(0.13, 0.004, 0.13, { colour: 0x5a1412, at: [u - 0.06, top + 0.014, 0.36] });
+    // The drawer, and the screen over it, which faces the other way.
+    solid.soft(0.44, 0.13, 0.42, 0.02, { ...dark, at: [u + 0.4, top + 0.065, 0.24] });
+    solid.box(0.3, 0.012, 0.02, { colour: STEEL, pattern: IRON, at: [u + 0.4, top + 0.09, 0.025] });
+    solid.post(0.022, 0.022, 0.24, { ...dark, at: [u + 0.4, top + 0.24, 0.26] });
+    solid.box(0.38, 0.27, 0.03, { ...dark, at: [u + 0.4, top + 0.42, 0.24], turn: [0.2, 0, 0] });
+    bright.box(0.33, 0.22, 0.004, {
+      colour: 0x9fc6d8,
+      at: [u + 0.4, top + 0.417, 0.222],
+      turn: [0.2, 0, 0],
+    });
+    // What it comes to, on a little one for them.
+    solid.box(0.2, 0.075, 0.04, { ...dark, at: [u + 0.4, top + 0.17, 0.46], turn: [-0.3, 0, 0] });
+    bright.box(0.16, 0.04, 0.004, {
+      colour: 0x4fb59a,
+      at: [u + 0.4, top + 0.173, 0.482],
+      turn: [-0.3, 0, 0],
+    });
+    solid.post(0.012, 0.012, 0.16, { ...dark, at: [u + 0.13, top + 0.08, deep - 0.12] });
+    solid.box(0.09, 0.03, 0.16, {
+      ...dark,
+      at: [u + 0.13, top + 0.18, deep - 0.1],
+      turn: [0.6, 0, 0],
+    });
+    // Its number, up on a pole and lit.
+    const pole = u + 0.72;
+    solid.post(0.02, 0.02, 1.2, { colour: STEEL, pattern: IRON, at: [pole, top + 0.6, 0.14] });
+    const [y, z] = [top + 1.3, 0.14];
+    bright.box(0.26, 0.26, 0.16, { colour: 0xf3efe2, at: [pole, y, z] });
+    // Out in the store's own metres, since that's where signs hang.
+    const { counter } = solids;
+    signs.push({
+      ...{ w: 0.24, h: 0.24, px: 260, both: true },
+      at: [counter.x + counter.w / 2 - z, y, counter.z + pole],
+      turn: -Math.PI / 2,
+      thick: 0.081,
+      paint: lit(String(n)),
+    });
+    signs.push({
+      ...{ w: 0.15, h: 0.24, px: 260, both: true },
+      at: [counter.x + counter.w / 2 - z, y, counter.z + pole],
+      thick: 0.131,
+      paint: lit(String(n)),
+    });
+  }
+
+  /** The coffee bar: an island to walk all the way round, with pots on one side and the machine on the other. */
   function coffee(): void {
     const { x, z, w, d } = solids.coffee;
     const top = 0.92;
-    solid.box(w, top - 0.04, d, {
-      colour: 0x7a5a3c,
-      pattern: WOOD_X,
-      at: [x, (top - 0.04) / 2, z],
+    solid.box(w - 0.06, top - 0.05, d - 0.06, {
+      ...{ colour: 0x7a5a3c, pattern: WOOD_Y },
+      at: [x, (top - 0.05) / 2, z],
     });
-    solid.box(w, 0.1, d + 0.004, { colour: 0x26221f, at: [x, 0.05, z] });
-    solid.box(w + 0.05, 0.045, d + 0.04, {
-      colour: 0x3f3a36,
-      pattern: PAINT,
-      at: [x, top - 0.02, z],
+    solid.box(w - 0.02, 0.1, d - 0.02, { colour: 0x26221f, at: [x, 0.05, z] });
+    solid.soft(w + 0.02, 0.05, d + 0.02, 0.018, {
+      ...{ colour: 0x3f3a36, pattern: PAINT },
+      at: [x, top - 0.025, z],
     });
-    for (const [i, a] of [-0.72, -0.32].entries()) {
-      const c = { colour: BLACK, pattern: PAINT };
-      solid.box(0.3, 0.5, 0.1, { ...c, at: [x + a, top + 0.25, z + 0.18] });
-      solid.box(0.3, 0.16, 0.38, { ...c, at: [x + a, top + 0.44, z + 0.04] });
-      solid.box(0.3, 0.05, 0.38, { ...c, at: [x + a, top + 0.025, z + 0.04] });
-      solid.post(0.075, 0.06, 0.16, {
-        ...{ colour: 0x2a1810, pattern: PAINT },
-        at: [x + a, top + 0.13, z - 0.03],
+    const black = { colour: BLACK, pattern: PAINT };
+    const paper = (at: At, tall: number, wide = 0.042): void => {
+      solid.post(wide * 0.8, wide, tall, { colour: 0xe8e3d6, pattern: LABEL, at });
+    };
+    for (const side of [0, 1])
+      stand(x, z, side ? -Math.PI / 2 : Math.PI / 2, () => {
+        // Cupboard doors under it, with a gap for the bin.
+        for (let i = 0; i < 4; i++) {
+          const u = (i - 1.5) * 0.45;
+          const bin = i === 3;
+          solid.box(0.41, 0.66, 0.016, {
+            ...{ colour: bin ? 0x5c4630 : 0x8a6846, pattern: WOOD_Y },
+            at: [u, 0.47, w / 2 - 0.024],
+          });
+          if (bin) solid.box(0.24, 0.12, 0.012, { ...black, at: [u, 0.68, w / 2 - 0.014] });
+          else
+            solid.box(0.02, 0.12, 0.02, {
+              ...{ colour: STEEL, pattern: IRON },
+              at: [u + (i % 2 ? -0.16 : 0.16), 0.66, w / 2 - 0.008],
+            });
+        }
+        if (side) {
+          // The one that does cocoa and the rest, and jugs that keep it hot.
+          solid.box(0.5, 0.66, 0.4, {
+            ...{ colour: 0x7d2421, pattern: PAINT },
+            at: [-0.42, top + 0.33, 0.22],
+          });
+          solid.box(0.4, 0.24, 0.02, { colour: 0x1d1f22, at: [-0.42, top + 0.21, 0.42] });
+          bright.box(0.4, 0.2, 0.004, { colour: 0x8c5230, at: [-0.42, top + 0.5, 0.423] });
+          for (const u of [-0.52, -0.42, -0.32])
+            solid.box(0.03, 0.05, 0.05, { ...black, at: [u, top + 0.29, 0.43] });
+          for (const [i, u] of [0.05, 0.25, 0.45].entries()) {
+            solid.post(0.075, 0.075, 0.3, {
+              ...{ colour: 0xa9aeb1, pattern: IRON },
+              at: [u, top + 0.15, 0.24],
+            });
+            solid.post(0.077, 0.06, 0.05, { ...black, at: [u, top + 0.325, 0.24] });
+            solid.box(0.03, 0.03, 0.09, { ...black, at: [u, top + 0.3, 0.33] });
+            solid.box(0.07, 0.05, 0.004, {
+              ...{ colour: [0x7a4a22, 0x2f5a3c, 0x8a2a24][i] as number, pattern: LABEL },
+              at: [u, top + 0.16, 0.316],
+            });
+          }
+        } else
+          for (const [i, u] of [-0.7, -0.34, 0.02].entries()) {
+            solid.box(0.3, 0.5, 0.1, { ...black, at: [u, top + 0.25, 0.1] });
+            solid.box(0.3, 0.16, 0.34, { ...black, at: [u, top + 0.44, 0.22] });
+            solid.box(0.3, 0.05, 0.34, { ...black, at: [u, top + 0.025, 0.22] });
+            solid.post(0.075, 0.06, 0.16, {
+              ...{ colour: 0x2a1810, pattern: PAINT },
+              at: [u, top + 0.13, 0.27],
+            });
+            solid.box(0.02, 0.1, 0.05, { ...black, at: [u, top + 0.14, 0.37] });
+            bright.box(0.02, 0.012, 0.004, {
+              colour: i === 1 ? 0x59d06a : 0xff5a2a,
+              at: [u + 0.09, top + 0.44, 0.392],
+            });
+          }
+        // Cups in three sizes, their lids, and a box of sugar and stirrers.
+        for (let i = 0; i < 3; i++) {
+          paper([0.62 + i * 0.1, top + 0.15 - i * 0.02, 0.2], 0.3 - i * 0.04, 0.045 - i * 0.004);
+          solid.post(0.045, 0.045, 0.05 + i * 0.02, {
+            ...{ colour: 0x2a2b2d, pattern: PAINT },
+            at: [0.62 + i * 0.1, top + 0.03 + i * 0.01, 0.36],
+          });
+        }
+        if (!side)
+          for (let i = 0; i < 3; i++)
+            solid.box(0.085, 0.07, 0.16, {
+              ...{ colour: [0xe9e4d4, 0xd98a9a, 0x7fa3c9][i] as number, pattern: LABEL },
+              at: [0.27 + i * 0.1, top + 0.035, 0.32],
+            });
       });
-      solid.box(0.02, 0.1, 0.04, { ...c, at: [x + a, top + 0.14, z - 0.13] });
-      bright.box(0.02, 0.012, 0.004, {
-        colour: i ? 0xff5a2a : 0x59d06a,
-        at: [x + a + 0.09, top + 0.44, z - 0.152],
+    // The sign over it, for as soon as they're in the door.
+    const [wide, high, y] = [1.7, 0.42, 2.58];
+    solid.box(wide + 0.02, high + 0.02, 0.024, { colour: 0x12261f, at: [x, y, z + 0.1] });
+    for (const s of [-1, 1])
+      solid.box(0.006, H - y - high / 2, 0.006, {
+        colour: STEEL,
+        at: [x + s * (wide / 2 - 0.12), (H + y + high / 2) / 2, z + 0.1],
       });
-    }
-    solid.box(0.4, 0.62, 0.42, {
-      colour: 0x7d2421,
-      pattern: PAINT,
-      at: [x + 0.2, top + 0.31, z + 0.05],
+    signs.push({
+      ...{ w: wide, h: high, px: 300, both: true, paint: carved('COFFEE BAR') },
+      at: [x, y, z + 0.1],
     });
-    solid.box(0.32, 0.24, 0.02, { colour: 0x1d1f22, at: [x + 0.2, top + 0.24, z - 0.165] });
-    for (let i = 0; i < 4; i++)
-      solid.post(0.042, 0.034, rng.range(0.16, 0.34), {
-        ...{ colour: 0xe8e3d6, pattern: LABEL },
-        at: [x + 0.6 + i * 0.1, top + 0.1, z - 0.1 + (i % 2) * 0.12],
-      });
   }
 
-  /** A chest of ice cream under the side window, with sliding glass on top. */
-  function freezer(): void {
-    const { x, z, w, d } = solids.freezer;
-    const white = { colour: 0xdfe3e5, pattern: PAINT };
-    solid.box(w, 0.7, d, { ...white, at: [x, 0.43, z] });
-    solid.box(w - 0.08, 0.1, d - 0.08, { colour: 0x2b2d30, at: [x, 0.05, z] });
-    for (const s of [-1, 1]) {
-      solid.box(0.07, 0.14, d, { ...white, at: [x + s * (w / 2 - 0.035), 0.85, z] });
-      solid.box(w, 0.14, 0.07, { ...white, at: [x, 0.85, z + s * (d / 2 - 0.035)] });
-    }
-    solid.box(0.012, 0.16, d - 0.1, {
-      colour: 0x2f6ea8,
-      pattern: PAINT,
-      at: [x - w / 2 - 0.004, 0.5, z],
-    });
-    bright.box(w - 0.14, 0.01, d - 0.14, { colour: 0x9fb4bf, at: [x, 0.79, z] });
-    const lid = new THREE.Matrix4();
-    for (let a = -d / 2 + 0.2; a < d / 2 - 0.15; a += 0.2)
-      for (let b = -0.27; b < 0.3; b += 0.18)
-        stock.add(rng.pick(['iceCream', 'berry', 'pops', 'iceCream'] as const), 'box', lid, {
-          at: [x + b, 0.8, z + a],
-          size: [0.17, 0.07, 0.12],
-          turn: -Math.PI / 2 + rng.range(-0.1, 0.1),
-          lean: -0.5,
-          glow: 0.25,
-          shade: 0,
+  /** What grows and keeps without a cooler, heaped in wooden bins under the window. */
+  function dry(): void {
+    const b = solids.dry;
+    const wood = (colour: number) => ({ colour, pattern: WOOD_X });
+    const ball = new THREE.IcosahedronGeometry(1, 1);
+    // One banana, bent round, with the ends tapered.
+    const curve = new THREE.TorusGeometry(0.105, 0.019, 6, 7, 1.75);
+    stand(b.x, b.z + b.d / 2, Math.PI, () => {
+      const { w, d } = b;
+      const bins = 4;
+      const each = w / bins;
+      const tiers: [y: number, z: number, deep: number][] = [
+        [0.74, 0.04, 0.4],
+        [0.46, 0.44, 0.44],
+      ];
+      for (const [y, z, deep] of tiers) {
+        solid.box(w, 0.03, deep, {
+          ...wood(0x8a6846),
+          at: [0, y, z + deep / 2],
+          turn: [0.2, 0, 0],
         });
-    for (const s of [-1, 1])
-      solid.box(w - 0.1, 0.02, 0.03, { colour: 0x3b3f43, at: [x, 0.925, z + s * 0.02] });
-    glass.box(w - 0.12, 0.008, d - 0.12, { colour: 0xffffff, at: [x, 0.915, z] });
+        solid.box(w, 0.13, 0.025, { ...wood(0x9a7650), at: [0, y - 0.01, z + deep] });
+        for (let i = 0; i <= bins; i++)
+          solid.box(0.022, 0.16, deep, {
+            ...{ colour: 0x9a7650, pattern: WOOD_Z },
+            at: [(i / bins - 0.5) * (w - 0.022), y + 0.03, z + deep / 2],
+            turn: [0.2, 0, 0],
+          });
+      }
+      solid.box(w, 0.4, 0.03, { ...wood(0x7a5a3c), at: [0, 0.2, d - 0.05] });
+      solid.box(w - 0.02, 0.72, 0.03, { ...wood(0x6d5038), at: [0, 0.36, 0.42] });
+      for (const s of [-1, 1]) {
+        const side = { colour: 0x7a5a3c, pattern: WOOD_Z };
+        solid.box(0.03, 0.42, d - 0.05, { ...side, at: [s * (w / 2 - 0.015), 0.21, d / 2] });
+        solid.box(0.03, 0.74, 0.42, { ...side, at: [s * (w / 2 - 0.016), 0.37, 0.22] });
+      }
+      /** Heaps one sort in a bin: how big each is, how long for its width, and how many rows up it goes. */
+      const heap = (bin: number, tier: number, r: number, colours: number[], long = 1): void => {
+        const [y, z, deep] = tiers[tier] as (typeof tiers)[number];
+        const x0 = (bin / bins - 0.5) * w + 0.03 + r * long;
+        const x1 = ((bin + 1) / bins - 0.5) * w - 0.03 - r * long;
+        for (let up = 0; up < 2; up++)
+          for (let v = r + 0.02; v < deep - 0.05 - up * r; v += r * 1.85)
+            for (let u = x0 + (Math.round(v / r) % 2) * r * 0.6; u <= x1; u += r * 2.02 * long)
+              solid.add(ball, {
+                ...{ colour: rng.pick(colours), pattern: PAINT },
+                at: [
+                  u + rng.range(-0.12, 0.12) * r,
+                  y + 0.04 - (v - deep / 2) * 0.2 + r * (0.7 + up * 1.35),
+                  z + v + up * r * 0.9,
+                ],
+                turn: [rng.range(-0.3, 0.3), rng.range(0, 3), rng.range(-0.3, 0.3)],
+                scale: [r * long, r * rng.range(0.84, 0.95), r],
+              });
+      };
+      heap(0, 0, 0.042, [0x9d2f2a, 0xa83a2c, 0xb5542e]);
+      heap(1, 0, 0.04, [0x4d2342, 0x5c2a4c, 0x431d3a]);
+      heap(0, 1, 0.043, [0xa87c4e, 0x9a6f45, 0xb0875a], 1.35);
+      heap(1, 1, 0.044, [0xc98f3e, 0xbf8433, 0xd39c4c]);
+      heap(2, 1, 0.055, [0xb06a34, 0xa5602e, 0xb9743c], 1.45);
+      heap(3, 1, 0.036, [0x3c4a2a, 0x334024, 0x46542f], 1.3);
+      // Bananas, a hand of them at a time, over two bins of the top row.
+      const [y, z] = tiers[0] as (typeof tiers)[number];
+      for (let row = 0; row < 2; row++)
+        for (let k = 0; k < 5; k++) {
+          const u = 0.12 + k * 0.19 + rng.range(-0.012, 0.012);
+          for (let i = 0; i < 5; i++)
+            solid.add(curve, {
+              ...{ colour: rng.pick([0xe2b52c, 0xd9a925, 0xe6c03a]), pattern: PAINT },
+              at: [
+                u + (i - 2) * 0.03,
+                y + 0.1 - row * 0.03 + rng.range(0, 0.008),
+                z + 0.1 + row * 0.17,
+              ],
+              turn: [0.15, -Math.PI / 2 + (i - 2) * 0.12, -0.12],
+            });
+          solid.box(0.07, 0.022, 0.03, {
+            colour: 0x5a4a20,
+            at: [u, y + 0.2 - row * 0.03, z + 0.09 + row * 0.17],
+          });
+        }
+      // A slate on a stick for each.
+      const names: [string, number, number, number][] = [
+        ['APPLES', 0.5, 0, each],
+        ['RED ONIONS', 1.5, 0, each],
+        ['BANANAS', 3, 0, each],
+        ['POTATOES', 0.5, 1, each],
+        ['ONIONS', 1.5, 1, each],
+        ['SWEET POTATOES', 2.5, 1, each],
+        ['AVOCADOS', 3.5, 1, each],
+      ];
+      for (const [word, bin, tier] of names) {
+        const [ty, tz, deep] = tiers[tier] as (typeof tiers)[number];
+        const u = (bin / bins - 0.5) * w;
+        const [at, out] = [ty - 0.015, tz + deep + 0.016];
+        signs.push({
+          ...{ w: 0.34, h: 0.1, px: 620, thick: 0.002, paint: slate(word) },
+          // Turned round with the stand, so left is right.
+          at: [b.x - u, at, b.z + b.d / 2 - out],
+          turn: Math.PI,
+        });
+      }
+    });
+  }
+
+  /** A small chest of ice cream, with glass on top that slides back to get at it. */
+  function freezer(): void {
+    const { x, z, w: deep, d: long } = solids.freezer;
+    stand(x, z, -Math.PI / 2, (m) => {
+      const white = { colour: 0xdfe3e5, pattern: PAINT };
+      solid.soft(long, 0.7, deep, 0.035, { ...white, at: [0, 0.42, 0] });
+      solid.box(long - 0.08, 0.08, deep - 0.08, { colour: 0x2b2d30, at: [0, 0.04, 0] });
+      const rim = 0.8;
+      for (const s of [-1, 1]) {
+        solid.box(0.05, 0.1, deep, { ...white, at: [s * (long / 2 - 0.025), rim, 0] });
+        solid.box(long, 0.1, 0.05, { ...white, at: [0, rim, s * (deep / 2 - 0.025)] });
+      }
+      bright.box(long - 0.1, 0.01, deep - 0.1, { colour: 0x9fb4bf, at: [0, 0.772, 0] });
+      for (let u = -long / 2 + 0.13; u < long / 2 - 0.1; u += 0.15)
+        for (let v = -deep / 2 + 0.11; v < deep / 2 - 0.05; v += 0.13)
+          stock.add(rng.pick(['iceCream', 'berry', 'pops', 'iceCream'] as const), 'box', m, {
+            at: [u, 0.778, v + 0.06],
+            size: [0.135, 0.11, 0.05],
+            turn: rng.range(-0.08, 0.08),
+            lean: -1.15,
+            glow: 0.25,
+            shade: 0,
+          });
+      // Two panes that run over each other. Somebody's left the near one a hand's width open.
+      const pane = long / 2 + 0.03;
+      for (const [u, y] of [
+        [-long / 4, rim + 0.056],
+        [long / 4 - 0.13, rim + 0.072],
+      ] as const) {
+        glass.box(pane - 0.04, 0.006, deep - 0.08, { colour: 0xffffff, at: [u, y, 0] });
+        const edge = { colour: 0x8f979c, pattern: IRON };
+        for (const s of [-1, 1]) {
+          solid.box(0.022, 0.014, deep - 0.05, {
+            ...edge,
+            at: [u + (s * (pane - 0.02)) / 2, y, 0],
+          });
+          solid.box(pane, 0.014, 0.022, { ...edge, at: [u, y, s * (deep / 2 - 0.035)] });
+        }
+        solid.box(0.02, 0.022, 0.16, {
+          ...{ colour: 0x2f6ea8, pattern: PAINT },
+          at: [u + (u < 0 ? -1 : 1) * (pane / 2 - 0.05), y + 0.014, 0],
+        });
+      }
+    });
+    signs.push({
+      ...{ w: 0.78, h: 0.24, px: 420, thick: 0.002, paint: iceCreamSign },
+      at: [x - deep / 2 - 0.001, 0.48, z],
+      turn: -Math.PI / 2,
+    });
   }
 
   /** Sacks of salt by the doors, for the ice outside. */

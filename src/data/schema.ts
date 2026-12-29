@@ -692,16 +692,20 @@ export const storeSchema = z.object({
   solids: z.object({
     rack: solid,
     counter: solid,
-    behind: solid,
+    backBar: solid,
+    gate: solid,
+    farGate: solid,
     coffee: solid,
     salt: solid,
     freezer: solid,
+    dry: solid,
     produce: solid,
     dairy: solid,
     drinks: solid,
     endWall: solid,
     sideWall: solid,
   }),
+  tills: z.array(z.number()).min(1),
   runs: z.array(solid),
 });
 
