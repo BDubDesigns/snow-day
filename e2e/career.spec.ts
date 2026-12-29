@@ -159,6 +159,10 @@ test('the store says how much more to save', async ({ page }) => {
   await expect(store.getByRole('button', { name: '$45 more to go' })).toBeDisabled();
   // Pressing the key for it anyway changes nothing.
   await page.keyboard.press('KeyE');
+  // From as far off as the pusher can be looked at, the brush is still out of reach. So on up to the rack.
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(3000);
+  await page.keyboard.up('KeyW');
   // The brush hangs to the left of it. It says what it's for, and that it opens up better paid jobs.
   await page.keyboard.down('ArrowLeft');
   await expect(store).toHaveAttribute('data-at', 'brush');
