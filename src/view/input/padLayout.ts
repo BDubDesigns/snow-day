@@ -27,7 +27,7 @@ export const AT = {
 
 /** The things a controller button can do in the yard. */
 export type PadAction =
-  'shovel' | 'second' | 'grab' | 'swap' | 'tool' | 'source' | 'board' | 'menu';
+  'shovel' | 'second' | 'grab' | 'swap' | 'tool' | 'source' | 'board' | 'report' | 'menu';
 
 export const ACTIONS: readonly { id: PadAction; name: string }[] = [
   { id: 'shovel', name: 'Shovel or brush' },
@@ -37,6 +37,7 @@ export const ACTIONS: readonly { id: PadAction; name: string }[] = [
   { id: 'tool', name: 'Last tool or next tool' },
   { id: 'source', name: 'Snow from near you or pockets' },
   { id: 'board', name: 'Clipboard' },
+  { id: 'report', name: 'Report a problem' },
   { id: 'menu', name: 'Settings' },
 ];
 
@@ -54,6 +55,8 @@ export const DEFAULT_BINDS: PadBinds = {
   tool: [AT.dpadLeft, AT.dpadRight],
   source: [AT.up, AT.down],
   board: [AT.minus],
+  // Held in for a moment, so leaning on the stick never does it.
+  report: [AT.stickR],
   menu: [AT.plus],
 };
 

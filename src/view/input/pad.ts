@@ -22,6 +22,9 @@ export type Nav = 'up' | 'down' | 'left' | 'right' | 'yes' | 'no' | 'menu';
 /** Another shoulder button pressed this soon after the first (s) is the same press. */
 const GRIP_S = 0.12;
 
+/** A report's button: it's just gone down, it's been held in long enough, or it was let go too soon. */
+export type Asked = 'down' | 'held' | 'dropped';
+
 /** What the button test shows. */
 export interface PadReport {
   /** `blocked`: this page may not read controllers. `none`: nothing has been pressed yet. */
@@ -84,6 +87,9 @@ export class Pad implements Device {
   #navs: Nav[] = [];
   /** Both sticks have just been pressed in together. */
   #pinched = false;
+  /** How long the button for a report's been held in (s). Null when it isn't, or once it's counted. */
+  #asking: number | null = null;
+  #asked: Asked | null = null;
   /** The menu step being held, and how long until it repeats (s). */
   #repeat: { nav: Nav; s: number } | null = null;
   readonly changes: PadChanges;
@@ -206,6 +212,7 @@ export class Pad implements Device {
     if (this.#holds([AT.stickL], false) && this.#holds([AT.stickR], false))
       this.#pinched ||= this.#went(AT.stickL) || this.#went(AT.stickR);
     const binds = this.binds();
+    this.#report(binds.report, dt);
     if (binds.grab.some((b) => this.#went(b))) this.#tapped.grab = true;
     if (binds.swap.some((b) => this.#went(b))) this.#tapped.swap = true;
     if (binds.source.some((b) => this.#went(b))) this.#tapped.source = true;
@@ -242,9 +249,11 @@ export class Pad implements Device {
    * whichever one isn't holding the shovel. The arrows work too, for a phone that never mentions the other.
    */
   sides(binds = this.binds()): { left: number[]; right: number[] } {
-    const { grab, menu, shovel, second, swap, tool, board } = binds;
+    const { grab, menu, shovel, second, swap, tool, board, report } = binds;
     const free = (all: number[], ...taken: number[][]): number[] =>
-      all.filter((b) => b !== this.#grip.button && ![board, ...taken].some((t) => t.includes(b)));
+      all.filter(
+        (b) => b !== this.#grip.button && ![board, report, ...taken].some((t) => t.includes(b)),
+      );
     return {
       left: [
         ...free([AT.l, AT.zl], grab, menu, shovel, swap, tool),
@@ -318,6 +327,34 @@ export class Pad implements Device {
     return was;
   }
 
+  /**
+   * The button for a report, which has to be held in. Both sticks at once is for something else, whichever goes
+   * down first.
+   */
+  #report(buttons: readonly number[], dt: number): void {
+    const both = this.#holds([AT.stickL], false) && this.#holds([AT.stickR], false);
+    if (this.#asking === null) {
+      if (both || !buttons.some((b) => this.#went(b))) return;
+      this.#asking = 0;
+      this.#asked = 'down';
+    } else if (both || !this.#holds(buttons, true)) {
+      this.#asking = null;
+      this.#asked = 'dropped';
+    } else if (
+      (this.#asking += Math.min(dt, this.#data.timing.maxStepS)) >= this.#data.logs.report.holdS
+    ) {
+      this.#asking = null;
+      this.#asked = 'held';
+    }
+  }
+
+  /** What's happened to the button for a report since last asked. */
+  asked(): Asked | null {
+    const was = this.#asked;
+    this.#asked = null;
+    return was;
+  }
+
   /** The menu steps made since last asked. */
   navs(): Nav[] {
     const out = this.#navs;
@@ -343,6 +380,8 @@ export class Pad implements Device {
     this.#grip = { button: -1, s: 0 };
     this.#aside.clear();
     this.#hardS = 0;
+    if (this.#asking !== null) this.#asked = 'dropped';
+    this.#asking = null;
   }
 
   read(dt: number): Moves {

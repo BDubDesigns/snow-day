@@ -12,6 +12,9 @@ import type { GameState } from '../core/state';
 import type { GameData } from '../data';
 import { PlayLog, type Scene } from './playLog';
 
+/** How many of the newest lines are kept at hand. */
+const FRESH = 1500;
+
 const SAID: Record<SaveResult, string> = {
   shared: 'Shared.',
   downloaded: 'Saved to Downloads.',
@@ -32,10 +35,10 @@ export function whyNot(error: string): string {
 
 /**
  * The playtest log (qc-kit's logs and perf): kept on this device. It only leaves when the player taps
- * Send it or Save to a file in Settings, never by itself.
+ * Send it or Save to a file in Settings, or in a report (src/view/reports.ts).
  */
 export class Playtest implements Log {
-  readonly #build = buildLabel(import.meta.env.VITE_BRANCH, import.meta.env.VITE_COMMIT);
+  readonly build = buildLabel(import.meta.env.VITE_BRANCH, import.meta.env.VITE_COMMIT);
   readonly #prefix: string;
   readonly #upload: GameData['logs']['upload'];
   readonly #opening: Promise<EventLogger>;
@@ -46,6 +49,8 @@ export class Playtest implements Log {
   readonly #frames: FrameRecorder;
   #events: Promise<LogEvent[]> | null = null;
   #screen = 'loading';
+  /** This session's newest lines, for a report made in the middle of play, when reading them all back would show. */
+  #fresh: LogEvent[] = [];
 
   constructor(data: GameData, start: Record<string, unknown>) {
     const { dbName, keepEvents, filePrefix, frames, upload } = data.logs;
@@ -56,11 +61,14 @@ export class Playtest implements Log {
     this.#opening = startLogger({
       dbName,
       keepEvents,
-      build: this.#build,
+      build: this.build,
       start,
       screen: () => this.#screen,
     }).then((logger) => {
       this.#logger = logger;
+      logger.onLog((event) => {
+        if (this.#fresh.push(event) > FRESH * 2) this.#fresh = this.#fresh.slice(-FRESH);
+      });
       for (const line of this.#early ?? []) logger.log(...line);
       this.#early = null;
       return logger;
@@ -97,12 +105,24 @@ export class Playtest implements Log {
     this.#events.catch(() => undefined);
   }
 
+  /** Every line kept on this device, with the frame rate up to now. */
+  all(): Promise<LogEvent[]> {
+    this.ready();
+    return this.#events ?? Promise.resolve([]);
+  }
+
+  /** The newest lines from this session, without reading anything back. */
+  async fresh(): Promise<LogEvent[]> {
+    await this.#opening;
+    return this.#fresh.slice(-FRESH);
+  }
+
   /** Saves every line kept on this device, and says how it went. */
   async save(): Promise<string> {
     if (!this.#events) this.ready();
     try {
       const events = (await this.#events) ?? [];
-      return SAID[await saveFile(logFile(events, this.#build, this.#prefix))];
+      return SAID[await saveFile(logFile(events, this.build, this.#prefix))];
     } catch {
       return "Couldn't read the log.";
     }
@@ -113,7 +133,7 @@ export class Playtest implements Log {
     this.ready();
     try {
       const events = (await this.#events) ?? [];
-      const sent = await sendLogs(events, this.#build, this.#upload);
+      const sent = await sendLogs(events, this.build, this.#upload);
       this.log('log.send', { ...sent, events: events.length });
       return sent.ok ? `Sent! Your code is ${sent.code}` : whyNot(sent.error);
     } catch {

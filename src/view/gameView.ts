@@ -703,6 +703,24 @@ export class GameView {
     }
   }
 
+  /**
+   * What's on the canvas, scaled down onto one of its own. Only straight after a render, in the same breath: a
+   * browser wipes the canvas once it's shown it. Nothing's read back here, so it costs next to nothing.
+   */
+  copy(longPx: number): HTMLCanvasElement | null {
+    const from = this.#renderer.domElement;
+    const long = Math.max(from.width, from.height);
+    if (long < 2 || this.#renderer.getContext().isContextLost()) return null;
+    const by = Math.min(1, longPx / long);
+    const to = document.createElement('canvas');
+    to.width = Math.round(from.width * by);
+    to.height = Math.round(from.height * by);
+    const flat = to.getContext('2d');
+    if (!flat) return null;
+    flat.drawImage(from, 0, 0, to.width, to.height);
+    return to;
+  }
+
   /** As sharp as it goes on this screen. */
   get fullRatio(): number {
     return this.#full;

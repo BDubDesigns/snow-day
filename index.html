@@ -328,7 +328,7 @@
       /* With a mouse or a controller in use, the buttons make way for a list of what to press. */
       #hud:not(.touch) :is(.main, .second, .tool, .tip, .grab, .source, .stick),
       .touch .tips,
-      .pad:not(.no-menu) .gear {
+      .pad:not(.no-menu) :is(.gear, .problem) {
         display: none;
       }
       /* Words over the yard are navy ink on small strips of packed snow. An outline only
@@ -344,6 +344,7 @@
       .toast,
       .fps,
       .tune-news span,
+      .report-news,
       .home :is(h1, button),
       .board :is(h2, .day, .purse, .news, button),
       .store :is(.purse, .news, button) {
@@ -796,23 +797,37 @@
         width: 48px;
         height: 48px;
       }
-      .to-map {
+      /* Report a problem, beside it. The rest of that row starts after it. */
+      #hud {
+        --row: 58px;
+      }
+      .pad:not(.no-menu)#hud {
+        --row: 0px;
+      }
+      .problem {
         left: calc(max(12px, env(safe-area-inset-left)) + 58px);
+        top: max(12px, env(safe-area-inset-top));
+        width: 48px;
+        height: 48px;
+        opacity: 0.8;
+      }
+      .to-map {
+        left: calc(max(12px, env(safe-area-inset-left)) + 58px + var(--row));
         top: max(12px, env(safe-area-inset-top));
         width: 48px;
         height: 48px;
       }
       .to-map:not([hidden]) ~ .fps {
-        left: calc(var(--left) + 130px);
+        left: calc(var(--left) + 130px + var(--row));
       }
       /* Out walking the town between jobs, this goes back to the next one. */
       .to-board {
-        left: calc(max(12px, env(safe-area-inset-left)) + 58px);
+        left: calc(max(12px, env(safe-area-inset-left)) + 58px + var(--row));
         top: calc(max(12px, env(safe-area-inset-top)) + 2px);
         white-space: nowrap;
       }
       .to-map:not([hidden]) ~ .to-board {
-        left: calc(max(12px, env(safe-area-inset-left)) + 116px);
+        left: calc(max(12px, env(safe-area-inset-left)) + 116px + var(--row));
       }
       .to-board:not([hidden]) ~ .fps,
       .to-map:not([hidden]) ~ .to-board:not([hidden]) ~ .fps {
@@ -824,7 +839,7 @@
       }
       .fps {
         position: absolute;
-        left: calc(var(--left) + 72px);
+        left: calc(var(--left) + 72px + var(--row));
         top: 24px;
         padding: 2px 9px 4px;
         font-size: 13px;
@@ -1093,7 +1108,7 @@
       }
       /* Live tuning: the sign that it's on, with this device's code, and word of what's just changed. */
       .tune-sign {
-        left: calc(max(12px, env(safe-area-inset-left)) + 116px);
+        left: calc(max(12px, env(safe-area-inset-left)) + 116px + var(--row));
         top: calc(max(12px, env(safe-area-inset-top)) + 2px);
         display: flex;
         align-items: center;
@@ -1103,11 +1118,11 @@
       }
       .to-map[hidden] ~ .tune-sign,
       #hud:has(.to-map[hidden]) .tune-sign {
-        left: calc(max(12px, env(safe-area-inset-left)) + 58px);
+        left: calc(max(12px, env(safe-area-inset-left)) + 58px + var(--row));
       }
       /* Who's in the yard with them, where the map would be: there's none with two players. */
       .coop-sign {
-        left: calc(max(12px, env(safe-area-inset-left)) + 58px);
+        left: calc(max(12px, env(safe-area-inset-left)) + 58px + var(--row));
         top: calc(max(12px, env(safe-area-inset-top)) + 2px);
         min-height: 44px;
         padding: 0 16px;
@@ -1177,6 +1192,82 @@
         padding: 2px 12px 4px;
         font-size: 15px;
         line-height: 20px;
+      }
+      /* What's become of a report. On the page and not the yard, so it shows whatever else is up. */
+      .report-news {
+        position: fixed;
+        left: 50%;
+        top: calc(max(12px, env(safe-area-inset-top)) + 58px);
+        width: max-content;
+        max-width: calc(100% - 300px);
+        margin: 0;
+        padding: 3px 13px 5px;
+        transform: translateX(-50%);
+        font-size: 15px;
+        line-height: 20px;
+        text-align: center;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.3s;
+      }
+      .report-news.on {
+        opacity: 1;
+        pointer-events: auto;
+      }
+      /* Up at the top, where a phone's keyboard leaves room, and no bigger than it has to be. */
+      .report {
+        inset: max(10px, env(safe-area-inset-top)) 0 auto;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 14px;
+        width: min(560px, calc(100% - 32px));
+        padding: 12px 16px;
+      }
+      .report .shot canvas {
+        display: block;
+        width: 176px;
+        border-radius: 12px;
+      }
+      .report form {
+        flex: 1 1 260px;
+      }
+      .report h2 {
+        margin: 0 0 4px;
+        font-size: 17px;
+      }
+      .report input {
+        display: block;
+        width: 100%;
+        height: 40px;
+        padding: 0 12px;
+        border: 2px solid #b9cbe6;
+        border-radius: 14px;
+        background: #fff;
+        color: var(--ink);
+        font: inherit;
+        font-size: 16px;
+        user-select: text;
+        -webkit-user-select: text;
+      }
+      .report .acts {
+        margin-top: 8px;
+      }
+      .report .send {
+        background: var(--ink);
+        color: #fff;
+      }
+      .report .fine {
+        flex: 0 0 100%;
+        margin: 0;
+        font-size: 13px;
+        line-height: 1.3;
+        opacity: 0.85;
+      }
+      @media (max-width: 480px) {
+        .report-news {
+          max-width: calc(100% - 32px);
+        }
       }
       /* Down one side, so the car's still in sight, and what the view does shows at once. */
       .tuner {
@@ -1412,7 +1503,7 @@
         }
       }
       /* Nothing peeks out from behind it. */
-      #hud:has(:is(.storms, .home, .board, .night, .ask, .tuner, .coop):not([hidden]))
+      #hud:has(:is(.storms, .home, .board, .night, .ask, .tuner, .coop, .report):not([hidden]))
         :is(
           .hint,
           .tips,
@@ -1763,7 +1854,7 @@
         :is(
           .hint,
           .tips,
-          .round:not(.gear),
+          .round:not(.gear, .problem),
           .to-board,
           .grab,
           .source,

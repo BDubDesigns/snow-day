@@ -13,6 +13,7 @@ import { comeOut, leaveStore } from './core/storeDoor';
 import { stormOf } from './core/storm';
 import { toTown } from './core/town';
 import { loadGameData, type Recipe, type RideId, type VehicleId } from './data';
+import { where } from './report/where';
 import { Controls } from './view/controls';
 import { Company } from './view/coop/company';
 import { Desk } from './view/desk';
@@ -20,7 +21,9 @@ import { ACTIONS } from './view/input/padLayout';
 import { GameView } from './view/gameView';
 import { Hud, type Saved } from './view/hud';
 import { Install, keepOffline } from './view/install';
+import type { Scene } from './view/playLog';
 import { Playtest } from './view/playtest';
+import { Reports } from './view/report/reports';
 import { Sound } from './view/sound';
 import { Sharpness } from './view/sharpness';
 import { Tuning } from './view/tuning';
@@ -105,14 +108,19 @@ function start(): void {
     'snow-day',
     new SnowField(here, stormOf(data, saved.storm)),
   );
+  const { sensitivity, muted, full } = saved;
+  const notes = new Playtest(data, { sensitivity, muted, full, phone: coarse });
+  playtest = notes;
+  // Before anything's drawn, so it hears about it if that goes wrong.
+  const reports = new Reports(data, notes);
+  canvas.addEventListener('webglcontextlost', () => {
+    reports.broke(new Error('The 3D view was lost'));
+  });
   const view = new GameView(canvas, here, state, tier);
   const sound = new Sound();
   sound.muted = saved.muted;
   sound.snow = state.snow.storm.sound;
 
-  const { sensitivity, muted, full } = saved;
-  const notes = new Playtest(data, { sensitivity, muted, full, phone: coarse });
-  playtest = notes;
   const tuning = new Tuning(data, notes);
 
   // The yard waits while a menu is up, or a phone is upright.
@@ -245,7 +253,8 @@ function start(): void {
     if (mode === 'arcade') heading();
   };
 
-  const hud = new Hud(element('hud'), data, saved, new Desk(data, notes), tuning, company.panel, {
+  const desk = new Desk(data, notes);
+  const hud = new Hud(element('hud'), data, saved, desk, tuning, company.panel, reports, {
     sensitivity: (v) => {
       controls.sensitivity = v;
     },
@@ -372,6 +381,28 @@ function start(): void {
     });
   }
 
+  /** What they're playing with, and what's up, for the log. */
+  const scene = (): Scene => ({
+    using: controls.using,
+    ...(controls.using === 'pad' && { brand: controls.pad.brand }),
+    screen: menu ? 'menu' : screen.upright ? 'upright' : shopper ? 'store' : 'yard',
+    house,
+    ...(mode && { mode }),
+  });
+  reports.meet({
+    look: (drawn) => {
+      if (!drawn) view.render(state, 0);
+      return view.copy(data.logs.report.picture.longPx);
+    },
+    at: () =>
+      where(state, {
+        ...scene(),
+        ...(company.role && { company: company.role, together: company.together }),
+        shopper,
+        words: hud.words(),
+      }),
+  });
+
   const fit = (): void => {
     view.resize(host.clientWidth, host.clientHeight, window.devicePixelRatio);
   };
@@ -437,6 +468,11 @@ function start(): void {
       Math.max(controls.paused || shopper ? waiting : playing, share * Math.min(dt, 0.1) * 1000),
     );
     view.render(state, Math.min(dt, data.timing.maxStepS));
+    const asked = controls.pad.asked();
+    if (asked === 'down') reports.look(true);
+    else if (asked === 'held') hud.report();
+    else if (asked === 'dropped') reports.forget();
+    reports.frame(dt * 1000, !controls.paused && mode !== undefined, view.pixelRatio);
     sound.react(events, dt);
     if (theirs.length) sound.friend(theirs, company.loudness(state));
     const { motor } = state;
@@ -448,19 +484,10 @@ function start(): void {
     hud.react(events);
     hud.signAt(due && !done && state.player.board && !shopper ? view.signAt() : null, dt);
     hud.update(state, controls.using, controls.kept, input, still ? 0 : dt);
-    notes.frame(
-      state,
-      events,
-      {
-        using: controls.using,
-        ...(controls.using === 'pad' && { brand: controls.pad.brand }),
-        screen: menu ? 'menu' : screen.upright ? 'upright' : shopper ? 'store' : 'yard',
-        house,
-        ...(mode && { mode }),
-      },
-      still ? 0 : dt,
-      { ms: dt * 1000, pixelRatio: view.pixelRatio },
-    );
+    notes.frame(state, events, scene(), still ? 0 : dt, {
+      ms: dt * 1000,
+      pixelRatio: view.pixelRatio,
+    });
 
     rate.frames++;
     rate.s += dt;

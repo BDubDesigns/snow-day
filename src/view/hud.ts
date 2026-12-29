@@ -34,6 +34,7 @@ import { type Here, TownMap } from './map/townMap';
 import { type Hint, Hints, hintsWith, type Label, type Learned, Labels, RingTimer } from './quiet';
 import { Ring } from './ring';
 import { StormPicker, type Morning } from './stormPicker';
+import type { Reports } from './report/reports';
 import { StoreScreen } from './store/storeScreen';
 import type { Tuning } from './tuning';
 
@@ -109,6 +110,10 @@ const MAP = line(
   '<path d="M6 12l12-4 12 4 12-4v28l-12 4-12-4-12 4z" fill="currentColor" fill-opacity=".2"/><path d="M18 8v28M30 12v28"/>',
 );
 
+const PROBLEM = line(
+  '<path d="M8 9h32a3 3 0 0 1 3 3v19a3 3 0 0 1-3 3H25l-10 8v-8H8a3 3 0 0 1-3-3V12a3 3 0 0 1 3-3z" fill="currentColor" fill-opacity=".2"/><path d="M24 15v8M24 28.4v.1"/>',
+);
+
 /** The finish card tucks itself away after this long, or as soon as they dig again (s). */
 const FINISH_S = 14;
 
@@ -120,6 +125,7 @@ const KEY_NAMES: Record<Exclude<PadAction, 'menu'>, string> = {
   tool: 'B',
   source: 'C',
   board: 'T',
+  report: 'P',
 };
 
 /** Standing by a shovel or something to drive is news every time, so those never fade. */
@@ -229,6 +235,7 @@ export class Hud {
     | 'chart'
     | 'tuner'
     | 'coop'
+    | 'report'
     | 'toMap'
     | 'toBoard',
     HTMLElement
@@ -239,6 +246,9 @@ export class Hud {
   readonly #desk: Desk;
   readonly #tuning: Tuning;
   readonly #coop: CoopPanel;
+  readonly #reports: Reports;
+  /** What was up before the report's panel, to go back to. */
+  #under: HTMLElement | null = null;
   /** They're picking the snow for a yard that a friend can come to. */
   #sharing = false;
   /** Whose yard this is, while it's one for two. */
@@ -303,6 +313,7 @@ export class Hud {
     desk: Desk,
     tuning: Tuning,
     coop: CoopPanel,
+    reports: Reports,
     hooks: MenuHooks,
   ) {
     this.#root = root;
@@ -310,6 +321,7 @@ export class Hud {
     this.#desk = desk;
     this.#tuning = tuning;
     this.#coop = coop;
+    this.#reports = reports;
     const { min, max } = data.controls.sensitivity;
     root.innerHTML = `
       <div class="aim"><i></i></div>
@@ -325,6 +337,7 @@ export class Hud {
       <div class="stick"><b></b></div>
       <div class="stamina"><i></i></div>
       <button class="round gear" aria-label="Settings">${GEAR}</button>
+      <button class="round problem" aria-label="Report a problem">${PROBLEM}</button>
       <button class="round to-map" aria-label="Map" hidden>${MAP}</button>
       <button class="pill to-board" hidden>Job board</button>
       <output class="fps" hidden></output>
@@ -354,8 +367,8 @@ export class Hud {
           <div class="guide"></div>
           <div class="guide log">
             <h3>Playtest log</h3>
-            <p>Times, scoops, frame rate and what kind of device this is. It stays here unless you send or save it. Sent logs are deleted after ${data.logs.upload.keepDays} days.</p>
-            <div class="acts"><button class="send-log">Send it</button><button class="save-log">Save to a file</button></div>
+            <p>Times, scoops, frame rate and what kind of device this is. It stays here unless you send or save it. Sent logs are deleted after ${data.logs.upload.keepDays} days.${reports.preview ? ' This is a test link, so it also sends a report by itself when the game stutters badly or breaks, and tells you.' : ''}</p>
+            <div class="acts"><button class="tell">Report a problem</button><button class="send-log">Send it</button><button class="save-log">Save to a file</button></div>
             <p class="log-said" role="status"></p>
           </div>
         </div>
@@ -363,6 +376,7 @@ export class Hud {
       <section class="menu chart" hidden aria-label="Map"></section>
       <section class="menu tuner" hidden aria-label="${data.tuning.title}"></section>
       <section class="menu coop" hidden aria-label="Two players"></section>
+      <section class="menu report" hidden aria-label="Report a problem"></section>
       <section class="menu storms" hidden aria-label="Pick your storm"></section>
       <section class="home" hidden aria-label="Main screen"></section>
       <section class="board" hidden aria-label="Job board"></section>
@@ -420,6 +434,7 @@ export class Hud {
       chart: get('.chart'),
       tuner: get('.tuner'),
       coop: get('.coop'),
+      report: get('.report'),
       toMap: get('.to-map'),
       toBoard: get('.to-board'),
     };
@@ -492,6 +507,13 @@ export class Hud {
         this.#stay();
       },
     });
+    reports.mount(this.#el.report, () => {
+      this.#leave();
+    });
+    for (const sel of ['.problem', '.tell'])
+      get(sel).addEventListener('click', () => {
+        this.report();
+      });
     get('.to-tuner button').addEventListener('click', () => {
       this.#show(this.#el.tuner);
       this.#pick(tuning.opened());
@@ -606,11 +628,14 @@ export class Hud {
     window.addEventListener('keydown', (e) => {
       if (e.repeat || e.ctrlKey || e.metaKey) return;
       const panel = this.#panel();
-      const { storms, board, night, ask, coop: friends } = this.#el;
-      const front = [home, storms, board, night, ask, friends].includes(panel as HTMLElement);
+      const { storms, board, night, ask, coop: friends, report } = this.#el;
+      const front = [home, storms, board, night, ask, friends, report].includes(
+        panel as HTMLElement,
+      );
       if (e.code === 'KeyM') this.#toggleMap();
       if (e.code === 'KeyG') this.#toggleTuner();
       if (e.code === 'KeyL') this.loadTuning();
+      if (e.code === 'KeyP') this.report();
       const { chart, tuner } = this.#el;
       if ((panel === chart || panel === tuner) && e.code === 'Escape') this.#leave();
       if (e.code === 'KeyR' && !front && !this.#inStore) this.#again();
@@ -708,8 +733,9 @@ export class Hud {
   }
 
   #panels(): HTMLElement[] {
-    const { menu, test, lost, storms, home, board, night, ask, chart, tuner, coop } = this.#el;
-    return [menu, test, lost, storms, home, board, night, ask, chart, tuner, coop];
+    const { menu, test, lost, storms, home, board, night, ask, chart, tuner, coop, report } =
+      this.#el;
+    return [menu, test, lost, storms, home, board, night, ask, chart, tuner, coop, report];
   }
 
   #panel(): HTMLElement | null {
@@ -763,6 +789,33 @@ export class Hud {
       const first = this.#tuning.opened();
       if (this.#using === 'pad') this.#pick(first);
     }
+  }
+
+  /**
+   * They've something to report: the panel for it, over whatever's up. The picture and the rest are taken before
+   * it shows. While a controller's being tested its buttons are only for that.
+   */
+  report(): void {
+    const { report, test, lost } = this.#el;
+    const panel = this.#panel();
+    if (panel === report || panel === test || panel === lost) this.#reports.forget();
+    else if (this.#reports.press()) {
+      this.#under = panel;
+      this.#show(report);
+      this.#pick(this.#reports.opened());
+    }
+  }
+
+  /** What the words over the yard say right now, for a report. */
+  words(): string[] {
+    const { hint, toast, menu } = this.#el;
+    const up = [hint.querySelector('span') as HTMLElement, toast].filter(
+      (el) => (el === toast ? el : hint).classList.contains('on') && menu.hidden,
+    );
+    return [
+      ...this.#now.flatMap((l) => (l ? [`${l.press}: ${l.does}`] : [])),
+      ...up.map((el) => el.textContent),
+    ];
   }
 
   /** Whatever's been tuned from away, right now. */
@@ -862,7 +915,12 @@ export class Hud {
 
   /** Out of a panel, to wherever it was opened from. */
   #leave(): void {
-    if (!this.#el.ask.hidden) this.#ask.no();
+    if (!this.#el.report.hidden) {
+      const { tuner } = this.#el;
+      this.#show(this.#under);
+      if (this.#under === tuner) this.#pick(this.#tuning.opened());
+      this.#under = null;
+    } else if (!this.#el.ask.hidden) this.#ask.no();
     else if (this.#inStore) this.#show(null);
     else if (this.#atHome && this.#el.home.hidden) this.goHome();
     else this.#stay();
@@ -1276,7 +1334,7 @@ export class Hud {
         ['Look', 'Right stick'],
         ...this.#pad.jobs().map(({ id, name, buttons }): [string, string] => {
           const keys = buttons.map((b) => buttonName(brand, b)).join(' or ') || 'None';
-          return [name, id === 'shovel' ? `Hold ${keys}` : keys];
+          return [name, id === 'shovel' || id === 'report' ? `Hold ${keys}` : keys];
         }),
         ['Tip a load left', this.#side('left')],
         ['Tip a load right', this.#side('right')],
@@ -1307,6 +1365,7 @@ export class Hud {
               ['Load the latest tuning', 'L'],
             ] as [string, string][])
           : []),
+        ['Report a problem', 'P'],
         ['Free the mouse', 'Esc'],
         hide,
       ];
@@ -1319,6 +1378,7 @@ export class Hud {
       ['Switch tools', 'Small button'],
       ['Scoop by hand, or chop ice', 'Small button'],
       ['Clipboard', 'Tap the little one'],
+      ['Report a problem', 'Small button by Settings'],
       ['Hide a hint', 'Tap it'],
     ];
   }

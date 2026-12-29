@@ -277,6 +277,22 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
   if (data.throwing.slowMps >= data.throwing.fastMps) {
     issue(['throwing', 'slowMps'], 'A soft throw is as fast as a hard one');
   }
+  const { upload, report } = data.logs;
+  if (upload.byItselfPerDay >= upload.perDay) {
+    issue(
+      ['logs', 'upload', 'byItselfPerDay'],
+      'That leaves no room in a day for what people send',
+    );
+  }
+  if (report.picture.maxBytes * 2 > upload.maxBytes) {
+    issue(
+      ['logs', 'report', 'picture', 'maxBytes'],
+      'A picture this big leaves no room for the log',
+    );
+  }
+  if (report.stutter.badS > report.stutter.ofS) {
+    issue(['logs', 'report', 'stutter', 'badS'], 'It can never be bad for that many');
+  }
 }
 
 const gameDataSchema = gameDataShape.superRefine(checkConsistency);

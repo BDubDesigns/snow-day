@@ -1042,6 +1042,12 @@ export const timingSchema = z.object({
   readyMs: z.object({ playing: positive, waiting: positive, share }),
 });
 
+const reportPicture = z.object({
+  longPx: count,
+  qualities: z.array(share).min(1),
+  maxBytes: count,
+});
+
 /** The playtest log, kept on the player's device (src/view/playtest.ts). */
 export const logsSchema = z.object({
   /** The device's database for it, and how many lines it keeps (the oldest go first). */
@@ -1058,7 +1064,32 @@ export const logsSchema = z.object({
     codeLength: z.number().int().min(4),
     branchChars: count,
     perDay: count.max(1000),
+    byItselfPerDay: count,
     waitS: count,
+  }),
+  /** Report a problem (src/report). What each number does is beside it in logs.ts. */
+  report: z.object({
+    picture: reportPicture,
+    small: reportPicture,
+    noteChars: count,
+    holdS: positive,
+    againS: positive,
+    waiting: count,
+    retryS: positive,
+    saysS: positive,
+    site: z.string().min(1),
+    byItself: z.object({ most: count, everyS: positive }),
+    stutter: z.object({
+      lateMs: positive,
+      lateBy: z.number().min(1),
+      lateFrames: count,
+      leastFps: positive,
+      badS: count,
+      ofS: count,
+      calmS: count,
+      settleS: count,
+      usualS: count,
+    }),
   }),
   /** Driving: how often a drive gets a line, and how far round, how fast and how long makes a slide. */
   drive: z.object({
