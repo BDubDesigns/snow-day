@@ -1723,6 +1723,40 @@
         font-weight: 500;
         line-height: 1.2;
       }
+      /* Five callers still go in one row across a phone: narrower, with the pay up on the picture. */
+      .calls:has(.call:nth-child(5)) {
+        gap: 9px;
+      }
+      .calls:has(.call:nth-child(5)) .call {
+        flex-basis: 0;
+        min-width: 96px;
+      }
+      .calls:has(.call:nth-child(5)) .call img {
+        grid-area: 1 / 1 / auto / -1;
+      }
+      .calls:has(.call:nth-child(5)) .call i {
+        z-index: 1;
+        grid-area: 1 / 1 / auto / -1;
+        place-self: start end;
+        margin: 5px;
+        padding: 0 8px 2px;
+        font-size: 20px;
+        background: linear-gradient(var(--snow-top), var(--snow-low));
+        border-radius: 9px 11px 8px 12px;
+      }
+      .calls:has(.call:nth-child(5)) .call :is(b, small) {
+        grid-column: 1 / -1;
+      }
+      @media (max-width: 720px) {
+        .calls:has(.call:nth-child(5)) .call b {
+          margin-left: 5px;
+          font-size: 16px;
+        }
+        .calls:has(.call:nth-child(5)) .call small {
+          margin-left: 5px;
+          font-size: 12px;
+        }
+      }
       .board footer {
         display: flex;
         gap: 12px;
@@ -2135,14 +2169,16 @@
         font-size: 16px;
         font-weight: 600;
       }
-      /* A small phone still gets them all in one row. */
+      /* A phone still gets them in one row, or a small one in two. */
+      @media (max-width: 960px) {
+        .which button {
+          padding: 0 8px;
+          font-size: 14px;
+        }
+      }
       @media (max-width: 720px) {
         .extras {
           column-gap: 8px;
-        }
-        .which button {
-          padding: 0 5px;
-          font-size: 14px;
         }
       }
       .which [aria-pressed='true'] {
@@ -2188,7 +2224,10 @@
       /* A short one, with the houses on a row of their own. */
       @media (max-height: 395px) {
         .card svg {
-          max-height: 25vh;
+          max-height: 21vh;
+        }
+        .which button {
+          min-height: 34px;
         }
         .storms {
           padding-block: 12px;

@@ -54,7 +54,7 @@ test('getting in the car by the road, and driving it to the yard next door', asy
     el.scrollWidth - el.clientWidth,
   ]);
   expect(Math.max(...over)).toBeLessThanOrEqual(1);
-  await map.getByRole('button', { name: 'Short walk' }).tap();
+  await map.getByRole('button', { name: 'Hedge walk' }).tap();
   await expect(map).toBeHidden();
   await expect(body).toHaveAttribute('data-yard', 'short');
   await expect(body).toHaveAttribute('data-main', 'Drift');

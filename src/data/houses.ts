@@ -6,7 +6,7 @@ export const houses = [
   { id: 'short', name: 'Hedge walk' },
   {
     id: 'steps',
-    name: 'Long walk, porch steps',
+    name: 'Porch steps',
     // Next door: in at the gate, across the lawn, up to the house, and four steps to the porch.
     yard: {
       seed: 'snow-day-yard',
