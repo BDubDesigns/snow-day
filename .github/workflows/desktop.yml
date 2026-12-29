@@ -1,0 +1,112 @@
+name: Desktop app
+
+# Only when somebody asks: the button on the Actions tab (once this file is on main), or the label
+# `desktop` on a pull request. Never on a push, so it costs nothing until it's wanted.
+on:
+  workflow_dispatch:
+    inputs:
+      linux:
+        description: The Linux app as well
+        type: boolean
+        default: false
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  HUSKY: 0
+
+jobs:
+  build:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.label.name == 'desktop' }}
+    # The Windows app is put together on Linux, which is the cheaper machine if the repo ever goes private.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      demo: ${{ steps.demo.outputs.artifact-url }}
+      full: ${{ steps.full.outputs.artifact-url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix desktop
+      - run: node desktop/package.js demo full --win32 ${{ inputs.linux && '--linux' || '' }}
+        env:
+          CF_PAGES_BRANCH: ${{ github.head_ref || github.ref_name }}
+          CF_PAGES_COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      - id: demo
+        uses: actions/upload-artifact@v7
+        with:
+          name: Its Sticking Demo (Windows)
+          path: desktop/out/Its Sticking Demo-win32-x64
+          if-no-files-found: error
+          retention-days: 7
+      - id: full
+        uses: actions/upload-artifact@v7
+        with:
+          name: Its Sticking, the full game (Windows)
+          path: desktop/out/Its Sticking-win32-x64
+          if-no-files-found: error
+          retention-days: 7
+      - if: ${{ inputs.linux }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: Its Sticking (Linux, both)
+          path: desktop/out/*-linux-x64
+          if-no-files-found: error
+          retention-days: 7
+
+  # Opens it on a real Windows machine and takes a picture of the main screen. There's no graphics card there, so
+  # this says nothing about how smoothly it runs.
+  opens:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: Its Sticking Demo (Windows)
+          path: app
+      - shell: pwsh
+        env:
+          SNOW_DAY_TRY: ${{ github.workspace }}\picture.png
+        run: |
+          $game = Start-Process "app\Its Sticking Demo.exe" -ArgumentList "--use-angle=swiftshader","--enable-unsafe-swiftshader" -PassThru
+          if (-not $game.WaitForExit(300000)) { $game.Kill(); throw "It never finished" }
+          if ($game.ExitCode -ne 0) { throw "The yard never showed (exit code $($game.ExitCode))" }
+          if (-not (Test-Path "$env:APPDATA\Its Sticking\saves")) { throw "It made no save folder" }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: The main screen on Windows
+          path: picture.png
+          retention-days: 7
+
+  tell:
+    needs: [build, opens]
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: { pull-requests: write }
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          COMMIT: ${{ github.event.pull_request.head.sha }}
+          DEMO: ${{ needs.build.outputs.demo }}
+          FULL: ${{ needs.build.outputs.full }}
+        run: |
+          gh pr comment "$PR" --body "Windows app of $COMMIT, and it opened on a Windows machine: [the demo]($DEMO), [the full game]($FULL). Unzip one and open the .exe. You need to be signed in to GitHub, and the downloads last 7 days."

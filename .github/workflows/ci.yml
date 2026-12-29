@@ -34,6 +34,8 @@ jobs:
       - run: npm run lint
       - run: npm run format:check
       - run: npm test
+      # The desktop app's own rules. The app itself is only built when somebody asks (desktop.yml).
+      - run: node --test desktop/
       # The playtest log names its build by branch and commit (vite.config.ts), but a pull request is
       # checked out as a merge commit with no branch, so say them here, as Cloudflare's builds do.
       - run: npm run build

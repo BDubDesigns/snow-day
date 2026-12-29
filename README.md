@@ -215,6 +215,41 @@ presses Join.
 Both phones need the same build. `tests/coop.test.ts` plays two whole games against each other over a poor line,
 `tests/meeting.test.ts` is finding each other, and `e2e/coop.spec.ts` is two real pages.
 
+## Desktop app
+
+`desktop/` is the same game as a Windows (and Linux) app, for Steam: Electron, with its own `package.json`, so nothing
+here or on the web page needs it. The web page is built exactly as before.
+
+- **Three editions from one code base,** in `src/data/editions.ts`: `web`, `demo` and `full`. A build is one of them for
+  good (`EDITION`). Where the demo stops is one setting there, `ends`, and `src/core/editions.ts` is the rule
+- **What the page knows of the app** is `src/view/app.ts`, and `desktop/preload.cjs` is the other end of it. On the web
+  there's no app, and it all falls back to what the browser does
+- **Saves** are small JSON files (`desktop/saves.js`), in `Its Sticking/saves` in the system's own place for them:
+  `%APPDATA%` on Windows and `~/.config` on Linux. Both editions share the folder. The full game carries on from the
+  demo's career the first time it's opened, and never writes to it
+- **Graphics** (Settings) are the levels in `src/data/graphics.ts`. The page is laid out 720 px tall and scaled up, so words
+  are as big on any screen, and the level decides how sharp the 3D is
+- **Nothing on the internet is needed.** The only thing that ever goes out is a report or a playtest log, when somebody
+  presses Send, and the app passes that on to the live site
+- **Steam** is all in `desktop/steam.js`, which does nothing until `desktop/settings.js` has the two app numbers. The
+  achievements are in `src/data/editions.ts`. Steam Cloud needs no code, only the folder above set up on Steam's side
+
+```bash
+npm ci && npm ci --prefix desktop          # once
+cd desktop && npx install-electron         # once, to run it from here
+npm start                                  # the demo; EDITION=full npm start is the full game
+npm test                                   # the save files' own tests
+npm run package -- demo full --win32       # finished apps in out/, from any computer
+```
+
+**To get one to try:** put the label `desktop` on a pull request, or once `desktop.yml` is on main, run **Desktop app** from the
+Actions tab. GitHub builds the Windows demo and full game, starts the demo on a Windows machine to see that it opens, and
+leaves the downloads in a comment for a week. It never runs by itself, so take the label off and put it on again for
+another. The first time one is opened Windows says it doesn't know who made it: More info, then Run anyway. From Steam it won't.
+
+**On a Steam Deck** the Linux app has to be started with `--no-sandbox`, since Steam doesn't keep the permissions
+Chromium's sandbox needs. That goes in the launch options on Steam's side. Nobody has tried it on one yet.
+
 ## Build and deploy
 
 A static Vite and TypeScript site, deployed on Cloudflare Pages. `npm ci`, then:

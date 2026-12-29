@@ -6,6 +6,8 @@ export interface Question {
   no: string;
   onYes: () => void;
   onNo: () => void;
+  /** One more thing they could do instead. */
+  also?: { says: string; does: () => void };
 }
 
 /** One question with two answers, for the few things that can't be taken back. */
@@ -16,10 +18,13 @@ export class AskPanel {
 
   constructor(root: HTMLElement) {
     this.#root = root;
-    root.innerHTML = `<h2></h2><p></p><div class="acts"><button class="no"></button><button class="yes"></button></div>`;
+    root.innerHTML = `<h2></h2><p></p><div class="acts"><button class="no"></button><button class="also"></button><button class="yes"></button></div>`;
     this.#no = root.querySelector('.no') as HTMLButtonElement;
     this.#no.addEventListener('click', () => {
       this.no();
+    });
+    root.querySelector('.also')?.addEventListener('click', () => {
+      this.#q?.also?.does();
     });
     root.querySelector('.yes')?.addEventListener('click', () => {
       this.#q?.onYes();
@@ -34,6 +39,9 @@ export class AskPanel {
     const yes = this.#root.querySelector('.yes') as HTMLElement;
     yes.hidden = q.yes === null;
     yes.textContent = q.yes ?? '';
+    const also = this.#root.querySelector('.also') as HTMLElement;
+    also.hidden = !q.also;
+    also.textContent = q.also?.says ?? '';
     this.#no.textContent = q.no;
     return this.#no;
   }

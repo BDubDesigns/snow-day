@@ -203,6 +203,29 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
       issue(['career', 'parts', i], 'Nobody would have a job on the first day by this part of it');
     }
   });
+  const { editions, achievements } = data;
+  const { ends } = editions.demo;
+  if (!ends) issue(['editions', 'demo', 'ends'], 'The demo never ends');
+  if (ends?.at === 'job' && !career.neighbors.some((n) => n.id === ends.neighbor)) {
+    issue(['editions', 'demo', 'ends', 'neighbor'], 'There is no neighbor with this id');
+  }
+  if (ends?.at === 'afford' && !career.shop.some((w) => w.tool === ends.tool)) {
+    issue(['editions', 'demo', 'ends', 'tool'], 'The shop has none of these');
+  }
+  if (editions.web.ends ?? editions.full.ends) issue(['editions'], 'Only the demo ends early');
+  // Starting over in the demo would otherwise wipe out the full game's career.
+  if (editions.demo.save === editions.full.save) {
+    issue(['editions', 'demo', 'save'], 'The full game saves under this name');
+  }
+  achievements.forEach(({ id }, i) => {
+    if (achievements.findIndex((a) => a.id === id) !== i) {
+      issue(['achievements', i, 'id'], 'Two achievements share this id');
+    }
+  });
+  const { start, levels } = data.graphics;
+  if (!levels.some((l) => l.id === start)) {
+    issue(['graphics', 'start'], 'There is no level with this id');
+  }
   // Only a shovel that lifts gets a walk down to the concrete.
   if (!career.tools.some((t) => t === 'red' || t === 'steel')) {
     issue(['career', 'tools'], 'Career starts without a shovel that lifts');

@@ -10,12 +10,14 @@ import {
   ridesFor,
   type Worked,
 } from '../core/career';
+import { nextUp } from '../core/editions';
 import type { GameEvent } from '../core/events';
 import { type Job, shareToSay } from '../core/job';
 import { powerLeft } from '../core/player';
 import type { Mode } from '../core/recipe';
 import type { GameState, Input } from '../core/state';
 import type { GameData, Hour, Recipe, RideId, Storm, ToolId, VehicleId, WareId } from '../data';
+import { app, storage } from './app';
 import { AskPanel, type Question } from './askPanel';
 import { Mini } from './clipboard/mini';
 import type { Stroke } from './clipboard/pencil';
@@ -186,6 +188,8 @@ export interface Saved {
   mini: boolean;
   /** Whether a tap (or a click) takes the page full screen. */
   full: boolean;
+  /** How much is drawn, in the desktop app: one of the levels in graphics.ts. */
+  graphics: string;
   /** What they've changed on each controller. */
   pads: PadChanges;
   /** Hints they've had, and button labels they know by now. */
@@ -355,9 +359,10 @@ export class Hud {
           <label>Look speed<input type="range" id="speed" min="${min}" max="${max}" step="0.05" value="${saved.sensitivity}" /></label>
           <label class="row"><input type="checkbox" id="sound" ${saved.muted ? '' : 'checked'} /> Sound</label>
           <label class="row full-row"><input type="checkbox" id="full" ${saved.full ? 'checked' : ''} /> Full screen</label>
+          <div class="graphics"${app ? '' : ' hidden'}><span>Graphics</span><div class="levels" role="group" aria-label="Graphics">${data.graphics.levels.map((l) => `<button data-level="${l.id}">${l.name}</button>`).join('')}</div><p class="afresh" hidden>It changes when the game starts up again. <button>Restart now</button></p></div>
           <label class="row"><input type="checkbox" id="mini" ${saved.mini ? 'checked' : ''} /> Little clipboard</label>
           <label class="row"><input type="checkbox" id="rate" ${saved.fps ? 'checked' : ''} /> Show frame rate</label>
-          <label class="row"><input type="checkbox" id="tuning" ${saved.tuning ? 'checked' : ''} /> Live tuning</label>
+          <label class="row"${desk.edition.workshop ? '' : ' hidden'}><input type="checkbox" id="tuning" ${saved.tuning ? 'checked' : ''} /> Live tuning</label>
           <div class="acts to-tuner"><button>${data.tuning.title}</button></div>
           <p class="share" hidden>To install it, tap your browser's Share button, then Add to Home Screen.</p>
           <div class="acts"><button class="testing">Controller test</button><button class="install" hidden>Install</button><button class="to-home">Main screen</button></div>
@@ -442,7 +447,7 @@ export class Hud {
     const save = (): void => {
       saved.sensitivity = Number(get('#speed').getAttribute('data-v') ?? saved.sensitivity);
       try {
-        localStorage.setItem('snow-day-settings', JSON.stringify(saved));
+        storage.setItem('snow-day-settings', JSON.stringify(saved));
       } catch {
         // Private browsing: the settings just last until the page closes.
       }
@@ -559,8 +564,12 @@ export class Hud {
       this.#leave();
     });
     this.#el.storms.append(out);
-    this.#main = new MainScreen(home, {
+    this.#main = new MainScreen(home, desk.edition, {
       pick: (mode) => {
+        if (mode === 'arcade' && !desk.edition.arcade) {
+          this.#onlyInFull();
+          return;
+        }
         this.#byThemself(mode, () => {
           if (mode === 'arcade') this.#askStorm();
           // A job they're out on carries on.
@@ -574,6 +583,9 @@ export class Hud {
       },
       stay: () => {
         this.#stay();
+      },
+      quit: () => {
+        this.#quitGame();
       },
     });
     this.#board = new JobBoard(this.#el.board, data, {
@@ -640,6 +652,8 @@ export class Hud {
       if ((panel === chart || panel === tuner) && e.code === 'Escape') this.#leave();
       if (e.code === 'KeyR' && !front && !this.#inStore) this.#again();
       if (!panel && this.#inStore && e.code === 'Escape') this.leaveStore();
+      else if (app && e.code === 'Escape' && panel === this.#el.menu) this.#leave();
+      else if (e.code === 'Escape') this.pause();
       if (e.code === `Key${HIDE_KEY}` && !panel) this.#hints.dismiss();
       if (!panel || !front) return;
       if (panel === home) this.#main.key(e);
@@ -699,6 +713,29 @@ export class Hud {
       hooks.full(saved.full);
       save();
     });
+    const levels = [...root.querySelectorAll<HTMLButtonElement>('.levels button')];
+    const afresh = get('.afresh');
+    const drawnAt = saved.graphics;
+    const level = (): void => {
+      for (const el of levels)
+        el.setAttribute('aria-pressed', String(el.dataset['level'] === saved.graphics));
+      afresh.hidden = saved.graphics === drawnAt;
+    };
+    level();
+    for (const el of levels)
+      el.addEventListener('click', () => {
+        saved.graphics = el.dataset['level'] ?? saved.graphics;
+        level();
+        save();
+      });
+    afresh.querySelector('button')?.addEventListener('click', () => {
+      this.#sureOf('Restart the game?', 'Restart', () => app?.restart());
+    });
+    app?.onFill((on) => {
+      saved.full = on;
+      (get('#full') as HTMLInputElement).checked = on;
+      save();
+    });
     get('.install').addEventListener('click', hooks.install);
     const said = get('.log-said');
     const send = get('.send-log') as HTMLButtonElement;
@@ -715,6 +752,83 @@ export class Hud {
         said.textContent = how;
         said.scrollIntoView({ block: 'nearest' });
       });
+    });
+  }
+
+  /** In the desktop app, Escape or another window coming up is a break: Settings, unless something's up already. */
+  pause(): void {
+    if (app && !this.#panel() && !this.#inStore) this.#show(this.#el.menu);
+  }
+
+  /** Before the page goes away: they may be in the middle of a job, and only finished ones are saved. */
+  #sureOf(title: string, yes: string, does: () => void): void {
+    const { out } = this.#desk;
+    if (!out || this.#done || this.#percent() === 0) {
+      does();
+      return;
+    }
+    const under = this.#panel();
+    this.#put({
+      title,
+      says: `You're ${String(this.#percent())}% through this job, and only finished ones are saved. ${out.neighbor.name} will still be waiting.`,
+      yes,
+      no: 'Keep shoveling',
+      onYes: does,
+      onNo: () => {
+        if (under === this.#el.home) this.goHome();
+        else this.#show(under);
+      },
+    });
+  }
+
+  #quitGame(): void {
+    this.#sureOf('Quit the game?', 'Quit', () => app?.quit());
+  }
+
+  /** What the full game has on top of the demo, for the two places the demo says so. */
+  #more(): string {
+    const { vehicles } = this.#data;
+    const tool = nextUp(this.#data, this.#desk.career);
+    const things = [
+      ...(tool ? [`the ${toolName(this.#data, tool)}`] : []),
+      ...Object.values(vehicles).map((v) => `the ${v.name.toLowerCase()}`),
+    ];
+    return things.join(', ');
+  }
+
+  /** Arcade, in the demo. */
+  #onlyInFull(): void {
+    this.#put({
+      title: 'Arcade is in the full game',
+      says: 'Pick any storm and any house, with every tool in your hands. The start of Career is right here in the demo.',
+      yes: app?.hasStore ? 'See the full game' : null,
+      no: 'Back',
+      onYes: () => app?.store(),
+      onNo: () => {
+        this.goHome();
+      },
+    });
+  }
+
+  /** The demo's career has got to its end. */
+  #demoOver(): void {
+    this.#atHome = true;
+    this.#put({
+      title: "That's the end of the demo!",
+      says: `Thanks for shoveling. The full game picks up right here, with your tools and your ${dollars(this.#desk.career.money)}. Next up: ${this.#more()}, and Arcade.`,
+      yes: app?.hasStore ? 'See the full game' : null,
+      no: 'Main screen',
+      also: {
+        says: 'Play it again',
+        does: () => {
+          this.#desk.startOver();
+          this.#openBoard();
+        },
+      },
+      onYes: () => app?.store(),
+      onNo: () => {
+        this.goHome();
+      },
     });
   }
 
@@ -905,7 +1019,8 @@ export class Hud {
     this.#atHome = true;
     this.#sharing = false;
     const { day, money } = this.#desk.career;
-    this.#main.career(this.#desk.fresh ? null : `Day ${String(day)}, ${dollars(money)} saved`);
+    const where = this.#desk.over ? 'Demo finished' : `Day ${String(day)}`;
+    this.#main.career(this.#desk.fresh ? null : `${where}, ${dollars(money)} saved`);
     this.#show(this.#el.home);
     // So the pictures on its cards are in by the time it's opened.
     this.#board.draw(this.#desk);
@@ -965,6 +1080,10 @@ export class Hud {
     this.#saved.mode = 'career';
     this.#save();
     this.closeFinish();
+    if (this.#desk.over) {
+      this.#demoOver();
+      return;
+    }
     // An Arcade yard keeps its own light, and can still be gone back to.
     if (this.#mode !== 'arcade') {
       this.#mode = null;
@@ -1366,7 +1485,12 @@ export class Hud {
             ] as [string, string][])
           : []),
         ['Report a problem', 'P'],
-        ['Free the mouse', 'Esc'],
+        ...(app
+          ? ([
+              ['Settings', 'Esc'],
+              ['Full screen or a window', 'F11'],
+            ] as [string, string][])
+          : ([['Free the mouse', 'Esc']] as [string, string][])),
         hide,
       ];
     return [

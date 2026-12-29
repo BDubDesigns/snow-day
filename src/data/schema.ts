@@ -659,6 +659,48 @@ export const careerSchema = z.object({
   ),
 });
 
+/** When a demo is over: one of these. editions.ts says what each one means. */
+const demoEnd = z.discriminatedUnion('at', [
+  z.object({ at: z.literal('afford'), tool: toolId }),
+  z.object({ at: z.literal('job'), neighbor: z.string().min(1) }),
+  z.object({ at: z.literal('day'), day: count }),
+]);
+
+/** What's in one edition of the game. */
+const editionSchema = z.object({
+  /** The name on the main screen, and what's under it. */
+  title: z.string().min(1),
+  under: z.string().min(1).optional(),
+  arcade: z.boolean(),
+  /** Two players in one yard. */
+  friends: z.boolean(),
+  /** The owner's own tools: live tuning. */
+  workshop: z.boolean(),
+  /** What its career is saved as, and the save a new one carries on from. */
+  save: z.string().min(1),
+  from: z.string().min(1).optional(),
+  /** Only a demo has one. */
+  ends: demoEnd.optional(),
+});
+export const editionsSchema = z.object({
+  web: editionSchema,
+  demo: editionSchema,
+  full: editionSchema,
+});
+
+/** Something Steam keeps, and what a career has to have for it: any one of these. */
+export const achievementSchema = z.object({
+  id: z.string().regex(/^[A-Z_]+$/),
+  name: z.string().min(1),
+  says: z.string().min(1),
+  has: z.union([
+    /** This many jobs finished in one day. */
+    z.strictObject({ jobs: count }),
+    z.strictObject({ own: z.union([toolId, vehicleId]) }),
+    z.strictObject({ day: count }),
+  ]),
+});
+
 /** Something on the store's floor: its middle, and how far it runs each way (m). */
 const solid = z.object({ x: z.number(), z: z.number(), w: positive, d: positive });
 const slot = z.object({ x: z.number(), y: positive });
@@ -1136,6 +1178,12 @@ const thrown = z.object({
   sits: z.tuple([z.number(), z.number()]),
 });
 
+/** The desktop app's choice of tiers, in Settings, the plainest first. `start` is the one it opens with. */
+const graphicsSchema = z.object({
+  start: z.string().min(1),
+  levels: z.array(z.object({ id: z.string().min(1), name: z.string().min(1), tier })).min(1),
+});
+
 export const lookSchema = z.object({
   sun: z.object({ x: z.number(), y: positive, z: z.number(), colour, strength: positive }),
   /** `clear` is how much of the sun itself shows through (0 is solid cloud). */
@@ -1421,10 +1469,13 @@ export const gameDataShape = z.object({
   snowman: snowmanSchema,
   jobs: z.tuple([jobSchema]).rest(jobSchema),
   career: careerSchema,
+  editions: editionsSchema,
+  achievements: z.array(achievementSchema),
   store: storeSchema,
   timing: timingSchema,
   logs: logsSchema,
   look: lookSchema,
+  graphics: graphicsSchema,
   controls: controlsSchema,
 });
 
@@ -1441,6 +1492,9 @@ export type Hour = z.output<typeof hour>;
 export type Recipe = z.output<typeof recipeSchema>;
 export type Neighbor = GameData['career']['neighbors'][number];
 export type Ware = GameData['career']['shop'][number];
+export type EditionId = keyof GameData['editions'];
+export type Edition = z.output<typeof editionSchema>;
+export type Achievement = z.output<typeof achievementSchema>;
 export type WareId = Ware['tool'];
 export type Town = z.output<typeof townSchema>;
 export type Home = Town['homes'][number];

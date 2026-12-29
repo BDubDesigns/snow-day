@@ -14,6 +14,7 @@ import { stormOf } from './core/storm';
 import { toTown } from './core/town';
 import { loadGameData, type Recipe, type RideId, type VehicleId } from './data';
 import { where } from './report/where';
+import { app, storage } from './view/app';
 import { Controls } from './view/controls';
 import { Company } from './view/coop/company';
 import { Desk } from './view/desk';
@@ -41,6 +42,8 @@ const element = (id: string): HTMLElement => {
   return el;
 };
 
+const EDITION = import.meta.env.VITE_EDITION;
+
 function settings(start: number, coarse: boolean, rides: readonly string[]): Saved {
   const saved: Saved = {
     sensitivity: start,
@@ -48,7 +51,8 @@ function settings(start: number, coarse: boolean, rides: readonly string[]): Sav
     fps: false,
     tuning: false,
     mini: true,
-    full: coarse,
+    full: coarse || app !== null,
+    graphics: '',
     pads: {},
     hints: [],
     labels: {},
@@ -61,7 +65,7 @@ function settings(start: number, coarse: boolean, rides: readonly string[]): Sav
     driven: [],
   };
   try {
-    const old = JSON.parse(localStorage.getItem('snow-day-settings') ?? '{}') as Partial<Saved>;
+    const old = JSON.parse(storage.getItem('snow-day-settings') ?? '{}') as Partial<Saved>;
     if (typeof old.sensitivity === 'number') saved.sensitivity = old.sensitivity;
     saved.muted = old.muted === true;
     saved.fps = old.fps === true;
@@ -75,6 +79,7 @@ function settings(start: number, coarse: boolean, rides: readonly string[]): Sav
     if (Array.isArray(old.been)) saved.been = old.been.filter((b) => typeof b === 'string');
     if (Array.isArray(old.driven)) saved.driven = old.driven.filter((r) => rides.includes(r));
     if (typeof old.full === 'boolean') saved.full = old.full;
+    if (typeof old.graphics === 'string') saved.graphics = old.graphics;
     if (Array.isArray(old.hints)) saved.hints = old.hints.filter((h) => typeof h === 'string');
     for (const [id, l] of Object.entries(old.labels ?? {}))
       if (typeof l.uses === 'number' && typeof l.s === 'number')
@@ -97,9 +102,16 @@ function start(): void {
   const canvas = document.createElement('canvas');
   host.appendChild(canvas);
   const coarse = window.matchMedia('(pointer: coarse)').matches;
-  const tier = data.look.tiers[coarse ? 'phone' : 'pc'];
   const forSale = Object.keys(data.vehicles) as VehicleId[];
   const saved = settings(data.controls.sensitivity.start, coarse, ['car', ...forSale]);
+  const edition = data.editions[EDITION];
+  if (!edition.arcade) saved.mode = 'career';
+  saved.tuning &&= edition.workshop;
+  // The desktop app lets them choose how much is drawn. The web page goes by what it's on.
+  const { start: usual, levels } = data.graphics;
+  if (!levels.some((l) => l.id === saved.graphics)) saved.graphics = usual;
+  const picked = app && levels.find((l) => l.id === saved.graphics);
+  const tier = picked ? picked.tier : data.look.tiers[coarse ? 'phone' : 'pc'];
 
   // The data as it stands at the house they're at. Only the yard's own numbers differ.
   let here = atHouse(data, saved.house);
@@ -253,7 +265,7 @@ function start(): void {
     if (mode === 'arcade') heading();
   };
 
-  const desk = new Desk(data, notes);
+  const desk = new Desk(data, notes, edition);
   const hud = new Hud(element('hud'), data, saved, desk, tuning, company.panel, reports, {
     sensitivity: (v) => {
       controls.sensitivity = v;
@@ -361,6 +373,11 @@ function start(): void {
     pads: saved.pads,
   });
   hud.meet(controls.pad);
+  // Escape frees the mouse before the page hears of it, and so does another window coming up. Either is a break.
+  if (app)
+    document.addEventListener('pointerlockchange', () => {
+      if (!document.pointerLockElement) hud.pause();
+    });
   controls.onLost = () => {
     hud.lost();
   };

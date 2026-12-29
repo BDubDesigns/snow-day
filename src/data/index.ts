@@ -5,6 +5,8 @@ import { car } from './car';
 import { career } from './career';
 import { coop } from './coop';
 import { drive } from './drive';
+import { achievements, editions } from './editions';
+import { graphics } from './graphics';
 import { houses } from './houses';
 import { ice } from './ice';
 import { jobs } from './jobs';
@@ -40,6 +42,8 @@ export const rawGameData: GameDataInput = {
   snowman,
   jobs,
   career,
+  editions,
+  achievements,
   store,
   drive,
   plow,
@@ -47,6 +51,7 @@ export const rawGameData: GameDataInput = {
   tuning,
   timing,
   look,
+  graphics,
   controls,
   logs,
   coop,

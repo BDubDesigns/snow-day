@@ -35,7 +35,12 @@ export class MouseKeys implements Device {
       if (e.button === 0) this.#held.add('main');
       if (e.button === 2) this.#held.add('second');
       // A locked mouse is captured already, and asking again is an error.
-      if (!this.locked) stage.setPointerCapture(e.pointerId);
+      if (this.locked) return;
+      try {
+        stage.setPointerCapture(e.pointerId);
+      } catch {
+        // The lock's on its way, which is as good.
+      }
     });
     stage.addEventListener('pointermove', (e) => {
       if (e.pointerType !== 'mouse' || paused()) return;

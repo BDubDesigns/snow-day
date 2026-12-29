@@ -1,4 +1,6 @@
 import type { Mode } from '../core/recipe';
+import type { Edition } from '../data';
+import { app } from './app';
 
 /** The two ways in, in the order they're listed. */
 const MODES: readonly { id: Mode; name: string; says: string }[] = [
@@ -13,13 +15,16 @@ export class MainScreen {
 
   constructor(
     root: HTMLElement,
-    hooks: { pick: (mode: Mode) => void; friend: () => void; stay: () => void },
+    { title, under, arcade, friends }: Edition,
+    hooks: { pick: (mode: Mode) => void; friend: () => void; stay: () => void; quit: () => void },
   ) {
-    root.innerHTML = `<h1>Snow Day</h1>${MODES.map(
-      (m) => `<button class="mode"><b>${m.name}</b><small>${m.says}</small></button>`,
+    const says = (m: (typeof MODES)[number]): string =>
+      m.id === 'arcade' && !arcade ? 'In the full game' : m.says;
+    root.innerHTML = `<h1>${title}${under === undefined ? '' : `<small>${under}</small>`}</h1>${MODES.map(
+      (m) => `<button class="mode"><b>${m.name}</b><small>${says(m)}</small></button>`,
     ).join(
       '',
-    )}<div class="more"><button class="friend">Two players</button><button class="stay" hidden>Keep shoveling</button></div>`;
+    )}<div class="more"><button class="friend"${friends ? '' : ' hidden'}>Two players</button><button class="stay" hidden>Keep shoveling</button><button class="quit"${app ? '' : ' hidden'}>Quit</button></div>`;
     const all = [...root.querySelectorAll<HTMLButtonElement>('.mode')];
     this.#modes = MODES.map(({ id }, i) => ({ id, el: all[i] as HTMLButtonElement }));
     for (const { id, el } of this.#modes)
@@ -27,6 +32,7 @@ export class MainScreen {
         hooks.pick(id);
       });
     root.querySelector('.friend')?.addEventListener('click', hooks.friend);
+    root.querySelector('.quit')?.addEventListener('click', hooks.quit);
     this.#stay = root.querySelector('.stay') as HTMLButtonElement;
     this.#stay.addEventListener('click', hooks.stay);
   }
