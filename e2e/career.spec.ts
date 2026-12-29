@@ -186,13 +186,13 @@ test('the shaker waits for the steel shovel', async ({ page }) => {
   await boardOf(page).getByRole('button', { name: 'Visit the store' }).tap();
   const store = page.getByRole('region', { name: 'Store' });
   await walkUpTo(page, 'pusher');
+  // It hangs furthest to the left, so on up to the rack and along it, a step at a time.
   await page.keyboard.down('KeyW');
-  await page.waitForTimeout(3000);
+  await expect(async () => {
+    await page.keyboard.press('KeyA', { delay: 100 });
+    await expect(store).toHaveAttribute('data-at', 'salt', { timeout: 500 });
+  }).toPass();
   await page.keyboard.up('KeyW');
-  // It hangs furthest to the left.
-  await page.keyboard.down('ArrowLeft');
-  await expect(store).toHaveAttribute('data-at', 'salt');
-  await page.keyboard.up('ArrowLeft');
   await expect(store.getByRole('button', { name: 'Get the steel shovel first' })).toBeDisabled();
   await picture(page, 'store-shaker');
 });
