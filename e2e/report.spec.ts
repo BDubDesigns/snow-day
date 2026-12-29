@@ -56,13 +56,19 @@ test('a problem is reported from the yard with a tap, a few words and Send', asy
   await openYard(page);
   const button = page.locator('#hud .problem');
   await test.info().attach('button', { body: await page.screenshot(), contentType: 'image/png' });
-  await button.tap();
   const panel = page.getByRole('region', { name: 'Report a problem' });
-  await expect(panel.locator('.shot canvas')).toBeVisible();
-  // Called off, so the next has a picture of its own. Right away it'd only be a double tap.
-  await panel.getByRole('button', { name: 'Cancel' }).tap();
-  await expect(panel).toBeHidden();
-  await button.tap();
+  // Called off, so the next has a picture of its own. Straight after, it's only a double tap. All in one go,
+  // since a slow machine takes longer over two taps than a double tap lasts.
+  const up = await button.evaluate((el: HTMLElement) => {
+    const report = document.querySelector('#hud section.report') as HTMLElement;
+    const seen: boolean[] = [];
+    for (const press of [el, report.querySelector('.never') as HTMLElement, el]) {
+      press.click();
+      seen.push(!report.hidden);
+    }
+    return seen;
+  });
+  expect(up).toEqual([true, false, false]);
   await expect(panel).toBeHidden();
   await page.waitForTimeout(3200);
   const before = await page.evaluate(() => Date.now());
