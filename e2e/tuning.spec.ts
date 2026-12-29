@@ -38,7 +38,7 @@ test('tuning the car by thumb, and leaving it just as it shipped', async ({ page
   const body = page.locator('body');
   const settings = page.getByRole('region', { name: 'Settings' });
   const panel = page.getByRole('region', { name: 'Car tuning' });
-  const top = panel.locator('.dial').filter({ hasText: 'Top speed' });
+  const top = panel.locator('.dial').filter({ hasText: 'Top speed', hasNotText: 'Truck' });
 
   // Off to begin with, and nobody's asked for anything.
   await page.getByRole('button', { name: 'Settings' }).tap();
@@ -55,7 +55,7 @@ test('tuning the car by thumb, and leaving it just as it shipped', async ({ page
   await top.getByRole('slider').fill('50');
   await expect(top.locator('output')).toHaveText('50 mph');
   await expect(top.locator('.own')).toHaveText('Was 48 mph');
-  await panel.getByRole('button', { name: 'Top speed up' }).tap();
+  await panel.getByRole('button', { name: 'Top speed up', exact: true }).tap();
   await expect(top.locator('output')).toHaveText('51 mph');
   await expect(panel.locator('.note').first()).toContainText(
     /flat out on a plowed road is about \d+ mph/,
@@ -113,7 +113,7 @@ test('changes from away reach the panel, and the yard', async ({ page }) => {
   const steering = panel.getByRole('button', { name: 'Steering', exact: true });
   await expect(steering).toHaveClass(/fresh/, { timeout: 20_000 });
   await steering.tap();
-  const swing = panel.locator('.dial').filter({ hasText: 'Swing weight' });
+  const swing = panel.locator('.dial').filter({ hasText: 'Swing weight', hasNotText: 'Truck' });
   await expect(swing.locator('output')).toHaveText('1.1');
   await expect(swing).toHaveClass(/fresh/);
   await picture(page, 'changed from away');
