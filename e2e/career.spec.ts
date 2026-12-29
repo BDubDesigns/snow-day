@@ -79,6 +79,17 @@ async function walkUpTo(page: Page, tool: string): Promise<void> {
   await page.keyboard.up('KeyW');
 }
 
+/** From in front of the pusher on up to the rack, and along it to the left a step at a time, till they're looking at something. */
+async function stepAlongTo(page: Page, tool: string): Promise<void> {
+  const store = page.getByRole('region', { name: 'Store' });
+  await page.keyboard.down('KeyW');
+  await expect(async () => {
+    await page.keyboard.press('KeyA', { delay: 100 });
+    await expect(store).toHaveAttribute('data-at', tool, { timeout: 500 });
+  }).toPass();
+  await page.keyboard.up('KeyW');
+}
+
 test('two jobs buy the wide pusher, and it is still theirs after closing the page', async ({
   page,
 }) => {
@@ -186,13 +197,8 @@ test('the shaker waits for the steel shovel', async ({ page }) => {
   await boardOf(page).getByRole('button', { name: 'Visit the store' }).tap();
   const store = page.getByRole('region', { name: 'Store' });
   await walkUpTo(page, 'pusher');
-  // It hangs furthest to the left, so on up to the rack and along it, a step at a time.
-  await page.keyboard.down('KeyW');
-  await expect(async () => {
-    await page.keyboard.press('KeyA', { delay: 100 });
-    await expect(store).toHaveAttribute('data-at', 'salt', { timeout: 500 });
-  }).toPass();
-  await page.keyboard.up('KeyW');
+  // It hangs furthest to the left.
+  await stepAlongTo(page, 'salt');
   await expect(store.getByRole('button', { name: 'Get the steel shovel first' })).toBeDisabled();
   await picture(page, 'store-shaker');
 });
@@ -206,14 +212,8 @@ test('the store says how much more to save', async ({ page }) => {
   await expect(store.getByRole('button', { name: '$45 more to go' })).toBeDisabled();
   // Pressing the key for it anyway changes nothing.
   await page.keyboard.press('KeyE');
-  // From as far off as the pusher can be looked at, the brush is still out of reach. So on up to the rack.
-  await page.keyboard.down('KeyW');
-  await page.waitForTimeout(3000);
-  await page.keyboard.up('KeyW');
   // The brush hangs to the left of it. It says what it's for, and that it opens up better paid jobs.
-  await page.keyboard.down('ArrowLeft');
-  await expect(store).toHaveAttribute('data-at', 'brush');
-  await page.keyboard.up('ArrowLeft');
+  await stepAlongTo(page, 'brush');
   await expect(store).toContainText('Jobs with a car pay $15 more');
   await expect(store.locator('.purse')).toContainText('$0');
   await picture(page, 'store-brush');
