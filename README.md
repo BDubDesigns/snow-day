@@ -36,6 +36,9 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 - `src/core/pusher.ts` the wide pusher (`snowField.ts` packs what it pushes; `src/view/clods.ts` is the loose lumps on the
   pile and `src/view/ride.ts` keeps how far each bit of it has been pushed, so its clods stay put in it), `src/core/stuckPiles.ts` the piles it got stuck in,
   `src/core/ice.ts` chopping, prying and salting
+- `src/core/blower.ts` the snowblower, with its numbers under `blow` in `src/data/play.ts`: it pulls itself along at a pace
+  the snow sets, and throws what it eats left, right or straight on, no further than a fence. Arcade only so far.
+  `src/view/gear/blower.ts` is the machine and `src/view/blowerPlume.ts` the snow coming out of it
 - `src/data/jobs.ts` the job, and `src/core/job.ts` how one is measured, checked off and signed for. Each part
   of it is a line on the clipboard, with its check at 95% clear and gone again under 93%. `src/core/wayOut.ts` is
   the rule that a car has to be able to get out of a finished driveway
@@ -76,7 +79,7 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 - `tests/` Vitest rules tests. `tests/walker.ts` clears the walk and the car like a person would, to time it,
   and `tests/driver.ts` does the driveway
 - `tools/shots/` draws the game with no browser (needs the `gl` package, not installed by default). `town.ts` looks all
-  round from a yard, and `cards.ts` retakes the job cards' pictures where there's no Chromium
+  round from a yard, `blower.ts` watches the snowblower work, and `cards.ts` retakes the job cards' pictures where there's no Chromium
 - `e2e/` Playwright tests on a phone-sized screen: the main screen and both modes, a Career day, the yard loads, the big
   button scoops and throws, and Settings saves the playtest log
 

@@ -19,6 +19,7 @@ export function spawnBody(
     wet?: number;
     broken?: number;
     packed?: number;
+    blown?: true;
   },
 ): void {
   state.bodies.push({
@@ -38,6 +39,7 @@ export function spawnBody(
     resting: false,
     fromX: at.x,
     fromZ: at.z,
+    ...(more.blown && { blown: true }),
   });
 }
 
@@ -282,6 +284,8 @@ function land(state: GameState, data: GameData, p: Body, hit: Hit): boolean {
     if (on === 'snow' || on === 'ground') state.snow.add(p.x, p.z, 0.09, p.volume);
     return true;
   }
+  // Too many of those to say so every time.
+  if (p.theirs && p.blown) return true;
   if (p.theirs) {
     const { volume, broken, packed } = p;
     state.events.push(
@@ -291,6 +295,7 @@ function land(state: GameState, data: GameData, p: Body, hit: Hit): boolean {
     );
     return true;
   }
+  if (p.blown) return settleDown(state, data, p, hit);
   // A clump or a head: against a wall it slides down and lands at the foot of it.
   if (on === 'car' && ny > 0.5) {
     const { shape } = state.car;
@@ -326,6 +331,24 @@ function land(state: GameState, data: GameData, p: Body, hit: Hit): boolean {
   }
   const { volume, broken, packed } = p;
   state.events.push({ type: 'land', ...at, volume, broken, packed });
+  return true;
+}
+
+/** A bit of what a snowblower throws comes down, onto the car or wherever's under it. */
+function settleDown(state: GameState, data: GameData, p: Body, hit: Hit): boolean {
+  const { shape } = state.car;
+  const { spreadM } = data.tools.shovels.blower.blow?.out ?? { spreadM: 0.4 };
+  const { spread, lost } = state.snow.storm.toss;
+  const volume = p.volume * (1 - lost * (1 - heaviness(p)));
+  if (hit.on === 'car' && hit.ny > 0.5)
+    state.car.add(p.x - shape.x, p.z - shape.z, spreadM * 0.6, volume);
+  else {
+    // Off a wall or a tree it drops straight down, at the foot of it.
+    const x = p.x + hit.nx * 0.2;
+    const z = p.z + hit.nz * 0.2;
+    if (p.wet > 0.3) state.snow.soak(x, z, spreadM, volume, p.wet);
+    else state.snow.add(x, z, spreadM * Math.sqrt(spread), volume, p.broken, p.packed);
+  }
   return true;
 }
 

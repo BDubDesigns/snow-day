@@ -37,6 +37,8 @@ export class Controls {
     toolBack: 0,
     dumpLeft: 0,
     dumpRight: 0,
+    chuteLeft: 0,
+    chuteRight: 0,
     board: 0,
     blade: 0,
     bladeLeft: 0,
@@ -168,6 +170,9 @@ export class Controls {
       if (m.toolBack) this.#taps.toolBack = c.tapS;
       if (m.dumpLeft) this.#taps.dumpLeft = c.tapS;
       if (m.dumpRight) this.#taps.dumpRight = c.tapS;
+      // A second press soon after is one more step round, so these are let go of quickly.
+      if (m.chuteLeft) this.#taps.chuteLeft = c.bladeTapS;
+      if (m.chuteRight) this.#taps.chuteRight = c.bladeTapS;
       if (m.board) this.#taps.board = c.tapS;
       if (m.blade) this.#taps.blade = c.bladeTapS;
       if (m.bladeLeft) this.#taps.bladeLeft = c.bladeTapS;
@@ -188,6 +193,10 @@ export class Controls {
     input.toolBack = this.#taps.toolBack > 0;
     input.dumpLeft = this.#taps.dumpLeft > 0;
     input.dumpRight = this.#taps.dumpRight > 0;
+    input.chuteLeft = this.#taps.chuteLeft > 0;
+    input.chuteRight = this.#taps.chuteRight > 0;
+    this.#taps.chuteLeft -= dt;
+    this.#taps.chuteRight -= dt;
     input.board = this.#taps.board > 0;
     input.blade = this.#taps.blade > 0;
     input.bladeLeft = this.#taps.bladeLeft > 0;

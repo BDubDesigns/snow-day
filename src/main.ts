@@ -421,7 +421,7 @@ function start(): void {
     last = now;
     const { kind } = state.player.act;
     controls.aiming = state.player.load > 0 && kind !== 'dig';
-    controls.busy = kind === 'dig' || kind === 'wind' || kind === 'shove' || kind === 'chop';
+    controls.busy = ['dig', 'wind', 'shove', 'chop', 'blow'].includes(kind);
     // The controller is looked at even while a menu is up, since it can work the menu.
     const input = controls.read(dt);
     company.before();
@@ -478,6 +478,7 @@ function start(): void {
     const { motor } = state;
     sound.drive(still ? null : motor, motor ? rideOf(data, motor.is).goes.sound : undefined);
     sound.plow(still || wearsPlow(state) !== motor ? null : state.plow, motor);
+    sound.blower(still || state.player.shovel !== 'blower' ? null : state.player);
     const { ready: due, done, signed } = state.job;
     sound.write(signed > wrote && signed < 1 && !controls.paused ? signed : null);
     wrote = signed;

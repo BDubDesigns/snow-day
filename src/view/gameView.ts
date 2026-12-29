@@ -4,7 +4,7 @@ import { leftAreas } from '../core/job';
 import type { Friend } from '../coop/friend';
 import type { Done } from '../coop/talk';
 import type { GameEvent } from '../core/events';
-import type { GameState } from '../core/state';
+import type { GameState, Player } from '../core/state';
 import type { Motor } from '../core/drive';
 import type { Plow } from '../core/plow';
 import type { Shopper } from '../core/store';
@@ -29,6 +29,8 @@ import { FriendView } from './coop/friendView';
 import { Thrown } from './thrown';
 import { type Burst, fallingSnow, NO_ROOF, Particles } from './particles';
 import { PlowSpray } from './plowSpray';
+import { BlowerPlume } from './blowerPlume';
+import { spoutOf } from '../core/blower';
 import { Tumblers } from './tumblers';
 import { propMaterial, TOWN_FRAME, type Walls } from './propKit';
 import { makeSky } from './sky';
@@ -112,6 +114,8 @@ export class GameView {
   #friend: FriendView | null = null;
   readonly #particles: Particles;
   readonly #spray: PlowSpray;
+  /** What comes out of their snowblower, and the other player's. */
+  readonly #plumes: readonly [mine: BlowerPlume, theirs: BlowerPlume];
   /** Lumps off a plow, where the machine's good for them. */
   readonly #tumblers: Tumblers | null = null;
   readonly #flakes: THREE.Points;
@@ -199,6 +203,7 @@ export class GameView {
     const { puffs, powder, puffPx, lumps } = tier.plow;
     this.#particles = new Particles(puffs, noise, puffPx);
     this.#spray = new PlowSpray(data, powder);
+    this.#plumes = [new BlowerPlume(data, powder), new BlowerPlume(data, powder)];
     if (lumps) this.#tumblers = new Tumblers(lumpyBall(1, 1, 0.42, 9), lumps);
     const prop = propMaterial(noise);
     const scene = this.#scene;
@@ -253,11 +258,13 @@ export class GameView {
     this.#at = this.#yardOf(data);
     this.#settle();
 
-    this.#shovels = state.shovels.map(({ id }) => {
+    this.#shovels = state.shovels.flatMap(({ id }) => {
+      // That one's never put down.
+      if (id === 'blower') return [];
       const mesh = new THREE.Mesh(shovelGeometry(id, data), gear);
       mesh.castShadow = true;
       scene.add(mesh);
-      return { id, mesh };
+      return [{ id, mesh }];
     });
 
     const lump = (rad: number, detail: number, bump: number, seed: number): THREE.BufferGeometry =>
@@ -767,6 +774,7 @@ export class GameView {
       this.#scene.add(this.#friend.group);
     }
     if (this.#friend?.update(friend, state, dt)) this.#shadowDue = true;
+    if (friend) this.#blows(this.#plumes[1], friend.player, state, dt);
     if (friend && this.#friend && did.length)
       this.react(did, this.#friend.held, FriendView.look(friend.player));
   }
@@ -1215,6 +1223,7 @@ export class GameView {
     this.#air(dt, drives ? null : cam);
     for (const yard of this.#yards.values()) yard.blow(dt);
     this.#plows(state, dt);
+    this.#blows(this.#plumes[0], p, state, dt);
     this.#town.storeDoors(state.town?.door.open ?? 0);
     this.#town.update(dt);
     this.#particles.update(dt);
@@ -1223,7 +1232,9 @@ export class GameView {
     this.#frame++;
     // Once they've stopped work, all that's left is snow melting under salt, far too slowly to see.
     const { kind } = p.act;
-    const calm = (kind === 'none' || kind === 'salt') && !state.bodies.length && !drives;
+    const rolled = this.#held.rolled && !drives;
+    if (rolled) this.#shadowDue = true;
+    const calm = (kind === 'none' || kind === 'salt') && !state.bodies.length && !drives && !rolled;
     this.#calmS = calm ? this.#calmS + dt : 0;
     this.#castShadows(dt, this.#calmS > 1 ? MELT_HZ : this.#tier.shadowHz);
     if (draw) this.#renderer.render(this.#scene, cam);
@@ -1268,6 +1279,17 @@ export class GameView {
     this.#held.group.visible = this.#driving.out < 0.02;
     if (!motor.on) return null;
     return { x: p.x + Math.sin(p.yaw) * 5, z: p.z - Math.cos(p.yaw) * 5 };
+  }
+
+  /** The snow flying out of somebody's snowblower. */
+  #blows(plume: BlowerPlume, player: Player, state: GameState, dt: number): void {
+    const spout = spoutOf({ snow: state.snow, player }, this.#data);
+    if (!spout) return;
+    const lies = (x: number, z: number): number => state.snow.heightAt(x, z);
+    const puff = (b: Burst): void => {
+      this.#puff(b);
+    };
+    plume.update(player, spout, lies, puff, dt);
   }
 
   /** The blade on the front of it, the snow it throws up, and what it's done to the road and to the yards along it. */

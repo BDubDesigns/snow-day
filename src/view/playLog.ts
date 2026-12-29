@@ -199,6 +199,20 @@ export class PlayLog {
           ...(e.refused && { refused: true }),
         });
         break;
+      case 'blows':
+        if (!e.on && e.metres > 0.1)
+          log.log('snow.blow', {
+            litres: litres(e.volume),
+            s: tenth(e.seconds),
+            metres: tenth(e.metres),
+          });
+        break;
+      case 'chute':
+        log.log('blower.chute', { way: e.way });
+        break;
+      case 'blowerStops':
+        log.log('cant.blow', { why: e.why });
+        break;
       case 'chop':
         this.#count.chops++;
         log.log('ice.chop', { steel: e.steel, litres: litres(e.volume), cracked: e.cracked });

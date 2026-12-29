@@ -20,7 +20,10 @@ interface Build {
   ribs: number;
 }
 
-const BUILDS: Record<ShovelId, Build> = {
+/** Everything with a handle to carry it by. */
+export type Handheld = Exclude<ShovelId, 'blower'>;
+
+const BUILDS: Record<Handheld, Build> = {
   red: {
     rise: 23,
     blade: 0xb5231c,
@@ -73,7 +76,7 @@ export interface ShovelShape {
   floor: (u: number, v: number) => number;
 }
 
-export function shovelShape(id: ShovelId, data: GameData): ShovelShape {
+export function shovelShape(id: Handheld, data: GameData): ShovelShape {
   const { bladeW, bladeL } = data.tools.shovels[id];
   const b = BUILDS[id];
   const along = new THREE.Vector3(0, Math.sin(b.rise * RAD), Math.cos(b.rise * RAD));
@@ -177,7 +180,7 @@ function bladeGeometry(b: Build, w: number, l: number): THREE.BufferGeometry {
 }
 
 /** A tube through some points, round, with its own radius at each. */
-function tube(points: THREE.Vector3[], radii: number[], round = 14): THREE.BufferGeometry {
+export function tube(points: THREE.Vector3[], radii: number[], round = 14): THREE.BufferGeometry {
   const pos: number[] = [];
   const index: number[] = [];
   let side = new THREE.Vector3(1, 0, 0);
@@ -208,7 +211,7 @@ function tube(points: THREE.Vector3[], radii: number[], round = 14): THREE.Buffe
   return g;
 }
 
-export function shovelGeometry(id: ShovelId, data: GameData): THREE.BufferGeometry {
+export function shovelGeometry(id: Handheld, data: GameData): THREE.BufferGeometry {
   const s = shovelShape(id, data);
   const b = BUILDS[id];
   const on = (d: number, off = 0): THREE.Vector3 =>

@@ -3,10 +3,12 @@ import { inHand, nextTool, type ToolId } from './belt';
 import { atDoor, rideOf } from './drive';
 import { canChop } from './ice';
 import { dumps, shovelInReach } from './player';
+import { isPushed } from './aim';
 import type { GameState } from './state';
 
 export type ButtonIcon =
   | 'push'
+  | 'blow'
   | 'chop'
   | 'salt'
   | 'dig'
@@ -42,7 +44,7 @@ export function buttonsFor(
   tip: boolean;
   /** They're in the car, so the buttons are its pedals. */
   drives?: boolean;
-  /** There's a plow on it, and these are the sides its blade can still go round to. */
+  /** There's a plow on it, or a chute: these are the sides that can still go round to. */
   sides?: { left: boolean; right: boolean };
 } {
   const p = state.player;
@@ -83,14 +85,14 @@ export function buttonsFor(
     : near
       ? `Grab ${data.tools.shovels[near.id].name.toLowerCase()}`
       : p.shovel && data.tools.putsDown
-        ? `Put ${data.tools.shovels[p.shovel].push ? 'pusher' : 'shovel'} down`
+        ? `Put ${isPushed(data.tools.shovels[p.shovel]) ? (data.tools.shovels[p.shovel].push ? 'pusher' : 'snowblower') : 'shovel'} down`
         : null;
   const face = (id: ToolId): { icon: ButtonIcon; label: string } => {
     if (id === 'brush') return { icon: 'sweep', label: 'Brush' };
     if (id === 'salt') return { icon: 'salt', label: 'Salt' };
     if (id === 'hands') return { icon: 'scoop', label: 'Hands' };
-    const { push, name, short } = data.tools.shovels[id];
-    return { icon: push ? 'push' : 'dig', label: short ?? name };
+    const { push, blow, name, short } = data.tools.shovels[id];
+    return { icon: blow ? 'blow' : push ? 'push' : 'dig', label: short ?? name };
   };
   const to = nextTool(state);
   const next = to === inHand(state) ? null : face(to);
@@ -103,6 +105,19 @@ export function buttonsFor(
       tool: next,
       tip: false,
     };
+  if (p.shovel && data.tools.shovels[p.shovel].blow) {
+    const { way, blocked } = p.blow;
+    const no = p.act.kind === 'blow' && p.act.done ? blocked : null;
+    return {
+      main: { icon: 'blow', label: no === 'step' ? 'No steps' : no ? 'Too tight' : 'Blow' },
+      second: null,
+      grab,
+      source: null,
+      tool: next,
+      tip: false,
+      sides: { left: way > -1, right: way < 1 },
+    };
+  }
   if (p.shovel) {
     // Filling, the ring round the button shows how full. Up off the ground, letting go throws it.
     const loaded = p.load > 0 && p.act.kind !== 'dig';

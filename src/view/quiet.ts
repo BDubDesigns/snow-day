@@ -117,6 +117,17 @@ export const HINTS: readonly Hint[] = [
     tool: 'pusher',
   },
   {
+    id: 'blower',
+    say: {
+      touch: 'Hold Blow and steer by looking. The arrows swing the chute',
+      keys: 'Hold {main} and steer by looking. Z and C swing the chute',
+      pad: 'Hold {main} and steer by looking. {left} and {right} swing the chute',
+    },
+    when: (e) => e.type === 'tool' && e.to === 'blower',
+    done: (e) => e.type === 'chute',
+    tool: 'blower',
+  },
+  {
     id: 'drive',
     say: {
       touch: 'Left thumb goes and steers, back is brake. Hold Drift in a turn to slide',

@@ -344,6 +344,8 @@ export class StoreView {
 
 /** A tool turned to hang from the top of its handle, showing its front to the room, clean and dry. */
 function hanging(id: WareId, data: GameData, made?: THREE.BufferGeometry): THREE.BufferGeometry {
+  // It'll want a place on the floor once it's for sale.
+  if (id === 'blower') throw new Error('A snowblower is too big to hang on the rack');
   const g = made?.clone() ?? (id === 'brush' ? brushGeometry(data) : shovelGeometry(id, data));
   const surface = g.getAttribute('aGear');
   for (let i = 0; i < surface.count; i++) surface.setY(i, -1);
