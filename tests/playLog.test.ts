@@ -234,6 +234,19 @@ describe('a drive in the log', () => {
     return lines;
   };
 
+  it('has one line for a long time away from the page, not one for each it missed', () => {
+    const lines = new Map<string, number>();
+    const log = new DriveLog(
+      { log: (type) => lines.set(type, (lines.get(type) ?? 0) + 1) },
+      data.logs.drive,
+    );
+    const m = Object.assign(standing({ x: 0, z: 0 }, 0), { on: true });
+    log.frame(m, DT);
+    log.frame(m, data.logs.drive.everyS * 40);
+    for (let i = 0; i < 100; i++) log.frame(m, DT);
+    expect(lines.get('drive.progress')).toBe(1);
+  });
+
   it('says how fast, how far, where, and how many slides', () => {
     const lines = drive([
       { s: 5, mph: 0 },

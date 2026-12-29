@@ -21,13 +21,15 @@ import { Lit } from './leftover';
 import { shovelGeometry } from './gear/shovel';
 import { Driving } from './driving';
 import { Held } from './held';
-import { bladeAt, wearsPlow } from '../core/plow';
+import { wearsPlow } from '../core/plow';
 import { PlowView } from './plowView';
 import { clodBlock, noiseTexture } from './noise';
 import { Clods } from './clods';
 import { FriendView } from './coop/friendView';
 import { Thrown } from './thrown';
 import { type Burst, fallingSnow, NO_ROOF, Particles } from './particles';
+import { PlowSpray } from './plowSpray';
+import { Tumblers } from './tumblers';
 import { propMaterial, TOWN_FRAME, type Walls } from './propKit';
 import { makeSky } from './sky';
 import { lumpyBall } from './snowmanView';
@@ -108,7 +110,10 @@ export class GameView {
   readonly #held: Held;
   /** The other player, made the first time there is one. */
   #friend: FriendView | null = null;
-  readonly #particles = new Particles(520);
+  readonly #particles: Particles;
+  readonly #spray: PlowSpray;
+  /** Lumps off a plow, where the machine's good for them. */
+  readonly #tumblers: Tumblers | null = null;
   readonly #flakes: THREE.Points;
   readonly #balls: THREE.InstancedMesh;
   readonly #clumps: THREE.InstancedMesh;
@@ -191,6 +196,10 @@ export class GameView {
     r.shadowMap.autoUpdate = false;
 
     const noise = (this.#noise = noiseTexture());
+    const { puffs, powder, puffPx, lumps } = tier.plow;
+    this.#particles = new Particles(puffs, noise, puffPx);
+    this.#spray = new PlowSpray(data, powder);
+    if (lumps) this.#tumblers = new Tumblers(lumpyBall(1, 1, 0.42, 9), lumps);
     const prop = propMaterial(noise);
     const scene = this.#scene;
     this.#fog = new THREE.Fog(look.fog.colour, look.fog.nearM, look.fog.farM);
@@ -229,6 +238,7 @@ export class GameView {
     this.#over.add(this.#hills.mesh);
     scene.add(this.#town.group, this.#over);
     this.#town.group.add(this.#ground.group, this.#tracks.mesh);
+    if (this.#tumblers) this.#town.group.add(this.#tumblers.mesh);
     this.#flakes = fallingSnow(tier.flakes);
     const kit: Kit = {
       renderer: r,
@@ -296,9 +306,16 @@ export class GameView {
 
   /** Swaps the ground for the one with snow on its roads, or back. */
   #swapGround(snowedIn: boolean): void {
-    if (snowedIn) this.#grounds.snowedIn ??= new GroundView(this.#data, this.#noise, true);
+    if (snowedIn)
+      this.#grounds.snowedIn ??= new GroundView(
+        this.#data,
+        this.#noise,
+        this.#clods,
+        this.#tier.plow.banksShade,
+      );
     const ground = (snowedIn && this.#grounds.snowedIn) || this.#grounds.plowed;
     ground.dawn();
+    this.#tumblers?.clear();
     if (ground === this.#ground) return;
     this.#ground.group.removeFromParent();
     this.#ground = ground;
@@ -650,6 +667,7 @@ export class GameView {
     for (const yard of this.#yards.values()) yard.dress(look, snow.packSquash);
     this.#chunky = look.snow.chunky;
     this.#loose.setLook(look.snow);
+    this.#tumblers?.setLook(look.snow);
     this.#thrown.setLook(look.snow);
     const { share, size, fall } = look.flakes;
     this.#flakes.geometry.setDrawRange(0, Math.round(this.#tier.flakes * share));
@@ -1269,52 +1287,41 @@ export class GameView {
       yard.trodden = true;
       yard.snow?.update();
     }
-    if (!plow || !motor) return;
+    if (!plow || !motor) {
+      roads.behind(null);
+      return;
+    }
     if (!this.#plow) {
-      this.#plow = new PlowView(this.#data, this.#kit.gear, roads.mat, plow);
+      this.#plow = new PlowView(this.#data, this.#kit.gear, roads.pile, plow);
       this.#town.group.add(this.#plow.group);
     }
     const lies = (x: number, z: number): number =>
       town.snow.yards(x, z) ?? town.snow.at(state.snow.under, x, z).deep;
     this.#plow.update(plow, motor, lies, motor === state.motor ? state.spareS : 0, dt);
-    this.#spray(state, plow, motor, dt);
+    roads.behind(this.#plow.piled ? this.#plow.at : null);
+    this.#sprays(plow, motor, lies, dt);
   }
-  /** Snow still owed to the air off each end of the blade, less than one bit of it. */
-  readonly #owed = [0, 0];
-
-  /** What rolls off the end of the blade goes up in a curl of crumbs and powder. */
-  #spray(state: GameState, plow: Plow, motor: Motor, dt: number): void {
-    const place = state.town?.place;
-    if (!place || dt <= 0) return;
-    const speed = Math.hypot(motor.vx, motor.vz);
-    const at = bladeAt(motor, plow);
-    const half = this.#data.plow.blade.w / 2;
-    for (const end of [0, 1] as const) {
-      const much = plow.off[end];
-      if (much < 0.01 || speed < 1.5) continue;
-      this.#owed[end] =
-        (this.#owed[end] as number) + Math.min(70, 26 + much * 60) * dt * Math.min(1, speed / 6);
-      while (this.#owed[end] >= 1) {
-        this.#owed[end] = this.#owed[end] - 1;
-        const s = end ? 1 : -1;
-        const [rx, rz] = [Math.cos(at.yaw) * s, Math.sin(at.yaw) * s];
-        const from = toYard(place, { x: at.x + rx * half, z: at.z + rz * half });
-        const out = turned(place, {
-          x: rx * (0.8 + speed * 0.2) + motor.vx * 0.35,
-          z: rz * (0.8 + speed * 0.2) + motor.vz * 0.35,
-        });
-        const mist = Math.random() < 0.3;
-        this.#puff({
-          at: { ...from, y: 0.25 + Math.random() * 0.35 },
-          n: 1,
-          dir: { x: out.x, y: 0.7 + speed * 0.12, z: out.z },
-          spread: 0.45 + speed * 0.05,
-          size: mist ? 0.5 + speed * 0.05 : 0.06,
-          life: mist ? 0.9 : 0.6,
-          ...(mist && { mist: 1, alpha: Math.min(0.5, 0.16 + speed * 0.035) }),
-        });
-      }
-    }
+  /** The crumbs, powder and lumps that come off the ends of the blade. */
+  #sprays(plow: Plow, motor: Motor, lies: (x: number, z: number) => number, dt: number): void {
+    const { place } = this.#at;
+    this.#tumblers?.update(lies, dt);
+    this.#spray.update(
+      plow,
+      motor,
+      this.#plow?.ends ?? [0, 0],
+      {
+        lies,
+        puff: (b) => {
+          const { x, z } = toYard(place, b.at);
+          const dir = b.dir && { ...turned(place, b.dir), y: b.dir.y };
+          this.#puff({ ...b, at: { x, y: b.at.y, z }, ...(dir && { dir }) });
+        },
+        ...(this.#tumblers && {
+          lump: (at: THREE.Vector3Like, go: THREE.Vector3Like) => this.#tumblers?.add(at, go),
+        }),
+      },
+      dt,
+    );
   }
 
   /** A still from anywhere, with nobody in it. For the pictures on the job cards (tools/cards). */

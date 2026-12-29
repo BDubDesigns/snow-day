@@ -14,10 +14,13 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 - `src/core/drive.ts` their own car, with its numbers in `src/data/drive.ts`: two axles that each hold on sideways only so
   hard, so it slides. It's always in the town's metres, whichever yard they're in. `src/view/driving.ts` draws it, its
   tracks and the snow it throws up, and swings the view out behind it
-- `src/core/plow.ts` a snowplow's blade, with its numbers in `src/data/plow.ts`: it takes what's in its way, rolls it off to
-  the side and gets heavier as it does. To put one on something else they drive, add where it goes to `mounts` there. `src/core/roadSnow.ts` is the snow on the roads, kept only where a blade has been and handed to a yard's
-  own snow at its edge. `src/view/plowView.ts` and `src/view/roadView.ts` draw them. In Arcade, **Plow the roads** leaves last
-  night's snow on the streets and parks the pickup out front with the plow on it, and a link with `/?plow` comes with that on
+- `src/core/plow.ts` a snowplow's blade, with its numbers in `src/data/plow.ts`: it takes what's in its way, rolls it
+  off to the side and gets heavier as it does. To put one on something else they drive, add where it goes to `mounts`
+  there. `src/core/roadSnow.ts` is the snow on the roads, kept only where a blade has been and handed to a yard's own
+  snow at its edge. `src/view/plowView.ts` and `src/view/roadView.ts` draw them. `src/view/plowSpray.ts` throws up the
+  powder, and `src/view/tumblers.ts` the lumps that roll down the banks. How much of that there is goes by the
+  machine: `tiers` in `src/data/look.ts`. In Arcade, **Plow the roads** leaves last night's snow on the streets and
+  parks the pickup out front with the plow on it, and a link with `/?plow` comes with that on
 - `src/data/vehicles.ts` everything else to drive, one entry each: the old pickup's price, where it's for sale, its size
   and how it goes, in the same numbers the car has. One more is one more entry. `src/view/rideView.ts` draws any of them,
   and `src/view/pickup/` is what a pickup is built of: its panels, its paint and rust, and the signs on it

@@ -49,7 +49,9 @@ export class DriveLog {
     }
     this.#sliding(m, speed, dt);
     if (s.s < this.#nextS) return;
-    this.#nextS += this.#rules.everyS;
+    // After a long time away from the page, one line covers all of it.
+    const { everyS } = this.#rules;
+    this.#nextS = (Math.floor(s.s / everyS) + 1) * everyS;
     this.#log.log('drive.progress', this.#line());
   }
 

@@ -941,6 +941,8 @@ export const plowSchema = z.object({
     wideM: positive,
     bankM: positive,
     overM: z.number().min(0),
+    leanM: positive,
+    cut: positive,
   }),
   drag: z.object({
     per100kg: z.number().min(0),
@@ -1112,6 +1114,17 @@ const tier = z.object({
   flakes: count,
   farPines: count,
   antialias: z.boolean(),
+  /**
+   * How a plow throws snow: the most crumbs and puffs of powder there ever are, how thick that is, the widest a puff
+   * is drawn (px), how many lumps tumble down the banks and lie there, and whether the banks throw a shadow.
+   */
+  plow: z.object({
+    puffs: count,
+    powder: positive,
+    puffPx: positive,
+    lumps: z.number().int().min(0),
+    banksShade: z.boolean(),
+  }),
 });
 
 const thrown = z.object({

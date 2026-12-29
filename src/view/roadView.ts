@@ -22,6 +22,35 @@ export interface Hole {
   z1: number;
 }
 
+/** How far a bank's corners are rounded off, and how high the lumps in it stand up and sink in at the most (m). */
+const ROUND = 0.55;
+const LUMP_M = 0.075;
+/** Less than this is a clear lane, and stays as flat as it is (m). */
+const CLEAR_M = 0.05;
+
+/** A number for each corner in town that looks like any other, but is always the same (-1 to 1). */
+function lump(i: number, j: number): number {
+  let h = Math.imul(i, 0x27d4eb2d) ^ Math.imul(j, 0x165667b1);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
+  return ((h ^ (h >>> 13)) & 0xffff) / 0x7fff - 1;
+}
+
+/** How high a corner of a bank is drawn. The rules leave it in straight slopes and creases, and snow never lies so. */
+function tumbled(high: Float32Array, p: number, w: number, i: number, j: number): number {
+  const at = high[p] as number;
+  if (at < CLEAR_M) return at;
+  const near =
+    ((high[p - 1] as number) +
+      (high[p + 1] as number) +
+      (high[p - w] as number) +
+      (high[p + w] as number)) /
+    4;
+  // Only ever down off a crest, or up a little out of a crease.
+  const round = Math.max(-0.12, Math.min(0.05, (near - at) * ROUND));
+  const much = Math.min(1, (at - CLEAR_M) / 0.35);
+  return Math.max(CLEAR_M, at + round + lump(i, j) * LUMP_M * much);
+}
+
 interface Drawn {
   chunk: Chunk;
   mesh: THREE.Mesh;
@@ -43,6 +72,11 @@ export class RoadView {
   readonly group = new THREE.Group();
   /** What it's all drawn with. */
   readonly mat: THREE.Material;
+  /** What the snow on the blade is drawn with. */
+  readonly pile: THREE.Material;
+  readonly #blade: THREE.Vector4;
+  /** Whether the banks throw a shadow. */
+  readonly #shade: boolean;
   readonly #holes: readonly Hole[];
   readonly #open = new Set<House['id']>();
   readonly #drawn = new Map<number, Drawn>();
@@ -50,13 +84,30 @@ export class RoadView {
   readonly #whole = new Map<Step, THREE.BufferAttribute>();
   readonly #took: (key: number) => void;
   #snow: RoadSnow | null = null;
+  #raw = new Float32Array(0);
   #pad = new Float32Array(0);
 
   /** `took` hears about each square as it's first drawn here. */
-  constructor(mat: THREE.Material, holes: readonly Hole[], took: (key: number) => void) {
+  constructor(
+    mat: THREE.Material,
+    pile: THREE.Material,
+    blade: THREE.Vector4,
+    holes: readonly Hole[],
+    took: (key: number) => void,
+    shade = false,
+  ) {
+    this.#shade = shade;
     this.mat = mat;
+    this.pile = pile;
+    this.#blade = blade;
     this.#holes = holes;
     this.#took = took;
+  }
+
+  /** Where a blade is with snow in front of it, so what's right there makes room for that. Null for none. */
+  behind(at: { x: number; z: number; yaw: number } | null): void {
+    if (at) this.#blade.set(at.x, at.z, Math.sin(at.yaw), Math.cos(at.yaw));
+    else this.#blade.set(1e4, 0, 0, 1);
   }
 
   /** Whether a yard's own snow is showing, so none is wanted here on its ground. */
@@ -129,6 +180,7 @@ export class RoadView {
     geo.boundingSphere = new THREE.Sphere(mid, size * 0.75 + 1);
     const mesh = new THREE.Mesh(geo, this.mat);
     mesh.receiveShadow = true;
+    mesh.castShadow = this.#shade;
     this.group.add(mesh);
     const [x0, z0] = [chunk.a * size, chunk.b * size];
     const holes = this.#holes.filter(
@@ -150,29 +202,38 @@ export class RoadView {
   ): void {
     const { n, cell } = snow;
     const across = n + 1;
-    const [i0, i1] = [Math.max(0, part.i0 - 1), Math.min(n, part.i1 + 1)];
-    const [j0, j1] = [Math.max(0, part.j0 - 1), Math.min(n, part.j1 + 1)];
+    const [i0, i1] = [Math.max(0, part.i0 - 2), Math.min(n, part.i1 + 2)];
+    const [j0, j1] = [Math.max(0, part.j0 - 2), Math.min(n, part.j1 + 2)];
     if (i1 < i0 || j1 < j0) return;
     // The heights with a border round them, so nothing has to be looked up twice.
-    const w = i1 - i0 + 3;
-    const h = j1 - j0 + 3;
-    if (this.#pad.length < w * h) this.#pad = new Float32Array(w * h);
-    const pad = this.#pad;
+    const w = i1 - i0 + 5;
+    const h = j1 - j0 + 5;
+    if (this.#raw.length < w * h) {
+      this.#raw = new Float32Array(w * h);
+      this.#pad = new Float32Array(w * h);
+    }
+    const [raw, pad] = [this.#raw, this.#pad];
     const [ai, aj] = [chunk.a * n, chunk.b * n];
     for (let j = 0; j < h; j++)
       for (let i = 0; i < w; i++) {
-        const [ci, cj] = [i0 - 1 + i, j0 - 1 + j];
+        const [ci, cj] = [i0 - 2 + i, j0 - 2 + j];
         const inside = ci >= 0 && cj >= 0 && ci < n && cj < n;
         const [x, z] = [(ai + ci) * cell, (aj + cj) * cell];
         // What's in a yard only counts for the light on the road beside it, and lies as that yard has it.
         const its = holes.some((o) => x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1);
-        pad[j * w + i] =
+        raw[j * w + i] =
           (its ? yards(x, z) : null) ??
           (inside ? (chunk.high[cj * n + ci] as number) : snow.corner(ai + ci, aj + cj));
       }
+    for (let j = 1; j < h - 1; j++)
+      for (let i = 1; i < w - 1; i++) {
+        const p = j * w + i;
+        const [gi, gj] = [ai + i0 - 2 + i, aj + j0 - 2 + j];
+        pad[p] = snow.movedAt(gi, gj) ? tumbled(raw, p, w, gi, gj) : (raw[p] as number);
+      }
     for (let j = j0; j <= j1; j++) {
       for (let i = i0; i <= i1; i++) {
-        const p = (j - j0 + 1) * w + (i - i0 + 1);
+        const p = (j - j0 + 2) * w + (i - i0 + 2);
         let high = pad[p] as number;
         let x = (ai + i) * cell;
         let z = (aj + j) * cell;

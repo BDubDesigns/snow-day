@@ -20,7 +20,20 @@ const PAINT = 0xc98a12;
 const STEEL = 0x5c6167;
 const FRAME = 0x1d1f22;
 /** How many corners the snow in front has from the blade down to its toe. */
-const DOWN = 9;
+const DOWN = 12;
+/** How far down it the crest is, as a share. */
+const CREST = 0.2;
+
+/** How far forward the blade is this high up it, both as shares of its height. */
+function leansOut(up: number): number {
+  for (let i = 1; i < CURVE.length; i++) {
+    const [f1, y1] = CURVE[i] as readonly [number, number];
+    if (up > y1) continue;
+    const [f0, y0] = CURVE[i - 1] as readonly [number, number];
+    return f0 + ((f1 - f0) * Math.max(0, up - y0)) / (y1 - y0);
+  }
+  return CURVE[CURVE.length - 1]?.[0] ?? 0;
+}
 
 const moved = (geo: THREE.BufferGeometry, x: number, y: number, z: number): THREE.BufferGeometry =>
   geo.translate(x, y, z);
@@ -162,6 +175,15 @@ export class PlowView {
   readonly #pile: THREE.Mesh;
   readonly #pos: THREE.BufferAttribute;
   readonly #lies: THREE.BufferAttribute;
+  /** Which bit of snow each corner shows, as it rolls down the front and along to the end. */
+  readonly #lie: THREE.BufferAttribute;
+  /** Where the blade was last drawn, and whether there's any snow on it to be seen. */
+  readonly at = { x: 0, z: 0, yaw: 0 };
+  piled = false;
+  /** How high the snow stands at the left end of it, and at the right (m). */
+  readonly ends: [number, number] = [0, 0];
+  /** How far it's gone along the blade to the right (m). */
+  #along = 0;
   readonly #across: number;
   /** How high it stands along the blade, easing to where it really is. */
   readonly #high: Float32Array;
@@ -187,11 +209,14 @@ export class PlowView {
     const all = this.#across * DOWN;
     this.#pos = new THREE.BufferAttribute(new Float32Array(all * 3), 3);
     this.#lies = new THREE.BufferAttribute(new Float32Array(all * 2), 2);
+    this.#lie = new THREE.BufferAttribute(new Float32Array(all * 3), 3);
     this.#pos.setUsage(THREE.DynamicDrawUsage);
+    this.#lie.setUsage(THREE.DynamicDrawUsage);
     for (let i = 0; i < all; i++) this.#lies.setXY(i, 0.4, 1);
     geo.setAttribute('position', this.#pos);
     geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(all * 3), 3));
     geo.setAttribute('aSnow', this.#lies);
+    geo.setAttribute('aLie', this.#lie);
     const index: number[] = [];
     for (let i = 0; i < this.#across - 1; i++)
       for (let j = 0; j < DOWN - 1; j++) {
@@ -224,6 +249,8 @@ export class PlowView {
 
     const speed = Math.hypot(m.vx, m.vz);
     this.#rolled += speed * dt;
+    this.#along += speed * dt * Math.sin(plow.angle) * 0.8;
+    Object.assign(this.at, at);
     const ease = 1 - Math.exp(-14 * dt);
     let most = 0;
     for (let i = 0; i < pieces; i++) {
@@ -231,7 +258,9 @@ export class PlowView {
       this.#high[i] = (this.#high[i] as number) + (high - (this.#high[i] as number)) * ease;
       most = Math.max(most, this.#high[i] as number);
     }
-    this.#pile.visible = most > 0.02;
+    this.ends[0] = this.#high[0] ?? 0;
+    this.ends[1] = this.#high[pieces - 1] ?? 0;
+    this.piled = this.#pile.visible = most > 0.02;
     if (!this.#pile.visible) return;
     this.#heap(plow, at, w, lies);
   }
@@ -289,24 +318,27 @@ export class PlowView {
           : lies(at.x + c * along + s * (far - back), at.z + s * along - c * (far - back));
       for (let j = 0; j < DOWN; j++) {
         const t = j / (DOWN - 1);
-        // Out from the blade, over a rounded crest, then down a slope that eases off at the foot.
-        const ahead = -0.03 + far * t ** 1.15 - back;
-        const [x, z] = [at.x + c * along + s * ahead, at.z + s * along - c * ahead];
-        // Tucked in against the blade, full in front, and easing off at the foot.
-        const crest = Math.sin(Math.min(1, t * 2.6 + 0.62) * (Math.PI / 2));
-        const full =
-          crest * (1 - t) ** 1.7 * (1 + 1.3 * t) * (1 + 0.16 * this.#lump(along, t) * share);
+        // Up the curve of the blade, over a rounded crest, then down a slope that eases off at the foot.
+        const u = Math.max(0, (t - CREST) / (1 - CREST));
+        const rise = t < CREST ? 0.8 + 0.2 * Math.sin(((t / CREST) * Math.PI) / 2) : 1;
+        const full = rise * (1 - u) ** 1.5 * (1 + 1.35 * u);
+        const lumps = 1 + 0.15 * this.#lump(along, t) * share * Math.min(1, t * 6);
         const under = Math.min(foot, high) * Math.min(1, t * 1.6);
-        const y = under + (high - under * 0.6) * full + 0.012 - 0.03 * t;
+        const y = under + (high - under * 0.6) * full * lumps + 0.012 - 0.03 * t;
+        const ahead = leansOut(y / blade.h) * blade.h + 0.02 + far * t ** 1.1 - back;
+        const [x, z] = [at.x + c * along + s * ahead, at.z + s * along - c * ahead];
         this.#pos.setXYZ(i * DOWN + j, x, Math.max(-0.02, y), z);
+        // It tumbles down the front, and works its way along to the end it comes off.
+        this.#lie.setXYZ(i * DOWN + j, along - this.#along, y * 0.4, far * t * 1.3 - this.#rolled);
       }
     }
-    this.#pos.needsUpdate = true;
+    this.#pos.needsUpdate = this.#lie.needsUpdate = true;
     this.#pile.geometry.computeVertexNormals();
   }
 
   /** Lumps in it, tumbling over and down the front as it goes along (about -1 to 1). */
-  #lump(along: number, t: number): number {
+  #lump(from: number, t: number): number {
+    const along = from - this.#along;
     const down = t * 3.2 - this.#rolled * 1.7;
     return (
       Math.sin(along * 3.1 + down * 1.9) * 0.45 +

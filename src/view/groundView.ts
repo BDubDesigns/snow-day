@@ -14,6 +14,8 @@ const ALONG_M = 1.6;
 /** It lies this much lower than the snow in a yard, and runs this far in under the edge of it (m). */
 const UNDER_M = 0.03;
 const LAP_M = 0.15;
+/** This close in front of a blade, only the pile on it is drawn (m). */
+const BY_BLADE_M = 0.45;
 
 /** Some of the ground's pieces, all in one of the squares a blade's snow is kept in. */
 interface Cut {
@@ -49,8 +51,14 @@ export class GroundView {
   readonly #keyAt: ((x: number, z: number) => number) | null = null;
   readonly #lying = new THREE.Group();
 
-  /** With `snowedIn`, last night's snow is still on the roads, ready to be plowed. */
-  constructor(data: GameData, noise: THREE.Texture, snowedIn = false) {
+  /** With `clods` for the banks, it's snowed in: last night's snow is still on the roads, ready to be plowed. */
+  constructor(
+    data: GameData,
+    noise: THREE.Texture,
+    clods: THREE.Data3DTexture | null = null,
+    shade = false,
+  ) {
+    const snowedIn = clods !== null;
     const lies = new TownSnow(data, snowedIn);
     this.group.add(this.#lying);
     const { town, street, snow } = data;
@@ -85,21 +93,33 @@ export class GroundView {
     const { roads: kept } = lies;
     if (kept) {
       this.#keyAt = (x, z) => kept.keyOf(Math.floor(x / kept.sizeM), Math.floor(z / kept.sizeM));
-      const scraped = snowMaterial(
-        { ...this.#uniforms, uLanes: { value: roads } },
-        false,
-        legs.length,
-        roads.length,
-        false,
-        0,
-        0,
-        lies.tarred,
-        false,
-        true,
+      const own = { ...this.#uniforms, uLanes: { value: roads }, uClods: { value: clods } };
+      const { blade } = data.plow;
+      const at = new THREE.Vector4(1e4, 0, 0, 1);
+      const by = { uBlade: { value: at }, uBladeTo: { value: [blade.w / 2, BY_BLADE_M] } };
+      const made = (what: 'road' | 'pile'): THREE.Material =>
+        snowMaterial(
+          { ...own, ...by },
+          false,
+          legs.length,
+          roads.length,
+          false,
+          0,
+          0,
+          lies.tarred,
+          false,
+          what,
+        );
+      this.roads = new RoadView(
+        made('road'),
+        made('pile'),
+        at,
+        holes,
+        (key) => {
+          this.#makeWay(key);
+        },
+        shade,
       );
-      this.roads = new RoadView(scraped, holes, (key) => {
-        this.#makeWay(key);
-      });
       this.group.add(this.roads.group);
     }
     const profile = [0, street.shoulderM];

@@ -208,6 +208,23 @@ describe('pushing the same bank over again', () => {
     }
   });
 
+  it('keeps the bank off the lane once they have gone by', () => {
+    const s = shoves(LINK, 3);
+    const x = LINK.x + 2 * OVER_M;
+    const z = s.car.z + 9;
+    expect(s.most(x - 0.9, x + 0.6, z)).toBeLessThan(0.04);
+    s.go(4, {});
+    expect(s.most(x - 0.9, x + 0.6, z)).toBeLessThan(0.04);
+  });
+
+  it("leaves no line of snow where the blade straddles the edge of a yard's snow", () => {
+    const s = new Shift({ x: 0.5, z: 12 });
+    s.tap({ blade: true }).drive(9, 0.5);
+    expect(s.car.z).toBeLessThan(-22);
+    for (let z = 4; z > s.car.z + 5; z -= 0.125)
+      expect(s.most(-0.1, 1.1, z), `at ${z.toFixed(2)}`).toBeLessThan(0.04);
+  });
+
   it('can go on row after row with the blade angled, however heavy the snow', () => {
     // How fast they get along each row, once they're under way (mph).
     const rows = (storm: string, { x: x0, z: z0 }: { x: number; z: number }): number[] => {

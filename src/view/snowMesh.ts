@@ -212,6 +212,45 @@ if (pushed > .01) {
 }`;
 
 /**
+ * Snow a plow has rolled up: broken lumps, big and small, with crumbs in between and shade in the gaps. They're cut from
+ * the same block of clods, a fixed spot in the town for each (`vLie`), or in the pile on the blade, one that rolls along.
+ */
+const ROLLED_PARTS = /* glsl */ `
+uniform highp sampler3D uClods; uniform float uChunky; varying vec3 vLie;`;
+
+const ROLLED_LOOK = /* glsl */ `
+float rolled = smoothstep(.35, .8, loose) * smoothstep(.05, .22, field.g);
+vec3 chunk = vec3(0.);
+if (rolled > .01) {
+  vec3 on = vLie / ${CARRY_M.toFixed(4)};
+  // Turned different ways, so no rows of them line up with the road or with each other.
+  vec2 bend = (texture2D(uNoise, on.xz * .37 + vec2(on.y, .3)).rg - .5) * .22;
+  vec3 lie = vec3(.83 * on.x + .37 * on.z, on.y, .83 * on.z - .37 * on.x);
+  lie.xz += bend;
+  vec4 big = texture(uClods, lie);
+  vec4 bits = texture(uClods, vec3(2. * on.x - 1.1 * on.z, 2.3 * on.y, 1.1 * on.x + 2. * on.z) + bend.xyx * 1.7);
+  // Some of it has stayed in lumps, and some has gone to crumbs.
+  float rough = texture2D(uNoise, on.zx * .31 + on.y * .2 + .21).a;
+  float lumpy = smoothstep(.34, .62, rough) * mix(.55, 1., uChunky);
+  float seen = rolled * mix(.55, 1., close);
+  float gaps = max(big.r * big.r * lumpy, bits.r * bits.r * mix(.65, .4, lumpy)) * seen;
+  vec3 a = big.gba - .5, b = bits.gba - .5;
+  chunk = vec3(.83 * a.x - .37 * a.z, a.y, .37 * a.x + .83 * a.z) * mix(.7, 2.5, lumpy);
+  chunk += vec3(2. * b.x + 1.1 * b.z, 2.3 * b.y, 2. * b.z - 1.1 * b.x) / 2.3 * mix(1.3, .9, lumpy);
+  // Only what tips it along the face of the bank.
+  chunk = (chunk - upW * dot(chunk, upW)) * seen;
+  lumps *= mix(1., .45, rolled);
+  packedCol = mix(vec3(1.), vec3(.66, .77, .94), gaps * .85);
+}`;
+
+/** The pile on the blade stands in for the snow right in front of that, or it'd slope back down through the steel. */
+const BY_BLADE = /* glsl */ `
+vec2 toBlade = position.xz - uBlade.xy;
+float inFront = toBlade.x * uBlade.z - toBlade.y * uBlade.w;
+float overBlade = abs(toBlade.x * uBlade.w + toBlade.y * uBlade.z);
+if (overBlade < uBladeTo.x && inFront > -.3) transformed.y = mix(min(transformed.y, .01), transformed.y, smoothstep(uBladeTo.y * .5, uBladeTo.y, inFront));`;
+
+/**
  * A walk laid in brick: rows across it, and a course on end down each side to hold them in. The joints
  * keep a line of snow after the faces of the bricks are clean, and the brick goes dark where it's wet.
  */
@@ -411,7 +450,7 @@ export function snowMaterial(
   tarred: readonly [number, number] = [0, 0],
   hilly = false,
   /** For snow a blade has been through out on the roads: what lies at each corner comes with it (`aSnow`). */
-  plowed = false,
+  plowed: false | 'road' | 'pile' = false,
 ): THREE.MeshLambertMaterial {
   const lot = tarred[1] > tarred[0];
   const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
@@ -424,6 +463,9 @@ export function snowMaterial(
         varying vec3 vAt;
         varying vec4 vSnow;
         ${yard ? '' : 'varying vec3 vUp;'}
+        ${plowed ? 'varying vec3 vLie;' : ''}
+        ${plowed === 'pile' ? 'attribute vec3 aLie;' : ''}
+        ${plowed === 'road' ? 'uniform vec4 uBlade; uniform vec2 uBladeTo;' : ''}
         ${yard ? '' : plowed ? 'attribute vec2 aSnow;' : 'attribute float aDug; uniform float uLift;'}
                 ${yard ? `uniform sampler2D uField; uniform vec2 uTexel; uniform float uCell; uniform vec2 uHalf; uniform vec4 uFine; ${PLACE}` : ''}`,
       )
@@ -446,7 +488,9 @@ export function snowMaterial(
              vAt = vec3(fieldAt.x, vSnow.r, fieldAt.y);`
           : plowed
             ? `vec3 transformed = position; vAt = position; vUp = normal;
-             vSnow = vec4(position.y, aSnow.x, aSnow.y * .9, 0.);`
+             vSnow = vec4(position.y, aSnow.x, aSnow.y * .9, 0.);
+             vLie = ${plowed === 'pile' ? 'aLie' : 'position'};
+             ${plowed === 'road' ? BY_BLADE : ''}`
             : `vec3 transformed = position; vSnow = vec4(position.y, .4, 0., 0.); vAt = position; vUp = normal;
              transformed.y -= uLift * aDug;`,
       );
@@ -467,6 +511,7 @@ export function snowMaterial(
         ${yard ? LEFT_PARTS : 'uniform vec4 uCarAt;'}
         ${yard ? 'uniform sampler2D uField; uniform vec2 uTexel; uniform float uCell, uMidZ; uniform vec2 uHalf;' : ''}
         ${yard ? ICE_PARTS + PACKED_PARTS : ''}
+        ${plowed ? ROLLED_PARTS : ''}
         ${bricks ? `uniform vec3 uBrick; ${BRICKWORK}` : ''}
         ${SPARKLE}`,
       )
@@ -537,8 +582,8 @@ export function snowMaterial(
         // Wind-smoothed where it's fresh, crumbly where it's been dug.
         vec2 lumps = (near.rg - .5) * mix(.42, 1.7, loose) + (wide.rg - .5) * .5 + (grain.rg - .5) * mix(.22, 1.35, loose) * close;
         vec3 packedCol = vec3(1.);
-        ${yard ? PACKED_LOOK : ''}
-        vec3 nW = normalize(upW + vec3(-lumps.x, 0., -lumps.y) * (1. - bare * .4)${yard ? ' + chunk' : ''});
+        ${yard ? PACKED_LOOK : plowed ? ROLLED_LOOK : ''}
+        vec3 nW = normalize(upW + vec3(-lumps.x, 0., -lumps.y) * (1. - bare * .4)${yard || plowed ? ' + chunk' : ''});
         vec3 snowCol = mix(uFresh, uChurned, loose * .75);
         snowCol *= .97 + (wide.a - .5) * .06 + (grain.b - .5) * .07 * loose;
         snowCol *= packedCol;
@@ -602,7 +647,7 @@ export function snowMaterial(
       );
   };
   mat.customProgramCacheKey = () =>
-    `${yard ? 'snow-yard' : 'snow-far'}-${legs}-${lanes}${tarmac ? '-tarmac' : ''}${bricks ? `-brick${bricks}` : ''}${worn ? `-worn${worn}` : ''}${lot ? `-lot${tarred.join()}` : ''}${hilly ? '-hilly' : ''}${plowed ? '-plowed' : ''}`;
+    `${yard ? 'snow-yard' : 'snow-far'}-${legs}-${lanes}${tarmac ? '-tarmac' : ''}${bricks ? `-brick${bricks}` : ''}${worn ? `-worn${worn}` : ''}${lot ? `-lot${tarred.join()}` : ''}${hilly ? '-hilly' : ''}${plowed ? `-${plowed}` : ''}`;
   return mat;
 }
 

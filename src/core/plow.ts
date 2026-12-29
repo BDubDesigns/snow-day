@@ -29,6 +29,8 @@ export interface Plow {
   /** How much is coming off the road, and rolling off the left end and the right (m³ a second). */
   takes: number;
   off: [number, number];
+  /** How far out from the middle of the blade that comes down, at each end (m). */
+  lands: [number, number];
   /** How long it's been getting nowhere (s), and whether they've been told. */
   stuckS: number;
   stuck: boolean;
@@ -54,7 +56,17 @@ export function newPlow(data: GameData, on: RideId): Plow {
     way: 1,
     angle: (data.plow.blade.angleDeg * Math.PI) / 180,
     load: new Float32Array(data.plow.blade.pieces),
-    ...{ kg: 0, holds: 0, takes: 0, off: [0, 0], stuckS: 0, stuck: false, went: 0, moved: 0 },
+    ...{
+      kg: 0,
+      holds: 0,
+      takes: 0,
+      off: [0, 0],
+      lands: [0, 0],
+      stuckS: 0,
+      stuck: false,
+      went: 0,
+      moved: 0,
+    },
     manned: false,
     was: null,
     spent: { blade: true, left: true, right: true },
@@ -65,6 +77,10 @@ export function newPlow(data: GameData, on: RideId): Plow {
 const ON_ROAD = 0.12;
 /** Snow goes along an angled blade at least as if they were doing this, once they're moving at all (m/s). */
 const TUMBLES_MPS = 3;
+/** Turned any less than this, it isn't throwing to a side (radians). */
+const SQUARE = 0.2;
+/** It's pushed back to a bit less steep than it could stand, so none comes off it after. */
+const LEANS = 0.9;
 /** Backing off any faster than this leaves the load behind (m/s). */
 const BACKS_MPS = 0.12;
 /** It can't have been pushed this far in a tick, so somebody's moved the car (m). */
@@ -123,7 +139,7 @@ export function stepPlow(state: GameState, data: GameData, input: Input, dt: num
   const { roads } = town.snow;
   const its = whose(state, data);
   const sides = sidesOf(state, town);
-  roads?.settle(state.snow.under, its, holds, beside);
+  roads?.settle(state.snow.under, its, data.plow.off.cut, holds, beside);
   if (roads) level(sides, roads, its, m, true);
   for (const { snow } of town.kept.values()) if (snow.plowed) snow.settle();
   meet(sides);
@@ -148,7 +164,8 @@ export function stepPlow(state: GameState, data: GameData, input: Input, dt: num
   if (plow.up > ON_ROAD || speed < -BACKS_MPS) leave(state, data, plow, was);
   else {
     if (speed > 0.02) {
-      plow.takes = take(state, data, plow, was, at) / dt;
+      const leans = lean(state, data, plow, was, at, speed);
+      plow.takes = (take(state, data, plow, was, at) + leans) / dt;
       plow.moved += plow.takes * dt;
       plow.went += speed * dt;
     }
@@ -223,12 +240,7 @@ function take(state: GameState, data: GameData, plow: Plow, was: BladeAt, at: Bl
       put(moved ? volume : volume * packs, along);
     },
   );
-  const been = new Set<unknown>();
-  for (const along of [-0.5, 0, 0.5]) {
-    const yard = yardAt(state, by(at, along * blade.w, 0));
-    if (!yard || been.has(yard.snow)) continue;
-    been.add(yard.snow);
-    const { snow, place } = yard;
+  for (const { snow, place } of yardsAt(state, blade.w, was, at)) {
     const { floor, yaw } = { floor: blade.leavesM, yaw: at.yaw + turnOf(place) };
     const took = snow.shave(
       toYard(place, was),
@@ -249,15 +261,63 @@ function take(state: GameState, data: GameData, plow: Plow, was: BladeAt, at: Bl
   return all;
 }
 
+/**
+ * The end that throws leans on the bank beside it, and shoves over whatever's too steep to stay up there. Cut off
+ * sheer, it'd come down on the lane as soon as they'd gone by. A yard's own snow stands up well enough without.
+ */
+function lean(
+  state: GameState,
+  data: GameData,
+  plow: Plow,
+  was: BladeAt,
+  at: BladeAt,
+  speed: number,
+): number {
+  const { blade, off, packs } = data.plow;
+  const roads = state.town?.snow.roads;
+  if (!roads || Math.abs(plow.angle) < SQUARE) return 0;
+  const end = plow.angle > 0 ? 1 : 0;
+  const s = end ? 1 : -1;
+  const w = off.leanM;
+  const beside = (b: BladeAt): BladeAt => ({ ...by(b, ((blade.w + w) / 2) * s, 0), yaw: b.yaw });
+  let all = 0;
+  roads.scrape(
+    beside(was),
+    beside(at),
+    w,
+    // As high as it can stand that far out from the lane.
+    (along) => blade.leavesM + (along * s + 0.5) * w * off.cut * LEANS,
+    whose(state, data),
+    (volume, _, moved) => {
+      all += moved ? volume : volume * packs;
+    },
+  );
+  if (all <= 0) return 0;
+  const past = blade.w / 2 + w + pastBank(state, at, end, data, speed);
+  down(state, data, by(at, past * s, 0.1), off.wideM, all);
+  return all;
+}
+
+/** How far apart along the blade it looks for whose yard it's in (m). */
+const FEEL_M = 0.25;
+
+/** Every yard any of the blade is in, in any of these places. It may only just catch the corner of one. */
+function yardsAt(state: GameState, w: number, ...places: BladeAt[]): Yard[] {
+  const found: Yard[] = [];
+  const n = Math.ceil(w / FEEL_M);
+  for (const at of places)
+    for (let i = 0; i <= n; i++) {
+      const yard = yardAt(state, by(at, (i / n - 0.5) * w, 0));
+      if (yard && !found.some((y) => y.snow === yard.snow)) found.push(yard);
+    }
+  return found;
+}
+type Yard = NonNullable<ReturnType<typeof yardAt>>;
+
 /** Nothing that's ahead of the blade slides through it in a yard, either. */
 function brace(state: GameState, { plow: { blade } }: GameData, at: BladeAt): void {
-  const been = new Set<unknown>();
-  for (const along of [-0.5, 0, 0.5]) {
-    const yard = yardAt(state, by(at, along * blade.w, 0));
-    if (!yard || been.has(yard.snow)) continue;
-    been.add(yard.snow);
-    yard.snow.brace(toYard(yard.place, at), at.yaw + turnOf(yard.place), blade.w, THICK_M / 2);
-  }
+  for (const { snow, place } of yardsAt(state, blade.w, at))
+    snow.brace(toYard(place, at), at.yaw + turnOf(place), blade.w, THICK_M / 2);
 }
 
 const turnOf = ({ faces }: Place): number => Math.atan2(faces.x, faces.z);
@@ -313,6 +373,7 @@ function roll(
     plow.off[end] = gone[end] / dt;
     const past =
       blade.w / 2 + off.pastM + off.perMps * speed + pastBank(state, at, end, data, speed);
+    plow.lands[end] = past;
     down(
       state,
       data,

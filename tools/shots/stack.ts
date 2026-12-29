@@ -1,5 +1,6 @@
-// The same pile pushed over again and again in front of the town hall: what it costs, and what it looks like.
-// node stack.mjs [storm] [passes] [look]
+// The same pile pushed over again and again: what it costs, and what it looks like. In front of the town hall, or
+// `road`: up the street, where nobody has a yard.
+// node stack.mjs [storm] [passes] [look] [metres between passes] [hall|road] [phone|pc]
 import { behind, parkedAt, standing } from '../../src/core/drive';
 import { newPlow } from '../../src/core/plow';
 import { cross, crossing, letOut, townOf } from '../../src/core/roam';
@@ -8,9 +9,11 @@ import { stormOf } from '../../src/core/storm';
 import { Yards } from '../../src/yards';
 import { data, Rig } from './rig';
 
-const [id = 'deep', many = '5', how, step1 = '1.2'] = process.argv.slice(2);
+const [id = 'deep', many = '5', how, step1 = '1.2', where = 'hall', tier = 'phone'] =
+  process.argv.slice(2);
+const on = tier === 'pc' ? 'pc' : 'phone';
 const shot = how === 'look';
-const r = shot ? new Rig(1600, 900, 'phone', id, 'hall') : new Rig(912, 411, 'phone', id, 'hall');
+const r = shot ? new Rig(1600, 900, on, id, 'hall') : new Rig(912, 411, on, id, 'hall');
 const { state, view } = r;
 const storm = stormOf(r.data, id);
 state.snow.snowedIn = true;
@@ -29,8 +32,17 @@ for (let i = 0; i < 3000; i++) {
   if (i % 40 === 0) await new Promise((go) => setTimeout(go, 1));
 }
 
-/** Heading south past the town hall, with the snow going over to the right: across the road. */
-const FROM = { x: 3, z: -42 };
+/** Where it sets off from, always heading south with the snow going over to the right: across the road. */
+const FROM = where === 'road' ? { x: 3, z: 44 } : { x: 3, z: -42 };
+/** The stretch that's measured. */
+const [NEAR, FAR] = where === 'road' ? [50, 58] : [-33, -9];
+/** Which way to look, and how far down, with the truck in the middle (radians on from straight ahead). */
+const VIEWS = [
+  ['behind', 0, -0.2],
+  ['side', -Math.PI / 2 + 0.35, -0.12],
+  ['back', Math.PI - 0.6, -0.2],
+  ['above', 0.12, -1.15],
+] as const;
 const now = (): number => performance.now();
 const all = { cells: 0, rows: 0 };
 const seen = new Set<unknown>();
@@ -90,15 +102,17 @@ for (let pass = 0; pass < Number(many); pass++) {
     const a = now();
     step(state, r.input, 1 / 60 + 1e-6, r.data);
     // Halfway along, with snow rolling off the end of the blade.
-    if (shot && pass === 2 && Math.abs(t - 4.5) < 1 / 120) {
+    if (shot && (pass === 2 || pass === 0) && Math.abs(t - 4.5) < 1 / 120) {
       const { yaw, pitch } = r.input;
-      for (const [name, by] of [
-        ['pushing', Math.PI - 0.75],
-        ['pushing-beside', 1.1],
+      for (const [name, by, down] of [
+        ['pushing', Math.PI - 0.75, -0.18],
+        ['pushing-beside', 1.1, -0.18],
+        ['pushing-above', 0.12, -1.15],
+        ['pushing-behind', 0.25, -0.55],
       ] as const) {
-        r.input = { ...r.input, yaw: yaw + by, pitch: -0.18 };
+        r.input = { ...r.input, yaw: yaw + by, pitch: down };
         r.run(1 / 60);
-        r.save(`stack-${name}`);
+        r.save(`stack-${name}${pass ? '' : '-first'}`);
       }
       r.input = { ...r.input, yaw, pitch };
     }
@@ -123,7 +137,7 @@ for (let pass = 0; pass < Number(many); pass++) {
   for (const list of [rules, draws, frames, cells]) list?.sort((p, q) => p - q);
   console.log(
     `pass ${pass + 1}: ${(m.z - z0).toFixed(0)} m,`,
-    crest(-33, Math.min(m.z, -9), x - 4, x + 0.5),
+    crest(NEAR, Math.min(m.z, FAR), x - 4, x + 0.5),
     `| rules ms ${at(rules ?? [], 0.5)} ${at(rules ?? [], 0.95)} ${at(rules ?? [], 1)}`,
     `| view ms ${at(draws ?? [], 0.5)} ${at(draws ?? [], 0.95)} ${at(draws ?? [], 1)}`,
     `| squares written, k ${at(cells ?? [], 0.5)} ${at(cells ?? [], 0.95)}`,
@@ -131,11 +145,7 @@ for (let pass = 0; pass < Number(many); pass++) {
   console.log('  whole frame', at(frames ?? [], 0.5), at(frames ?? [], 0.95), at(frames ?? [], 1));
   if (!shot) continue;
   const ahead = r.input.yaw;
-  for (const [name, yaw, pitch] of [
-    ['behind', 0, -0.2],
-    ['side', -Math.PI / 2 + 0.35, -0.12],
-    ['back', Math.PI - 0.6, -0.2],
-  ] as const) {
+  for (const [name, yaw, pitch] of VIEWS) {
     r.input = { ...r.input, gas: 0, yaw: ahead + yaw, pitch };
     r.run(0.05);
     r.save(`stack-${name}-${pass + 1}`);
