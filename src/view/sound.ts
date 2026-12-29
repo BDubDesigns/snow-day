@@ -277,6 +277,14 @@ export class Sound {
     this.#ding(1980, 0.025, 0.8, 0.36);
   }
 
+  /** The store's doors: a hum, rollers along a track, and a soft bump at the end of it. */
+  #slideDoor(open: boolean): void {
+    this.#tone(open ? 92 : 108, open ? 118 : 84, 0.035, 0.7, 'triangle');
+    this.#puff(open ? 520 : 640, 0.9, 0.075, 0.09, 0.62, 0, open ? 760 : 430);
+    this.#puff(2600, 1.6, 0.012, 0.1, 0.55, 0.04);
+    this.#puff(210, 1.2, open ? 0.07 : 0.12, 0.006, 0.1, 0.68, 120);
+  }
+
   /** A sale: keys, the drawer, and its bell. */
   till(): void {
     this.#puff(1700, 2, 0.12, 0.003, 0.04);
@@ -285,10 +293,10 @@ export class Sound {
     this.#puff(420, 0.8, 0.2, 0.01, 0.16, 0.2, 180);
   }
 
-  /** A boot on floorboards. */
+  /** A boot on hard tile. */
   tread(hard: number): void {
-    this.#puff(210 + Math.random() * 40, 1.1, 0.16 * hard, 0.004, 0.07, 0, 110);
-    this.#puff(900 + Math.random() * 300, 1.4, 0.025 * hard, 0.003, 0.03);
+    this.#puff(260 + Math.random() * 40, 1.1, 0.12 * hard, 0.003, 0.05, 0, 150);
+    this.#puff(1500 + Math.random() * 500, 1.6, 0.035 * hard, 0.002, 0.025);
   }
 
   /** While a name's being written. `share` is how far along it is (0 to 1), or null once the pencil's up. */
@@ -311,6 +319,9 @@ export class Sound {
     this.#sweeping.s -= dt;
     for (const e of events) {
       switch (e.type) {
+        case 'storeDoor':
+          this.#slideDoor(e.open);
+          break;
         case 'step':
           this.#crunch(0.11 + Math.min(0.14, e.deep * 0.7), 950);
           break;

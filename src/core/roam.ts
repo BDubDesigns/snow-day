@@ -4,6 +4,7 @@ import { atHouse, houseIn } from './house';
 import { Solids } from './solids';
 import type { SnowField } from './snowField';
 import { type GameState, newGame } from './state';
+import { shutDoor, type StoreDoor } from './storeDoor';
 import { lotAt, type Place, placeOf, toTown, toYard, turned } from './town';
 import { TownSnow } from './townSnow';
 
@@ -30,6 +31,8 @@ export interface Around {
   place: Place;
   readonly snow: TownSnow;
   readonly solids: Solids;
+  /** The sliding doors out at the store. */
+  readonly door: StoreDoor;
   /** The yards that are ready to walk into, but for the one they're in. */
   readonly kept: Map<string, Kept>;
 }
@@ -60,7 +63,8 @@ export function letOut(
   { snow, solids }: Pick<Around, 'snow' | 'solids'>,
 ): void {
   const { id } = houseIn(data);
-  state.town = { house: id, place: placeOf(data, id), snow, solids, kept: new Map() };
+  const door = shutDoor();
+  state.town = { house: id, place: placeOf(data, id), snow, solids, door, kept: new Map() };
   open(state.snow, state.town, state.town.place);
 }
 

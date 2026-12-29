@@ -42,6 +42,16 @@ export const snowSchema = z.object({
     share,
     waitS: z.tuple([positive, positive]),
   }),
+  /**
+   * Packed snow and broken ice landing on loose snow: how fast a metre of it squashes what's under it, how
+   * many times that for ice, how packed that can get (0 to 1), and how knobbly it lies.
+   */
+  sinks: z.object({
+    perM: z.number().min(0),
+    iceTimes: positive,
+    most: share,
+    lumps: z.number().min(0),
+  }),
   /** How "dug up" snow looks and behaves after each thing that touches it (0 fresh, 1 loose). */
   churn: z.object({ byCut: share, byShave: share, byAdd: share }),
 });
@@ -221,18 +231,48 @@ export const townSchema = z.object({
       id: z.enum(['bar', 'station', 'store', 'welcome']),
       /** What the map calls it, if it's a place to go to. */
       name: z.string().min(1).optional(),
-      /** Where a car stops for it, from its own middle, if that isn't by the road out front. */
-      stop: spot.optional(),
+      /** Where a car stops for it, from its own middle, if that isn't by the road out front. `noseIn` is facing it. */
+      stop: spot.extend({ noseIn: z.boolean().default(false) }).optional(),
       frontM: positive,
       w: positive,
       d: positive,
       h: positive,
-      /** What stands out in front of it, from its own middle. */
-      posts: z.array(z.object({ x: z.number(), z: z.number(), r: positive })).default([]),
+      /** What stands out in front of it, from its own middle. `is` says what, where that's more than a post. */
+      posts: z
+        .array(
+          z.object({
+            x: z.number(),
+            z: z.number(),
+            r: positive,
+            is: z.enum(['pump', 'leg', 'thing']).optional(),
+          }),
+        )
+        .default([]),
     }),
   ),
-  /** Concrete somebody keeps clear, out as far as the road. */
-  pads: z.array(patch).default([]),
+  /**
+   * Concrete somebody keeps clear, out as far as the road, and how high the snow off it is heaped round the edge.
+   * With `tar` it's a parking lot, and any concrete lies over that.
+   */
+  pads: z
+    .array(patch.extend({ tar: z.boolean().default(false), heapM: z.number().min(0).default(0) }))
+    .default([]),
+  /** Hills that rise straight up out of the flat, past where anybody can walk: `h` is how high, all along the middle. */
+  hills: z.array(patch.extend({ h: positive })).default([]),
+  /**
+   * Cars left at the side of a street when the plough came. Their middles are `inM` in from its edge, and it
+   * went round them, `roundM` further in than usual, with this much more of a bank up against them.
+   */
+  parked: z
+    .array(
+      lotSchema.omit({ at: true }).extend({
+        at: z.array(z.number()).min(1),
+        inM: positive,
+        roundM: positive,
+        heapM: positive,
+      }),
+    )
+    .default([]),
   /** What stands in a row between a road's edge and its sidewalk, `offM` out, at each of these places. */
   poles: rowSchema,
   /** More poles, out along other roads. */
@@ -248,6 +288,8 @@ export const townSchema = z.object({
           perHa: positive,
           beltZ: z.number().optional(),
           beltPerHa: positive.optional(),
+          /** How much taller than usual they are. */
+          tall: positive.default(1),
         }),
       )
       .min(1),
@@ -459,8 +501,18 @@ export const toolsSchema = z.object({
     frontM: positive,
     apartM: positive,
   }),
-  /** A tossed load flies as clumps of about m3Each, and each lands as a mound spreadM wide. */
-  clump: z.object({ m3Each: positive, max: count, scatterM: positive, spreadM: positive }),
+  /**
+   * A tossed load flies as clumps of about m3Each, and each lands as a mound spreadM wide. Packed snow and
+   * broken ice fly apart `heavyScatter` times as far and come to rest `heavySpread` times as wide.
+   */
+  clump: z.object({
+    m3Each: positive,
+    max: count,
+    scatterM: positive,
+    spreadM: positive,
+    heavyScatter: positive,
+    heavySpread: positive,
+  }),
   grabM: positive,
   putDownM: positive,
   /** Whether a shovel can be put down and picked up again. If not, that button changes tools. */
@@ -605,12 +657,29 @@ const slot = z.object({ x: z.number(), y: positive });
 /** The store they buy tools in. store.ts says what each one does. */
 export const storeSchema = z.object({
   name: z.string().min(1),
-  room: z.object({ w: positive, d: positive, h: positive }),
+  /** The doors out front, in the metres of the store as it stands in the town. store.ts says what each number is. */
+  way: z.object({
+    x: z.number(),
+    w: positive,
+    h: positive,
+    senseM: positive,
+    slideS: positive,
+    passAt: share,
+    inM: positive,
+    outM: positive,
+  }),
+  /** What the front of it is painted, out of the looks it can have. */
+  paint: z.string().min(1),
+  paints: z.record(
+    z.string(),
+    z.object({ boards: colour, walls: colour, shaded: colour, posts: colour, edge: colour }),
+  ),
+  room: z.object({ x: z.number(), w: positive, d: positive, h: positive }),
   start: z.object({ x: z.number(), z: z.number(), yawDeg: z.number(), pitchDeg: z.number() }),
   door: z.object({ x: z.number(), w: positive, leaveM: positive }),
+  rack: z.object({ z: z.number() }),
   slots: z.tuple([slot]).rest(slot),
   look: z.object({
-    nearM: positive,
     reachM: positive,
     withinDeg: positive,
     outM: z.number().min(0),
@@ -619,14 +688,19 @@ export const storeSchema = z.object({
   takeS: positive,
   newsS: positive,
   solids: z.object({
+    rack: solid,
     counter: solid,
     behind: solid,
-    stove: solid,
-    bench: solid,
-    shelves: solid,
-    sacks: solid,
-    barrel: solid,
+    coffee: solid,
+    salt: solid,
+    freezer: solid,
+    produce: solid,
+    dairy: solid,
+    drinks: solid,
+    endWall: solid,
+    sideWall: solid,
   }),
+  runs: z.array(solid),
 });
 
 /** ice.ts says what each one does. */
@@ -915,6 +989,15 @@ const tier = z.object({
   antialias: z.boolean(),
 });
 
+const thrown = z.object({
+  max: z.number().int().min(1),
+  perM3: z.number().min(0),
+  smallM: positive,
+  bigM: positive,
+  wideM: positive,
+  sits: z.tuple([z.number(), z.number()]),
+});
+
 export const lookSchema = z.object({
   sun: z.object({ x: z.number(), y: positive, z: z.number(), colour, strength: positive }),
   /** `clear` is how much of the sun itself shows through (0 is solid cloud). */
@@ -952,6 +1035,15 @@ export const lookSchema = z.object({
     smallM: positive,
     bigM: positive,
     offEnds: share,
+  }),
+  /**
+   * Lumps of packed snow and pieces of ice lying where they were thrown: the most there ever are, how many
+   * come down with a cubic metre, their size (m, half across), how far round the spot they lie (m), how far
+   * out of the snow they stand (a share of their size), and the furthest a piece of ice tips (radians).
+   */
+  thrown: z.object({
+    packed: thrown,
+    ice: thrown.extend({ tips: z.number().min(0) }),
   }),
   car: z.object({ paint: colour }),
   ground: z.object({

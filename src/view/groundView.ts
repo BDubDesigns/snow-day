@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { WIDE_M } from '../core/snowField';
 import { NOWHERE, placeOf, toTown } from '../core/town';
-import { TownSnow } from '../core/townSnow';
+import { HEAP, TownSnow } from '../core/townSnow';
 import type { GameData, House, Look } from '../data';
 import { asLane, dressSnow, snowMaterial, snowUniforms, type Uniforms } from './snowMesh';
 
@@ -48,7 +48,19 @@ export class GroundView {
       uDriveAt: { value: new THREE.Vector4(1e4, 0, 0, 0) },
       uCarAt: { value: new THREE.Vector4(1e4, 0, 0, 0) },
     };
-    const mat = snowMaterial(this.#uniforms, false, legs.length, roads.length, false, 0, 0);
+    const made = (hilly: boolean): THREE.Material =>
+      snowMaterial(
+        this.#uniforms,
+        false,
+        legs.length,
+        roads.length,
+        false,
+        0,
+        0,
+        lies.tarred,
+        hilly,
+      );
+    const [plain, hilly] = [made(false), made(true)];
     const holes = town.homes.map(({ house }) => ({ house, ...yardIn(data, house) }));
     const profile = [0, street.shoulderM];
     for (const n of [-0.45, 0, 0.45, 1, 1.6]) profile.push(street.bank.offM + n);
@@ -72,6 +84,9 @@ export class GroundView {
             if (l.alongX === alongX) {
               if (l.from - reach > far || l.to + reach < near) continue;
               for (const o of profile) out.push(l.at - l.halfM - o, l.at + l.halfM + o);
+              for (const r of l.round)
+                if (r.from < far && r.to > near)
+                  for (const o of profile) out.push(l.at + r.side * (l.halfM - r.roundM + o));
             } else if (l.at + reach > near && l.at - reach < far)
               // It runs the other way, so its bank wants a corner every so often.
               busy ||= l.from - reach < hi && l.to + reach > lo;
@@ -82,6 +97,16 @@ export class GroundView {
             const [on, long] = alongX ? [w.x, w.w / 2] : [w.z, w.d / 2];
             if (on + long < near || on - long > far) continue;
             for (const o of [-half - 0.2, -half, half, half + 0.2]) out.push(mid + o);
+          }
+          // What came off a pad, heaped along its edges.
+          for (const p of town.pads) {
+            if (!p.heapM || !meet(square, spread(p, 3))) continue;
+            const [mid, half] = alongX ? [p.z, p.d / 2] : [p.x, p.w / 2];
+            for (const n of [-1, -0.4, 0, 0.5, 1.2]) {
+              const o = half + HEAP.offM + n * HEAP.wideM;
+              out.push(mid - o, mid + o);
+            }
+            for (let o = -half; o < half; o += ALONG_M) out.push(mid + o);
           }
           // The piles that shut a road off are too steep for big squares.
           for (const p of town.closed) {
@@ -94,6 +119,7 @@ export class GroundView {
           for (let v = lo; v < hi; v += every) out.push(v);
           return between(lo, hi, out, edges);
         };
+        const mat = town.hills.some((h) => meet(square, spread(h, 0))) ? hilly : plain;
         this.#square(lines(false), lines(true), inIt, lies, snow, mat);
       }
   }

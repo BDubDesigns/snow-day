@@ -94,6 +94,11 @@ const LETTERS: Record<string, readonly (readonly [number, number, number, number
     [0, 1, 0.5, 0],
     [0.5, 0, 1, 1],
   ],
+  Y: [
+    [0, 1, 0.5, 0.48],
+    [1, 1, 0.5, 0.48],
+    [0.5, 0.52, 0.5, 0],
+  ],
   P: [
     [0.08, 0, 0.08, 1],
     [0.08, 0.95, 0.85, 0.95],

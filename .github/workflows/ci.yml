@@ -53,14 +53,14 @@ jobs:
   # past 15 minutes. Playwright deals the tests out evenly by itself. When there are enough that some
   # machines run much longer than others, qc-kit's e2e-shards (game-starter's ci.yml) splits by time.
   e2e:
-    name: e2e ${{ matrix.part }}/4
+    name: e2e ${{ matrix.part }}/6
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       # Let every part finish, so one run shows everything that's wrong.
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -72,7 +72,7 @@ jobs:
       # CJK and X fonts and a full Chrome the tests never launch.
       - run: sudo apt-get install -y --no-install-recommends libasound2t64
       - run: npx playwright install --only-shell chromium
-      - run: npm run test:e2e -- --shard=${{ matrix.part }}/4
+      - run: npm run test:e2e -- --shard=${{ matrix.part }}/6
       # Kept from every run: the pictures, a playtest log from the test, and a trace of any failure.
       - uses: actions/upload-artifact@v7
         if: always()

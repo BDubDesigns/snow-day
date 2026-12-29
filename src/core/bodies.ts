@@ -12,7 +12,14 @@ export function spawnBody(
   kind: BodyKind,
   at: { x: number; y: number; z: number },
   v: { x: number; y: number; z: number },
-  more: { r: number; volume: number; power?: number; wet?: number; broken?: number },
+  more: {
+    r: number;
+    volume: number;
+    power?: number;
+    wet?: number;
+    broken?: number;
+    packed?: number;
+  },
 ): void {
   state.bodies.push({
     id: state.nextBody++,
@@ -26,12 +33,17 @@ export function spawnBody(
     power: more.power ?? 0,
     wet: more.wet ?? 0,
     broken: more.broken ?? 0,
+    packed: more.packed ?? 0,
     ageS: 0,
     resting: false,
     fromX: at.x,
     fromZ: at.z,
   });
 }
+
+/** How much of some snow is packed lumps or broken ice, which come down hard (0 to 1). */
+export const heaviness = (of: { broken: number; packed: number }): number =>
+  Math.min(1, of.broken + of.packed);
 
 /** How far out from the snowman's lowest ball snow that slid off him lies (m). */
 const SKIRT_M = 0.05;
@@ -263,7 +275,7 @@ function land(state: GameState, data: GameData, p: Body, hit: Hit): boolean {
   if (on === 'car' && ny > 0.5) {
     const { shape } = state.car;
     state.car.add(p.x - shape.x, p.z - shape.z, 0.13, p.volume);
-    state.events.push({ type: 'land', ...at, volume: p.volume });
+    state.events.push({ type: 'land', ...at, volume: p.volume, broken: 0, packed: 0 });
     return true;
   }
   let x = p.x + nx * 0.18;
@@ -277,7 +289,7 @@ function land(state: GameState, data: GameData, p: Body, hit: Hit): boolean {
     x = man.x + ox * k;
     z = man.z + oz * k;
   }
-  const { spreadM } = data.tools.clump;
+  const { spreadM, heavySpread } = data.tools.clump;
   const { spread, lost } = state.snow.storm.toss;
   if (p.kind === 'clump' && p.wet > 0.3) {
     state.snow.soak(x, z, spreadM, p.volume, p.wet);
@@ -285,8 +297,15 @@ function land(state: GameState, data: GameData, p: Body, hit: Hit): boolean {
     return true;
   }
   if (p.kind === 'head') state.snow.add(x, z, 0.24, p.volume);
-  else state.snow.add(x, z, spreadM * spread, p.volume * (1 - lost), p.broken);
-  state.events.push({ type: 'land', ...at, volume: p.volume });
+  else {
+    // Lumps don't blow away like powder does, and they roll out flatter.
+    const heavy = heaviness(p);
+    const wide = spreadM * spread * (1 + (heavySpread - 1) * heavy);
+    const volume = p.volume * (1 - lost * (1 - heavy));
+    state.snow.add(x, z, wide, volume, p.broken, p.packed);
+  }
+  const { volume, broken, packed } = p;
+  state.events.push({ type: 'land', ...at, volume, broken, packed });
   return true;
 }
 

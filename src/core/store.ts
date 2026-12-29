@@ -35,14 +35,22 @@ export function slotOf({ store, career }: GameData, id: WareId): { x: number; y:
   return store.slots[i] ?? store.slots[0];
 }
 
+/** Everything on the floor to walk round. */
+export const onTheFloor = ({ store }: GameData): GameData['store']['runs'] => [
+  ...Object.values(store.solids),
+  ...store.runs,
+];
+
 /** The nearest thing to the middle of their view, if they're close enough to be looking at it. */
 function lookingAt(s: Shopper, data: GameData, left: readonly WareId[]): WareId | null {
-  const { room, look } = data.store;
+  const { rack, look } = data.store;
+  // From round the back there's nothing to see but the board.
+  if (s.z < rack.z) return null;
   let best: WareId | null = null;
   let least = look.withinDeg * RAD;
   for (const id of left) {
     const dx = slotOf(data, id).x - s.x;
-    const dz = -room.d / 2 - s.z;
+    const dz = rack.z - s.z;
     if (Math.hypot(dx, dz) > look.reachM) continue;
     const off = Math.atan2(dx, -dz) - s.yaw;
     const turn = Math.abs(Math.atan2(Math.sin(off), Math.cos(off)));
@@ -76,7 +84,7 @@ export function stepStore(
   s.z += s.vz * t;
   const r = player.radiusM;
   // Out of whatever they've walked into, the shortest way.
-  for (const b of Object.values(store.solids)) {
+  for (const b of onTheFloor(data)) {
     const dx = s.x - b.x;
     const dz = s.z - b.z;
     const inX = b.w / 2 + r - Math.abs(dx);
@@ -88,7 +96,7 @@ export function stepStore(
   const { room, door } = store;
   const wall = { x: room.w / 2 - r, z: room.d / 2 - r };
   s.x = Math.min(wall.x, Math.max(-wall.x, s.x));
-  s.z = Math.min(wall.z, Math.max(store.look.nearM - room.d / 2, s.z));
+  s.z = Math.min(wall.z, Math.max(-wall.z, s.z));
   s.strideM += Math.hypot(s.x - from.x, s.z - from.z);
   const { strideM, runStrideM } = player.step;
   s.trod = s.strideM > (input.run ? runStrideM : strideM);

@@ -23,7 +23,12 @@ export interface Lane {
   to: number;
   /** How far to each side of its middle it's ploughed (m). */
   halfM: number;
+  /** Where the plough had to go round something: on which side, from where to where, how far in, and what it left. */
+  round: { side: number; from: number; to: number; roundM: number; heapM: number }[];
 }
+
+/** Half of a car, and a bit to spare at its bumper (m). */
+const CAR_LONG_M = 2.9;
 
 interface Patch {
   x: number;
@@ -83,19 +88,52 @@ function patchFrom(place: Place, p: Patch): Patch {
 export function lanesRound(town: Town, place: Place): Lane[] {
   return town.streets
     .filter((s) => !s.snowed)
-    .map(({ runs, at, from, to, halfM }) => {
+    .map(({ id, runs, at, from, to, halfM }) => {
       const [a, b] = [from, to].map((t) =>
         toYard(place, runs === 'east' ? { x: t, z: at } : { x: at, z: t }),
       ) as [Spot, Spot];
       const alongX = Math.abs(a.x - b.x) > Math.abs(a.z - b.z);
       const [p, q] = alongX ? [a.x, b.x] : [a.z, b.z];
-      return { alongX, at: alongX ? a.z : a.x, from: Math.min(p, q), to: Math.max(p, q), halfM };
+      const mid = alongX ? a.z : a.x;
+      const round = town.parked
+        .filter((c) => c.street === id)
+        .map(({ street, side, at: cars, roundM, heapM }) => {
+          const ends = [Math.min(...cars) - CAR_LONG_M, Math.max(...cars) + CAR_LONG_M].map((t) =>
+            toYard(place, lotAt(town, { street, side, at: t, frontM: 1 })),
+          ) as [Spot, Spot];
+          const [m, n] = ends.map((e) => (alongX ? e.x : e.z)) as [number, number];
+          const over = Math.sign((alongX ? ends[0].z : ends[0].x) - mid);
+          return { side: over, from: Math.min(m, n), to: Math.max(m, n), roundM, heapM };
+        });
+      return { alongX, at: mid, from: Math.min(p, q), to: Math.max(p, q), halfM, round };
     });
 }
 
-/** Every pad of concrete that's kept clear, as they lie round a yard. */
+/** Where each of the cars left along the streets is, in the town's metres, and which way the road is from there. */
+export function parkedIn(town: Town): Place[] {
+  return town.parked.flatMap(({ inM, at, ...row }) => {
+    const { halfM = 0 } = town.streets.find((s) => s.id === row.street) ?? {};
+    return at.map((a) => lotAt(town, { ...row, at: a, frontM: halfM - inM }));
+  });
+}
+
+/** Every pad that's kept clear, as they lie round a yard, with the tarred ones first. */
 export function padsRound({ pads }: Town, place: Place): Patch[] {
-  return pads.map((p) => patchFrom(place, p));
+  return [...pads.filter((p) => p.tar), ...pads.filter((p) => !p.tar)].map((p) =>
+    patchFrom(place, p),
+  );
+}
+
+/** How high the ground itself is at a spot in the town (m). It's flat but for the hills. */
+export function hillAt({ hills }: Town, x: number, z: number): number {
+  let high = 0;
+  for (const p of hills) {
+    // Straight up the front of it, and easing down to the ends.
+    const out = Math.min(1, Math.max(0, 1 - Math.abs(z - p.z) / (p.d / 2)) * 1.25);
+    const end = Math.min(1, Math.max(0, 1 - Math.abs(x - p.x) / (p.w / 2)) * 2.4);
+    high = Math.max(high, p.h * Math.sin((out * Math.PI) / 2) ** 1.3 * end * end * (3 - 2 * end));
+  }
+  return high;
 }
 
 /** Where things stand in a row along a street, in the town's metres, and which way the road is from there. */

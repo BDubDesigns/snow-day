@@ -19,6 +19,9 @@ export type GameEvent =
   | ({ type: 'plough'; speed: number } & At)
   | { type: 'gotIn' }
   | { type: 'gotOut' }
+  /** The store's doors have started to slide open, or shut again, and they've walked in through them. */
+  | { type: 'storeDoor'; open: boolean }
+  | { type: 'wentIn' }
   | ({ type: 'step'; deep: number; run: boolean } & At)
   | ({ type: 'stab'; tool: string } & At)
   /** `firm` is how much of it a pusher had packed. */
@@ -96,7 +99,8 @@ export type GameEvent =
       power: number;
       part?: SnowmanPart;
     } & At)
-  | ({ type: 'land'; volume: number } & At)
+  /** Snow comes down: how much of it was broken ice, and how packed the rest was (0 to 1). */
+  | ({ type: 'land'; volume: number; broken: number; packed: number } & At)
   | ({ type: 'snowmanHit'; part: SnowmanPart; power: number; hard: boolean; dist: number } & At)
   | ({ type: 'headOff' | 'crumble' } & At)
   | { type: 'rebuilt' }

@@ -223,6 +223,10 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
     if (Math.abs(x) > store.room.w / 2 || y > store.room.h)
       issue(['store', 'slots', i], 'This peg is outside the store');
   });
+  // The doors are the same ones from inside and out.
+  if (Math.abs(store.way.x - store.room.x - store.door.x) > 0.05 || store.way.w !== store.door.w) {
+    issue(['store', 'door'], "These doors aren't where they are out front");
+  }
   // Starting at the door would be leaving again at once.
   if (store.start.z >= store.room.d / 2 - store.door.leaveM) {
     issue(['store', 'start'], 'They would walk in and straight out again');

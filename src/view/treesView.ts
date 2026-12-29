@@ -108,9 +108,9 @@ export class TreesView {
 
 const UP = new THREE.Vector3(0, 1, 0);
 
-const stands = ({ x, z, h, turn }: Pine): THREE.Matrix4 =>
+const stands = ({ x, y, z, h, turn }: Pine): THREE.Matrix4 =>
   new THREE.Matrix4().compose(
-    new THREE.Vector3(x, 0, z),
+    new THREE.Vector3(x, y, z),
     new THREE.Quaternion().setFromAxisAngle(UP, turn),
     new THREE.Vector3(h * 0.95, h, h * 0.95),
   );

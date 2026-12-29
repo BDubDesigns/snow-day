@@ -7,7 +7,7 @@ const t = data.look.screen;
 const DT = 1 / 60;
 const lift: GameEvent = { type: 'lift', volume: 0.02, tool: 'red' };
 const toss: GameEvent = { type: 'toss', volume: 0.02, gentle: 0 };
-const land: GameEvent = { type: 'land', volume: 0.02, x: 0, y: 0, z: 0 };
+const land: GameEvent = { type: 'land', volume: 0.02, broken: 0, packed: 0, x: 0, y: 0, z: 0 };
 const say = (id: string) => HINTS.find((h) => h.id === id)?.say;
 
 describe('the progress ring', () => {

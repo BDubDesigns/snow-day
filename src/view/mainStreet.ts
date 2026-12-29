@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { Bumps } from '../core/ground';
 import { Rng } from '../core/rng';
-import { FACES, type Place, rowOf } from '../core/town';
-import type { Town } from '../data';
+import { FACES, parkedIn, type Place, rowOf } from '../core/town';
+import type { GameData, Town } from '../data';
 import { board, cut, PAINTED, quilt, type Slope, slab, type Spot } from './houseKit';
 import { words } from './lettering';
 import { BARK, type Glow, Pieces, PLANKS, SIDING, WHITE } from './propKit';
+import { storeFront } from './storeFront';
 
 // What makes the main street look like itself: the fire station and the bar side by side, both boarded up
 // and down in the same dark brown, power poles along one side of the road, and tall street lamps along the
@@ -235,25 +236,72 @@ function bar(p: Pieces, lit: Pieces, glows: Glow[], { w, d, h, posts }: Landmark
     p.post(0.27, 0.33, 0.46, { colour: 0x5e4733, pattern: PLANKS, at: [x, 0.23, z + 0.42] }, 12);
     p.ball(0.32, { colour: WHITE, at: [x, 0.44, z + 0.42], scale: [1, 0.5, 1] }, 10);
   }
-  // Two spots to bump into make a car.
-  for (let i = 0; i < posts.length - 1; i += 2) {
-    const [a, b] = [posts[i], posts[i + 1]] as [Post, Post];
-    buried(p, a.x, (a.z + b.z) / 2, i / 2);
-  }
+  const [left, right, lot] = posts as [Post, Post, Post];
+  motto(p, left, right);
+  parking(p, lot, w / 2 + 4);
 }
 
-/** What's left to see of each car by the bar: its paint, which side the wind has bared, and what's on its aerial. */
+/** The board by the lot, where whoever drives past can read it. */
+function motto(p: Pieces, left: Post, right: Post): void {
+  const [mid, z] = [(left.x + right.x) / 2, left.z];
+  const [w, h, y] = [3.5, 2.16, 2.85];
+  for (const { x } of [left, right]) {
+    p.box(0.17, 4.15, 0.17, { colour: DARK, pattern: PLANKS, at: [x, 2.07, z - 0.1] });
+    p.ball(0.15, { colour: WHITE, at: [x, 4.16, z - 0.1], scale: [1, 0.6, 1] }, 8);
+  }
+  p.box(w, h, 0.08, { colour: 0x2d5b45, at: [mid, y, z + 0.03] });
+  for (const s of [-1, 1]) {
+    const line = { colour: 0xe9c878, keep: true };
+    const [across, up] = [w / 2 - 0.08, h / 2 - 0.08];
+    p.box(across * 2 + 0.04, 0.04, 0.02, { ...line, at: [mid, y + s * up, z + 0.075] });
+    p.box(0.04, up * 2, 0.02, { ...line, at: [mid + s * across, y, z + 0.075] });
+  }
+  p.soft(w, 0.2, 0.26, 0.09, { colour: WHITE, at: [mid, y + h / 2 + 0.07, z] }, 4);
+  for (const [text, up, tall, colour] of [
+    ['WHERE THE ONLY', 0.76, 0.245, 0xf4f0e4],
+    ['THING GETTING', 0.37, 0.245, 0xf4f0e4],
+    ['PLOWED', -0.14, 0.46, 0xf1c95b],
+    ['IS THE PATRONS', -0.7, 0.245, 0xf4f0e4],
+  ] as const)
+    sign(p, text, [mid, y + up], tall, z + 0.08, colour);
+}
+
+/** The lines on the lot beside the bar, a kerb at the end of each place, and the sign that says who they're for. */
+function parking(p: Pieces, at: Post, from: number): void {
+  const paint = { colour: 0xf2dc86, keep: true };
+  const [far, long, wide] = [from + 11.6 - 0.5, 4.9, 2.75];
+  for (let i = 0; i <= 4; i++) {
+    const z = 4.2 - i * wide;
+    p.box(long, 0.02, 0.15, { ...paint, at: [far - long / 2, 0.014, z] });
+    if (i === 4) continue;
+    p.box(0.17, 0.14, 1.8, { colour: 0xa7a59d, at: [far - 0.35, 0.07, z - wide / 2] });
+    p.soft(0.16, 0.06, 1.7, 0.03, { colour: WHITE, at: [far - 0.35, 0.16, z - wide / 2] }, 2);
+  }
+  const { x, z } = at;
+  p.box(0.09, 2.5, 0.09, { colour: STEEL, at: [x, 1.25, z - 0.06] });
+  p.box(1.7, 0.84, 0.05, { colour: 0x2f4f7d, at: [x, 2.1, z] });
+  p.box(1.62, 0.76, 0.02, { colour: 0x27446e, at: [x, 2.1, z + 0.025] });
+  sign(p, 'PATRON', [x, 2.27], 0.23, z + 0.04);
+  sign(p, 'PARKING', [x, 1.93], 0.23, z + 0.04);
+  p.soft(1.7, 0.13, 0.16, 0.06, { colour: WHITE, at: [x, 2.57, z] }, 3);
+}
+
+/** What's left to see of each car out front of the bar: its paint, and what's on its aerial. */
 const STUCK = [
-  { paint: 0x9c3b32, side: -1, tag: 0xff8a2a },
-  { paint: 0xc79a3c, side: 1, tag: null },
-  { paint: 0x4d6f8c, side: -1, tag: 0xd8433a },
+  { paint: 0x9c3b32, tag: 0xff8a2a },
+  { paint: 0xc79a3c, tag: null },
+  { paint: 0x4d6f8c, tag: 0xd8433a },
 ] as const;
 
-/** A car that's been there since the snow began, nose to the street: a long mound with a bit of roof showing. */
-function buried(p: Pieces, x: number, z: number, i: number): void {
-  const { paint, side, tag } = STUCK[i % STUCK.length] as (typeof STUCK)[number];
-  const at = (dx: number, y: number, dz: number): [number, number, number] => [x + dx, y, z + dz];
-  p.box(1.66, 0.6, 4.1, { colour: paint, at: at(0, 0.6, 0) });
+/**
+ * A car that was parked there when the plough went by, on its +x side: a long mound up against it, with a bit
+ * of roof showing. The snow's lower on the side by the sidewalk.
+ */
+function buried(p: Pieces, i: number): void {
+  const { paint, tag } = STUCK[i % STUCK.length] as (typeof STUCK)[number];
+  const side = -1;
+  const at = (x: number, y: number, z: number): [number, number, number] => [x, y, z];
+  p.box(1.62, 0.5, 3.9, { colour: paint, at: at(0, 0.55, 0) });
   // The cabin leans in toward the roof, with glass all round it.
   p.add(new THREE.CylinderGeometry(0.82, 1.08, 0.46, 4, 1).rotateY(Math.PI / 4), {
     colour: 0x2b333c,
@@ -274,13 +322,13 @@ function buried(p: Pieces, x: number, z: number, i: number): void {
   for (let b = 0; b < long; b++)
     for (let a = 0; a < across; a++) {
       const [u, v] = [(a / (across - 1)) * 2 - 1, (b / (long - 1)) * 2 - 1];
-      const [mx, mz] = [u * 1.75, v * 3.1];
+      const [mx, mz] = [u * 1.3 - 0.35, v * 3.1];
       const swell = (1 - Math.abs(u) ** 2.6) * (1 - v ** 4);
       // The wind has scooped it out along one side, down to the glass and the mirror.
       const bare = Math.exp(-(((mx - side * 0.95) / 0.5) ** 2) - ((mz - 0.2) / 1.05) ** 2);
       // And a little of the windscreen shows from the street.
       const glass = Math.exp(-((mx / 0.62) ** 2) - ((mz - 1.05) / 0.6) ** 2);
-      const y = swell * (1.3 + 0.16 * bumps.at(mx * 0.9, mz * 0.8) - 0.5 * bare - 0.4 * glass);
+      const y = swell * (1.22 + 0.16 * bumps.at(mx * 0.9, mz * 0.8) - 0.5 * bare - 0.4 * glass);
       pos.push(mx, Math.max(0, y), mz);
       if (a === across - 1 || b === long - 1) continue;
       const k = b * across + a;
@@ -291,97 +339,6 @@ function buried(p: Pieces, x: number, z: number, i: number): void {
   mound.setIndex(index);
   mound.computeVertexNormals();
   p.add(mound, { colour: WHITE, at: at(0, 0, 0) });
-}
-
-/** The store: one long low front of windows under a deep roof, and a roof on posts out over the pumps. */
-function store(p: Pieces, lit: Pieces, glows: Glow[], { w, d, h, posts }: Landmark): void {
-  const eave = 3.3;
-  const front = d / 2;
-  const [wall, trim, green] = [0xd8cdb6, 0x5a4636, 0x2f5a46];
-  p.box(w, eave, d - 0.1, { colour: wall, pattern: SIDING, at: [0, eave / 2, -0.05] });
-  // The ridge runs along the road, and the front of the roof comes down over the walk.
-  const over = 2.1;
-  for (const s of [-1, 1]) {
-    const out = front + (s > 0 ? over : 0.5);
-    const slope: Slope = [
-      [-w / 2 - 0.5, h, 0],
-      [w / 2 + 0.5, h, 0],
-      [-w / 2 - 0.5, eave - 0.1, s * out],
-      [w / 2 + 0.5, eave - 0.1, s * out],
-    ];
-    const way: Slope = s > 0 ? slope : [slope[1], slope[0], slope[3], slope[2]];
-    slab(p, way, 0.12, green);
-    quilt(p, way, { deep: 0.32, bare: 0.3, seed: 12 + s, ragged: 0.22 });
-  }
-  for (const s of [-1, 1])
-    p.add(
-      cut(
-        [
-          [-front, eave - 0.1],
-          [front, eave - 0.1],
-          [0, h - 0.1],
-        ],
-        0.14,
-      ),
-      { colour: wall, pattern: SIDING, at: [s * (w / 2 - 0.08), 0, 0], turn: [0, Math.PI / 2, 0] },
-    );
-  // A walk along the front, up a step, with posts to hold the roof.
-  p.box(w, 0.16, over - 0.1, { colour: 0x9a968e, at: [0, 0.08, front + over / 2] });
-  for (let i = 0; i <= 6; i++) {
-    const x = -w / 2 + 0.3 + (i * (w - 0.6)) / 6;
-    p.box(0.17, eave - 0.2, 0.17, { colour: trim, at: [x, eave / 2, front + over - 0.35] });
-    p.ball(0.24, { colour: WHITE, at: [x, 0.16, front + over - 0.35], scale: [1, 0.5, 1] }, 8);
-  }
-  const z = front + 0.04;
-  for (const x of [-9.4, -6, 3.4, 6.8, 10.2]) {
-    p.box(2.9, 1.85, 0.08, { colour: trim, at: [x, 1.6, z] });
-    lit.box(2.66, 1.6, 0.03, { colour: 0xffc069, at: [x, 1.6, z + 0.05] });
-    for (const m of [-0.45, 0.45])
-      p.box(0.06, 1.62, 0.04, { colour: trim, at: [x + m * 1.95, 1.6, z + 0.07] });
-    glows.push({ x, y: 1.6, z: z + 0.5, colour: 0xffa94f, size: 3 });
-  }
-  // Two glass doors, and the ice chest next to them.
-  for (const x of [-1.95, -0.85]) {
-    p.box(1.06, 2.3, 0.08, { colour: 0x2d3034, at: [x, 1.3, z] });
-    lit.box(0.84, 1.95, 0.03, { colour: 0xffca7c, at: [x, 1.32, z + 0.05] });
-    p.box(0.05, 0.5, 0.06, { colour: STEEL, at: [x + (x < -1.5 ? 0.36 : -0.36), 1.2, z + 0.1] });
-  }
-  glows.push({ x: -1.4, y: 1.5, z: z + 0.6, colour: 0xffb560, size: 3.2 });
-  p.box(1.5, 1.5, 0.75, { colour: 0xe9edf0, at: [0.85, 0.92, front + 0.42] });
-  p.box(1.3, 0.34, 0.02, { colour: 0x2b5fa6, at: [0.85, 1.36, front + 0.81] });
-  p.box(0.62, 0.8, 0.02, { colour: 0xcfd6db, at: [0.52, 0.72, front + 0.81] });
-  p.box(0.62, 0.8, 0.02, { colour: 0xcfd6db, at: [1.18, 0.72, front + 0.81] });
-  p.soft(1.5, 0.14, 0.75, 0.06, { colour: WHITE, at: [0.85, 1.72, front + 0.42] }, 3);
-  // Its name, on a long board standing up from the edge of the roof.
-  const signZ = front + over + 0.05;
-  p.box(11.4, 1.3, 0.12, { colour: 0x3b2a1c, at: [-1.4, eave + 0.72, signZ] });
-  p.soft(11.3, 0.24, 0.3, 0.1, { colour: WHITE, at: [-1.4, eave + 1.42, signZ] }, 4);
-  sign(p, 'STORE', [-1.4, eave + 0.72], 0.8, signZ + 0.07);
-  for (const x of [-5.6, -1.4, 2.8]) {
-    lit.ball(0.07, { colour: 0xffe2ad, at: [x, eave + 1.62, signZ + 0.4] }, 6);
-    glows.push({ x, y: eave + 1.55, z: signZ + 0.45, colour: 0xffc27a, size: 1.7 });
-  }
-  // The roof over the pumps.
-  const xs = posts.map((o) => o.x);
-  const at = { x: (Math.min(...xs) + Math.max(...xs)) / 2, z: posts[0]?.z ?? front + 8 };
-  const long = Math.max(...xs) - Math.min(...xs) + 4.4;
-  const top = 4.5;
-  p.box(long, 0.62, 5.6, { colour: 0xf0f1ef, at: [at.x, top + 0.31, at.z] });
-  p.box(long + 0.04, 0.2, 5.64, { colour: 0xb23329, at: [at.x, top + 0.26, at.z] });
-  p.soft(long - 0.1, 0.4, 5.5, 0.16, { colour: WHITE, at: [at.x, top + 0.76, at.z] }, 4);
-  for (const o of posts) {
-    p.box(0.26, top, 0.26, { colour: 0xe6e8e6, at: [o.x, top / 2, o.z] });
-    for (const s of [-1, 1]) {
-      p.box(0.62, 1.62, 0.5, { colour: 0xe9ebe9, at: [o.x, 0.95, o.z + s * 0.5] });
-      p.box(0.64, 0.34, 0.52, { colour: 0xb23329, at: [o.x, 1.66, o.z + s * 0.5] });
-      p.box(0.4, 0.3, 0.02, { colour: 0x20262b, at: [o.x, 1.25, o.z + s * 0.76] });
-    }
-    p.box(1.3, 0.16, 2.2, { colour: 0x9a968e, at: [o.x, 0.08, o.z] });
-    for (const s of [-1.3, 1.3]) {
-      lit.box(0.9, 0.05, 0.5, { colour: 0xfdf6e2, at: [o.x, top - 0.03, o.z + s] });
-      glows.push({ x: o.x, y: top - 0.2, z: o.z + s, colour: 0xfff0cf, size: 2.6 });
-    }
-  }
 }
 
 /** A painted board on two posts, on the way into town. */
@@ -412,11 +369,17 @@ function roadClosed(p: Pieces, lit: Pieces): void {
   for (const s of [-1, 1]) lit.ball(0.09, { colour: 0xffab3d, at: [s * 0.95, 1.9, 0.02] }, 8);
 }
 
-const BUILD = { bar, station, store, welcome };
+const BUILD = { bar, station, store: storeFront, welcome };
 
 /** Puts up one of the buildings, wherever the pieces' frame says. */
-export function landmark(p: Pieces, lit: Pieces, glows: Glow[], which: Landmark): void {
-  BUILD[which.id](p, lit, glows, which);
+export function landmark(
+  p: Pieces,
+  lit: Pieces,
+  glows: Glow[],
+  which: Landmark,
+  store: GameData['store'],
+): void {
+  BUILD[which.id](p, lit, glows, which, store);
 }
 
 /** A hydrant at the corner of the station's concrete. */
@@ -515,6 +478,11 @@ export function alongTheRoad(
     p.frame = lit.frame = frame({ x: x + way.x * out, z: z + way.z * out, faces: way });
     roadClosed(p, lit);
   }
+  parkedIn(town).forEach(({ x, z, faces: f }, i) => {
+    // Along the street, with the road on its right.
+    p.frame = frame({ x, z, faces: { x: -f.z, z: f.x } });
+    buried(p, i);
+  });
   const at = town.landmarks.find((l) => l.id === 'station');
   const [pad] = town.pads;
   if (at && pad) {

@@ -19,6 +19,7 @@ import { Driving } from './driving';
 import { Held } from './held';
 import { clodBlock, noiseTexture } from './noise';
 import { Clods } from './clods';
+import { Thrown } from './thrown';
 import { type Burst, fallingSnow, Particles } from './particles';
 import { propMaterial, TOWN_FRAME, type Walls } from './propKit';
 import { makeSky } from './sky';
@@ -117,6 +118,7 @@ export class GameView {
   readonly #noise: THREE.Texture;
   readonly #clods = clodBlock();
   readonly #loose: Clods;
+  readonly #thrown: Thrown;
   /** How much this storm's snow breaks into clods. */
   #chunky = 1;
   readonly #prop: THREE.MeshLambertMaterial;
@@ -238,7 +240,8 @@ export class GameView {
       return m;
     };
     this.#loose = new Clods(lumpyBall(1, 1, 0.42, 9), data.look.clods);
-    scene.add(this.#loose.mesh);
+    this.#thrown = new Thrown(data.look, gear);
+    scene.add(this.#loose.mesh, this.#thrown.group);
     this.#balls = many(lump(1, 2, 0.07, 4), MAX_BALLS);
     this.#clumps = many(lump(1, 2, 0.46, 6), MAX_CLUMPS);
     this.#splats = many(lump(1, 2, 0.24, 8), MAX_SPLATS);
@@ -516,6 +519,7 @@ export class GameView {
     for (const yard of this.#yards.values()) yard.dress(look, snow.packSquash);
     this.#chunky = look.snow.chunky;
     this.#loose.setLook(look.snow);
+    this.#thrown.setLook(look.snow);
     const { share, size, fall } = look.flakes;
     this.#flakes.geometry.setDrawRange(0, Math.round(this.#tier.flakes * share));
     const { uniforms } = this.#flakes.material as THREE.ShaderMaterial;
@@ -619,6 +623,7 @@ export class GameView {
             });
           // A packed pile comes up in chunks.
           this.#loose.scoop(e, this.#chunky);
+          this.#thrown.cut(e, this.#data.tools.shovels.red.bladeW);
           break;
         }
         case 'rim':
@@ -868,6 +873,7 @@ export class GameView {
           break;
         }
         case 'land':
+          this.#thrown.land(e);
           this.#puff({
             at: e,
             n: 8,
@@ -1002,6 +1008,7 @@ export class GameView {
     const at = this.#at;
     const went = at.ride?.update(state, pusher.bladeW) ?? 0;
     this.#loose.update(state, went, pusher.bladeW, this.#chunky, dt);
+    this.#thrown.update(state, pusher.bladeW, dt);
     // Wheels press down snow the whole way, and nobody at that speed sees its shadows wait a moment.
     if (at.update(state, dt) && (!drives || this.#frame % 20 === 0)) this.#shadowDue = true;
     this.#sight(cam.position);
@@ -1023,6 +1030,7 @@ export class GameView {
     this.#placeBodies(state);
     this.#air(dt, drives ? null : cam);
     for (const yard of this.#yards.values()) yard.blow(dt);
+    this.#town.storeDoors(state.town?.door.open ?? 0);
     this.#town.update(dt);
     this.#particles.update(dt);
     const flakes = (this.#flakes.material as THREE.ShaderMaterial).uniforms;
@@ -1143,7 +1151,12 @@ export class GameView {
               b.z + Math.sin(a) * apart,
             ),
             q.setFromEuler(e.set(spin + a, a, b.id)),
-            new THREE.Vector3(size * 1.15, size * (0.4 + 0.3 * Math.sin(a) ** 2), size * 0.8),
+            new THREE.Vector3(
+              size * 1.15,
+              // Ice breaks into flat pieces.
+              size * (0.4 + 0.3 * Math.sin(a) ** 2) * (1 - 0.6 * b.broken),
+              size * 0.8,
+            ),
           );
           this.#clumps.setColorAt(clumps, tint);
           this.#clumps.setMatrixAt(clumps++, m);
