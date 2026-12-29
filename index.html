@@ -1913,8 +1913,18 @@
         background: var(--ink);
         color: #fff;
       }
+      .coop .quit {
+        position: absolute;
+        right: 16px;
+        top: 12px;
+        min-height: 36px;
+        padding: 0 16px;
+        border-radius: 18px;
+        background: #dbe7f7;
+        font-weight: 600;
+      }
       .coop:not(.on) .there,
-      .coop.on > :is(.two, .fine, .acts) {
+      .coop.on > :is(.two, .fine, .quit) {
         display: none;
       }
       .coop .code {

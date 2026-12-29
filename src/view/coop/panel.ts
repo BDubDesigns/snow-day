@@ -75,6 +75,7 @@ export class CoopPanel {
     this.#place = place;
     root.innerHTML = `
       <h2>Two players</h2>
+      <button class="quit">Back</button>
       <p class="trouble" role="alert"></p>
       <div class="two">
         <div>
@@ -89,7 +90,6 @@ export class CoopPanel {
         </form>
       </div>
       <p class="fine">Your phones connect straight to each other, so each can see the other's internet address. Play with people you know.</p>
-      <div class="acts"><button type="button" class="quit">Back</button></div>
       <div class="there">
         <p class="code"><small>Code</small><b></b></p>
         <p class="how" role="status"></p>

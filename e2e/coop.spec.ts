@@ -275,6 +275,11 @@ test('a friend follows a link into the yard, and the snow one of them digs is du
   await picture(friend, 'the host has gone');
   await coop(page, 'off');
   expect(site.count('coop_rooms')).toBe(0);
+  // The code's no good any more, and it says so.
+  await panel(friend).getByLabel('Their code').fill(code);
+  await panel(friend).getByRole('button', { name: 'Join' }).tap();
+  await expect(panel(friend).getByRole('alert')).toHaveText(/no yard with that code/);
+  await fits(friend, panel(friend));
   expect(errors).toEqual([]);
 });
 
