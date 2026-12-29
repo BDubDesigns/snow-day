@@ -335,15 +335,20 @@ export function pushWalk(
  * Clears a walk with corners and steps in it: up each leg from the street, then each step from the one
  * two below, throwing every load off to the nearer side. Returns when the job's done or time runs out.
  */
-export function clearLegs(s: Script, maxS = 1200): { scoops: number; seconds: number } {
+export function clearLegs(
+  s: Script,
+  maxS = 1200,
+  more: ReturnType<typeof walkLegs> = [],
+): { scoops: number; seconds: number } {
   const { state } = s;
   const { job, player: p, snow } = state;
   const { yard, jobs } = s.data;
   const { steps } = yard;
   const under = jobs[0].clearM;
   const w = data.tools.shovels[p.shovel ?? 'red'].bladeW;
-  const ways = walkLegs(yard);
-  const flight = steps ? ways.length - 1 : -1;
+  // And any way of their own across the lawn.
+  const ways = [...walkLegs(yard), ...more];
+  const flight = steps ? walkLegs(yard).length - 1 : -1;
   const legs = ways.map((leg, i, all) => {
     // Steps always go up toward the house, however wide they are.
     const across = i !== flight && leg.w > leg.d;

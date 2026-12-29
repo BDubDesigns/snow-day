@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { walkLegs } from '../src/core/ground';
 import { atHouse } from '../src/core/house';
+import { restart } from '../src/core/state';
+import { stormOf } from '../src/core/storm';
 import { type GameData } from '../src/data';
 import { game, Script } from './play';
+import { wayThrough } from '../src/core/trail';
 import { clearLegs } from './walker';
 
 const at = (id: string): GameData => atHouse(game, id);
@@ -111,6 +114,89 @@ describe('round the old maple', () => {
     walk(s, 0, 0);
     expect(s.state.player.z).toBeGreaterThan(2.2);
   });
+});
+
+describe('a way through to the henhouse', () => {
+  const hens = at('hens');
+  const { openM } = hens.jobs[0].trail;
+  type Strip = { x: number; z: number; w: number; d: number };
+  /** Straight across in front of the woodpile, and up to the door. */
+  const inFront: Strip[] = [
+    { x: 0.45, z: -0.9, w: 15.2, d: 0.7 },
+    { x: 8.2, z: -2.6, w: 0.9, d: 3.6 },
+  ];
+  /** Round behind it, up by the wall of the house. */
+  const behind: Strip[] = [
+    { x: -2, z: -0.6, w: 10, d: 0.7 },
+    { x: -0.4, z: -2.3, w: 0.7, d: 4 },
+    { x: 4, z: -3.95, w: 9.4, d: 0.75 },
+  ];
+  const share = (s: Script): number => wayThrough(s.state.snow, hens, openM);
+
+  it('is nothing at all till somebody digs it, whatever fell, for all the sidewalk is clear', () => {
+    for (const id of ['fresh', 'powder', 'wet', 'deep'] as const) {
+      const s = new Script('hens', hens);
+      restart(s.state, hens, 'hens', stormOf(hens, id));
+      expect(share(s)).toBe(0);
+    }
+  });
+
+  it('counts whichever way they go, and more the further they get', () => {
+    for (const way of [inFront, behind]) {
+      const s = new Script('hens', hens);
+      let was = 0;
+      for (const strip of way) {
+        s.state.snow.wipe(strip);
+        expect(share(s)).toBeGreaterThan(was);
+        was = share(s);
+      }
+      expect(was).toBeGreaterThan(hens.jobs[0].doneShare);
+    }
+  });
+
+  it('has to be wide enough for boots, and go all the way', () => {
+    const s = new Script('hens', hens);
+    for (const a of inFront) s.state.snow.wipe(a.w > a.d ? { ...a, d: 0.2 } : { ...a, w: 0.2 });
+    expect(share(s)).toBeLessThan(0.5);
+    const t = new Script('hens', hens);
+    t.state.snow.wipe(inFront[0] as Strip);
+    expect(share(t)).toBeGreaterThan(0.6);
+    expect(share(t)).toBeLessThan(0.95);
+  });
+
+  it("isn't made by walking up and down it", () => {
+    const s = new Script('hens', hens);
+    for (let n = 0; n < 4; n++) {
+      walk(s.put(-7.6, -0.9), 7.9, -0.9);
+      walk(s, 8.2, -4);
+    }
+    expect(share(s)).toBeLessThan(0.3);
+  });
+
+  it('is a line of its own on the clipboard, which goes again when it gets filled in', () => {
+    const s = new Script('hens', hens);
+    const line = (id: string) => s.state.job.lines.find((l) => l.id === id);
+    expect(s.state.job.lines.map((l) => l.id)).toEqual(['path', 'trail']);
+    for (const strip of inFront) s.state.snow.wipe(strip);
+    s.run(1);
+    expect(line('trail')).toMatchObject({ checked: true, percent: 100 });
+    expect(s.state.job.ready).toBe(false);
+    for (const leg of walkLegs(hens.yard)) s.state.snow.wipe(leg);
+    s.run(1);
+    expect(s.state.job.ready).toBe(true);
+    // A whole load dumped in the middle of it.
+    for (let i = 0; i < 6; i++) s.state.snow.add(1, -0.9 + (i - 3) * 0.12, 0.2, 0.05);
+    s.run(1);
+    expect(line('trail')?.checked).toBe(false);
+    expect(s.state.job.ready).toBe(false);
+  });
+
+  it('gets both done with the red shovel, in a few minutes', () => {
+    const s = new Script('snow-day', hens);
+    const { seconds } = clearLegs(s, 900, inFront);
+    expect(s.sign().state.job.done).toBe(true);
+    expect(seconds).toBeLessThan(700);
+  }, 60_000);
 });
 
 describe.each(['short', 'side', 'ring'])('the walk at %s', (id) => {

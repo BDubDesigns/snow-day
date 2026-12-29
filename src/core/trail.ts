@@ -31,7 +31,9 @@ function groundOf(data: GameData, to: { x: number; z: number }): Ground {
   const { yard } = data;
   const had = known.get(yard);
   if (had) return had;
-  const { walk } = yard;
+  const { walk, sidewalk } = yard;
+  // Down to the street and back up the other side isn't a way there.
+  const street = sidewalk ? sidewalk.z - sidewalk.d / 2 : walk.maxZ;
   const cols = Math.floor((walk.maxX - walk.minX) / STEP_M) + 1;
   const rows = Math.floor((walk.maxZ - walk.minZ) / STEP_M) + 1;
   const kind = new Uint8Array(cols * rows).fill(1);
@@ -41,7 +43,14 @@ function groundOf(data: GameData, to: { x: number; z: number }): Ground {
     const x = walk.minX + (k % cols) * STEP_M;
     const z = walk.minZ + Math.floor(k / cols) * STEP_M;
     if (legs.some((l) => within(l, x, z) <= 0)) kind[k] = 2;
+    // Nothing to go on to past the outside squares, either.
+    const [i, j] = [k % cols, Math.floor(k / cols)];
     if (
+      !i ||
+      !j ||
+      i === cols - 1 ||
+      j === rows - 1 ||
+      z > street ||
       solids.some((b) => distToBox(b, x, z) < ROOM_M) ||
       yard.posts.some((p) => Math.hypot(x - p.x, z - p.z) < p.r + ROOM_M)
     )
@@ -55,37 +64,40 @@ function groundOf(data: GameData, to: { x: number; z: number }): Ground {
   return ground;
 }
 
+/** What it took to get to each square, and the ones to go on from. Kept, so looking makes no rubbish. */
+const best = { cost: new Uint16Array(0), due: [] as number[][] };
+
 /**
  * The least there is still to dig, by whichever way round is best, from the far end of it back to the
  * walk. What's clear already costs nothing.
  */
 function through({ cols, rows, kind, from }: Ground, clear: (k: number) => boolean): number {
-  const best = new Uint16Array(cols * rows).fill(65535);
-  // Squares to go on from, by what it took to get to them. It only ever looks at the cheapest.
-  const due: number[][] = [];
-  const reach = (k: number, cost: number): void => {
-    if (cost >= (best[k] as number)) return;
-    best[k] = cost;
-    (due[cost] ??= []).push(k);
+  if (best.cost.length !== cols * rows) best.cost = new Uint16Array(cols * rows);
+  const { cost, due } = best;
+  cost.fill(65535);
+  for (const list of due) list.length = 0;
+  const first = clear(from) ? 0 : STRAIGHT;
+  const next = (at: number, k: number): void => {
+    while (due.length <= at) due.push([]);
+    (due[at] as number[]).push(k);
   };
-  reach(from, clear(from) ? 0 : STRAIGHT);
-  for (let cost = 0; cost < due.length; cost++) {
-    const now = due[cost];
-    if (!now) continue;
+  cost[from] = first;
+  // Squares to go on from, by what it took to get to them. It only ever looks at the cheapest.
+  next(first, from);
+  const round = [-1, 1, -cols, cols, -cols - 1, -cols + 1, cols - 1, cols + 1];
+  for (let c = 0; c < due.length; c++) {
     // Squares with nothing on them go on this same list while it's read.
-    for (const k of now) {
-      if (best[k] !== cost) continue;
-      if (kind[k] === 2) return cost;
-      const [i, j] = [k % cols, Math.floor(k / cols)];
-      for (let dj = -1; dj <= 1; dj++)
-        for (let di = -1; di <= 1; di++) {
-          if (!di && !dj) continue;
-          const [ni, nj] = [i + di, j + dj];
-          if (ni < 0 || nj < 0 || ni >= cols || nj >= rows) continue;
-          const n = nj * cols + ni;
-          if (!kind[n]) continue;
-          reach(n, cost + (kind[n] === 2 || clear(n) ? 0 : di && dj ? ACROSS : STRAIGHT));
-        }
+    for (const k of due[c] as number[]) {
+      if (cost[k] !== c) continue;
+      if (kind[k] === 2) return c;
+      for (let w = 0; w < 8; w++) {
+        const n = k + (round[w] as number);
+        if (!kind[n] || (cost[n] as number) <= c) continue;
+        const to = kind[n] === 2 || clear(n) ? c : c + (w < 4 ? STRAIGHT : ACROSS);
+        if (to >= (cost[n] as number)) continue;
+        cost[n] = to;
+        next(to, n);
+      }
     }
   }
   return Infinity;

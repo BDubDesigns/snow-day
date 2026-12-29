@@ -41,7 +41,8 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   `src/core/ice.ts` chopping, prying and salting
 - `src/data/jobs.ts` the job, and `src/core/job.ts` how one is measured, checked off and signed for. Each part
   of it is a line on the clipboard, with its check at 95% clear and gone again under 93%. `src/core/wayOut.ts` is
-  the rule that a car has to be able to get out of a finished driveway
+  the rule that a car has to be able to get out of a finished driveway, and `src/core/trail.ts` the one for a yard
+  that wants a way through to somewhere (`trail` in its plan), by whichever way they like
 - `src/view/clipboard/` the clipboard: the paper, the pencil, the little one at the side of the screen, and signing
   with a finger. `src/view/leftover.ts` is the orange light on what's still to clear
 - `src/core/recipe.ts` one go at a job, as a recipe: house, storm, ice and tools. Arcade fills it in from
