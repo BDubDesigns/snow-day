@@ -67,6 +67,10 @@ export interface Morning {
 /** The cards for what fell overnight. One tap on a card and you're in it. */
 export class StormPicker {
   readonly #cards: { id: StormId; el: HTMLButtonElement }[];
+  /** The rows a controller steps up and down through: what fell, which house, the ice, and the way back. */
+  readonly #rows: () => HTMLElement[][];
+  /** The card they were last on, to come back to from the row below. */
+  #lastCard: HTMLElement | null = null;
   /** Whether there's to be ice under the snow. */
   icy: boolean;
   house: string;
@@ -111,6 +115,12 @@ export class StormPicker {
         show();
       });
     });
+    this.#rows = () => {
+      const rest = [...root.querySelectorAll<HTMLElement>('button')].filter(
+        (el) => !cards.includes(el as HTMLButtonElement) && !which.includes(el as HTMLButtonElement),
+      );
+      return [cards, which, ...rest.map((el) => [el])];
+    };
     ice.addEventListener('click', () => {
       this.icy = !this.icy;
       show();
@@ -122,6 +132,33 @@ export class StormPicker {
   ready(id: string): HTMLButtonElement {
     const card = this.#cards.find((c) => c.id === id) ?? this.#cards[0];
     return (card as { el: HTMLButtonElement }).el;
+  }
+
+  /**
+   * A step with a controller or the arrow keys, and what that lands on. Up and down go from one row to the
+   * next, whatever they're on in it, and left and right only ever move along the row they're in.
+   */
+  step(from: HTMLElement | null, way: 'up' | 'down' | 'left' | 'right'): HTMLElement | null {
+    const rows = this.#rows();
+    const row = Math.max(
+      0,
+      rows.findIndex((r) => from !== null && r.includes(from)),
+    );
+    const here = rows[row] ?? [];
+    if (row === 0) this.#lastCard = from;
+    if (way === 'left' || way === 'right') {
+      // The switch goes the way it slides.
+      if (from?.role === 'switch' && this.icy !== (way === 'right')) from.click();
+      const next = here[here.indexOf(from as HTMLElement) + (way === 'right' ? 1 : -1)];
+      // Only one house can be chosen, so moving onto it chooses it. A card starts the job, so that waits for a press.
+      if (next?.ariaPressed) next.click();
+      return next ?? from;
+    }
+    const to = rows[row + (way === 'down' ? 1 : -1)];
+    if (!to) return from;
+    // Into the row where they left off: the card they were on, or the house that's chosen.
+    const chosen = to.find((el) => el === this.#lastCard || el.ariaPressed === 'true');
+    return chosen ?? to[0] ?? from;
   }
 
   /** 1 to 4 choose a card straight off. */

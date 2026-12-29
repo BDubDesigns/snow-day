@@ -51,6 +51,8 @@ export const snowSchema = z.object({
     iceTimes: positive,
     most: share,
     lumps: z.number().min(0),
+    rolls: z.number().min(0),
+    holds: share,
   }),
   /** How "dug up" snow looks and behaves after each thing that touches it (0 fresh, 1 loose). */
   churn: z.object({ byCut: share, byShave: share, byAdd: share }),

@@ -322,16 +322,24 @@ if (tarred > .5) {
   float px = fwidth(vAt.x) + fwidth(vAt.z);
   float seen = 1. - smoothstep(.02, .09, px);
   vec2 a = vec2(vAt.x * .81 + vAt.z * .59, vAt.z * .81 - vAt.x * .59);
+  vec2 b = vec2(vAt.x * .34 - vAt.z * .94, vAt.z * .34 + vAt.x * .94);
   vec4 broad = texture2D(uNoise, a * .023 + .4);
   vec4 stones = texture2D(uNoise, a * 7.3);
-  slabCol = uDrive * (.98 + .34 * (broad.a - .5) + .3 * (wide.b - .5)) * (.93 + .14 * grain.a);
+  // Blotches in three sizes, turned different ways so they never line up, and each pulled gently out of true.
+  vec2 bend = texture2D(uNoise, b * .011 + .7, 3.5).rg - .5;
+  vec4 blot = texture2D(uNoise, a * .53 + bend * 2.6);
+  vec4 patchy = texture2D(uNoise, b * .137 + bend.yx * .9);
+  vec4 scrap = texture2D(uNoise, b * 1.31 + bend * 3.1);
+  slabCol = uDrive * (.98 + .34 * (broad.a - .5) + .3 * (patchy.b - .5)) * (.93 + .14 * scrap.g);
   slabCol *= 1. + seen * (.7 * (stones.b - .5) + .5 * (pebble.g - .5));
   // The cracks wander, and the tar on them is as wide as a hand.
   float vein = abs(texture2D(uNoise, a * .041 + .13, 1.5).r - .5) + (grain.g - .5) * .006;
-  slabCol *= 1. - .38 * smoothstep(.007, .002, vein) * smoothstep(.49, .56, broad.b * .5 + wide.g * .5);
-  slabCol *= 1. - .22 * smoothstep(.62, .7, wide.a);
-  float dust = smoothstep(.62, .84, near.a * .5 + grain.a * .25 + broad.a * .35) + smoothstep(.55, .1, rimmed + near.r * .5);
-  slabCol = mix(slabCol, vec3(.8, .86, .93), min(.5, dust * .5));
+  slabCol *= 1. - .38 * smoothstep(.007, .002, vein) * smoothstep(.49, .56, broad.b * .5 + patchy.g * .5);
+  slabCol *= 1. - .22 * smoothstep(.6, .68, patchy.a);
+  // What the plow left has blown into drifts here and there, thin and ragged at the edges, and most of it is bare.
+  float lies = patchy.r * .38 + broad.g * .5 + blot.a * .24 + scrap.a * .13;
+  float dust = smoothstep(.64, .78, lies) + smoothstep(.55, .1, rimmed + blot.r * .5);
+  slabCol = mix(slabCol, vec3(.8, .86, .93), min(.55, dust * .55));
 }`;
 
 /** What the snow everywhere is drawn from: its colours, the light on it, and what the ground under it is like. */
