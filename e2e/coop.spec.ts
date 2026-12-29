@@ -310,7 +310,7 @@ test('a yard for two has no roads to plow, and the town opens again once it is c
   await page.waitForFunction(() => Number(document.body.dataset['at']?.split(' ')[1]) >= 13);
   await page.keyboard.up('KeyS');
   await page.keyboard.down('KeyA');
-  await page.waitForFunction(() => Number(document.body.dataset['at']?.split(' ')[0]) <= -5);
+  await page.waitForFunction(() => Number(document.body.dataset['at']?.split(' ')[0]) <= -6);
   await page.keyboard.up('KeyA');
   await page.keyboard.press('KeyE');
   await expect(body).toHaveAttribute('data-main', 'Drift');
