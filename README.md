@@ -24,7 +24,11 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 - `src/core/route.ts` a road to plow as a job, done from behind the wheel, with the roads in `src/data/routes.ts`: one
   more is one more entry. It keeps track of which spots down the middle are clear. `src/core/blockade.ts` is the pile
   that shuts one off, which has to be rammed (`rams` in `src/data/plow.ts`), and `src/view/closedBoard.ts` the sign in
-  front of it. In Arcade, **Plow the loop** starts there, and so does a link with `/?route=loop`
+  front of it. In Arcade, **Plow the loop** starts there, and so does a link with `/?route=loop`. In Career it's a
+  neighbor's job (`route` in `src/data/career.ts`) once the plow's theirs
+- `src/core/plowSale.ts` the plow for sale, out on the lot beside the bar till it's bought, and `src/view/plowForSale.ts`
+  draws it. What it costs and what's said about it is `sale` in `src/data/plow.ts`. From then on the truck wears it to
+  every job
 - `src/data/vehicles.ts` everything else to drive, one entry each: the old pickup's price, where it's for sale, its size
   and how it goes, in the same numbers the car has. One more is one more entry. `src/view/rideView.ts` draws any of them,
   and `src/view/pickup/` is what a pickup is built of: its panels, its paint and rust, and the signs on it
@@ -52,7 +56,7 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   own rules (the day, pay, sleeping, the save's shape), with no drawing. `src/view/desk.ts` keeps it on the
   device, apart from Settings, and `src/view/jobBoard.ts` draws the board and the night. The shop is `shop` in the same
   data: one more thing to buy is one more line. A neighbor with `needs` only calls once that's been bought, and opening
-  `/?with=pusher`, `/?with=brush` or `/?with=truck` with no save starts a career right there, for playtests, and `/?money=65`
+  `/?with=pusher`, `/?with=brush`, `/?with=truck` or `/?with=plow` with no save starts a career right there, for playtests, and `/?money=65`
   starts one with that much saved. The sky for each
   part of the day is `hours` in `src/data/look.ts`
 - `src/data/store.ts` the store they buy tools in: its name, its size, where the pegs are, the runs of shelves and

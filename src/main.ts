@@ -4,6 +4,7 @@ import { behind, forSaleAt, type Motor, parkedOut, rideOf, takeOver } from './co
 import { goTo, reached, stopAt } from './core/places';
 import { jobOn } from './core/job';
 import { newPlow, wearsPlow } from './core/plow';
+import { plowStand } from './core/plowSale';
 import { cross, crossing, letOut, townOf } from './core/roam';
 import { newRoute, type RouteJob, startOut } from './core/route';
 import { newGame, restart, type GameState } from './core/state';
@@ -209,6 +210,8 @@ function start(): void {
     // With the roads still to plow, one of them has the blade on it.
     const wears = rides.find((r) => data.plow.mounts[r]);
     state.plow = plow && wears ? newPlow(data, wears) : null;
+    // Till it's theirs, there's one for sale. Arcade lends it out for nothing (the storm picker's switch).
+    state.sale = from === 'career' && !plow ? plowStand(data) : null;
     state.route = route;
     if (route && motor) startOut(state, route);
     else if (motor) hud.reached(house, false);
@@ -224,7 +227,8 @@ function start(): void {
     house = route?.route.house ?? job.house;
     const { icy, tools, hour, rides = [] } = job;
     const plow = !shared && !route && job.plow === true;
-    const unplowed: Unplowed = route ? 'loop' : plow;
+    // With a plow of their own, there's always the loop to go and plow.
+    const unplowed: Unplowed = route || job.blade ? 'loop' : plow;
     view.setHour(hour);
     const storm = stormOf(data, job.storm);
     const next = atHouse(data, house);
@@ -246,7 +250,7 @@ function start(): void {
     state.snow.snowedIn = plow;
     if (!same || state.ticks > 0) restart(state, here, 'snow-day', storm, icy, tools);
     if (shared) {
-      state.town = state.snow.beyond = state.motor = state.plow = state.route = null;
+      state.town = state.snow.beyond = state.motor = state.plow = state.route = state.sale = null;
       state.others = [];
     } else {
       letOut(state, here, townWith(unplowed));
@@ -341,6 +345,11 @@ function start(): void {
     boughtRide: (ride) => {
       const theirs = state.others.find((m) => m.is === ride);
       if (theirs) takeOver(state, theirs);
+    },
+    boughtPlow: () => {
+      const wears = [state.motor, ...state.others].find((m) => m && data.plow.mounts[m.is]);
+      state.sale = null;
+      if (wears) state.plow = newPlow(data, wears.is);
     },
     opened: (open) => {
       menu = open;

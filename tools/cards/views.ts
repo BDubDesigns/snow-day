@@ -1,7 +1,21 @@
-/** Where the camera stands for each neighbor's picture, and what it looks at, in yard metres. */
-export const VIEWS: Record<string, { from: number[]; to: number[]; fovDeg: number }> = {
+import type { RoadShot } from './road';
+
+/**
+ * Where the camera stands for each neighbor's picture, and what it looks at, in yard metres. For a road that somebody
+ * wants plowed it's the town's own, and `plows` says how far they've got with it.
+ */
+export const VIEWS: Record<
+  string,
+  { from: number[]; to: number[]; fovDeg: number; plows?: RoadShot }
+> = {
   single: { from: [1.2, 4.6, 13.2], to: [-1.7, 0.75, 1.6], fovDeg: 36 },
   short: { from: [-0.2, 4.8, 14.2], to: [-3.1, 0.8, -0.5], fovDeg: 38 },
   steps: { from: [2.4, 8.2, 12.6], to: [-3.4, 0.2, 0], fovDeg: 43 },
   drive: { from: [9.2, 4.4, 13.6], to: [5.6, 0.7, 0], fovDeg: 38 },
+  loop: {
+    from: [344.1, 3.7, -163.8],
+    to: [339.6, 0.7, -172.4],
+    fovDeg: 46,
+    plows: { off: { x: 339.4, z: -198, yawDeg: 180 }, goneM: 26 },
+  },
 };

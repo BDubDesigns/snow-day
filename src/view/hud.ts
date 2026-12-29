@@ -6,6 +6,7 @@ import {
   hourOf,
   type Offer,
   payFor,
+  plowWanted,
   rideInReach,
   ridesFor,
   type Worked,
@@ -155,6 +156,8 @@ export interface MenuHooks {
   bought: () => void;
   /** They've bought something to drive, so it's theirs to get into. */
   boughtRide: (ride: VehicleId) => void;
+  /** They've bought the plow, and it goes straight on. */
+  boughtPlow: () => void;
   /** A panel opened or closed: the yard waits while one is up. */
   opened: (open: boolean) => void;
   /** They want full screen, or they've had enough of it. */
@@ -1017,11 +1020,41 @@ export class Hud {
     const [ride] = ridesFor(this.#data, this.#desk.career);
     if (this.#bought) this.#toast(this.#bought);
     else if (ride) this.#toast("What's that out by the road?");
+    else if (plowWanted(this.#data, this.#desk.career))
+      this.#toast("There's a plow for sale at the Plowed Inn");
   }
 
   /** Something with a sign on it, close up: what's asked for it, and whether they can. */
   #forSale(ride: VehicleId): void {
-    const { name, says, price } = this.#data.vehicles[ride];
+    this.#offer(this.#data.vehicles[ride], () => {
+      if (!this.#desk.buyRide(ride)) return;
+      this.#hooks.bought();
+      this.#hooks.boughtRide(ride);
+      this.#toast("It's yours! Hop in");
+    });
+  }
+
+  /** The plow, which only goes on something of theirs. */
+  #plowForSale(): void {
+    const { sale } = this.#data.plow;
+    if (!plowWanted(this.#data, this.#desk.career)) {
+      this.#offer({ ...sale, says: `${sale.says} You need a truck to put it on first.` }, null);
+      return;
+    }
+    this.#offer(sale, () => {
+      if (!this.#desk.buyPlow()) return;
+      this.#hooks.bought();
+      this.#hooks.boughtPlow();
+      const called = this.#data.career.neighbors.find((n) => n.needs === 'plow')?.name;
+      this.#toast(`It's on your truck!${called ? ` ${called} called` : ''}`);
+    });
+  }
+
+  /** What's asked for something, and whether they can. Without `buy` they can't yet, whatever they have. */
+  #offer(
+    { name, says, price }: { name: string; says: string; price: number },
+    buy: (() => void) | null,
+  ): void {
     const { money } = this.#desk.career;
     const short = price - money;
     const back = (): void => {
@@ -1033,14 +1066,11 @@ export class Hud {
         short > 0
           ? `${says} You have ${dollars(money)}, so that's ${dollars(short)} more to go.`
           : `${says} You have ${dollars(money)}.`,
-      yes: short > 0 ? null : `Buy it for ${dollars(price)}`,
+      yes: short > 0 || !buy ? null : `Buy it for ${dollars(price)}`,
       no: short > 0 ? 'Keep saving' : 'Not today',
       onYes: () => {
         back();
-        if (!this.#desk.buyRide(ride)) return;
-        this.#hooks.bought();
-        this.#hooks.boughtRide(ride);
-        this.#toast("It's yours! Hop in");
+        buy?.();
       },
       onNo: back,
     });
@@ -1426,6 +1456,7 @@ export class Hud {
         this.#paid = this.#mode === 'career' ? this.#desk.paid(100) : null;
       }
       if (e.type === 'forSale') this.#forSale(e.is);
+      if (e.type === 'plowForSale') this.#plowForSale();
       if (e.type === 'headOff') this.#toast('Knocked his block off!');
       else if (e.type === 'crumble') this.#toast('Down he goes!');
       else if (e.type === 'snowmanHit' && e.part === 'hat') this.#toast('Hat trick!');
@@ -1478,7 +1509,9 @@ export class Hud {
       ? `, enough for the ${toolName(this.#data, can.tool)}!`
       : ride
         ? `, enough for the ${this.#data.vehicles[ride].name.toLowerCase()} out at the store!`
-        : ' saved.';
+        : plowWanted(this.#data, career) && career.money >= this.#data.plow.sale.price
+          ? ', enough for the plow up at the Plowed Inn!'
+          : ' saved.';
     (box.querySelector('.more') as HTMLElement).textContent =
       paid && who
         ? `${who} paid you ${dollars(paid.paid)}. That's ${dollars(career.money)}${enough}`

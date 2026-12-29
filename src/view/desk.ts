@@ -1,6 +1,7 @@
 import type { Log } from '@qcfailed/kit/logs';
 import {
   buy,
+  buyPlow,
   buyRide,
   type Career,
   careerJob,
@@ -104,9 +105,20 @@ export class Desk {
     return true;
   }
 
+  /** Buys the plow, if they can. */
+  buyPlow(): boolean {
+    const next = buyPlow(this.#data, this.#career);
+    if (!next) return false;
+    this.#career = next;
+    this.#save();
+    const { price } = this.#data.plow.sale;
+    this.#log.log('career.bought', { plow: true, price, day: next.day, money: next.money });
+    return true;
+  }
+
   /** A walk round town with no job on: the yard the next one's in, or anybody's, lying behind it. */
   dayOff(): Recipe {
-    const [first] = this.offers();
+    const first = this.offers().find((o) => !o.neighbor.route);
     const { neighbors } = this.#data.career;
     const neighbor = first?.neighbor ?? neighbors[0];
     if (!neighbor) throw new Error('There are no neighbors');
@@ -158,7 +170,7 @@ export class Desk {
     }
     const tool = ask.get('with');
     if (!tool) return null;
-    const career = justBought(this.#data, tool as ToolId | VehicleId);
+    const career = justBought(this.#data, tool as ToolId | VehicleId | 'plow');
     if (career) this.#log.log('career.ahead', { tool, jobs: career.worked.length });
     return career;
   }

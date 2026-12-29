@@ -194,13 +194,20 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
     });
   });
   const { career } = data;
-  career.neighbors.forEach(({ id, house, needs }, i) => {
+  career.neighbors.forEach(({ id, house, route, needs }, i) => {
     if (!data.houses.some((h) => h.id === house)) {
       issue(['career', 'neighbors', i, 'house'], 'There is no house with this id');
     }
     if (career.neighbors.findIndex((n) => n.id === id) !== i) {
       issue(['career', 'neighbors', i, 'id'], 'Two neighbors share this id');
     }
+    if (route !== undefined && !data.routes.some((r) => r.id === route)) {
+      issue(['career', 'neighbors', i, 'route'], 'There is no road to plow with this id');
+    }
+    if (route !== undefined && needs !== 'plow') {
+      issue(['career', 'neighbors', i, 'needs'], 'Nobody can plow a road without the plow');
+    }
+    if (needs === 'plow') return;
     if (needs && !career.tools.includes(needs) && !career.shop.some((w) => w.tool === needs)) {
       issue(['career', 'neighbors', i, 'needs'], 'There is no way to get this tool');
     }
@@ -223,8 +230,15 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
       issue(['career', 'shop', i, 'tool'], 'The shop sells this twice');
     }
   });
-  for (const [id, { stands, size }] of Object.entries(data.vehicles)) {
-    const at: Path = ['vehicles', id, 'stands'];
+  const { mounts, sale, blade } = data.plow;
+  if (!Object.keys(data.vehicles).some((v) => mounts[v as keyof typeof mounts]))
+    issue(['plow', 'sale'], 'Nothing they can buy has anywhere to put it');
+  // The plow stands there with what holds it on behind it, about as far back as it's wide.
+  const selling = [
+    ...Object.entries(data.vehicles).map(([id, v]) => ({ at: ['vehicles', id, 'stands'], ...v })),
+    { at: ['plow', 'sale', 'stands'], stands: sale.stands, size: { w: blade.w, d: 1.6 } },
+  ];
+  for (const { at, stands, size } of selling) {
     const mark = data.town.landmarks.find((m) => m.id === stands.at);
     if (!mark) {
       issue([...at, 'at'], 'There is no landmark with this id');

@@ -52,6 +52,18 @@ export const career = {
       firstCalls: 2,
       needs: 'pusher',
     },
+    {
+      // The first job for the plow, and nobody can do it without. The town's own plow shuts the loop off again with
+      // every snowfall. What it pays is a PLACEHOLDER till Brandon has settled it, like the plow's price (plow.ts).
+      id: 'loop',
+      name: 'Folks on the loop',
+      says: 'Snowed in! Bring the plow',
+      house: 'drive',
+      route: 'loop',
+      pays: 150,
+      firstCalls: 2,
+      needs: 'plow',
+    },
   ],
   // What falls each night, over and over, and what that does to the pay. The first is the easiest going.
   // No ice yet: they've nothing for it.

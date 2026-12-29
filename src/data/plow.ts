@@ -66,4 +66,12 @@ export const plow = {
   mounts: {
     truck: { aheadM: 3.22, postM: 1, heavy: 1.4 },
   },
+  // In Career it's the old guy at the bar who has one, out on the lot beside it. The price is a PLACEHOLDER till Brandon
+  // has settled it. Where it stands is in the metres of the bar, like the truck's (vehicles.ts).
+  sale: {
+    name: 'Snowplow',
+    says: 'The old guy at the Plowed Inn cleared this town with it for thirty winters. He says it still throws snow just fine, and he will help you bolt it on.',
+    price: 500,
+    stands: { at: 'bar', x: 15.3, z: 5.2, noseDeg: -24 },
+  },
 } satisfies GameDataInput['plow'];

@@ -1,4 +1,12 @@
-import { affordable, rideInReach, hourOf, lastNight, madeToday, type Offer } from '../core/career';
+import {
+  affordable,
+  hourOf,
+  lastNight,
+  madeToday,
+  type Offer,
+  plowWanted,
+  rideInReach,
+} from '../core/career';
 import type { GameData, Hour, WareId } from '../data';
 import { cardPicture } from './cardPictures';
 import type { Desk } from './desk';
@@ -102,13 +110,19 @@ export class JobBoard {
         ? `${storm.name} last night. ${waiting.length > 1 ? 'Who gets cleared next?' : 'One neighbor called.'}`
         : `That's ${String(parts.length)} jobs and ${dollars(madeToday(career))} today. Get some rest, there's more snow coming.`,
     );
+    // Who's selling the plow, once there's a truck to put it on.
+    if (waiting.length && plowWanted(this.#data, career))
+      set(
+        '.news',
+        `${storm.name} last night. The old guy at the Plowed Inn is selling his plow for ${dollars(this.#data.plow.sale.price)}.`,
+      );
     const calls = this.#root.querySelector('.calls') as HTMLElement;
     calls.innerHTML = '';
     this.#calls = waiting.map((offer) => {
       const { neighbor, pays, car } = offer;
       const el = document.createElement('button');
       el.className = 'call';
-      el.innerHTML = `<img src="${cardPicture(neighbor.house, storm.id, hour) ?? ''}" alt=""><b>${plain(neighbor.name)}</b><i>${dollars(pays)}</i><small>${plain(neighbor.says)}${car ? '. Clear the car too' : ''}</small>`;
+      el.innerHTML = `<img src="${cardPicture(neighbor.route ?? neighbor.house, storm.id, hour) ?? ''}" alt=""><b>${plain(neighbor.name)}</b><i>${dollars(pays)}</i><small>${plain(neighbor.says)}${car ? '. Clear the car too' : ''}</small>`;
       el.addEventListener('click', () => {
         this.#hooks.take(offer);
       });

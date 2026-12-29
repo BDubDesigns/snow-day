@@ -23,6 +23,7 @@ import { shovelGeometry } from './gear/shovel';
 import { Driving } from './driving';
 import { Held } from './held';
 import { wearsPlow } from '../core/plow';
+import { PlowForSale } from './plowForSale';
 import { PlowView } from './plowView';
 import { clodBlock, noiseTexture } from './noise';
 import { Clods } from './clods';
@@ -101,6 +102,7 @@ export class GameView {
   /** The ground with its roads plowed, and with last night's snow still on some or all, made when that's wanted. */
   readonly #grounds = new Map<Unplowed, GroundView>();
   #plow: PlowView | null = null;
+  #sale: PlowForSale | null = null;
   readonly #tracks = new Tracks();
   /** Their own car, made the first time there is one. */
   #driving: Driving | null = null;
@@ -1324,10 +1326,11 @@ export class GameView {
     const motor = wearsPlow(state);
     const { roads } = this.#ground;
     if (this.#plow) this.#plow.group.visible = plow !== null && motor !== null;
-    if (!town || !roads || !town.snow.roads) return;
+    this.#selling(state);
+    if (!town) return;
     const eye = toTown(this.#at.place, this.#camera.position);
     const seenM = Math.min(this.#data.town.seenM, this.#fog.far);
-    roads.update(town.snow.roads, town.snow.yards, eye, seenM);
+    if (town.snow.roads) roads?.update(town.snow.roads, town.snow.yards, eye, seenM);
     for (const [id, kept] of town.kept) {
       if (this.#frame % 2 && plow?.takes) break;
       const yard = kept.snow.plowed ? this.#yards.get(id) : undefined;
@@ -1336,19 +1339,33 @@ export class GameView {
       yard.snow?.update();
     }
     if (!plow || !motor) {
-      roads.behind(null);
+      roads?.behind(null);
       return;
     }
     if (!this.#plow) {
-      this.#plow = new PlowView(this.#data, this.#kit.gear, roads.pile, plow);
+      this.#plow = new PlowView(this.#data, this.#kit.gear, roads?.pile ?? null, plow);
       this.#town.group.add(this.#plow.group);
     }
+    this.#plow.snow = roads?.pile ?? null;
     const lies = (x: number, z: number): number =>
       town.snow.yards(x, z) ?? town.snow.at(state.snow.under, x, z).deep;
     this.#plow.update(plow, motor, lies, motor === state.motor ? state.spareS : 0, dt);
-    roads.behind(this.#plow.piled ? this.#plow.at : null);
+    roads?.behind(this.#plow.piled ? this.#plow.at : null);
     this.#sprays(plow, motor, lies, dt);
   }
+
+  /** The one that's for sale, for as long as it is. */
+  #selling({ sale, town }: GameState): void {
+    if (sale && town && !this.#sale) {
+      this.#sale = new PlowForSale(this.#data, this.#kit, sale);
+      this.#town.group.add(this.#sale.group);
+    }
+    if (!this.#sale) return;
+    const eye = toTown(this.#at.place, this.#camera.position);
+    this.#sale.group.visible =
+      sale !== null && Math.hypot(sale.x - eye.x, sale.z - eye.z) < HAZE.value.y;
+  }
+
   /** The crumbs, powder and lumps that come off the ends of the blade. */
   #sprays(plow: Plow, motor: Motor, lies: (x: number, z: number) => number, dt: number): void {
     const { place } = this.#at;

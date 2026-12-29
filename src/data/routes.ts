@@ -24,5 +24,9 @@ export const routes = [
     // It's all looked over once every this many ticks, a little at a time.
     everyTicks: 40,
     lines: { gate: 'Blockade', road: 'The loop' },
+    // THE NOTE FROM THE DEV goes between these quotes, in Brandon's own words and nobody else's. It's for whoever digs
+    // through the blockade by hand, with no truck and no plow. Nothing shows it yet: a shovel can't get into the snow out
+    // on the roads so far, so there's no way to do that.
+    dugByHand: '',
   },
 ] satisfies GameDataInput['routes'];

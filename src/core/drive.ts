@@ -1,4 +1,5 @@
 import type { GameData, Goes, RideId, VehicleId } from '../data';
+import { besidePlow } from './plowSale';
 import type { GameState, Input } from './state';
 import { lotAt, type Place, placeOf, type Spot, toTown, toYard } from './town';
 
@@ -94,15 +95,22 @@ export function parkedAt(data: GameData, house: string, is: RideId = 'car', nth 
 
 /** Where something's for sale, with its sign up. */
 export function forSaleAt(data: GameData, is: VehicleId, sign: Motor['sign']): Motor {
-  const { at, x, z, noseDeg } = data.vehicles[is].stands;
+  const { yaw, ...spot } = standsAt(data, data.vehicles[is].stands);
+  return { ...standing(spot, yaw, is), sign };
+}
+
+/** Where that is in the town, and which way it's turned. */
+export function standsAt(
+  data: GameData,
+  { at, x, z, noseDeg }: GameData['vehicles'][VehicleId]['stands'],
+): Stands {
   const mark = data.town.landmarks.find((m) => m.id === at);
   if (!mark) throw new Error(`There is no landmark called ${at}`);
   const place = lotAt(data.town, mark);
   const turn = (noseDeg * Math.PI) / 180;
   const spot = toTown(place, { x, z });
   const nose = toTown(place, { x: x - Math.sin(turn), z: z + Math.cos(turn) });
-  const yaw = Math.atan2(nose.x - spot.x, -(nose.z - spot.z));
-  return { ...standing(spot, yaw, is), sign };
+  return { ...spot, yaw: Math.atan2(nose.x - spot.x, -(nose.z - spot.z)) };
 }
 
 export function standing({ x, z }: Spot, yaw: number, is: RideId = 'car'): Motor {
@@ -118,9 +126,19 @@ export function flatOut({ pullMps2, topMps, rollMps2, windPerM }: Goes): number 
   return Math.sqrt(Math.max(0, pullMps2 - rollMps2) / (pullMps2 / topMps ** 2 + windPerM));
 }
 
+/** Something standing in the town, this wide and this far from front to back (m), and which way it faces. */
+type Stands = Spot & { yaw: number };
+interface Size {
+  w: number;
+  d: number;
+}
+
 /** How far a spot in the town is from its sides (m). */
-export function carOff({ is, x, z, yaw }: Motor, data: GameData, at: Spot): number {
-  const { w, d } = rideOf(data, is);
+export function carOff(motor: Motor, data: GameData, at: Spot): number {
+  return offBox(motor, rideOf(data, motor.is), at);
+}
+
+export function offBox({ x, z, yaw }: Stands, { w, d }: Size, at: Spot): number {
   const { fx, fz, rx, rz } = ways(yaw);
   const [dx, dz] = [at.x - x, at.z - z];
   const along = Math.max(0, Math.abs(dx * fx + dz * fz) - d / 2);
@@ -130,15 +148,19 @@ export function carOff({ is, x, z, yaw }: Motor, data: GameData, at: Spot): numb
 
 /** Keeps a round body out of it. */
 export function besideCar(motor: Motor, data: GameData, at: Spot, r: number): Spot {
-  const { w, d } = rideOf(data, motor.is);
-  if (motor.on || carOff(motor, data, at) >= r) return at;
-  const { fx, fz, rx, rz } = ways(motor.yaw);
-  const [dx, dz] = [at.x - motor.x, at.z - motor.z];
+  return motor.on ? at : besideBox(motor, rideOf(data, motor.is), at, r);
+}
+
+export function besideBox(box: Stands, size: Size, at: Spot, r: number): Spot {
+  const { w, d } = size;
+  if (offBox(box, size, at) >= r) return at;
+  const { fx, fz, rx, rz } = ways(box.yaw);
+  const [dx, dz] = [at.x - box.x, at.z - box.z];
   let [along, across] = [dx * fx + dz * fz, dx * rx + dz * rz];
   const [a, b] = [d / 2 + r - Math.abs(along), w / 2 + r - Math.abs(across)];
   if (b <= a) across = Math.sign(across || 1) * (w / 2 + r);
   else along = Math.sign(along || 1) * (d / 2 + r);
-  return { x: motor.x + fx * along + rx * across, z: motor.z + fz * along + rz * across };
+  return { x: box.x + fx * along + rx * across, z: box.z + fz * along + rz * across };
 }
 
 /** What pressing the button would do: get them out of what they're in, or into something, or ask about it. */
@@ -370,6 +392,7 @@ function knock(state: GameState, data: GameData, m: Motor): void {
     const { minX, maxX, minZ, maxZ } = data.town.walk;
     let kept = solids.keepOut(x, z, round.r);
     for (const o of state.others) kept = besideCar(o, data, kept, round.r);
+    kept = besidePlow(state, data, kept, round.r);
     const to = { x: clamp(kept.x, minX, maxX), z: clamp(kept.z, minZ, maxZ) };
     const [dx, dz] = [to.x - x, to.z - z];
     const by = Math.hypot(dx, dz);

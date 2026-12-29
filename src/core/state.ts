@@ -6,6 +6,7 @@ import { allTools } from './recipe';
 import { Rng } from './rng';
 import type { Motor } from './drive';
 import type { Plow } from './plow';
+import type { PlowStand } from './plowSale';
 import type { Around } from './roam';
 import type { RouteJob } from './route';
 import type { StuckPile } from './stuckPiles';
@@ -304,6 +305,8 @@ export interface GameState {
   motor: Motor | null;
   /** The blade on the front of it, if it has one. */
   plow: Plow | null;
+  /** The plow that's for sale, if it's still out there. */
+  sale: PlowStand | null;
   /** Anything else to drive that's standing about: another of theirs, or something for sale. */
   others: Motor[];
   /** Where the other player is, while two share the yard. */
@@ -455,6 +458,7 @@ export function newGame(
     town: null,
     motor: null,
     plow: null,
+    sale: null,
     others: [],
     friend: null,
     events: [],
@@ -473,11 +477,12 @@ export function restart(
 ): void {
   state.snow.fall(storm, icy);
   state.car.fall(storm);
-  const { town, motor, plow, others } = state;
+  const { town, motor, plow, sale, others } = state;
   Object.assign(state, newGame(data, seed, state.snow, state.car, tools), {
     town,
     motor,
     plow,
+    sale,
     others,
   });
 }

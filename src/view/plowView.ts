@@ -190,8 +190,13 @@ export class PlowView {
   /** How far it's rolled (m), for the lumps in it. */
   #rolled = 0;
 
-  /** `snow` draws the pile, so it's the same snow as what comes off the road. */
-  constructor(data: GameData, gear: THREE.Material, snow: THREE.Material, { on, mount }: Plow) {
+  /** `snow` draws the pile, so it's the same snow as what comes off the road. Without any, there's no pile. */
+  constructor(
+    data: GameData,
+    gear: THREE.Material,
+    snow: THREE.Material | null,
+    { on, mount }: Plow,
+  ) {
     this.#data = data;
     const { h, pieces } = data.plow.blade;
     this.#back = mount.aheadM - rideOf(data, on).d / 2 - 0.02;
@@ -224,10 +229,24 @@ export class PlowView {
         index.push(k, k + DOWN, k + 1, k + DOWN, k + DOWN + 1, k + 1);
       }
     geo.setIndex(index);
-    this.#pile = new THREE.Mesh(geo, snow);
+    this.#pile = new THREE.Mesh(geo);
+    this.#snowy = snow !== null;
+    if (snow) this.#pile.material = snow;
     this.#pile.frustumCulled = false;
     this.#pile.receiveShadow = true;
     this.group.add(this.#blade, this.#post, this.#arms, this.#ram, this.#pile);
+  }
+
+  #snowy: boolean;
+  /** What the roads' snow is drawn with today, or null with none of it about. */
+  set snow(snow: THREE.Material | null) {
+    this.#snowy = snow !== null;
+    if (snow) this.#pile.material = snow;
+  }
+
+  /** From the blade back to what it hangs off (m). */
+  get backM(): number {
+    return this.#back;
   }
 
   /** Puts it where it is `ahead` seconds after the last tick. `lies` is how deep the snow is at a spot. */
@@ -260,7 +279,7 @@ export class PlowView {
     }
     this.ends[0] = this.#high[0] ?? 0;
     this.ends[1] = this.#high[pieces - 1] ?? 0;
-    this.piled = this.#pile.visible = most > 0.02;
+    this.piled = this.#pile.visible = this.#snowy && most > 0.02;
     if (!this.#pile.visible) return;
     this.#heap(plow, at, w, lies);
   }

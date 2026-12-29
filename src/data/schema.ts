@@ -66,6 +66,8 @@ const toolId = z.enum([...shovelId.options, 'salt', 'hands', 'brush']);
 const stormId = z.enum(['fresh', 'powder', 'deep', 'wet']);
 
 const spot = z.object({ x: z.number(), z: z.number() });
+/** Where something's for sale: by one of the town's landmarks, from the middle of that. */
+const stands = spot.extend({ at: z.string().min(1), noseDeg: z.number() });
 /** A box standing on the ground: its middle, its size, and its height. */
 export const boxSchema = spot.extend({ w: positive, d: positive, h: positive });
 const patch = spot.extend({ w: positive, d: positive });
@@ -625,6 +627,8 @@ export const routeSchema = z.object({
   gate: z.object({ wideM: positive, overM: positive }),
   everyTicks: count,
   lines: z.object({ gate: z.string().min(1), road: z.string().min(1) }),
+  /** Something to say to anybody who digs through what shuts it off by hand. routes.ts says more. */
+  dugByHand: z.string(),
 });
 
 /** Everything they can drive that isn't the little car. */
@@ -644,6 +648,8 @@ export const recipeSchema = z.object({
   tools: z.array(toolId).min(1),
   /** Nobody has plowed the roads yet, and there's something with a blade on it out front. */
   plow: z.boolean().optional(),
+  /** What they drive has a blade on it, whatever the job is. The town plows for itself, all but the loop. */
+  blade: z.boolean().optional(),
   /** The road they're to plow, if that's the job and not the yard. */
   route: z.string().min(1).optional(),
   /** What the sky's like. Without one it's the look's own, a winter afternoon. */
@@ -666,10 +672,12 @@ export const careerSchema = z.object({
         name: z.string().min(1),
         says: z.string().min(1),
         house: z.string().min(1),
+        /** It's this road they want plowed (routes.ts), and not a yard. The house is only the nearest one. */
+        route: z.string().min(1).optional(),
         pays: count,
         firstCalls: z.number().int().min(0),
         /** They only call somebody who has one of these. */
-        needs: toolId.optional(),
+        needs: z.enum([...toolId.options, 'plow']).optional(),
       }),
     )
     .min(1),
@@ -992,6 +1000,13 @@ export const plowSchema = z.object({
     creepMps: positive,
   }),
   mounts: z.partialRecord(z.enum(['car', ...vehicleId.options]), plowMount),
+  /** Who's selling one, and where it stands till it's sold, the same way something to drive does. */
+  sale: z.object({
+    name: z.string().min(1),
+    says: z.string().min(1),
+    price: count,
+    stands,
+  }),
 });
 
 /** Their little car, and what's the same for whatever they're driving. */
@@ -1027,7 +1042,7 @@ export const vehicleSchema = z.object({
   says: z.string().min(1),
   price: count,
   /** Where it's for sale: by one of the town's landmarks, from the middle of that. */
-  stands: z.object({ at: z.string().min(1), x: z.number(), z: z.number(), noseDeg: z.number() }),
+  stands,
   size: z.object({ w: positive, d: positive }),
   body: pickupSchema,
   drive: goesSchema,
