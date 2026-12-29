@@ -6,6 +6,7 @@ import { newPlow, wearsPlow } from './core/plow';
 import { cross, crossing, letOut, townOf } from './core/roam';
 import { newGame, restart, type GameState } from './core/state';
 import { SnowField } from './core/snowField';
+import { walkedIn, walkedOut, walkIn, walkOut } from './core/threshold';
 import { step } from './core/step';
 import { enterStore, type Shopper, stepStore } from './core/store';
 import { comeOut, leaveStore } from './core/storeDoor';
@@ -220,13 +221,17 @@ function start(): void {
       view.setHour(hour);
     },
     store: (inside) => {
-      // Their feet and eyes start fresh on either side of the door.
+      // Their feet and eyes start fresh on either side of the door, unless they walked through it.
+      const walked = inside ? walkedIn(state, data) : walkedOut(state, data, shopper);
       shopper = inside ? enterStore(data) : null;
       // If it's the one out on the highway they walked into, they come out in front of it.
       if (!inside) leaveStore(state, data);
+      if (walked && shopper) walkIn(shopper, data, walked);
+      else if (walked) walkOut(state, data, walked);
       view.visit(shopper, hud.forSale);
       const { yaw, pitch } = shopper ?? state.player;
-      controls.clear();
+      if (walked) controls.carryOn();
+      else controls.clear();
       controls.face(yaw, pitch);
       sound.indoors(inside);
     },

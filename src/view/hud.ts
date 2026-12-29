@@ -1066,7 +1066,9 @@ export class Hud {
         (el) => !el.closest('[hidden]') && el.tabIndex >= 0,
       );
       const at = this.#picked ? all.indexOf(this.#picked) : -1;
-      if (step === 'up' || step === 'down') {
+      if (panel === this.#el.storms && /^(up|down|left|right)$/.test(step)) {
+        this.#pick(this.#storms.step(this.#picked, step as 'up'));
+      } else if (step === 'up' || step === 'down') {
         const next = at < 0 ? 0 : at + (step === 'down' ? 1 : -1);
         this.#pick(all[Math.max(0, Math.min(all.length - 1, next))] ?? null);
       } else if (step === 'yes') this.#picked?.click();

@@ -3,6 +3,7 @@ import { atHouse } from './core/house';
 import { ready, yardsNear } from './core/roam';
 import { SnowField } from './core/snowField';
 import type { GameState } from './core/state';
+import { storeAway } from './core/storeDoor';
 import type { GameData, House, Storm } from './data';
 import type { GameView } from './view/gameView';
 
@@ -24,7 +25,7 @@ interface Night {
 }
 
 /**
- * Gets the yards round about ready to walk into, a sliver of every frame at a time and the nearest first,
+ * Gets the yards round about, and the store, ready to walk into, a sliver of every frame at a time and the nearest first,
  * so nobody ever waits for one. What doesn't change from day to day is made before they've started.
  */
 export class Yards {
@@ -80,12 +81,15 @@ export class Yards {
   }
 
   #next(state: GameState): Generator | null {
+    // The store takes its turn with them: when it's the nearest, or there's nothing else to do.
+    const store = this.#view.storeReady ? null : this.#view.raiseStore();
     if (this.#night) {
       const to = yardsNear(state, this.#data).find(({ house }) => !this.#laid.has(house));
-      return to ? this.#lay(state, to.house, this.#night) : null;
+      if (!to || (store && storeAway(state, this.#data) < to.m)) return store;
+      return this.#lay(state, to.house, this.#night);
     }
     const home = this.#data.town.homes.find(({ house }) => !this.#made.has(house));
-    return home ? this.#make(home.house, state.snow.storm) : null;
+    return home ? this.#make(home.house, state.snow.storm) : store;
   }
 
   *#make(house: House['id'], storm: Storm): Generator<unknown, Ground> {

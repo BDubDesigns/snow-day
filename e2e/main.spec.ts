@@ -117,3 +117,40 @@ test('a controller works the main screen', async ({ page }) => {
   await tap(9);
   await expect(page.getByRole('region', { name: 'Settings' })).toBeVisible();
 });
+
+test('up and down go between the rows on the setup screen, and left and right along one', async ({
+  page,
+}) => {
+  await openMain(page);
+  await page.getByRole('button', { name: 'Arcade' }).tap();
+  const storms = page.getByRole('region', { name: 'Pick your storm' });
+  const cards = storms.locator('.card');
+  const houses = storms.locator('.which button');
+  const ice = storms.getByRole('switch');
+  await expect(cards.nth(0)).toHaveClass(/picked/);
+  // The arrow keys take the same steps the D-pad does.
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect(cards.nth(2)).toHaveClass(/picked/);
+  await page.keyboard.press('ArrowDown');
+  await expect(houses.nth(0)).toHaveClass(/picked/);
+  await page.keyboard.press('ArrowRight');
+  await expect(houses.nth(1)).toHaveClass(/picked/);
+  await expect(houses.nth(1)).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('ArrowDown');
+  await expect(ice).toHaveClass(/picked/);
+  await page.keyboard.press('ArrowLeft');
+  await expect(ice).toHaveAttribute('aria-checked', 'false');
+  await page.keyboard.press('ArrowRight');
+  await expect(ice).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('ArrowDown');
+  await expect(storms.getByRole('button', { name: 'Back' })).toHaveClass(/picked/);
+  // All the way back up, to the house that's chosen and the card they were on.
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await expect(houses.nth(1)).toHaveClass(/picked/);
+  await page.keyboard.press('ArrowUp');
+  await expect(cards.nth(2)).toHaveClass(/picked/);
+  await page.keyboard.press('Enter');
+  await expect(storms).toBeHidden();
+});

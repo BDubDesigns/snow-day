@@ -52,10 +52,12 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   what else is in the way. `src/core/store.ts` walks them round it and knows what they're looking at. `src/view/store/` builds the
   room (`room.ts`), what it's made of (`surface.ts`), what's on the shelves and its made-up labels (`goods.ts`),
   the signs and the words over it. Its doors and windows are the ones out front, so move them there and both agree.
-  The yard waits meanwhile
+  The yard waits meanwhile. `storeView.ts` gets it all ready a sliver of a frame at a time while they're on their way
+  (`src/yards.ts` says when), and looking out of it draws the real lot, from where they'd be standing
 - `src/view/storeFront.ts` the outside of that store, out on the highway: the front, the roof, the lot, and what shows
   through the glass. Its paint is one word, `paint` in `src/data/store.ts`. `src/core/storeDoor.ts` slides its doors open for
-  anybody on foot, takes them in and brings them back out, and `src/view/storeGlass.ts` draws those doors
+  anybody on foot, takes them in and brings them back out, `src/core/threshold.ts` keeps them walking as they go
+  through, and `src/view/storeShell.ts` draws those doors and the walls round them
 - `src/view/input/` one file per way to play: touch, mouse and keyboard, game controller. Each turns
   into the same `Moves`, `src/view/controls.ts` adds them up, and the rules never know which it was
 - `src/view/car/` the car, its glass and its snow. `src/view/held.ts` keeps whatever's in hand out of it

@@ -51,6 +51,8 @@ export const snowSchema = z.object({
     iceTimes: positive,
     most: share,
     lumps: z.number().min(0),
+    rolls: z.number().min(0),
+    holds: share,
   }),
   /** How "dug up" snow looks and behaves after each thing that touches it (0 fresh, 1 loose). */
   churn: z.object({ byCut: share, byShave: share, byAdd: share }),
@@ -673,6 +675,7 @@ export const storeSchema = z.object({
     slideS: positive,
     passAt: share,
     inM: positive,
+    throughM: positive,
     outM: positive,
   }),
   /** What the front of it is painted, out of the looks it can have. */
@@ -697,16 +700,20 @@ export const storeSchema = z.object({
   solids: z.object({
     rack: solid,
     counter: solid,
-    behind: solid,
+    backBar: solid,
+    gate: solid,
+    farGate: solid,
     coffee: solid,
     salt: solid,
     freezer: solid,
+    dry: solid,
     produce: solid,
     dairy: solid,
     drinks: solid,
     endWall: solid,
     sideWall: solid,
   }),
+  tills: z.array(z.number()).min(1),
   runs: z.array(solid),
 });
 

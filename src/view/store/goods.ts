@@ -307,11 +307,13 @@ export class Stock {
     });
   }
 
-  meshes(px: number): THREE.InstancedMesh[] {
-    const mat = goodsMaterial(labels(px));
-    return (Object.keys(this.#put) as Shape[]).flatMap((shape) => {
+  /** A mesh for each shape, one at a time, once their labels have been painted a row at a time. */
+  *meshes(px: number): Generator<undefined, THREE.InstancedMesh[]> {
+    const mat = goodsMaterial(yield* labels(px));
+    const made: THREE.InstancedMesh[] = [];
+    for (const shape of Object.keys(this.#put) as Shape[]) {
       const all = this.#put[shape];
-      if (!all.length) return [];
+      if (!all.length) continue;
       const g = SHAPES[shape]();
       const pack = new Float32Array(all.length * 4);
       const cap = new Float32Array(all.length * 3);
@@ -325,8 +327,10 @@ export class Stock {
       g.setAttribute('aPack', new THREE.InstancedBufferAttribute(pack, 4));
       g.setAttribute('aCap', new THREE.InstancedBufferAttribute(cap, 3));
       mesh.receiveShadow = true;
-      return [mesh];
-    });
+      made.push(mesh);
+      yield;
+    }
+    return made;
   }
 }
 
@@ -478,13 +482,13 @@ const SHAPES: Record<Shape, () => THREE.BufferGeometry> = {
 };
 
 /** A sheet of every label, or null where there's no page to paint it on. */
-function labels(px: number): THREE.Texture | null {
+function* labels(px: number): Generator<undefined, THREE.Texture | null> {
   const canvas = (globalThis as { document?: Document }).document?.createElement('canvas');
   const ink = canvas?.getContext('2d');
   if (!canvas || !ink) return null;
   canvas.width = px * ACROSS;
   canvas.height = px * ROWS;
-  IDS.forEach((id, i) => {
+  for (const [i, id] of IDS.entries()) {
     ink.save();
     ink.translate((i % ACROSS) * px, Math.floor(i / ACROSS) * px);
     ink.beginPath();
@@ -493,7 +497,8 @@ function labels(px: number): THREE.Texture | null {
     ink.scale(px / 100, px / 100);
     label(ink, PACKS[id], i);
     ink.restore();
-  });
+    if (i % ACROSS === ACROSS - 1) yield;
+  }
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.anisotropy = 4;

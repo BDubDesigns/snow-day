@@ -24,9 +24,17 @@ export const shutDoor = (): StoreDoor => ({
 });
 
 /** Where the store stands, and how far out in front of its middle the doors are. */
-function storeIn({ town }: GameData): { place: Place; frontM: number } | null {
+export function storeIn({ town }: GameData): { place: Place; frontM: number } | null {
   const mark = town.landmarks.find((m) => m.id === 'store');
   return mark ? { place: lotAt(town, mark), frontM: mark.d / 2 } : null;
+}
+
+/** How far it is to the store from wherever they are (m). */
+export function storeAway(state: GameState, data: GameData): number {
+  const store = storeIn(data);
+  if (!store || !state.town) return Infinity;
+  const at = toTown(state.town.place, state.player);
+  return Math.hypot(store.place.x - at.x, store.place.z - at.z);
 }
 
 /** One tick of the doors: opening for whoever's there, and letting them in. */

@@ -9,7 +9,7 @@ import type { Shopper } from '../core/store';
 import { houseIn } from '../core/house';
 import type { Crossed } from '../core/roam';
 import { lookUnder, snowUnder } from '../core/storm';
-import { toTown, turned, toYard } from '../core/town';
+import { lotAt, toTown, turned, toYard } from '../core/town';
 import type { GameData, Hour, House, Look, ShovelId, Storm, Tier, WareId } from '../data';
 import type { Stroke } from './clipboard/pencil';
 import type { Spot } from './clipboard/scrawl';
@@ -24,11 +24,12 @@ import { PlowView } from './plowView';
 import { clodBlock, noiseTexture } from './noise';
 import { Clods } from './clods';
 import { Thrown } from './thrown';
-import { type Burst, fallingSnow, Particles } from './particles';
+import { type Burst, fallingSnow, NO_ROOF, Particles } from './particles';
 import { propMaterial, TOWN_FRAME, type Walls } from './propKit';
 import { makeSky } from './sky';
 import { lumpyBall } from './snowmanView';
 import { StoreView } from './store/storeView';
+import { THICK } from './storeFront';
 import { GroundView } from './groundView';
 import { HAZE } from './haze';
 import { Hills } from './hills';
@@ -67,6 +68,8 @@ const FINE_M = 4;
 const LAID_M = 45;
 /** They're this far off the ground of the one they were last in before it's drawn any simpler (m). */
 const OFF_M = 3;
+/** How far out over the walk the store's roof comes (m). */
+const PORCH_M = 2.5;
 /** How many times a second the shadows are drawn again while snow's only melting. */
 const MELT_HZ = 6;
 /** How far the shadows go at a time in the car (m). */
@@ -133,6 +136,10 @@ export class GameView {
   readonly #walls = new Map<Walls, THREE.MeshLambertMaterial>();
   #store: StoreView | null = null;
   #inside: Visit | null = null;
+  /** Theirs again, out in the yard's metres, for what they see of the lot from in the store. */
+  readonly #eyes = new THREE.PerspectiveCamera();
+  /** From the store's own metres to the yard's, while they're in there. */
+  readonly #fromStore = new THREE.Matrix4();
   readonly #sun: THREE.DirectionalLight;
   readonly #sky: THREE.HemisphereLight;
   readonly #fog: THREE.Fog;
@@ -431,27 +438,125 @@ export class GameView {
     this.#settle();
   }
 
+  /** Gets the store ready to walk into, a little at a time. */
+  *raiseStore(): Generator<'wait' | undefined> {
+    const store = this.#storeView();
+    while (!store.ready) yield store.step();
+  }
+
+  get storeReady(): boolean {
+    return this.#store?.ready ?? false;
+  }
+
+  #storeView(): StoreView {
+    this.#store ??= new StoreView(this.#data, {
+      renderer: this.#renderer,
+      taker: this.#kit.taker,
+      noise: this.#noise,
+      tier: this.#tier,
+      shovel: (id) => this.#shovels.find((s) => s.id === id)?.mesh.geometry,
+      camera: this.#camera,
+    });
+    return this.#store;
+  }
+
   /**
-   * Into the store, or back out to the yard with null. The room's built the first time they go, and kept.
+   * Into the store, or back out to the yard with null. The room's kept, and if it isn't finished it is now.
    * `left` is what's still on its wall.
    */
   visit(shopper: Shopper | null, left: readonly WareId[] = []): void {
     if (shopper && !this.#inside) {
-      this.#store ??= new StoreView(this.#data, this.#renderer, this.#noise, this.#tier);
-      this.#store.open(left);
+      const store = this.#storeView();
+      store.rush();
+      store.open(left);
     }
     // Each place keeps its own shadows, and either may have changed while they were away.
-    if (!shopper !== !this.#inside) this.#shadowDue = true;
+    if (!shopper !== !this.#inside) {
+      this.#shadowDue = true;
+      this.#lookOut(shopper !== null);
+    }
     this.#inside = shopper && { shopper, left };
+  }
+
+  /** Makes the town ready to be looked out at from in the store, or puts it back. */
+  #lookOut(on: boolean): void {
+    this.#town.hollow(on);
+    const { uniforms } = this.#flakes.material as THREE.ShaderMaterial;
+    const roof = uniforms['uRoof'] as THREE.IUniform<THREE.Matrix4>;
+    const to = uniforms['uRoofTo'] as THREE.IUniform<THREE.Vector2>;
+    const mark = this.#data.town.landmarks.find((m) => m.id === 'store');
+    if (!on || !mark) {
+      to.value.set(...NO_ROOF);
+      return;
+    }
+    const { room } = this.#data.store;
+    this.#fromStore
+      .copy(this.#town.group.matrix)
+      .multiply(townFrame(lotAt(this.#data.town, mark)))
+      .multiply(
+        // Its floor's a hair over the ground outside, so the two never flicker.
+        new THREE.Matrix4().makeTranslation(room.x, 0.02, mark.d / 2 - THICK - room.d / 2),
+      );
+    roof.value.copy(this.#fromStore).invert();
+    to.value.set(mark.w / 2 - room.x + PORCH_M, room.d / 2 + THICK + PORCH_M);
   }
 
   /** One frame in the store. The yard stays as they left it. */
   #indoors(store: StoreView, dt: number, draw: boolean): void {
     const { shopper, left } = this.#inside as Visit;
-    if (store.update(shopper, left, dt, this.#camera)) this.#shadowDue = true;
+    const cam = this.#camera;
+    if (store.update(shopper, left, dt, cam)) this.#shadowDue = true;
     this.#frame++;
+    this.#time += dt;
     this.#castShadows(dt);
-    if (draw) this.#renderer.render(store.scene, this.#camera);
+    // The room first, then as much of the real lot as shows past it, from the same eyes. Nothing's painted twice,
+    // and with their back to the windows none of the lot's drawn at all.
+    const out = store.seesOut(cam);
+    if (out) this.#outThere(dt);
+    if (!draw) return;
+    const r = this.#renderer;
+    r.autoClear = false;
+    r.clear();
+    // What it all costs is counted together.
+    r.info.autoReset = false;
+    r.info.reset();
+    // The sky and the mountains go behind everything, however far off it is.
+    if (out) r.render(this.#over, this.#eyes);
+    r.render(store.scene, cam);
+    if (out) {
+      this.#over.visible = false;
+      r.render(this.#scene, this.#eyes);
+      this.#over.visible = true;
+    }
+    r.render(store.glass, cam);
+    r.info.autoReset = true;
+    r.autoClear = true;
+  }
+
+  /** Moves what's outside on a frame, for somebody looking out at it. */
+  #outThere(dt: number): void {
+    const eyes = this.#eyes;
+    const { matrixWorld, projectionMatrix, projectionMatrixInverse } = this.#camera;
+    eyes.matrixAutoUpdate = false;
+    eyes.matrix.multiplyMatrices(this.#fromStore, matrixWorld);
+    eyes.matrix.decompose(eyes.position, eyes.quaternion, eyes.scale);
+    eyes.projectionMatrix.copy(projectionMatrix);
+    eyes.projectionMatrixInverse.copy(projectionMatrixInverse);
+    eyes.updateMatrixWorld(true);
+    this.#held.group.visible = false;
+    this.#sight(eyes.position);
+    this.#over.position.set(eyes.position.x, 0, eyes.position.z);
+    this.#town.update(dt);
+    this.#particles.update(dt);
+    this.#snowfall(dt, eyes.position);
+  }
+
+  /** The snow that's still coming down, all round wherever they are. */
+  #snowfall(dt: number, eye: THREE.Vector3): void {
+    const { uniforms } = this.#flakes.material as THREE.ShaderMaterial;
+    this.#drift += dt * this.#fall;
+    (uniforms['uTime'] as THREE.IUniform<number>).value = this.#drift;
+    (uniforms['uEye'] as THREE.IUniform<THREE.Vector3>).value.copy(eye);
   }
 
   /** Draws the shadows again if something has moved, as often as this device can take. */
@@ -1055,10 +1160,7 @@ export class GameView {
     this.#town.storeDoors(state.town?.door.open ?? 0);
     this.#town.update(dt);
     this.#particles.update(dt);
-    const flakes = (this.#flakes.material as THREE.ShaderMaterial).uniforms;
-    this.#drift += dt * this.#fall;
-    (flakes['uTime'] as THREE.IUniform<number>).value = this.#drift;
-    (flakes['uEye'] as THREE.IUniform<THREE.Vector3>).value.copy(cam.position);
+    this.#snowfall(dt, cam.position);
 
     this.#frame++;
     // Once they've stopped work, all that's left is snow melting under salt, far too slowly to see.

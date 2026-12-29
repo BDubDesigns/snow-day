@@ -167,10 +167,10 @@ test('the store says how much more to save', async ({ page }) => {
   await page.keyboard.down('KeyW');
   await page.waitForTimeout(3000);
   await page.keyboard.up('KeyW');
-  // The brush hangs to the right of it. It says what it's for, and that it opens up better paid jobs.
-  await page.keyboard.down('ArrowRight');
+  // The brush hangs to the left of it. It says what it's for, and that it opens up better paid jobs.
+  await page.keyboard.down('ArrowLeft');
   await expect(store).toHaveAttribute('data-at', 'brush');
-  await page.keyboard.up('ArrowRight');
+  await page.keyboard.up('ArrowLeft');
   await expect(store).toContainText('Jobs with a car pay $15 more');
   await expect(store.locator('.purse')).toContainText('$0');
   await picture(page, 'store-brush');

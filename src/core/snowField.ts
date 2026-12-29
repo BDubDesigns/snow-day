@@ -35,6 +35,8 @@ const DUG = 0.1;
 
 /** Where enough packed snow has landed that what's there holds together (0 to 1). */
 const PACKED = 0.4;
+/** What `#pressed` says of packed snow that was thrown there. A blade pressing it together says 1. */
+const TOSSED = 2;
 
 /** How far past a change the picture of the snow has to be redrawn, in squares. */
 export const REDRAW = 9;
@@ -858,7 +860,7 @@ export class SnowField {
     const packed = (this.pack[from] as number) - (this.pack[to] as number);
     if (this.#pressed[from] && packed > 0 && move > 0) {
       this.pack[to] = (this.pack[to] as number) + (packed * move) / (before + move);
-      this.#pressed[to] = 1;
+      this.#pressed[to] = this.#pressed[to] || this.#pressed[from];
     }
     if (this.icy && move > 0)
       this.#stirIn(to, before, move, this.wet[from] as number, this.broken[from] as number);
@@ -868,6 +870,28 @@ export class SnowField {
   #mixIn(k: number, before: number, add: number, lumpy: number): void {
     const was = this.#lumpy[k] as number;
     if (was !== lumpy) this.#lumpy[k] = was + ((lumpy - was) * add) / (before + add);
+  }
+
+  /** How much of its hold packed snow has: all of it in a pile that was pushed together, and less in a heap of lumps. */
+  #stands(pressed: number): number {
+    return pressed === TOSSED ? this.#snow.sinks.holds : pressed;
+  }
+
+  /** How high the snow lies over an area, on the whole and at the most (m). */
+  #lie({ i0, i1, j0, j1 }: Patch): { level: number; high: number } {
+    let sum = 0;
+    let high = 0;
+    let n = 0;
+    for (let j = j0; j <= j1; j++)
+      for (let i = i0; i <= i1; i++) {
+        const k = j * this.cols + i;
+        if (this.solid[k]) continue;
+        const top = this.#top(k);
+        sum += top;
+        high = Math.max(high, top);
+        n++;
+      }
+    return { level: n ? sum / n : 0, high };
   }
 
   #hold(k: number, where: number): void {
@@ -1391,11 +1415,17 @@ export class SnowField {
     const { sinks } = this.#snow;
     const heavy = Math.min(1, broken + packed);
     const weighs = packed + sinks.iceTimes * broken;
-    const lumps = Math.max(this.#storm.toss.lumps, sinks.lumps * heavy);
     const p = this.#patch(x, z, spread * 2);
     if (this.#off(x, z)) return;
     const within = this.solid[this.#at(x, z)] === BURIED;
     const thin = !within && this.#byThin(p);
+    // Lumps don't stay on top of the ones already there. They roll off into the low spots between, so
+    // tossing more on the same place makes one wide heap.
+    const rolls = packed * sinks.rolls;
+    const { level, high } = rolls ? this.#lie(p) : { level: 0, high: 0 };
+    // The more it stands up already, the less of a lump of its own each one makes.
+    const own = 1 - packed * Math.min(1, (high - level) * sinks.rolls * 0.5);
+    const lumps = Math.max(this.#storm.toss.lumps, sinks.lumps * heavy) * own;
     const weight = (i: number, j: number): number => {
       const k = j * this.cols + i;
       if (this.solid[k] || this.roofed[k]) return 0;
@@ -1404,7 +1434,8 @@ export class SnowField {
       if (thin && !this.#clear(x, z, px, pz)) return 0;
       const d2 = (px - x) ** 2 + (pz - z) ** 2;
       const lump = lumps > 0 ? Math.max(0, 1 + lumps * this.#bumps.at(px * 8.5, pz * 8.5)) : 1;
-      return Math.exp(-d2 / (spread * spread)) * lump;
+      const up = rolls ? Math.max(0, this.#top(k) - level) : 0;
+      return Math.exp(-d2 / (spread * spread) - up * rolls) * lump;
     };
     let sum = 0;
     for (let j = p.j0; j <= p.j1; j++) for (let i = p.i0; i <= p.i1; i++) sum += weight(i, j);
@@ -1424,7 +1455,7 @@ export class SnowField {
         this.pack[k] = pack + Math.max(0, sinks.most - pack) * down;
         this.#mixIn(k, before, add, packed);
         // It goes on holding together, as it did in the pile it came from.
-        if (packed > 0 && this.pack[k] > PACKED) this.#pressed[k] = 1;
+        if (packed > 0 && this.pack[k] > PACKED) this.#pressed[k] = this.#pressed[k] || TOSSED;
         this.churn[k] = Math.max(this.churn[k] as number, byAdd * Math.min(1, add * 50));
         if (this.icy) this.#stirIn(k, before, add, 0, broken);
       }
@@ -1877,7 +1908,10 @@ export class SnowField {
         (slopeFresh +
           (slopeLoose * (1 + slopeCrag * (this.#grip[high] as number)) - slopeFresh) * loose +
           // Packed together, it stands steeper.
-          (this.#pressed[high] ? slopePacked * (this.pack[high] as number) * loose : 0)) *
+          slopePacked *
+            this.#stands(this.#pressed[high] as number) *
+            (this.pack[high] as number) *
+            loose) *
         this.cell;
       const over = Math.abs(diff) - hold;
       if (over < settle.minM) return;
