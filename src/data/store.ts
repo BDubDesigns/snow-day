@@ -9,11 +9,18 @@ export const store = {
   // open by themselves for anybody on foot within `senseM`, and take `slideS` to. Once they're this far open
   // (`passAt`), walking up to within `inM` of them is walking in. Coming out leaves them `outM` in front.
   way: { x: 9.5, w: 1.9, h: 2.3, senseM: 3.4, slideS: 0.75, passAt: 0.6, inM: 0.75, outM: 1.6 },
-  /** The boards along the top of the front, and the block walls, posts and roof edge that go with them. */
+  // The boards along the top of the front, and the block walls, posts and roof edge that go with them. The wall
+  // round the side never gets the sun, so `shaded` is its own colour, light enough to still read there.
   paint: 'maroon',
   paints: {
-    maroon: { boards: 0x3b1920, walls: 0x447566, posts: 0x1c4039, edge: 0x2e1c1d },
-    gray: { boards: 0x8d8780, walls: 0xe6e3da, posts: 0x55687d, edge: 0xd3d8da },
+    maroon: {
+      boards: 0x3b1920,
+      walls: 0x3b1920,
+      shaded: 0x8a403c,
+      posts: 0x1c4039,
+      edge: 0x2e1c1d,
+    },
+    gray: { boards: 0x8d8780, walls: 0xe6e3da, shaded: 0xe6e3da, posts: 0x55687d, edge: 0xd3d8da },
   },
   // Inside, the middle of the floor is 0, 0. It's the front corner of the building: `x` is how far along the
   // front its middle is, so the doors and the windows are where they are from outside.

@@ -672,7 +672,7 @@ export const storeSchema = z.object({
   paint: z.string().min(1),
   paints: z.record(
     z.string(),
-    z.object({ boards: colour, walls: colour, posts: colour, edge: colour }),
+    z.object({ boards: colour, walls: colour, shaded: colour, posts: colour, edge: colour }),
   ),
   room: z.object({ x: z.number(), w: positive, d: positive, h: positive }),
   start: z.object({ x: z.number(), z: z.number(), yawDeg: z.number(), pitchDeg: z.number() }),

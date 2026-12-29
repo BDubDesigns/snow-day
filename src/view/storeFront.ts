@@ -87,6 +87,20 @@ export function storeFront(
     p.box(THICK, HEAD, z1 - z0, { ...block, at: [side, HEAD / 2, (z0 + z1) / 2] });
   p.box(THICK, 0.95, SIDE1 - SIDE0, { ...block, at: [side, 0.475, Z - (SIDE0 + SIDE1) / 2] });
 
+  // Its own paint over the outside of the side wall, all but the window. It's flat, so it has no edges to
+  // catch the sun, and just proud of the wall, so the two never flicker.
+  const facing = (z0: number, z1: number, y0: number, y1: number): Pieces =>
+    p.add(new THREE.PlaneGeometry(z1 - z0, y1 - y0), {
+      colour: paint.shaded,
+      pattern: BLOCK,
+      at: [X + 0.015, (y0 + y1) / 2, (z0 + z1) / 2],
+      turn: [0, Math.PI / 2, 0],
+    });
+  facing(-Z, Z - SIDE1, 0, wallTop);
+  facing(Z - SIDE0, Z, 0, wallTop);
+  facing(Z - SIDE1, Z - SIDE0, 0, SIDE_SILL);
+  facing(Z - SIDE1, Z - SIDE0, HEAD, wallTop);
+
   // Field stones under the windows, with a slab along the top of them.
   for (const { from, to } of panes) {
     const at = (from + to) / 2;
