@@ -33,6 +33,9 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 - `src/view/` three.js: draws the state, plus touch, mouse and keyboard, buttons and sound
 - `src/data/storms.ts` what can fall overnight, as what each storm changes. `src/data/houses.ts` the
   houses to pick from, and `src/data/ice.ts` the icy patch. Each can be taken out by itself
+- A yard's `blocks` are what else in it is solid, and `is` says what to draw there: a hedge, a gate, a bench.
+  `src/view/yardThings.ts` builds those, and the old maple. Snow can't be thrown over anything taller than
+  `tools.toss.overM`, which is what makes a tall hedge or a narrow passage play differently (`openWay` in `src/core/world.ts`)
 - `src/core/pusher.ts` the wide pusher (`snowField.ts` packs what it pushes; `src/view/clods.ts` is the loose lumps on the
   pile and `src/view/ride.ts` keeps how far each bit of it has been pushed, so its clods stay put in it), `src/core/stuckPiles.ts` the piles it got stuck in,
   `src/core/ice.ts` chopping, prying and salting
@@ -44,7 +47,8 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 - `src/core/recipe.ts` one go at a job, as a recipe: house, storm, ice and tools. Arcade fills it in from
   the cards, and Career from whichever neighbor they take. The yard plays the recipe and never knows
   which mode wrote it. `src/view/mainScreen.ts` picks the mode
-- `src/data/career.ts` who calls, what they pay and what falls each night. `src/core/career.ts` Career's
+- `src/data/career.ts` who calls, what they pay and what falls each night. Neighbors with a `comes` take turns, so
+  a phone's job board never has more than five on it. `src/core/career.ts` Career's
   own rules (the day, pay, sleeping, the save's shape), with no drawing. `src/view/desk.ts` keeps it on the
   device, apart from Settings, and `src/view/jobBoard.ts` draws the board and the night. The shop is `shop` in the same
   data: one more thing to buy is one more line. A neighbor with `needs` only calls once that's been bought, and opening
