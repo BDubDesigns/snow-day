@@ -3,7 +3,7 @@ import { atDoor, carOff, forSaleAt, parkedAt } from '../src/core/drive';
 import { stopAt } from '../src/core/places';
 import { toTown, toYard } from '../src/core/town';
 import { parseGameData, rawGameData } from '../src/data';
-import { data } from './play';
+import { game as data } from './play';
 import { MPS, town, Trip } from './trip';
 
 const truck = (x: number, z: number, yawDeg: number, storm = 'fresh'): Trip =>

@@ -9,7 +9,7 @@ import { REACH_M } from '../src/view/gear/arm';
 import { Held } from '../src/view/held';
 import { newGame } from '../src/core/state';
 import { bodySkin, Shell } from '../src/view/car/body';
-import { data, Script } from './play';
+import { game as data, Script } from './play';
 import { brushCar } from './walker';
 
 /** Everything they're holding that would show if it went into the paint. */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { walkLegs } from '../src/core/ground';
 import { atHouse } from '../src/core/house';
-import { data, Script } from './play';
+import { game as data, Script } from './play';
 import { stormOf } from '../src/core/storm';
 import { newGame, restart } from '../src/core/state';
 import { clearLegs, clearWalk, pushLegs } from './walker';

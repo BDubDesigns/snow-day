@@ -5,7 +5,7 @@ import { letOut, townOf } from '../src/core/roam';
 import { SnowField } from '../src/core/snowField';
 import { newGame } from '../src/core/state';
 import { toTown } from '../src/core/town';
-import { data } from './play';
+import { game as data } from './play';
 
 const town = townOf(data);
 const goals = goalsIn(data);

@@ -53,6 +53,9 @@ export const town = {
     { house: 'short', street: 'main', side: 'west', at: -53.5, frontM: 18.05 },
     // Just past the corner from the town hall.
     { house: 'steps', street: 'main', side: 'east', at: 21, frontM: 18.05 },
+    // Over the road from there, side by side.
+    { house: 'side', street: 'main', side: 'west', at: 23, frontM: 16.9 },
+    { house: 'ring', street: 'main', side: 'west', at: 48.6, frontM: 16.9 },
     // Round the corner, with a driveway onto the side street.
     { house: 'drive', street: 'middle', side: 'north', at: 98, frontM: 14.5 },
     // The first job is out at the edge of town, on the last street before the river.
@@ -63,8 +66,6 @@ export const town = {
     { street: 'main', side: 'west', at: -187, wall: 0xb9a98c, door: 0x37506e, roof: 0x4f4a48 },
     { street: 'main', side: 'west', at: -106, wall: 0xb8bfc9, door: 0x2f5d50, roof: 0x54505c },
     { street: 'main', side: 'west', at: -80, wall: 0x8fa583, door: 0x6d2f2f, roof: 0x4b4a55 },
-    { street: 'main', side: 'west', at: 23, wall: 0xcbb68e, door: 0x37506e, roof: 0x4f4a48 },
-    { street: 'main', side: 'west', at: 46, wall: 0xa9584a, door: 0xe7e2d5, roof: 0x4c4540 },
     { street: 'main', side: 'west', at: 68, wall: 0x7f9aa8, door: 0x3a5570, roof: 0x555a66 },
     // And the east side. Between the last two is the open lawn beside the town hall.
     { street: 'main', side: 'east', at: -188, wall: 0x5f7a62, door: 0xe7e2d5, roof: 0x4b4a55 },
@@ -206,7 +207,7 @@ export const town = {
     side: 'west',
     offM: 1.95,
     highM: 9.6,
-    at: [-201, -177.4, -148.2, -131, -93, -66.8, -40.25, -13.4, 11, 35, 57, 80],
+    at: [-201, -177.4, -148.2, -131, -93, -66.8, -40.25, -13.4, 9.6, 35.8, 62, 80],
   },
   // The power comes in along the highway and down the nearer road.
   lines: [

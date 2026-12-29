@@ -5,7 +5,7 @@ import { distToBox } from '../src/core/snowField';
 import { restart } from '../src/core/state';
 import { stormOf } from '../src/core/storm';
 import type { GameData } from '../src/data';
-import { data, Script } from './play';
+import { game as data, Script } from './play';
 
 const houses = data.houses.map((h) => h.id);
 /** The four ways out of a yard: which way they face, and the line a body stops at. */
@@ -41,7 +41,12 @@ describe.each(houses)('the edges of the yard at %s', (id) => {
     'have no invisible wall for snow to pile up against, going %s',
     (name) => {
       const { snow: fresh } = new Script('edges', at).state;
+      // Nobody gets past a shut gate to push anything out the far side of it.
+      const shut = (x: number): boolean =>
+        name === 'north' &&
+        at.yard.blocks.some((b) => b.is === 'gate' && Math.abs(x - b.x) < b.w / 2);
       for (const along of WAYS[name].x ? [2.5] : [at.yard.path.x, at.yard.driveway.x]) {
+        if (shut(along)) continue;
         const { snow } = shoveOut(at, WAYS[name], along).state;
         const { cols, rows } = snow;
         for (let k = 0; k < cols * rows; k++) {
@@ -66,8 +71,8 @@ describe.each(houses)('the edges of the yard at %s', (id) => {
       }
       const { snow } = s.state;
       const fence = way.x > 0 ? at.yard.boxes.fenceEast : at.yard.boxes.fenceWest;
-      // Town hall's yard is open at the sides.
-      if (!fence) continue;
+      // Town hall's yard is open at the sides, and so's one with its fence up close to the house.
+      if (!fence || Math.abs(fence.x) < 11) continue;
       const { x } = fence;
       let most = 0;
       for (let z = 1; z < 4; z += 0.05) {

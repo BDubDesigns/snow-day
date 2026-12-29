@@ -12,7 +12,7 @@ import { SnowField } from '../src/core/snowField';
 import { type GameState, IDLE, type Input, newGame } from '../src/core/state';
 import { step } from '../src/core/step';
 import { stormOf } from '../src/core/storm';
-import { data } from './play';
+import { game as data } from './play';
 
 const snowedIn = townOf(data, true);
 const TICK = data.timing.tickS + 1e-6;

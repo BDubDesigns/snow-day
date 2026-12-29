@@ -48,6 +48,14 @@ export function lastNight(data: GameData, { day }: Career): { storm: Storm; pays
   return { storm: stormOf(data, night.storm), pays: night.pays };
 }
 
+/** Whether today's one of the days they call at all. */
+function comesOn(data: GameData, career: Career, { comes }: Neighbor): boolean {
+  if (!comes) return true;
+  const since = career.day - comes.from;
+  if (since < 0 || since % comes.every) return false;
+  return !comes.notAfter.includes(lastNight(data, career).storm.id);
+}
+
 /** Who's still waiting. A job they've been on, finished or not, is gone till tomorrow. */
 export function offers(data: GameData, career: Career): Offer[] {
   const { neighbors, parts, roundTo, carPays } = data.career;
@@ -56,6 +64,7 @@ export function offers(data: GameData, career: Career): Offer[] {
   const rate = lastNight(data, career).pays;
   return neighbors
     .filter((n) => day > 1 || n.firstCalls <= worked.length)
+    .filter((n) => comesOn(data, career, n))
     .filter((n) => !n.needs || tools.includes(n.needs))
     .filter((n) => !worked.some((w) => w.neighbor === n.id))
     .map((neighbor) => {

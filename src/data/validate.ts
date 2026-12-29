@@ -199,7 +199,7 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
   });
   // Each works through one job for each part of the day, so somebody new has to have called by then.
   career.parts.forEach((_, i) => {
-    if (career.neighbors.filter((n) => n.firstCalls <= i && !n.needs).length <= i) {
+    if (career.neighbors.filter((n) => n.firstCalls <= i && !n.needs && !n.comes).length <= i) {
       issue(['career', 'parts', i], 'Nobody would have a job on the first day by this part of it');
     }
   });
