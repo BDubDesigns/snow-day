@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { along } from '../../core/carShape';
 import { Bumps } from '../../core/ground';
 import type { Vehicle } from '../../data';
@@ -17,12 +18,21 @@ const CHROME = 0xb9bec2;
 const GAP = 0.004;
 /** How far the edge of a panel turns in, and over what width (m). */
 const FOLD = 0.014;
+/**
+ * How big a curve its corners are pressed round (m). It's still a box, but nothing on it was ever bent sharp:
+ * the shoulder along its sides, the front corners and the back ones, the front edge of the bonnet, and the cab's
+ * corners by the windscreen and by the back window.
+ */
+const ROUND = { shoulder: 0.058, nose: 0.12, tail: 0.065, brow: 0.07, pillar: 0.032, cab: 0.06 };
 
 const smooth = (from: number, to: number, v: number): number => {
   const t = Math.min(1, Math.max(0, (v - from) / (to - from)));
   return t * t * (3 - 2 * t);
 };
 const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
+/** How far a quarter circle has fallen away, `t` of the way round it (0 to 1). */
+const curl = (t: number): number =>
+  1 - Math.sqrt(Math.max(0, 1 - Math.min(1, Math.max(0, t)) ** 2));
 const steps = (from: number, to: number, n: number): number[] =>
   Array.from({ length: n + 1 }, (_, i) => mix(from, to, i / n));
 
@@ -60,6 +70,10 @@ function planOf({ w, d }: Size, body: Shape, frontM: number, rearM: number): Pla
 const topAt = (s: Plan, z: number): number =>
   z < s.cowlZ ? s.beltM : mix(s.beltM, s.noseM, smooth(s.cowlZ - 0.4, s.face + 0.3, z));
 
+/** How far the bonnet and the wings beside it have rolled over toward the front there. */
+const browAt = (s: Plan, z: number): number =>
+  ROUND.brow * 0.95 * curl((z - s.face - GAP) / ROUND.brow + 1);
+
 /** How far out its side stands at a height, tucked under at the bottom with a crease along the waist. */
 function sideX(s: Plan, y: number, top: number): number {
   const { hw, sillM, waistM } = s;
@@ -72,11 +86,11 @@ function sideX(s: Plan, y: number, top: number): number {
           [0, 0.002],
           [0.08, 0.013],
           [0.5, 0.02],
-          [0.85, 0.034],
-          [1, 0.072],
+          [1, 0.034],
         ],
         u,
-      )
+      ) -
+      ROUND.shoulder * curl((y - top) / ROUND.shoulder + 1)
     );
   }
   return (
@@ -119,26 +133,37 @@ interface SideOf {
 
 /** One panel down its side. */
 function side(p: Panels, s: Plan, way: number, o: SideOf): void {
-  const [from, to] = [o.from + GAP, o.to - GAP];
+  // There's nothing in front of a wing to leave a gap for.
+  const [from, to] = [o.from + GAP, o.to + (o.top === 'wing' ? GAP : -GAP)];
   const at = [from, from + 0.003, from + FOLD, to - FOLD, to - 0.003, to];
   const n = Math.max(2, Math.round((to - from) / 0.13));
   at.push(...steps(from + 0.05, to - 0.05, n));
+  const nose = o.top === 'wing' ? ROUND.nose : 0;
+  const tail = o.top === 'rail' ? ROUND.tail : 0;
+  for (const t of steps(0, 1, 7)) {
+    const round = Math.sin((t * Math.PI) / 2);
+    if (nose) at.push(to - nose + nose * round, to - ROUND.brow * (1 - round));
+    if (tail) at.push(from + tail - tail * round);
+  }
   for (const a of s.axles)
     for (let i = 0; i <= 20; i++) at.push(a - s.archM * Math.cos((i / 20) * Math.PI));
   const zs = at
     .filter((z) => z >= from && z <= to)
     .sort((a, b) => a - b)
     .filter((z, i, all) => i === 0 || z - (all[i - 1] as number) > 0.0015);
-  const nose = o.top === 'wing' ? 0.075 : 0;
   const rows = zs.map((z): Corner[] => {
-    const top = topAt(s, z);
+    // The top of a wing goes over the front with the bonnet, and the box's comes down a touch at the back.
+    const brow = nose ? browAt(s, z) : 0;
+    const top = topAt(s, z) - brow - (tail ? 0.02 * curl((from - z) / tail + 1) : 0);
     const low = lowAt(s, z);
     const over = low > s.sillM + 0.01;
     const end = Math.min(z - from, to - z);
-    // It folds in at both ends, and rounds right into the front of a wing.
-    const fold = FOLD * (1 - Math.sqrt(1 - (1 - Math.min(1, end / FOLD)) ** 2));
-    const r = Math.max(0, z - (to - nose));
-    const round = nose ? nose - Math.sqrt(Math.max(0, nose * nose - r * r)) : 0;
+    // It folds in where it meets the next one, and rounds right into the front and the back of the truck.
+    const next = Math.min(tail ? 1 : z - from, nose ? 1 : to - z);
+    const fold = FOLD * curl(1 - next / FOLD);
+    const round =
+      (nose ? nose * curl((z - to) / nose + 1) : 0) +
+      (tail ? tail * curl((from - z) / tail + 1) : 0);
     const edge = Math.max(0, 1 - end / 0.05) * 0.5;
     const cut = (y: number, inset = 0): Corner => {
       const h = Math.max(low, y);
@@ -154,7 +179,8 @@ function side(p: Panels, s: Plan, way: number, o: SideOf): void {
       ...[0.012, 0.03, 0.06, 0.12, 0.2].map((h) => cut(sillM + h)),
       ...steps(sillM + 0.27, waistM - 0.03, 3).map((y) => cut(y)),
       ...[-0.01, 0, 0.008, 0.02].map((h) => cut(waistM + h)),
-      ...[0.3, 0.55, 0.75, 0.88, 0.96, 1].map((u) => cut(mix(waistM, top, u))),
+      ...[0.35, 0.7].map((u) => cut(mix(waistM, top - ROUND.shoulder, u))),
+      ...steps(0, 1, 6).map((t) => cut(top - ROUND.shoulder * (1 - Math.sin((t * Math.PI) / 2)))),
     ];
     const out = sideX(s, top, top) - fold - round;
     const inTo = (x: number, y: number, worn = 0): Corner => [
@@ -166,8 +192,8 @@ function side(p: Panels, s: Plan, way: number, o: SideOf): void {
     if (o.top === 'wing') {
       const w = s.hoodW + 0.006;
       list.push(
-        inTo(out - 0.02, top + 0.009),
-        inTo(mix(out, w, 0.55), top + 0.014),
+        inTo(out - 0.02, top + 0.003),
+        inTo(mix(out, w, 0.55), top + 0.011),
         inTo(w + 0.006, top + 0.012, 0.3),
         inTo(w, top + 0.004, 0.5),
         inTo(w, top - 0.03, 0.6),
@@ -175,12 +201,12 @@ function side(p: Panels, s: Plan, way: number, o: SideOf): void {
     } else if (o.top === 'rail') {
       const w = s.bed.w / 2;
       list.push(
-        inTo(out - 0.012, top + 0.008, 0.2),
-        inTo(w + 0.012, top + 0.01, 0.4),
-        inTo(w, top + 0.002, 0.6),
+        inTo(w + 0.03, top + 0.002, 0.3),
+        inTo(w + 0.009, top - 0.003, 0.5),
+        inTo(w, top - 0.016, 0.6),
         inTo(w, top - 0.05, 0.4),
       );
-    } else list.push(inTo(out - 0.012, top + 0.006), inTo(out - 0.05, top + 0.004));
+    } else list.push(inTo(out - 0.012, top + 0.002), inTo(out - 0.05, top + 0.003));
     return list;
   });
   p.sheet(rows, o.kind ?? BODY, o.colour ?? s.paint, [way, 0.2, 0]);
@@ -195,9 +221,10 @@ function frame(
   thick: number,
   kind: number,
   colour: number,
-  worn = 0.12,
+  { worn = 0.12, corner = 0.035 }: { worn?: number; corner?: number } = {},
 ): void {
   const path = (pts: readonly (readonly [number, number])[], r: number): THREE.Vector2[] => {
+    if (r === 0) return pts.map(([x, y]) => new THREE.Vector2(x, y));
     // Each corner is rounded off a little.
     const out: THREE.Vector2[] = [];
     pts.forEach((c, i) => {
@@ -222,7 +249,7 @@ function frame(
     });
     return out;
   };
-  const shape = new THREE.Shape(path(outline, 0.035));
+  const shape = new THREE.Shape(path(outline, corner));
   if (hole) shape.holes.push(new THREE.Path(path(hole, 0.045)));
   const bevel = 0.007;
   const geo = new THREE.ExtrudeGeometry(shape, {
@@ -232,7 +259,7 @@ function frame(
     bevelOffset: -bevel,
     bevelSegments: 2,
   });
-  p.place(geo, m, kind, colour, worn);
+  p.place(toCreasedNormals(geo, 0.7), m, kind, colour, worn);
 }
 
 /** A pane, filling a hole in a frame. It's drawn after everything you can see through it. */
@@ -267,6 +294,14 @@ function cab(p: Panels, glass: Panels, s: Plan): void {
   const slope = (cowlZ - 0.02 - front) / (railM - beltM);
   const screen = (y: number): number => cowlZ - 0.02 - slope * (y - beltM);
   const doorBack = -0.285;
+  /** The outside of the windscreen's frame at a height, and of the back window's. */
+  const outside =
+    (z0: number, z1: number, by: number) =>
+    (y: number): number =>
+      mix(z0, z1, (y - beltM) / (railM - beltM)) +
+      (by * Math.hypot(railM - beltM, z1 - z0)) / (railM - beltM);
+  const ahead = outside(cowlZ - 0.05, front - 0.03, 0.03);
+  const behind = outside(cabZ + 0.034, back + 0.03, -0.03);
   const [lo, hi] = [beltM + 0.002, railM];
   // The cab's own metal, with a hole for the door and its window in one.
   const inner = [
@@ -276,10 +311,10 @@ function cab(p: Panels, glass: Panels, s: Plan): void {
     [doorBack, lo - 0.05],
   ] as const;
   const outer = [
-    [screen(lo - 0.05), lo - 0.05],
-    [screen(hi), hi],
-    [back, hi],
-    [cabZ + 0.004, lo - 0.05],
+    [ahead(lo - 0.05) - ROUND.pillar, lo - 0.05],
+    [ahead(hi) - ROUND.pillar, hi],
+    [behind(hi) + ROUND.cab, hi],
+    [behind(lo - 0.05) + ROUND.cab, lo - 0.05],
   ] as const;
   const g = 0.008;
   const door = [
@@ -299,7 +334,7 @@ function cab(p: Panels, glass: Panels, s: Plan): void {
     const m = flank(way);
     // One door came off some other truck.
     const colour = way < 0 ? s.odd : s.paint;
-    frame(p, outer, inner, m, 0.036, PLAIN, s.paint);
+    frame(p, outer, inner, m, 0.036, PLAIN, s.paint, { corner: 0 });
     frame(p, door, light, m, 0.034, PLAIN, colour);
     pane(glass, light, m, 0.014);
     // The black rubber behind the gap, and the little window that swings out.
@@ -309,10 +344,31 @@ function cab(p: Panels, glass: Panels, s: Plan): void {
     const [y0, y1] = [w0, w1 - 0.02];
     const bar = new THREE.BoxGeometry(0.018, y1 - y0, 0.02);
     p.place(bar.translate(post, (y0 + y1) / 2, 0.018), m, METAL, 0x55595d);
+    // Its corners, bent round from the side to the windscreen and to the back window.
+    for (const [z, r, on] of [
+      [ahead, ROUND.pillar, 1],
+      [behind, ROUND.cab, -1],
+    ] as const) {
+      const rows = steps(lo - 0.045, hi + 0.004, 3).map((y): Corner[] => {
+        const [x, end] = [foot - lean * (y - beltM) + 0.0015, z(y) + on * 0.0015];
+        const bent = steps(0, Math.PI / 2, 6).map((a): Corner => [
+          way * (x - r + r * Math.cos(a)),
+          y,
+          end - on * r * (1 - Math.sin(a)),
+          0.12,
+        ]);
+        return [
+          [way * x, y, end - on * (r + 0.012), 0.12],
+          ...bent,
+          [way * (x - r - 0.012), y, end, 0.12],
+        ];
+      });
+      p.sheet(rows, PLAIN, s.paint, [way, 0, on]);
+    }
     // A gutter over the doors.
     p.box(
-      [0.022, 0.016, front - back - 0.02],
-      [way * (foot - lean * (railM - beltM) + 0.008), railM + 0.004, (front + back) / 2],
+      [0.014, 0.012, front - back - 0.16],
+      [way * (foot - lean * (railM - beltM) + 0.006), railM - 0.014, (front + back) / 2],
       PLAIN,
       s.paint,
       { worn: 0.5 },
@@ -325,29 +381,30 @@ function cab(p: Panels, glass: Panels, s: Plan): void {
     const v = up.clone().normalize();
     return new THREE.Matrix4().makeBasis(x, v, x.clone().cross(v)).setPosition(0, beltM, z0);
   };
-  for (const [z0, z1, ahead] of [
+  for (const [z0, z1, on] of [
     [cowlZ - 0.05, front - 0.03, 1],
     [cabZ + 0.034, back + 0.03, -1],
   ] as const) {
-    const m = across(z0, z1, ahead);
+    const m = across(z0, z1, on);
     const long = Math.hypot(railM - beltM, z1 - z0);
     const [wide, narrow] = [foot - 0.012, foot - 0.135 - 0.012];
     const at = (v: number, inset: number): number => mix(wide, narrow, v / long) - inset;
-    const edge = ahead > 0 ? 0.04 : 0.16;
-    const [v0, v1] = [ahead > 0 ? 0.035 : 0.09, long - (ahead > 0 ? 0.04 : 0.09)];
+    const edge = on > 0 ? 0.054 : 0.16;
+    const [v0, v1] = [on > 0 ? 0.035 : 0.09, long - (on > 0 ? 0.04 : 0.09)];
     const hole = [
       [-at(v0, edge), v0],
       [at(v0, edge), v0],
       [at(v1, edge), v1],
       [-at(v1, edge), v1],
     ] as const;
+    const bent = (on > 0 ? ROUND.pillar : ROUND.cab) - 0.01;
     const rim = [
-      [-at(-0.02, 0), -0.02],
-      [at(-0.02, 0), -0.02],
-      [at(long, 0), long],
-      [-at(long, 0), long],
+      [-at(-0.02, bent), -0.02],
+      [at(-0.02, bent), -0.02],
+      [at(long, bent), long],
+      [-at(long, bent), long],
     ] as const;
-    frame(p, rim, hole, m, 0.03, PLAIN, s.paint);
+    frame(p, rim, hole, m, 0.03, PLAIN, s.paint, { corner: 0 });
     // Its rubber, a finger wide all round.
     const small = (by: number): [number, number][] => [
       [-at(v0, edge + by), v0 + by],
@@ -358,39 +415,60 @@ function cab(p: Panels, glass: Panels, s: Plan): void {
     frame(p, small(-0.006), small(0.016), m, 0.036, TRIM, BLACK);
     pane(glass, small(0.006), m, 0.022);
   }
-  roof(p, s, foot - 0.135);
+  roof(p, s, foot - 0.131, ahead(railM) + 0.006, behind(railM) - 0.004);
 }
 
-function roof(p: Panels, s: Plan, half: number): void {
-  const { railM, roofM, roofZ } = s;
-  const [front, back] = [roofZ[0] + 0.012, roofZ[1] - 0.012];
-  const spread = [-1, -0.985, -0.95, -0.88, -0.7, -0.4, 0, 0.4, 0.7, 0.88, 0.95, 0.985, 1];
-  const rows = spread.map((v) =>
-    spread.map((u): Corner => {
-      const off = Math.max(Math.abs(u), Math.abs(v));
-      // Nearly flat, and over at the edges.
-      const y =
-        mix(roofM, railM + 0.028, (u * u * 0.55 + v * v * 0.45) ** 1.3) -
-        0.024 * smooth(0.86, 1, off) ** 2;
-      const round = 0.05 * Math.max(0, Math.abs(u) + Math.abs(v) - 1.55);
-      return [
-        u * (half + 0.012 - round),
-        y,
-        mix(back, front, (v + 1) / 2) - Math.sign(v) * round,
-        smooth(0.9, 1, off) * 0.55,
-      ];
-    }),
-  );
+/** Pressed from one sheet: nearly flat, and rolled down over the tops of the pillars all the way round. */
+function roof(p: Panels, s: Plan, half: number, front: number, back: number): void {
+  const { railM, roofM } = s;
+  const [mid, long] = [(front + back) / 2, (front - back) / 2];
+  const [roll, falls] = [0.06, 0.042];
+  /** Once round it, this far in from the edge. */
+  const ring = (e: number): [number, number][] => {
+    const out: [number, number][] = [];
+    // From the middle of the back, by the left side.
+    for (const [sx, sz] of [
+      [1, -1],
+      [1, 1],
+      [-1, 1],
+      [-1, -1],
+    ] as const) {
+      const r = Math.max(0.004, (sz > 0 ? ROUND.pillar : ROUND.cab) + 0.003 - e);
+      const turn = steps(0, Math.PI / 2, 6).map((a): [number, number] => [
+        sx * (half - e - r + r * Math.sin(a)),
+        mid + sz * (long - e - r + r * Math.cos(a)),
+      ]);
+      const on = sx * sz < 0 ? turn : turn.reverse();
+      const [x, z] = on[0] as [number, number];
+      // A point halfway along each side, on the way to its corner.
+      out.push(sx === sz ? [x, mid] : [0, z], ...on);
+    }
+    out.push(out[0] as [number, number]);
+    return out;
+  };
+  const at = (e: number, inward = 1): Corner[] =>
+    ring(e).map(([x0, z0]): Corner => {
+      const [x, z] = [x0 * inward, mid + (z0 - mid) * inward];
+      const over = Math.min(1, e / roll);
+      const flat = 1 - 0.5 * (x / half) ** 2 - 0.5 * ((z - mid) / long) ** 2;
+      const y = railM - 0.004 + falls * (1 - curl(1 - over));
+      return [x, y + (roofM - railM - 0.038) * flat * over, z, 0.5 * (1 - over)];
+    });
+  const rows = [
+    ...steps(0, Math.PI / 2, 5).map((a) => at(roll * (1 - Math.cos(a)))),
+    ...[0.85, 0.6, 0.3, 0].map((inward) => at(roll, inward)),
+  ];
   p.sheet(rows, PLAIN, s.paint, [0, 1, 0]);
 }
 
 /** The bonnet: a flat top with a wide, shallow step along the middle. */
 function hood(p: Panels, s: Plan): void {
   const { cowlZ, face, hoodW: w } = s;
-  const [from, to] = [cowlZ + 0.02, face + 0.012];
-  const zs = [from, from + 0.004, from + 0.02, ...steps(from + 0.09, to - 0.1, 7)];
-  zs.push(to - 0.05, to - 0.025, to - 0.01, to - 0.002, to, to);
-  const xs = [1, 0.994, 0.97, 0.9, 0.75, 0.62, 0.585, 0.55, 0.52, 0.3, 0];
+  const [from, to] = [cowlZ + 0.02, face + GAP];
+  const zs = [from, from + 0.004, from + 0.02, ...steps(from + 0.09, to - 0.12, 7)];
+  zs.push(...steps(0, 1, 7).map((t) => to - ROUND.brow * (1 - Math.sin((t * Math.PI) / 2))), to);
+  // Its edges turn down, so the gap beside it is only ever as wide as it looks.
+  const xs = [1, 1, 0.994, 0.97, 0.9, 0.75, 0.62, 0.585, 0.55, 0.52, 0.3, 0];
   const line = [
     ...xs,
     ...xs
@@ -399,10 +477,9 @@ function hood(p: Panels, s: Plan): void {
       .map((x) => -x),
   ];
   const rows = zs.map((z, j) =>
-    line.map((u): Corner => {
+    line.map((u, i): Corner => {
       const top = topAt(s, z);
-      const nose = Math.max(0, (z - (to - 0.05)) / 0.05);
-      const drop = 0.05 * (1 - Math.sqrt(Math.max(0, 1 - nose * nose)));
+      const drop = browAt(s, z);
       const a = Math.abs(u);
       const y =
         top +
@@ -412,9 +489,10 @@ function hood(p: Panels, s: Plan): void {
         0.012 * smooth(0.97, 1, a) -
         (j === 0 ? 0.014 : 0) -
         drop -
-        (j === zs.length - 1 ? 0.05 : 0);
+        (i === 0 || i === line.length - 1 ? 0.04 : 0) -
+        (j === zs.length - 1 ? 0.034 : 0);
       const edge = Math.max(smooth(0.93, 1, a), smooth(to - 0.13, to, z), j < 2 ? 0.6 : 0);
-      return [u * (w - GAP), y, z, edge * 0.75];
+      return [u * (w + 0.004), y, z, edge * 0.75];
     }),
   );
   p.sheet(rows, PLAIN, s.paint, [0, 1, 0.1]);
@@ -425,9 +503,9 @@ function hood(p: Panels, s: Plan): void {
 /** Its face: a bright surround, a grille of bars, and square lamps. */
 function nose(p: Panels, s: Plan): void {
   const { face, noseM, hw } = s;
-  const [lo, hi] = [0.735, noseM - 0.062];
+  const [lo, hi] = [0.735, noseM - 0.094];
   const mid = (lo + hi) / 2;
-  const wide = hw - 0.1;
+  const wide = hw - ROUND.nose - 0.026;
   const flat = new THREE.Matrix4().makeTranslation(0, 0, face - 0.03);
   const rect = (x: number, y0: number, y1: number): [number, number][] => [
     [-x, y0],
@@ -437,12 +515,13 @@ function nose(p: Panels, s: Plan): void {
   ];
   frame(
     p,
-    rect(wide + 0.028, 0.6, noseM + 0.004),
+    rect(wide + 0.028, 0.6, noseM - 0.066),
     rect(wide - 0.018, lo, hi),
     flat,
     0.03,
     PLAIN,
     s.paint,
+    { corner: 0.03 },
   );
   p.box([wide * 2, hi - lo + 0.02, 0.02], [0, mid, face - 0.075], TRIM, 0x050506);
   // The surround, one strip a side, and it isn't all there any more.
@@ -490,10 +569,10 @@ function frontBumper(p: Panels, s: Plan): void {
     [0.492, -0.03],
     [0.495, -0.075],
   ];
-  const list = steps(-1, 1, 28).map((u) =>
+  const list = [...steps(-1, -0.87, 7), ...steps(-0.8, 0.8, 16), ...steps(0.87, 1, 7)].map((u) =>
     rows.map(([y, z]): Corner => {
       const x = u * (s.hw + 0.004);
-      const back = 0.035 * u * u + 0.09 * smooth(0.86, 1, Math.abs(u)) ** 2;
+      const back = 0.035 * u * u + 0.12 * curl((Math.abs(u) - 0.87) / 0.13);
       // It has met a post at some point, and it hangs a little low on that side.
       const dent = 0.045 * Math.exp(-(((x + 0.52) / 0.13) ** 2));
       return [x, y + x * 0.014, s.hd - 0.006 - back - dent + z, 0.35 + 0.4 * (z < -0.02 ? 1 : 0)];
@@ -580,7 +659,7 @@ function tailgate(p: Panels, s: Plan): void {
       const a = Math.abs(u);
       const pressed =
         (1 - smooth(0.82, 0.86, a)) * smooth(0.2, 0.25, v) * (1 - smooth(0.75, 0.8, v));
-      const fold = 0.014 * Math.max(smooth(0.98, 1, a), 1 - smooth(0, 0.03, v), smooth(0.96, 1, v));
+      const fold = 0.02 * Math.max(smooth(0.97, 1, a), 1 - smooth(0, 0.03, v), smooth(0.94, 1, v));
       const x = u * half;
       const dent = 0.02 * Math.exp(-(((x - 0.28) / 0.16) ** 2) - ((y - 0.92) / 0.12) ** 2);
       const z = z0 - 0.03 + pressed * 0.013 + fold + dent + (j === ups.length - 1 ? 0.04 : 0);
@@ -595,7 +674,8 @@ function tailgate(p: Panels, s: Plan): void {
   p.box([0.16, 0.05, 0.014], [0, y1 - 0.075, z0 - 0.032], TRIM, 0x121314);
   for (const way of [1, -1]) {
     // The corner posts, with the lamps in them.
-    const [x, w] = [way * (s.hw + half) * 0.5 - way * 0.008, s.hw - half - 0.012];
+    const [from, to] = [half + 0.006, s.hw - ROUND.tail - 0.012];
+    const [x, w] = [(way * (from + to)) / 2, to - from];
     p.box([w, beltM - 0.62, 0.02], [x, (beltM + 0.62) / 2, b.from + 0.002], PLAIN, s.paint, {
       worn: 0.45,
     });
@@ -612,10 +692,15 @@ function tailgate(p: Panels, s: Plan): void {
   }
   // A bumper to stand on, rusted right through its paint.
   const [bz, by] = [-s.hd + 0.075, 0.565];
-  p.box([s.hw * 2 - 0.12, 0.165, 0.012], [0, by, bz - 0.07], RUSTY, 0xc4c6c2, { worn: 0.55 });
-  p.box([s.hw * 2 - 0.12, 0.014, 0.15], [0, by + 0.082, bz], RUSTY, 0xb9bbb7, { worn: 0.6 });
-  for (const way of [1, -1])
-    p.box([0.012, 0.165, 0.15], [way * (s.hw - 0.062), by, bz], RUSTY, 0xc4c6c2, { worn: 0.6 });
+  const [bw, bd] = [s.hw - 0.056, 0.076];
+  const step = [
+    [-bw, -bd],
+    [bw, -bd],
+    [bw, bd],
+    [-bw, bd],
+  ] as const;
+  const up = new THREE.Matrix4().makeRotationX(-Math.PI / 2).setPosition(0, by - 0.083, bz);
+  frame(p, step, null, up, 0.172, RUSTY, 0xc4c6c2, { worn: 0.57, corner: 0.062 });
   p.box([0.32, 0.15, 0.01], [-0.02, by + 0.004, bz - 0.079], PLAIN, 0xd8dbd8);
   p.place(
     new THREE.SphereGeometry(0.026, 12, 9),
