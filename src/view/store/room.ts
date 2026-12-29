@@ -3,7 +3,18 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng } from '../../core/rng';
 import type { GameData } from '../../data';
 import { Pieces } from '../propKit';
-import { gapsOf, HEAD, SIDE0, SIDE1, SIDE_SILL, SILL, THICK } from '../storeFront';
+import {
+  flatFir,
+  gapsOf,
+  HEAD,
+  PICTURE_M,
+  picturesIn,
+  SIDE0,
+  SIDE1,
+  SIDE_SILL,
+  SILL,
+  THICK,
+} from '../storeFront';
 import { type Section, Stock } from './goods';
 import {
   aisleSign,
@@ -190,8 +201,19 @@ export function* buildRoom({ store }: GameData): Generator<undefined, Room> {
         solid.box(0.09, HEAD - SILL, 0.14, { ...frame, at: [x, (HEAD + SILL) / 2, z] });
       solid.box(b - a, 0.06, 0.1, { ...frame, at: [at, HEAD - 0.62, z] });
       windows.box(b - a, HEAD - SILL, 0.01, { colour: 0xffffff, at: [at, (HEAD + SILL) / 2, z] });
-      // The backs of the pictures stuck along the bottom of the glass.
-      bright.box(b - a - 0.1, 0.62, 0.01, { colour: 0x9fb2bd, at: [at, SILL + 0.39, z - 0.02] });
+    }
+    // The backs of the pictures stuck along the bottom of the glass, with the day coming through them.
+    for (const { from, to, low, firs } of picturesIn(store)) {
+      bright.box(to - from, PICTURE_M, 0.01, {
+        colour: 0x8fa8b5,
+        at: [(from + to) / 2 - room.x, low + PICTURE_M / 2, z - 0.02],
+      });
+      for (const { x, tall, dark, out } of firs)
+        bright.add(flatFir(tall), {
+          colour: dark ? 0x5c7f78 : 0x6f9088,
+          at: [x - room.x, low, z - 0.027 - out],
+          turn: [0, Math.PI, 0],
+        });
     }
     for (const x of [door.from - room.x, door.to - room.x])
       solid.box(0.12, HEAD, T, { colour: 0x9aa0a4, at: [x, HEAD / 2, z] });

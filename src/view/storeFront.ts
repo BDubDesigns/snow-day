@@ -30,7 +30,7 @@ const BACK = 1;
 /** The windows: from the stone up to here (m). The wall's this thick. */
 export const [SILL, HEAD, THICK] = [0.62, 2.72, 0.24];
 /** The room that shows through the glass goes back this far from the front, and starts this far along it. */
-const [DEEP, FROM] = [6.4, 3.2];
+const [DEEP, FROM] = [10.8, 3.2];
 /** The window round the side: how far back from the front it starts and ends, and how high it starts (m). */
 export const [SIDE0, SIDE1, SIDE_SILL] = [1.7, 4.7, 0.95];
 
@@ -157,7 +157,7 @@ export function storeShell(
     pattern: PLANKS,
     at: [way.x, (HEAD + way.h + 0.2) / 2, front],
   });
-  inside(p, lit, panes, X, Z);
+  inside(p, lit, store, X, Z);
   signs(p, lit, glows, store, X, Z);
 }
 
@@ -207,7 +207,8 @@ export function storeFront(
 }
 
 /** What shows through the glass: a pale floor, full shelves, coolers along the back, and the lights over it all. */
-function inside(p: Pieces, lit: Pieces, panes: Gap[], X: number, Z: number): void {
+function inside(p: Pieces, lit: Pieces, store: GameData['store'], X: number, Z: number): void {
+  const { panes } = gapsOf(store);
   const [x0, x1, z0, z1] = [FROM, X - THICK, Z - DEEP, Z - THICK];
   const [mx, mz, dx, dz] = [(x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0];
   const all = { keep: true };
@@ -215,16 +216,14 @@ function inside(p: Pieces, lit: Pieces, panes: Gap[], X: number, Z: number): voi
   lit.box(dx, 0.03, dz, { colour: 0x8d6a44, at: [mx, HEAD + 0.28, mz] });
   lit.box(dx, HEAD + 0.3, 0.04, { colour: 0xb9b2a2, at: [mx, HEAD / 2, z0 + 0.03] });
   lit.box(0.04, HEAD + 0.3, dz, { colour: 0xa39c8d, at: [x0 + 0.03, HEAD / 2, mz] });
-  lit.box(0.03, HEAD, dz, {
-    colour: 0x8f897c,
-    at: [x1 - 0.01, HEAD / 2, z0 + (dz - SIDE1) / 2],
-    scale: [1, 1, 0.26],
-  });
+  const side = Z - SIDE1 - z0;
+  lit.box(0.03, HEAD, side, { colour: 0x8f897c, at: [x1 - 0.01, HEAD / 2, z0 + side / 2] });
   // Beams under the ceiling, and long lights between them.
   for (let x = x0 + 0.9; x < x1; x += 2.1) {
     lit.box(0.2, 0.26, dz, { colour: 0x7a5836, at: [x, HEAD + 0.14, mz] });
     lit.box(0.14, 0.05, 2.4, { colour: 0xfffbea, at: [x + 1.05, HEAD + 0.1, z1 - 1.6], ...all });
-    lit.box(0.14, 0.05, 2.2, { colour: 0xfffbea, at: [x + 1.05, HEAD + 0.1, z0 + 1.3], ...all });
+    lit.box(0.14, 0.05, 2.2, { colour: 0xfffbea, at: [x + 1.05, HEAD + 0.1, z1 - 5], ...all });
+    lit.box(0.14, 0.05, 2.2, { colour: 0xfffbea, at: [x + 1.05, HEAD + 0.1, z0 + 1.7], ...all });
   }
   // Coolers against the back wall, with light behind what's in them.
   for (let x = x0 + 0.6; x < x1 - 0.9; x += 1.25) {
@@ -244,23 +243,106 @@ function inside(p: Pieces, lit: Pieces, panes: Gap[], X: number, Z: number): voi
     }
   };
   for (const y of [0.45, 0.85, 1.25, 1.62]) row(x0 + 0.5, x1 - 0.6, y, z0 + 0.66, 0.26);
-  // Two runs of shelves, one either side of the way in, end on to it.
-  for (const [a, b] of [
-    [x0 + 0.7, 7.6],
-    [11.3, x1 - 0.3],
-  ] as const) {
-    for (const z of [z1 - 1.5, z1 - 3.7]) {
-      lit.box(b - a, 1.42, 0.08, { colour: 0x8b8068, at: [(a + b) / 2, 0.75, z - 0.18] });
-      for (const y of [0.16, 0.56, 0.96, 1.36]) {
-        lit.box(b - a, 0.035, 0.42, { colour: 0xb7ab91, at: [(a + b) / 2, y, z], ...all });
-        row(a + 0.04, b - 0.04, y + 0.02, z + 0.08, 0.29);
-      }
+  // What they'll walk in on, where it really is: the rack straight ahead, the bar down the right with shelves
+  // behind it, the coffee on the left, and bins and an aisle past that.
+  const { room, solids, tills } = store;
+  const box = (
+    b: { x: number; z: number; w: number; d: number },
+    low: number,
+    high: number,
+    colour: number,
+    more = 0,
+  ): void => {
+    lit.box(b.w + more, high - low, b.d + more, {
+      ...{ colour, at: [room.x + b.x, (low + high) / 2, z1 - room.d / 2 + b.z] },
+      ...all,
+    });
+  };
+  const { rack, counter, backBar, coffee, dry, salt } = solids;
+  const board = { x: rack.x, z: store.rack.z, w: rack.w, d: 0.06 };
+  box(
+    { ...rack, z: (rack.z + rack.d / 2 + board.z) / 2, d: rack.z + rack.d / 2 - board.z },
+    0,
+    0.14,
+    0xa79f8c,
+  );
+  box(board, 0.14, 2.18, 0xb4ac98);
+  box(board, 2.2, 2.62, 0x12261f);
+  for (const [i, { x, y }] of store.slots.entries()) {
+    box(
+      { x, z: board.z + 0.08, w: 0.03, d: 0.03 },
+      y - 1.2,
+      y,
+      [0xb98f56, 0x2d5f9a, 0xb98f56][i % 3] as number,
+    );
+    box(
+      { x, z: board.z + 0.1, w: i ? 0.3 : 0.62, d: 0.05 },
+      y - 1.28,
+      y - 1,
+      i % 2 ? 0x24282c : 0x2f6cb0,
+    );
+  }
+  box(counter, 0, 0.91, 0x5a2528);
+  box(counter, 0.91, 0.96, 0x9d9481, 0.05);
+  for (const z of tills)
+    box({ x: counter.x + 0.1, z: z + 0.4, w: 0.4, d: 0.4 }, 0.96, 1.4, 0x25282b);
+  box({ ...backBar, x: backBar.x + 0.1, z: backBar.z - 1, d: backBar.d - 2 }, 0.1, 1.75, 0x9a907a);
+  for (const y of [0.98, 1.36]) {
+    const from = backBar.z - backBar.d / 2;
+    for (let z = from; z < from + backBar.d - 2.1; z += 0.3)
+      box({ x: backBar.x - 0.06, z: z + 0.15, w: 0.2, d: 0.28 }, y, y + 0.27, rng.pick(goods));
+  }
+  box(coffee, 0, 0.87, 0x6d5036);
+  box(coffee, 0.87, 0.92, 0x3f3a36, 0.04);
+  box({ x: coffee.x + 0.2, z: coffee.z - 0.3, w: 0.35, d: 0.9 }, 0.92, 1.42, 0x1c1e20);
+  box(dry, 0, 0.7, 0x7a5a3c);
+  box({ ...dry, w: dry.w - 0.1, d: dry.d - 0.1 }, 0.7, 0.84, 0xb5702f);
+  box(salt, 0.1, 0.6, 0xd0d2d3);
+  for (const run of store.runs.slice(0, 2)) {
+    const [a, b, z] = [x0 + 0.3, room.x + run.x + run.w / 2, z1 - room.d / 2 + run.z] as const;
+    lit.box(b - a, 1.8, 0.08, { colour: 0x8b8068, at: [(a + b) / 2, 0.95, z] });
+    for (const y of [0.16, 0.56, 0.96, 1.36]) {
+      lit.box(b - a, 0.035, 0.42, { colour: 0xb7ab91, at: [(a + b) / 2, y, z + 0.2], ...all });
+      row(a + 0.04, b - 0.04, y + 0.02, z + 0.28, 0.29);
     }
   }
   // Dark in under the sills, where the light doesn't get.
   for (const { from, to } of panes)
     p.box(to - from, 0.3, 0.05, { colour: 0x4a4740, at: [(from + to) / 2, 0.2, z1 - 0.03] });
 }
+
+/** A picture stuck along the bottom of a window, and the firs on it. It shows through from inside. */
+export interface Picture {
+  from: number;
+  to: number;
+  low: number;
+  firs: { x: number; tall: number; dark: boolean; out: number }[];
+}
+
+/** How high the pictures are (m). */
+export const PICTURE_M = 0.62;
+
+export function picturesIn(store: GameData['store']): Picture[] {
+  const rng = new Rng('window-pictures');
+  return gapsOf(store).panes.map((g) => {
+    const [from, to, low] = [g.from + 0.06, g.to - 0.06, SILL + 0.08];
+    const firs: Picture['firs'] = [];
+    for (let x = from + 0.14; x < to - 0.1; x += rng.range(0.16, 0.3))
+      firs.push({ x, tall: rng.range(0.24, 0.5), dark: rng.next() < 0.5, out: rng.next() * 0.004 });
+    return { from, to, low, firs };
+  });
+}
+
+/** One of the firs on them, `tall` high. */
+export const flatFir = (tall: number): THREE.BufferGeometry =>
+  cut(
+    [
+      [-tall * 0.24, 0],
+      [tall * 0.24, 0],
+      [0, tall],
+    ],
+    0,
+  );
 
 /** Neon in the windows, and what's on offer painted along the bottom of the glass. */
 function signs(
@@ -296,28 +378,17 @@ function signs(
   neon('TACKLE', at(b) + 0.5, 2.4, 0.17, 0x57b6ff, 0xff5a4a);
   neon('OPEN', at(c), 2.4, 0.2, 0xff4a35, 0x3f8cff);
   // Pictures stuck along the bottom of the glass: hills and firs, faded by the sun.
-  const rng = new Rng('window-pictures');
-  for (const g of [a, b, c]) {
-    const [from, to, low] = [g.from + 0.06, g.to - 0.06, SILL + 0.08];
-    p.box(to - from, 0.62, 0.02, { colour: 0x7e9db0, at: [(from + to) / 2, low + 0.31, z] });
-    for (let x = from + 0.14; x < to - 0.1; x += rng.range(0.16, 0.3)) {
-      const tall = rng.range(0.24, 0.5);
-      p.add(
-        cut(
-          [
-            [-tall * 0.24, 0],
-            [tall * 0.24, 0],
-            [0, tall],
-          ],
-          0,
-        ),
-        {
-          colour: rng.next() < 0.5 ? 0x2f5145 : 0x46695a,
-          at: [x, low, z + 0.013 + rng.next() * 0.004],
-          keep: true,
-        },
-      );
-    }
+  for (const { from, to, low, firs } of picturesIn(store)) {
+    p.box(to - from, PICTURE_M, 0.02, {
+      colour: 0x7e9db0,
+      at: [(from + to) / 2, low + PICTURE_M / 2, z],
+    });
+    for (const { x, tall, dark, out } of firs)
+      p.add(flatFir(tall), {
+        colour: dark ? 0x2f5145 : 0x46695a,
+        at: [x, low, z + 0.013 + out],
+        keep: true,
+      });
   }
   // Round the side: a big red OPEN, over another picture.
   const turned = new Pieces();

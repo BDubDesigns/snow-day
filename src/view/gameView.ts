@@ -496,6 +496,9 @@ export class GameView {
     const r = this.#renderer;
     r.autoClear = false;
     r.clear();
+    // What it all costs is counted together.
+    r.info.autoReset = false;
+    r.info.reset();
     // The sky and the mountains go behind everything, however far off it is.
     if (out) r.render(this.#over, this.#eyes);
     r.render(store.scene, cam);
@@ -505,6 +508,7 @@ export class GameView {
       this.#over.visible = true;
     }
     r.render(store.glass, cam);
+    r.info.autoReset = true;
     r.autoClear = true;
   }
 

@@ -29,6 +29,7 @@ const from = (name: string, x: number, z: number, yawDeg: number, pitchDeg: numb
   r.view.visit(s, all);
   for (let i = 0; i < 40; i++) r.view.render(r.state, 1 / 60, false);
   r.save(`lookout-${name}`);
+  console.log(name, r.view.cost);
 };
 from('1doors', store.door.x, 3, 180, 0);
 from('2near', store.door.x, 5.9, 180, 0);
@@ -41,3 +42,4 @@ outside();
 r.input = { ...r.input, yaw: player.yaw, pitch: 0 };
 r.view.render(r.state, 1 / 60, false);
 r.save('lookout-7out');
+console.log('from the walk', r.view.cost);
