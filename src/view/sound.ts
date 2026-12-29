@@ -26,6 +26,11 @@ export class Sound {
   #engine: Engine | null = null;
   /** How loud the bristles are, and how long until they go quiet (s). */
   #sweeping = { loud: 0, s: 0 };
+  /** The same for the other player's blade or brush, a way off. */
+  #theirs: { gain: GainNode; band: BiquadFilterNode } | null = null;
+  #theirWork = { loud: 0, s: 0 };
+  /** How much of a sound's loudness is heard: all of it, but for what's a way off. */
+  #share = 1;
   muted = false;
   /** How the snow under foot sounds: dry powder hisses, wet snow slaps. */
   snow: Storm['sound'] = { pitch: 1, loud: 1, thud: 0 };
@@ -52,6 +57,7 @@ export class Sound {
       this.#dig = this.#scrunch(ctx, out, buf);
       this.#brush = this.#scrunch(ctx, out, buf);
       this.#pencil = this.#scrunch(ctx, out, buf);
+      this.#theirs = this.#scrunch(ctx, out, buf);
       this.#engine = this.#motor(ctx, out, buf);
     } catch {
       // No sound on this device. The game plays on without it.
@@ -194,7 +200,7 @@ export class Sound {
     f.frequency.exponentialRampToValueAtTime(Math.max(40, slideTo), t + attack + decay);
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vol, t + attack);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol * this.#share), t + attack);
     g.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
     s.connect(f).connect(g).connect(out);
     s.start(t, Math.random());
@@ -218,7 +224,7 @@ export class Sound {
     o.frequency.setValueAtTime(freq, t);
     o.frequency.exponentialRampToValueAtTime(to, t + length);
     const g = ctx.createGain();
-    g.gain.setValueAtTime(vol, t);
+    g.gain.setValueAtTime(Math.max(0.0002, vol * this.#share), t);
     g.gain.exponentialRampToValueAtTime(0.0001, t + length);
     o.connect(g).connect(out);
     o.start(t);
@@ -312,11 +318,51 @@ export class Sound {
     gain.gain.setTargetAtTime(share === null ? 0 : 0.025 + 0.05 * swing, t, 0.018);
   }
 
+  /** What the other player's work sounds like from here, `share` as loud as their own. */
+  friend(events: readonly GameEvent[], share: number): void {
+    const ctx = this.#ctx;
+    if (!ctx || share < 0.01) return;
+    this.#share = share;
+    const rest: GameEvent[] = [];
+    for (const e of events) {
+      if (e.type !== 'cut' && e.type !== 'scrape' && e.type !== 'sweep') {
+        rest.push(e);
+        continue;
+      }
+      // Word of it comes a dozen times a second, so it's kept up till the next.
+      const loud = e.type === 'sweep' ? 0.2 : 0.26 * this.snow.loud;
+      this.#theirWork = { loud: loud * share, s: 0.16 };
+      const hz = e.type === 'scrape' ? 4200 : e.type === 'sweep' ? 2700 : e.bare ? 2900 : 1700;
+      this.#theirs?.band.frequency.setTargetAtTime(hz, ctx.currentTime, 0.03);
+    }
+    this.#hear(rest, ctx);
+    this.#share = 1;
+  }
+
   react(events: readonly GameEvent[], dt: number): void {
     const ctx = this.#ctx;
     if (!ctx) return;
     this.#digFor -= dt;
     this.#sweeping.s -= dt;
+    this.#hear(events, ctx);
+    const on = this.#digFor > 0 && !this.muted;
+    this.#dig?.gain.gain.setTargetAtTime(
+      on ? (0.2 + Math.random() * 0.12) * this.snow.loud : 0,
+      ctx.currentTime,
+      on ? 0.02 : 0.04,
+    );
+    const { loud, s } = this.#sweeping;
+    const swish = s > 0 && !this.muted ? loud * (0.8 + Math.random() * 0.4) : 0;
+    this.#brush?.gain.gain.setTargetAtTime(swish, ctx.currentTime, swish > 0 ? 0.03 : 0.05);
+    const off = this.#theirWork;
+    if (off.s <= 0 && !off.loud) return;
+    off.s -= dt;
+    if (off.s <= 0) off.loud = 0;
+    const work = this.muted ? 0 : off.loud * (0.8 + Math.random() * 0.4);
+    this.#theirs?.gain.gain.setTargetAtTime(work, ctx.currentTime, 0.04);
+  }
+
+  #hear(events: readonly GameEvent[], ctx: AudioContext): void {
     for (const e of events) {
       switch (e.type) {
         case 'storeDoor':
@@ -586,14 +632,5 @@ export class Sound {
           break;
       }
     }
-    const on = this.#digFor > 0 && !this.muted;
-    this.#dig?.gain.gain.setTargetAtTime(
-      on ? (0.2 + Math.random() * 0.12) * this.snow.loud : 0,
-      ctx.currentTime,
-      on ? 0.02 : 0.04,
-    );
-    const { loud, s } = this.#sweeping;
-    const swish = s > 0 && !this.muted ? loud * (0.8 + Math.random() * 0.4) : 0;
-    this.#brush?.gain.gain.setTargetAtTime(swish, ctx.currentTime, swish > 0 ? 0.03 : 0.05);
   }
 }

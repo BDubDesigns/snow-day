@@ -183,6 +183,10 @@ export class SnowField {
   readonly #inPile: Uint8Array;
   /** Which stuck pile each square belongs to, or 0. */
   readonly #claim: Uint16Array;
+  /** Where the snow has changed for a second player's game to hear about, once there is one (src/coop). */
+  heard: Patch[] | null = null;
+  /** Whether salt works here. In a yard two games share, it only does in one of them. */
+  melts = true;
   /** Where the snow has changed, and where it may still slide. Places far apart are kept apart. */
   #changed: Patch[] = [];
   #sliding: Patch[] = [];
@@ -610,6 +614,7 @@ export class SnowField {
 
   #touch(p: Patch, slides: boolean): void {
     note(this.#changed, p, REDRAW);
+    if (this.heard) note(this.heard, p, 1);
     if (slides) note(this.#sliding, p, 1);
   }
 
@@ -1730,8 +1735,9 @@ export class SnowField {
   melt(dt: number): { left: number; shown: number; slush: number } {
     const { melt, slush, salt } = this.#data.ice;
     // Slush lies flat, but a wall of snow that's going soft can slide.
-    this.#show(this.#salted, true);
+    if (this.melts) this.#show(this.#salted, true);
     this.#salted = this.#salted.filter((k) => {
+      if (!this.melts) return true;
       const on = this.salt[k] as number;
       const ice = this.ice[k] as number;
       const lies = this.amount[k] as number;
@@ -1915,6 +1921,28 @@ export class SnowField {
       }
       if (moved.i1 >= 0) this.#touch(clampPatch(moved, this.cols, this.rows), true);
     }
+  }
+
+  /** Everything about each square that two games sharing a yard have to agree on. */
+  get squares(): Record<
+    'amount' | 'pack' | 'churn' | 'lumpy' | 'pressed' | 'wet' | 'broken' | 'ice' | 'salt',
+    Float32Array | Uint8Array
+  > {
+    const { amount, pack, churn, wet, broken, ice, salt } = this;
+    const [lumpy, pressed] = [this.#lumpy, this.#pressed];
+    return { amount, pack, churn, lumpy, pressed, wet, broken, ice, salt };
+  }
+
+  /** Another player's game changed this. It's drawn again, and any sliding was done over there. */
+  retouch(p: Patch): void {
+    note(this.#changed, p, REDRAW);
+  }
+
+  /** Another player's salt is on this square now, and it has work to do. */
+  resalt(k: number): void {
+    if (this.#isSalted[k] || (this.salt[k] as number) <= 0) return;
+    this.#isSalted[k] = 1;
+    this.#salted.push(k);
   }
 
   /** What has changed since the last call, for the view to redraw. */

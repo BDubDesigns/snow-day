@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { eyeOf, workSpot } from '../core/aim';
 import { leftAreas } from '../core/job';
+import type { Friend } from '../coop/friend';
+import type { Done } from '../coop/talk';
 import type { GameEvent } from '../core/events';
 import type { GameState } from '../core/state';
 import type { Shopper } from '../core/store';
@@ -19,6 +21,7 @@ import { Driving } from './driving';
 import { Held } from './held';
 import { clodBlock, noiseTexture } from './noise';
 import { Clods } from './clods';
+import { FriendView } from './coop/friendView';
 import { Thrown } from './thrown';
 import { type Burst, fallingSnow, Particles } from './particles';
 import { propMaterial, TOWN_FRAME, type Walls } from './propKit';
@@ -93,6 +96,8 @@ export class GameView {
   /** What's over the town rather than in it, which only turns: the sky and the mountains. */
   readonly #over = new THREE.Group();
   readonly #held: Held;
+  /** The other player, made the first time there is one. */
+  #friend: FriendView | null = null;
   readonly #particles = new Particles(520);
   readonly #flakes: THREE.Points;
   readonly #balls: THREE.InstancedMesh;
@@ -130,7 +135,7 @@ export class GameView {
   readonly #sky: THREE.HemisphereLight;
   readonly #fog: THREE.Fog;
   readonly #hills: Hills;
-  readonly #gear: readonly THREE.MeshStandardMaterial[];
+  readonly #gear: readonly [glove: THREE.MeshStandardMaterial, cloth: THREE.MeshStandardMaterial];
   #dome: THREE.Mesh | null = null;
   #env: THREE.WebGLRenderTarget | null = null;
   #storm: Storm | null = null;
@@ -592,8 +597,24 @@ export class GameView {
     this.#full = full;
   }
 
-  /** Turns what just happened into flying snow. */
-  react(events: readonly GameEvent[]): void {
+  /** The other player: where they are right now, or nobody. `did` is what their work's just thrown up. */
+  friend(friend: Friend | null, did: readonly Done[], state: GameState, dt: number): void {
+    if (friend && !this.#friend) {
+      const [gear, cloth] = this.#gear;
+      this.#friend = new FriendView(this.#data, gear, cloth);
+      this.#scene.add(this.#friend.group);
+    }
+    if (this.#friend?.update(friend, state, dt)) this.#shadowDue = true;
+    if (friend && this.#friend && did.length)
+      this.react(did, this.#friend.held, FriendView.look(friend.player));
+  }
+
+  /** Turns what just happened into flying snow. It comes from these hands, going the way they're looking. */
+  react(
+    events: readonly GameEvent[],
+    held = this.#held,
+    way = this.#camera.getWorldDirection(new THREE.Vector3()),
+  ): void {
     for (const e of events) {
       switch (e.type) {
         // Shut in by something, so they get shown what.
@@ -694,7 +715,7 @@ export class GameView {
           if (this.#at.outside(e) > 0) {
             const { x, z } = toTown(this.#at.place, e);
             const { faces } = this.#at.place;
-            const yaw = -this.#camera.rotation.y - Math.atan2(faces.x, faces.z);
+            const yaw = Math.atan2(way.x, -way.z) - Math.atan2(faces.x, faces.z);
             this.#tracks.add({ x, y: e.y, z }, yaw);
           }
           this.#puff({
@@ -761,7 +782,7 @@ export class GameView {
           break;
         case 'salt': {
           // A spray of grains from the shaker down to the ground.
-          const from = this.#held.spout();
+          const from = held.spout();
           const s = 0.34;
           this.#particles.burst({
             at: from,
@@ -840,8 +861,7 @@ export class GameView {
         }
         case 'toss': {
           // The load leaves as chunks (the rules throw those) in a cloud of loose powder.
-          const at = this.#held.heapAt();
-          const way = this.#camera.getWorldDirection(new THREE.Vector3());
+          const at = held.heapAt();
           const go = 1 - e.gentle * 0.8;
           const dir = { x: way.x * 2.6 * go, y: 1.9 * go, z: way.z * 2.6 * go };
           const many = Math.round(10 + e.volume * 500);
@@ -860,15 +880,15 @@ export class GameView {
         }
         case 'dump': {
           // It slides off low and to the side, with only a little powder.
-          const at = this.#held.heapAt();
-          const way = this.#camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
-          const dir = { x: -way.z * e.side * 1.3, y: 0.5, z: way.x * e.side * 1.3 };
+          const at = held.heapAt();
+          const flat = way.clone().setY(0).normalize();
+          const dir = { x: -flat.z * e.side * 1.3, y: 0.5, z: flat.x * e.side * 1.3 };
           this.#puff({ at, n: 12, dir, spread: 0.7, size: 0.026, life: 0.5 });
           this.#puff({ at, n: 3, dir, spread: 0.5, size: 0.17, life: 0.6, mist: 1, alpha: 0.26 });
           break;
         }
         case 'throw': {
-          const at = this.#held.palm();
+          const at = held.palm();
           this.#puff({ at, n: 4, spread: 0.7, size: 0.012, life: 0.35 });
           break;
         }

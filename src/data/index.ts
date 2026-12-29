@@ -3,6 +3,7 @@
 
 import { car } from './car';
 import { career } from './career';
+import { coop } from './coop';
 import { drive } from './drive';
 import { houses } from './houses';
 import { ice } from './ice';
@@ -44,6 +45,7 @@ export const rawGameData: GameDataInput = {
   look,
   controls,
   logs,
+  coop,
 };
 
 /** The validated game data. Throws a GameDataError if anything in src/data is wrong. */

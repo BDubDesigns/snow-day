@@ -257,6 +257,8 @@ export interface Body {
   resting: boolean;
   fromX: number;
   fromZ: number;
+  /** Another player threw it. It only flies here: what it does where it lands is done in their game. */
+  theirs?: boolean;
 }
 
 export interface GameState {
@@ -289,6 +291,8 @@ export interface GameState {
   town: Around | null;
   /** Their own car, somewhere in the town, if they've brought it. */
   motor: Motor | null;
+  /** Where the other player is, while two share the yard. */
+  friend: { x: number; z: number } | null;
   /** Everything since the view last looked. */
   events: GameEvent[];
   last: Input;
@@ -434,6 +438,7 @@ export function newGame(
     job: newJob(data, tools),
     town: null,
     motor: null,
+    friend: null,
     events: [],
     last: { ...IDLE, yaw, pitch },
   };

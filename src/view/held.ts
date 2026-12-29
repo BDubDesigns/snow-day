@@ -174,8 +174,13 @@ export class Held {
   /** Where the hand was when it closed on a handful. */
   #scooped = newPose();
 
-  constructor(data: GameData, gear: THREE.Material, cloth: THREE.Material) {
+  /** It's somebody else's, seen from outside, in a coat of this colour. */
+  readonly #seen: boolean;
+
+  constructor(data: GameData, gear: THREE.Material, cloth: THREE.Material, theirCoat?: number) {
     this.#data = data;
+    this.#seen = theirCoat !== undefined;
+    const coat = theirCoat ?? COAT;
     const shovel = (id: ShovelId) => {
       const mesh = new THREE.Mesh(shovelGeometry(id, data), gear);
       mesh.frustumCulled = false;
@@ -205,8 +210,8 @@ export class Held {
     this.board = new Board(gear);
     this.board.group.visible = this.board.pencil.visible = false;
     this.group.add(this.board.group, this.board.pencil);
-    this.#right = new Arm(1, gear, cloth, COAT);
-    this.#left = new Arm(-1, gear, cloth, COAT);
+    this.#right = new Arm(1, gear, cloth, coat);
+    this.#left = new Arm(-1, gear, cloth, coat);
     this.#heap = new Heap(gear);
     this.#heap.mesh.name = 'load';
     this.#slabs = new Slabs(gear);
@@ -222,9 +227,10 @@ export class Held {
     );
     this.#right.hand.shape(SHAPES.relaxed, 1e6, 1);
     this.#left.hand.shape(SHAPES.relaxed, 1e6, 1);
-    this.group.traverse((part) => {
-      part.renderOrder = HANDS_LAST;
-    });
+    if (!this.#seen)
+      this.group.traverse((part) => {
+        part.renderOrder = HANDS_LAST;
+      });
   }
 
   /** The middle of the snow being held, in the world: where a toss throws its powder from. */
@@ -250,9 +256,20 @@ export class Held {
     return { ...this.#sweep, touch: this.#touch };
   }
 
+  /** How far they're bent over their work (0 to 1). */
+  get stoop(): number {
+    return this.#stoop;
+  }
+
   /** Where each arm starts and ends, in the player's own space. */
   get arms(): readonly Arm['ends'][] {
     return [this.#right.ends, this.#left.ends];
+  }
+
+  /** Hangs both arms from shoulders that are one body's, for somebody who's seen from outside. */
+  hang(right: THREE.Vector3, left: THREE.Vector3): void {
+    this.#right.hang(right);
+    this.#left.hang(left);
   }
 
   /** The throwing hand, in the world. */
@@ -862,10 +879,19 @@ export class Held {
     const b = this.#stoop;
     // A shovel's lower hand leads, and that side of the body with it.
     const lead = this.#shovel && side < 0 ? 0.14 * (1 - b) : 0;
-    const at = new THREE.Vector3(side * 0.2, -0.27 - 0.06 * b, 0.05 - 0.05 * b - lead);
+    const at = new THREE.Vector3(
+      side * 0.2,
+      (this.#seen ? -0.24 : -0.27) - 0.06 * b,
+      0.05 - 0.05 * b - lead,
+    );
     // Leaning back to look up brings the shoulders round too. Looking down is partly the neck, and all
     // of it once they're stooped over the work.
     at.applyAxisAngle(RIGHT, this.#tip(0.7 * (1 - b)));
+    if (this.#seen) {
+      // From outside it goes where a shoulder would, and only as far to the work as the arm needs it to.
+      const reach = Math.min(REACH_M, at.distanceTo(wrist));
+      return at.sub(wrist).setLength(reach).add(wrist);
+    }
     const up = this.#up();
     const above = this.#above(wrist, up);
     // Staring straight down, even bending over it may not be enough. Better a longish upper arm, end on,

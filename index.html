@@ -1077,6 +1077,30 @@
       #hud:has(.to-map[hidden]) .tune-sign {
         left: calc(max(12px, env(safe-area-inset-left)) + 58px);
       }
+      /* Who's in the yard with them, where the map would be: there's none with two players. */
+      .coop-sign {
+        left: calc(max(12px, env(safe-area-inset-left)) + 58px);
+        top: calc(max(12px, env(safe-area-inset-top)) + 2px);
+        min-height: 44px;
+        padding: 0 16px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .coop-sign.worry {
+        background: #ffe2a8;
+      }
+      .company .tune-sign.tune-sign {
+        top: calc(max(12px, env(safe-area-inset-top)) + 54px);
+        left: max(12px, env(safe-area-inset-left));
+      }
+      .company .fps.fps {
+        top: 66px;
+        left: calc(var(--left) + 16px);
+      }
+      .visiting .finish .again,
+      .visiting .finish .again-key {
+        display: none;
+      }
       .tune-sign kbd {
         margin: 0;
       }
@@ -1359,7 +1383,7 @@
         }
       }
       /* Nothing peeks out from behind it. */
-      #hud:has(:is(.storms, .home, .board, .night, .ask, .tuner):not([hidden]))
+      #hud:has(:is(.storms, .home, .board, .night, .ask, .tuner, .coop):not([hidden]))
         :is(
           .hint,
           .tips,
@@ -1373,6 +1397,7 @@
           .ring,
           .clip,
           .tune-sign,
+          .coop-sign,
           .tune-news
         ) {
         visibility: hidden;
@@ -1419,6 +1444,12 @@
         font-weight: 500;
         line-height: 1.25;
       }
+      .home .more {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+      }
+      .home .friend,
       .home .stay {
         min-height: 44px;
         padding: 0 18px;
@@ -1822,6 +1853,88 @@
         color: var(--ink);
         font-size: 18px;
         font-weight: 600;
+      }
+      /* Two players: a yard of their own on one side, and a friend's on the other. */
+      .coop {
+        width: min(620px, calc(100% - 32px));
+        padding: 14px 20px 16px;
+      }
+      .coop .two {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px 26px;
+      }
+      .coop h3 {
+        margin: 0 0 2px;
+        font-size: 17px;
+        font-weight: 600;
+      }
+      .coop p,
+      .coop label {
+        margin: 0;
+        padding: 0;
+        font-size: 15px;
+        line-height: 1.3;
+      }
+      .coop input {
+        display: block;
+        width: 100%;
+        height: 44px;
+        margin-top: 4px;
+        padding: 0 14px;
+        border: 2px solid #b9cbe6;
+        border-radius: 14px;
+        background: #fff;
+        color: var(--ink);
+        font: inherit;
+        font-size: 22px;
+        font-weight: 600;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        user-select: text;
+        -webkit-user-select: text;
+      }
+      .coop .trouble {
+        margin-bottom: 8px;
+        padding: 7px 12px;
+        border-radius: 12px;
+        background: #ffe2a8;
+        font-weight: 600;
+      }
+      .coop .trouble:empty {
+        display: none;
+      }
+      .coop .fine {
+        margin-top: 12px;
+        font-size: 13.5px;
+        opacity: 0.85;
+      }
+      .coop :is(.start, .join, .go) {
+        background: var(--ink);
+        color: #fff;
+      }
+      .coop:not(.on) .there,
+      .coop.on > :is(.two, .fine, .acts) {
+        display: none;
+      }
+      .coop .code {
+        display: grid;
+        margin: 2px 0 6px;
+        text-align: center;
+      }
+      .coop .code b {
+        font-size: 44px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        line-height: 1.1;
+      }
+      .coop .there p {
+        text-align: center;
+        overflow-wrap: anywhere;
+      }
+      .coop .there .next {
+        margin-top: 2px;
+        font-size: 14px;
       }
       .ask .yes {
         background: var(--ink);

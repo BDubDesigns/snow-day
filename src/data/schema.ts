@@ -1220,7 +1220,49 @@ export const stormSchema = z.object({
   }),
 });
 
+/** Two players sharing a yard (src/coop). */
+const coopSchema = z.object({
+  /** Where a page asks to meet another, and how long one waits there (s): the host, asking who's come, and a friend, asking if they're in. */
+  url: z.string().min(1),
+  look: z.object({ hostS: positive, busyS: positive, friendS: positive, waitS: positive }),
+  /** Finding a way straight to each other: who tells each phone its own address, and how long to try (s). */
+  stun: z.array(z.string()).min(1),
+  gatherS: positive,
+  connectS: positive,
+  /** How many times a second changes to the snow and the players' moves go across. */
+  snowHz: positive,
+  movesHz: positive,
+  jobS: positive,
+  /** The finest change to the snow worth sending (m). */
+  stepM: positive,
+  /** Bytes in one message, and how many may be waiting to go before snow holds off. */
+  messageB: count,
+  waitingB: count,
+  /** How far behind the other player is drawn, so they move smoothly (s). */
+  behindS: positive,
+  /** Nothing heard for this long and it says so, and then for this long and they've gone (s). `awayS` is for one who's looking at something else on their phone. */
+  quietS: positive,
+  goneS: positive,
+  awayS: positive,
+  /** How long a friend who dropped out keeps trying to get back in by themselves (s). */
+  retryS: positive,
+  /** How loud the other player's work is, right beside them, and how far off it's half that (m). */
+  loud: z.object({ near: positive.max(1), halfM: positive }),
+  /** The other player: as wide as a throw at them needs, as tall, and how much room they take up to walk past. */
+  friend: z.object({ bodyM: positive, tallM: positive, radiusM: positive, besideM: positive }),
+  /** The meeting place: letters in a code, how long a code lasts (s), and how much it holds. */
+  rooms: z.object({
+    codeLength: count.min(6),
+    lastsS: count,
+    knockS: count,
+    knocks: count,
+    open: count,
+    maxBytes: count,
+  }),
+});
+
 export const gameDataShape = z.object({
+  coop: coopSchema,
   snow: snowSchema,
   storms: z.tuple([stormSchema]).rest(stormSchema),
   yard: yardSchema,
