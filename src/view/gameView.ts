@@ -324,7 +324,7 @@ export class GameView {
     const turn = -Math.atan2(place.faces.x, place.faces.z);
     this.#over.rotation.y = turn;
     for (const m of this.#gear) m.envMapRotation.y = turn;
-    this.#driving?.car.turn(turn);
+    this.#driving?.turn(turn);
     for (const { car, place: p } of this.#yards.values())
       car?.turn(turn + Math.atan2(p.faces.x, p.faces.z));
     this.#aimSun();
@@ -1052,21 +1052,28 @@ export class GameView {
    * shadows should cover then: what's ahead of the car.
    */
   #drive(state: GameState, dt: number): { x: number; z: number } | null {
-    const { motor, town, player: p } = state;
-    if (this.#driving) this.#driving.group.visible = motor !== null;
-    if (!motor || !town) {
+    const { motor, others, town, player: p } = state;
+    const any = town !== null && (motor !== null || others.length > 0);
+    if (this.#driving) this.#driving.group.visible = any;
+    if (any && !this.#driving) {
+      this.#driving = new Driving(this.#data, this.#kit);
+      this.#driving.setLook(this.#look);
+      this.#town.group.add(this.#driving.group);
+      this.#settle();
+    }
+    if (any) this.#driving?.stand(state, HAZE.value.y, dt);
+    if (this.#driving?.fresh) {
+      // Its paint's worked out now, and not the first time it comes out of the haze.
+      this.#driving.fresh = false;
+      this.#renderer.compile(this.#driving.group, this.#camera, this.#scene);
+    }
+    if (!motor || !town || !this.#driving) {
       this.#held.group.visible = true;
       if (this.#camera.fov !== this.#fov) {
         this.#camera.fov = this.#fov;
         this.#camera.updateProjectionMatrix();
       }
       return null;
-    }
-    if (!this.#driving) {
-      this.#driving = new Driving(this.#data, this.#kit);
-      this.#driving.setLook(this.#look);
-      this.#town.group.add(this.#driving.group);
-      this.#settle();
     }
     const puff = (b: Burst): void => {
       this.#puff(b);

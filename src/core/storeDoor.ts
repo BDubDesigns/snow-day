@@ -61,9 +61,14 @@ export function stepStoreDoor(state: GameState, data: GameData, input: Input, dt
 
 /** Back out through the doors, facing the lot, with everything out there as they left it. */
 export function leaveStore(state: GameState, data: GameData): void {
+  if (state.town?.door.inside) comeOut(state, data);
+}
+
+/** Puts them out in front of the store's doors, wherever they were. */
+export function comeOut(state: GameState, data: GameData): void {
   const { town, player: p } = state;
   const store = storeIn(data);
-  if (!town?.door.inside || !store) return;
+  if (!town || !store) return;
   const { x, outM } = data.store.way;
   const [at, on] = [outM, outM + 1].map((out) =>
     toYard(town.place, toTown(store.place, { x, z: store.frontM + out })),

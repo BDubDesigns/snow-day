@@ -49,8 +49,8 @@ export class StoreScreen {
     return this.#looking ? this.#data.career.shop : wares(this.#data, this.#desk.career);
   }
 
-  /** `looking`: they've come in out of Arcade, where there's nothing to save up for. */
-  open(looking = false): void {
+  /** `looking`: they've come in out of Arcade, where there's nothing to save up for. `more`: there's something for sale out front as well. */
+  open(looking = false, more = false): void {
     this.#looking = looking;
     this.#get('.purse').hidden = looking;
     this.#drawn = '';
@@ -59,8 +59,10 @@ export class StoreScreen {
       looking
         ? 'Have a look round. In Arcade, all of it is yours already'
         : this.left.length
-          ? 'Walk up to a tool for a closer look'
-          : "You've bought it all!",
+          ? `Walk up to a tool for a closer look${more ? ". There's a truck for sale out front, too" : ''}`
+          : more
+            ? "You've bought it all! Except the truck out front"
+            : "You've bought it all!",
     );
     this.#root.hidden = false;
   }

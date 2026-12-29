@@ -1,6 +1,6 @@
 import type { GameData } from '../data';
 import { inHand, nextTool, type ToolId } from './belt';
-import { atDoor } from './drive';
+import { atDoor, rideOf } from './drive';
 import { canChop } from './ice';
 import { dumps, shovelInReach } from './player';
 import type { GameState } from './state';
@@ -64,7 +64,9 @@ export function buttonsFor(
   }
   const near = shovelInReach(state, data);
   const grab = door
-    ? 'Get in'
+    ? door.way === 'ask'
+      ? `For sale: ${rideOf(data, door.motor.is).name.toLowerCase()}`
+      : 'Get in'
     : near
       ? `Grab ${data.tools.shovels[near.id].name.toLowerCase()}`
       : p.shovel && data.tools.putsDown

@@ -14,6 +14,9 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 - `src/core/drive.ts` their own car, with its numbers in `src/data/drive.ts`: two axles that each hold on sideways only so
   hard, so it slides. It's always in the town's metres, whichever yard they're in. `src/view/driving.ts` draws it, its
   tracks and the snow it throws up, and swings the view out behind it
+- `src/data/vehicles.ts` everything else to drive, one entry each: the old pickup's price, where it's for sale, its size
+  and how it goes, in the same numbers the car has. One more is one more entry. `src/view/rideView.ts` draws any of them,
+  and `src/view/pickup/` is what a pickup is built of: its panels, its paint and rust, and the signs on it
 - `src/core/places.ts` everywhere on the map, and where the car stops for it. `src/view/map/` is the map itself. Its
   picture is taken from the game by `tools/shots/map.ts` and `map.py`, so retake it when the town changes
 - `src/core/` the rules, with no drawing code: the snow grid, digging, sliding, throwing, hits. They
@@ -38,7 +41,7 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   own rules (the day, pay, sleeping, the save's shape), with no drawing. `src/view/desk.ts` keeps it on the
   device, apart from Settings, and `src/view/jobBoard.ts` draws the board and the night. The shop is `shop` in the same
   data: one more thing to buy is one more line. A neighbor with `needs` only calls once that's been bought, and opening
-  `/?with=pusher` or `/?with=brush` with no save starts a career right there, for playtests, and `/?money=65`
+  `/?with=pusher`, `/?with=brush` or `/?with=truck` with no save starts a career right there, for playtests, and `/?money=65`
   starts one with that much saved. The sky for each
   part of the day is `hours` in `src/data/look.ts`
 - `src/data/store.ts` the store they buy tools in: its name, its size, where the pegs are, the runs of shelves and

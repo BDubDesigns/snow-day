@@ -601,6 +601,9 @@ export const jobSchema = z.object({
   stakes: z.object({ everyM: positive, outM: z.number().min(0), highM: positive }),
 });
 
+/** Everything they can drive that isn't the little car. */
+const vehicleId = z.enum(['truck']);
+
 /** The time of day, as far as the sky goes. */
 const hour = z.enum(['morning', 'midday', 'afternoon', 'evening']);
 
@@ -615,6 +618,8 @@ export const recipeSchema = z.object({
   tools: z.array(toolId).min(1),
   /** What the sky's like. Without one it's the look's own, a winter afternoon. */
   hour: hour.optional(),
+  /** What they've come in, and anything else of theirs, left out front in this order. */
+  rides: z.array(z.enum(['car', ...vehicleId.options])).optional(),
 });
 
 /** Career: who calls, what they pay, and what falls each night. career.ts says what each one does. */
@@ -843,9 +848,8 @@ export const carSchema = z.object({
   }),
 });
 
-/** Their own car. drive.ts says what each number does. */
-export const driveSchema = z.object({
-  paint: colour,
+/** How something with an engine goes. drive.ts says what each number does. */
+const goesSchema = z.object({
   frontM: positive,
   rearM: positive,
   twist: positive,
@@ -881,13 +885,12 @@ export const driveSchema = z.object({
   }),
   sinks: share,
   ridePerS: positive,
+  leans: positive,
   bounce: share,
   /** It bumps into things as three circles in a row. */
   round: z.object({ r: positive, alongM: positive }),
-  reachM: positive,
-  outMps: positive,
-  parked: z.object({ x: z.number(), offM: positive }),
-  thereM: positive,
+  /** Its engine next to the little car's: how high it sounds, and how loud. */
+  sound: z.object({ pitch: positive, loud: positive }),
   camera: z.object({
     backM: positive,
     lookUpM: positive,
@@ -896,6 +899,45 @@ export const driveSchema = z.object({
     fovMore: positive,
     pitchDeg: z.number(),
   }),
+});
+
+/** Their little car, and what's the same for whatever they're driving. */
+export const driveSchema = goesSchema.extend({
+  paint: colour,
+  reachM: positive,
+  outMps: positive,
+  parked: z.object({ x: z.number(), offM: positive, nextM: positive }),
+  thereM: positive,
+});
+
+/** A pickup's bodywork, in metres. vehicles.ts says what each number is. */
+const pickupSchema = z.object({
+  is: z.literal('pickup'),
+  paint: colour,
+  band: colour,
+  odd: colour,
+  tyre: z.object({ r: positive, w: positive, inM: z.number().min(0) }),
+  archM: positive,
+  sillM: positive,
+  waistM: positive,
+  beltM: positive,
+  roofM: positive,
+  noseM: positive,
+  cowlZ: z.number(),
+  cabZ: z.number(),
+  bed: z.object({ from: z.number(), to: z.number(), w: positive, floorM: positive }),
+});
+
+/** Something to buy and drive. vehicles.ts says what each part is. */
+export const vehicleSchema = z.object({
+  name: z.string().min(1),
+  says: z.string().min(1),
+  price: count,
+  /** Where it's for sale: by one of the town's landmarks, from the middle of that. */
+  stands: z.object({ at: z.string().min(1), x: z.number(), z: z.number(), noseDeg: z.number() }),
+  size: z.object({ w: positive, d: positive }),
+  body: pickupSchema,
+  drive: goesSchema,
 });
 
 /** Live tuning (src/tuning): what can be turned while the game runs, and how a change gets here. */
@@ -1230,6 +1272,7 @@ export const gameDataShape = z.object({
   ice: iceSchema,
   car: carSchema,
   drive: driveSchema,
+  vehicles: z.record(vehicleId, vehicleSchema),
   tuning: tuningSchema,
   player: playerSchema,
   tools: toolsSchema,
@@ -1263,6 +1306,13 @@ export type Home = Town['homes'][number];
 export type Yard = z.output<typeof yardSchema>;
 export type Steps = NonNullable<Yard['steps']>;
 export type Look = z.output<typeof lookSchema>;
+export type Vehicle = z.output<typeof vehicleSchema>;
+export type VehicleId = z.output<typeof vehicleId>;
+/** Anything they can be at the wheel of. */
+export type RideId = 'car' | VehicleId;
+/** How one of them goes. */
+export type Goes = Vehicle['drive'];
+export type Pickup = Vehicle['body'];
 export type ShovelId = keyof GameData['tools']['shovels'];
 export type ToolId = z.output<typeof toolId>;
 /** What a line on the clipboard is about. */

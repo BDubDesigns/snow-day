@@ -1,12 +1,18 @@
-import type { GameData } from '../data';
+import type { GameData, Goes, RideId, VehicleId } from '../data';
 import type { GameState, Input } from './state';
-import { type Place, placeOf, type Spot, toTown, toYard } from './town';
+import { lotAt, type Place, placeOf, type Spot, toTown, toYard } from './town';
 
 /**
- * Their own car, in the town's own metres, wherever they've left it. It's a pair of wheels in front and a
+ * Something to drive, in the town's own metres, wherever it's been left. It's a pair of wheels in front and a
  * pair behind, each holding on sideways only so hard, so it slides the way a car on snow does.
  */
 export interface Motor {
+  is: RideId;
+  /**
+   * It has a sign on it. With `sale` it has to be paid for before they can take it, and with `try` anybody can
+   * hop in and the sign comes down.
+   */
+  sign: 'sale' | 'try' | null;
   x: number;
   z: number;
   /** Which way it points (radians). 0 is north, and turning right is positive. */
@@ -38,6 +44,8 @@ export interface Motor {
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 const G = 9.81;
+/** How far in from its side the middle of a tyre is (m). */
+export const WHEEL_IN_M = 0.12;
 
 /** The way it points, and the way off to its right. */
 function ways(yaw: number): { fx: number; fz: number; rx: number; rz: number } {
@@ -45,33 +53,61 @@ function ways(yaw: number): { fx: number; fz: number; rx: number; rz: number } {
   return { fx: s, fz: -c, rx: c, rz: s };
 }
 
-/** The car, left at the side of the road in front of a house. */
-export function parkedAt(data: GameData, house: string): Motor {
+/** What there is to know about one of the things they can drive: how it goes, and how big it is. */
+export function rideOf(
+  data: GameData,
+  is: RideId,
+): { name: string; goes: Goes; w: number; d: number } {
+  if (is === 'car') {
+    const { w, d } = data.yard.boxes.car;
+    return { name: 'Car', goes: data.drive, w, d };
+  }
+  const { name, drive, size } = data.vehicles[is];
+  return { name, goes: drive, ...size };
+}
+
+/** Left at the side of the road in front of a house, `nth` along if there's something there already. */
+export function parkedAt(data: GameData, house: string, is: RideId = 'car', nth = 0): Motor {
   const place = placeOf(data, house);
   const home = data.town.homes.find((h) => h.house === house);
   const { halfM = 0 } = data.town.streets.find((s) => s.id === home?.street) ?? {};
-  const { x, offM } = data.drive.parked;
+  const { x: first, offM, nextM } = data.drive.parked;
+  const x = first - nth * nextM;
   const at = toTown(place, { x, z: (home?.frontM ?? 0) - halfM + offM });
   // The house is on its right, the way people park on this side of the ocean.
   const nose = toTown(place, { x: x - 1, z: (home?.frontM ?? 0) - halfM + offM });
-  return standing(at, Math.atan2(nose.x - at.x, -(nose.z - at.z)));
+  return standing(at, Math.atan2(nose.x - at.x, -(nose.z - at.z)), is);
 }
 
-export function standing({ x, z }: Spot, yaw: number): Motor {
+/** Where something's for sale, with its sign up. */
+export function forSaleAt(data: GameData, is: VehicleId, sign: Motor['sign']): Motor {
+  const { at, x, z, noseDeg } = data.vehicles[is].stands;
+  const mark = data.town.landmarks.find((m) => m.id === at);
+  if (!mark) throw new Error(`There is no landmark called ${at}`);
+  const place = lotAt(data.town, mark);
+  const turn = (noseDeg * Math.PI) / 180;
+  const spot = toTown(place, { x, z });
+  const nose = toTown(place, { x: x - Math.sin(turn), z: z + Math.cos(turn) });
+  const yaw = Math.atan2(nose.x - spot.x, -(nose.z - spot.z));
+  return { ...standing(spot, yaw, is), sign };
+}
+
+export function standing({ x, z }: Spot, yaw: number, is: RideId = 'car'): Motor {
   return {
+    ...{ is, sign: null },
     ...{ x, z, yaw, vx: 0, vz: 0, spin: 0, steer: 0, y: 0, pitch: 0, roll: 0 },
     ...{ on: false, gas: 0, slide: false, rolled: 0, aside: 0, deep: 0, road: 1, spent: true },
   };
 }
 
 /** How fast it really goes flat out on a ploughed road (m/s), where the engine only just beats the wind. */
-export function flatOut({ pullMps2, topMps, rollMps2, windPerM }: GameData['drive']): number {
+export function flatOut({ pullMps2, topMps, rollMps2, windPerM }: Goes): number {
   return Math.sqrt(Math.max(0, pullMps2 - rollMps2) / (pullMps2 / topMps ** 2 + windPerM));
 }
 
 /** How far a spot in the town is from its sides (m). */
-export function carOff({ x, z, yaw }: Motor, data: GameData, at: Spot): number {
-  const { w, d } = data.yard.boxes.car;
+export function carOff({ is, x, z, yaw }: Motor, data: GameData, at: Spot): number {
+  const { w, d } = rideOf(data, is);
   const { fx, fz, rx, rz } = ways(yaw);
   const [dx, dz] = [at.x - x, at.z - z];
   const along = Math.max(0, Math.abs(dx * fx + dz * fz) - d / 2);
@@ -81,7 +117,7 @@ export function carOff({ x, z, yaw }: Motor, data: GameData, at: Spot): number {
 
 /** Keeps a round body out of it. */
 export function besideCar(motor: Motor, data: GameData, at: Spot, r: number): Spot {
-  const { w, d } = data.yard.boxes.car;
+  const { w, d } = rideOf(data, motor.is);
   if (motor.on || carOff(motor, data, at) >= r) return at;
   const { fx, fz, rx, rz } = ways(motor.yaw);
   const [dx, dz] = [at.x - motor.x, at.z - motor.z];
@@ -92,13 +128,32 @@ export function besideCar(motor: Motor, data: GameData, at: Spot, r: number): Sp
   return { x: motor.x + fx * along + rx * across, z: motor.z + fz * along + rz * across };
 }
 
-/** Whether they could get in from where they are, or out where it is. */
-export function atDoor(state: GameState, data: GameData): 'in' | 'out' | null {
-  const { motor, town, player: p } = state;
-  if (!motor || !town) return null;
-  if (motor.on) return Math.hypot(motor.vx, motor.vz) < data.drive.outMps ? 'out' : null;
+/** What pressing the button would do: get them out of what they're in, or into something, or ask about it. */
+export function atDoor(
+  state: GameState,
+  data: GameData,
+): { way: 'in' | 'out' | 'ask'; motor: Motor } | null {
+  const { motor, others, town, player: p } = state;
+  if (!town) return null;
+  if (motor?.on)
+    return Math.hypot(motor.vx, motor.vz) < data.drive.outMps ? { way: 'out', motor } : null;
   if (p.act.kind !== 'none' || p.load > 0 || p.board) return null;
-  return carOff(motor, data, toTown(town.place, p)) < data.drive.reachM ? 'in' : null;
+  const at = toTown(town.place, p);
+  let near: { motor: Motor; far: number } | null = null;
+  for (const m of motor ? [motor, ...others] : others) {
+    const far = carOff(m, data, at);
+    if (far < data.drive.reachM && far < (near?.far ?? Infinity)) near = { motor: m, far };
+  }
+  return near && { way: near.motor.sign === 'sale' ? 'ask' : 'in', motor: near.motor };
+}
+
+/** From now on this is the one they're using, and whatever they came in stays where they left it. */
+export function takeOver(state: GameState, m: Motor): void {
+  m.sign = null;
+  if (state.motor === m) return;
+  state.others = state.others.filter((o) => o !== m);
+  if (state.motor) state.others.push(state.motor);
+  state.motor = m;
 }
 
 /** The way to look from behind it, in the directions of the yard they're in: along it, and into a slide. */
@@ -111,20 +166,25 @@ export function behind(m: Motor, { faces }: Place): number {
 
 /** Lets them in or out, and drives while they're in. Returns whether they're in it. */
 export function drive(state: GameState, data: GameData, input: Input, dt: number): boolean {
-  const { motor: m, town, player: p } = state;
-  if (!m || !town) return false;
-  if (!input.grab) m.spent = false;
-  if (input.grab && !m.spent) {
+  const { town, player: p } = state;
+  if (!town) return false;
+  const all = state.motor ? [state.motor, ...state.others] : state.others;
+  if (!input.grab) for (const m of all) m.spent = false;
+  else {
     const door = atDoor(state, data);
-    if (door) {
-      m.spent = p.grabSpent = true;
-      if (door === 'in') {
-        m.on = true;
-        state.events.push({ type: 'gotIn' });
-      } else getOut(state, data, m, town.place);
+    if (door && !door.motor.spent) {
+      for (const m of all) m.spent = true;
+      p.grabSpent = true;
+      if (door.way === 'in') {
+        takeOver(state, door.motor);
+        door.motor.on = true;
+        state.events.push({ type: 'gotIn', is: door.motor.is });
+      } else if (door.way === 'out') getOut(state, data, door.motor, town.place);
+      else if (door.motor.is !== 'car') state.events.push({ type: 'forSale', is: door.motor.is });
     }
   }
-  if (!m.on) return false;
+  const m = state.motor;
+  if (!m?.on) return false;
   const { pitchMinDeg, pitchMaxDeg } = data.player;
   p.yaw = input.yaw;
   p.pitch = clamp(input.pitch, (pitchMinDeg * Math.PI) / 180, (pitchMaxDeg * Math.PI) / 180);
@@ -143,13 +203,14 @@ export function drive(state: GameState, data: GameData, input: Input, dt: number
 function getOut(state: GameState, data: GameData, m: Motor, place: Place): void {
   const { rx, rz, fx, fz } = ways(m.yaw);
   const r = data.player.radiusM;
-  const out = data.yard.boxes.car.w / 2 + r + 0.15;
+  const { w, d } = rideOf(data, m.is);
+  const out = w / 2 + r + 0.15;
   const { solids } = state.town as NonNullable<GameState['town']>;
   const doors = [-1, 1].map((s) => ({ x: m.x + rx * out * s, z: m.z + rz * out * s }));
-  const back = data.yard.boxes.car.d / 2 + r + 0.15;
-  const free = [...doors, { x: m.x - fx * back, z: m.z - fz * back }].find((d) => {
-    const kept = solids.keepOut(d.x, d.z, r);
-    return Math.hypot(kept.x - d.x, kept.z - d.z) < 0.02;
+  const back = d / 2 + r + 0.15;
+  const free = [...doors, { x: m.x - fx * back, z: m.z - fz * back }].find((at) => {
+    const kept = solids.keepOut(at.x, at.z, r);
+    return Math.hypot(kept.x - at.x, kept.z - at.z) < 0.02;
   });
   const at = toYard(place, free ?? (doors[0] as Spot));
   m.on = m.slide = false;
@@ -170,8 +231,9 @@ function under(
   m: Motor,
 ): { deep: number; bare: boolean; road: number; high: number[] } {
   const { town, snow } = state as GameState & { town: NonNullable<GameState['town']> };
-  const { frontM, rearM, sinks } = data.drive;
-  const half = data.yard.boxes.car.w / 2 - 0.12;
+  const { goes, w } = rideOf(data, m.is);
+  const { frontM, rearM, sinks } = goes;
+  const half = w / 2 - WHEEL_IN_M;
   const { fx, fz, rx, rz } = ways(m.yaw);
   let deep = 0;
   const high = [
@@ -195,7 +257,7 @@ function under(
 
 /** Moves it on by one tick. `turn` is how far they're steering (-1 to 1). */
 function roll(state: GameState, data: GameData, m: Motor, turn: number, dt: number): void {
-  const d = data.drive;
+  const { goes: d, w } = rideOf(data, m.is);
   const { deep, bare, road, high } = under(state, data, m);
   const { fx, fz, rx, rz } = ways(m.yaw);
   let ahead = m.vx * fx + m.vz * fz;
@@ -281,19 +343,20 @@ function roll(state: GameState, data: GameData, m: Motor, turn: number, dt: numb
   m.y += ((a + b + c + e) / 4 - m.y) * ride;
   m.pitch += (Math.atan2((a + b - c - e) / 2, long) + clamp(pull, -6, 6) * 0.004 - m.pitch) * ride;
   // It rolls out of a turn, on top of whatever it's standing on.
-  m.roll += (Math.atan2((a + c - b - e) / 2, 1.5) + lean * 0.09 - m.roll) * ride;
+  m.roll += (Math.atan2((a + c - b - e) / 2, w - 0.22) + lean * d.leans - m.roll) * ride;
   tracks(state, data, m);
 }
 
 /** Off whatever it's run into, with some of its speed. */
 function knock(state: GameState, data: GameData, m: Motor): void {
   const { solids, place } = state.town as NonNullable<GameState['town']>;
-  const { round, bounce, twist } = data.drive;
+  const { round, bounce, twist } = rideOf(data, m.is).goes;
   for (const along of [round.alongM, 0, -round.alongM]) {
     const { fx, fz } = ways(m.yaw);
     const [x, z] = [m.x + fx * along, m.z + fz * along];
     const { minX, maxX, minZ, maxZ } = data.town.walk;
-    const kept = solids.keepOut(x, z, round.r);
+    let kept = solids.keepOut(x, z, round.r);
+    for (const o of state.others) kept = besideCar(o, data, kept, round.r);
     const to = { x: clamp(kept.x, minX, maxX), z: clamp(kept.z, minZ, maxZ) };
     const [dx, dz] = [to.x - x, to.z - z];
     const by = Math.hypot(dx, dz);
@@ -324,8 +387,9 @@ function knock(state: GameState, data: GameData, m: Motor): void {
 function tracks(state: GameState, data: GameData, m: Motor): void {
   const { place } = state.town as NonNullable<GameState['town']>;
   if (Math.hypot(m.vx, m.vz) < 0.2) return;
-  const { frontM, rearM } = data.drive;
-  const half = data.yard.boxes.car.w / 2 - 0.12;
+  const { goes, w } = rideOf(data, m.is);
+  const { frontM, rearM } = goes;
+  const half = w / 2 - WHEEL_IN_M;
   const { fx, fz, rx, rz } = ways(m.yaw);
   for (const along of [frontM, -rearM])
     for (const across of [-half, half]) {

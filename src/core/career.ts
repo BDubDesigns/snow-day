@@ -1,4 +1,4 @@
-import type { GameData, Hour, Neighbor, Recipe, Storm, ToolId, Ware } from '../data';
+import type { GameData, Hour, Neighbor, Recipe, Storm, ToolId, VehicleId, Ware } from '../data';
 import { houseOf } from './house';
 import { stormOf } from './storm';
 
@@ -18,6 +18,8 @@ export interface Career {
   /** Whole dollars. */
   money: number;
   tools: readonly ToolId[];
+  /** What they've bought to drive, the newest first. */
+  rides: readonly VehicleId[];
   /** Today's jobs so far, in order. Each took up one part of the day. */
   worked: readonly Worked[];
 }
@@ -31,7 +33,7 @@ export interface Offer {
 }
 
 export function newCareer(data: GameData): Career {
-  return { day: 1, money: 0, tools: data.career.tools, worked: [] };
+  return { day: 1, money: 0, tools: data.career.tools, rides: [], worked: [] };
 }
 
 /** Where they are in the day. With every part of it worked, it's evening. */
@@ -72,6 +74,7 @@ export function careerJob(data: GameData, career: Career, { house }: Neighbor): 
     icy: false,
     tools: [...career.tools].reverse(),
     hour: hourOf(data, career),
+    rides: [...career.rides],
   };
 }
 
@@ -108,18 +111,42 @@ export function buy(data: GameData, career: Career, tool: ToolId): Career | null
   return { ...career, money: career.money - ware.price, tools: [...career.tools, ware.tool] };
 }
 
+/** Everything in town that's for sale to drive, and isn't theirs. */
+export function ridesFor(data: GameData, { rides }: Career): VehicleId[] {
+  return (Object.keys(data.vehicles) as VehicleId[]).filter((v) => !rides.includes(v));
+}
+
+/** The first of those they've the money for. */
+export function rideInReach(data: GameData, career: Career): VehicleId | undefined {
+  return ridesFor(data, career).find((v) => data.vehicles[v].price <= career.money);
+}
+
+/** The same as buying a tool, for something to drive. */
+export function buyRide(data: GameData, career: Career, ride: VehicleId): Career | null {
+  const { price } = data.vehicles[ride];
+  if (career.rides.includes(ride) || price > career.money) return null;
+  return { ...career, money: career.money - price, rides: [ride, ...career.rides] };
+}
+
 /**
  * A career at the moment they've saved up for a tool and bought it, and everything before it in the shop,
- * for trying what comes after. If that's the end of a day, it's the next morning.
+ * for trying what comes after. If that's the end of a day, it's the next morning. Something to drive comes after
+ * all the tools.
  */
-export function justBought(data: GameData, tool: ToolId): Career | null {
+export function justBought(data: GameData, what: ToolId | VehicleId): Career | null {
   const { shop } = data.career;
-  const list = shop.slice(0, shop.findIndex((w) => w.tool === tool) + 1);
+  const all: ((c: Career) => Career | null)[] = shop.map((w) => (c) => buy(data, c, w.tool));
+  const names: string[] = shop.map((w) => w.tool);
+  for (const ride of ridesFor(data, newCareer(data))) {
+    all.push((c) => buyRide(data, c, ride));
+    names.push(ride);
+  }
+  const list = all.slice(0, names.indexOf(what) + 1);
   if (!list.length) return null;
   let career = newCareer(data);
-  for (const { tool: next } of list) {
+  for (const next of list) {
     for (;;) {
-      const owned = buy(data, career, next);
+      const owned = next(career);
       if (owned) {
         career = owned;
         break;
@@ -157,12 +184,14 @@ export function fromSave(data: GameData, text: string): Career | null {
     return null;
   }
   if (typeof old !== 'object' || old?.['version'] !== VERSION) return null;
-  const { day, money, tools, worked } = old;
+  // One from before there was anything to drive hasn't bought any of it.
+  const { day, money, tools, worked, rides = [] } = old;
   const whole = (n: unknown, least: number): n is number =>
     typeof n === 'number' && Number.isSafeInteger(n) && n >= least;
   const known: readonly string[] = [...Object.keys(data.tools.shovels), 'salt', 'hands', 'brush'];
   if (!whole(day, 1) || !whole(money, 0)) return null;
-  if (!Array.isArray(tools) || !Array.isArray(worked)) return null;
+  if (!Array.isArray(tools) || !Array.isArray(worked) || !Array.isArray(rides)) return null;
+  if (!rides.every((r, i) => (r as string) in data.vehicles && rides.indexOf(r) === i)) return null;
   // They never lose what they start with, so a save without it is garbled.
   if (!data.career.tools.every((t) => tools.includes(t))) return null;
   if (!tools.every((t) => known.includes(t as string))) return null;
@@ -182,6 +211,7 @@ export function fromSave(data: GameData, text: string): Career | null {
     day,
     money,
     tools: tools as ToolId[],
+    rides: rides as VehicleId[],
     worked: (jobs as Worked[]).map(({ neighbor, percent, paid }) => ({ neighbor, percent, paid })),
   };
 }

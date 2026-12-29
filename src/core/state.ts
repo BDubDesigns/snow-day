@@ -287,8 +287,10 @@ export interface GameState {
   job: Job;
   /** The town round this yard, or null if the yard's all there is and they can't leave it. */
   town: Around | null;
-  /** Their own car, somewhere in the town, if they've brought it. */
+  /** What they're driving, or came in, wherever in the town that is. Null if they've only got their feet. */
   motor: Motor | null;
+  /** Anything else to drive that's standing about: another of theirs, or something for sale. */
+  others: Motor[];
   /** Everything since the view last looked. */
   events: GameEvent[];
   last: Input;
@@ -434,6 +436,7 @@ export function newGame(
     job: newJob(data, tools),
     town: null,
     motor: null,
+    others: [],
     events: [],
     last: { ...IDLE, yaw, pitch },
   };
@@ -450,6 +453,6 @@ export function restart(
 ): void {
   state.snow.fall(storm, icy);
   state.car.fall(storm);
-  const { town, motor } = state;
-  Object.assign(state, newGame(data, seed, state.snow, state.car, tools), { town, motor });
+  const { town, motor, others } = state;
+  Object.assign(state, newGame(data, seed, state.snow, state.car, tools), { town, motor, others });
 }

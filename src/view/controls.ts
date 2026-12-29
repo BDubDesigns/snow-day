@@ -1,5 +1,5 @@
 import { IDLE, type Input } from '../core/state';
-import type { GameData } from '../data';
+import type { GameData, Goes } from '../data';
 import { MouseKeys } from './input/mouseKeys';
 import type { Device, DeviceKind } from './input/moves';
 import { Pad, type PadChanges } from './input/pad';
@@ -95,9 +95,8 @@ export class Controls {
     this.#pitch = pitch;
   }
 
-  /** Eases the view round to look along with the car, unless they're looking about for themselves. */
-  follow(yaw: number, dt: number): void {
-    const { easePerS, idleS, pitchDeg } = this.#data.drive.camera;
+  /** Eases the view round to look along with what they're driving, unless they're looking about for themselves. */
+  follow(yaw: number, { easePerS, idleS, pitchDeg }: Goes['camera'], dt: number): void {
     if (this.#idleS < idleS) return;
     const ease = 1 - Math.exp(-easePerS * Math.min(1, (this.#idleS - idleS) * 2 + 0.1) * dt);
     this.#yaw += Math.atan2(Math.sin(yaw - this.#yaw), Math.cos(yaw - this.#yaw)) * ease;

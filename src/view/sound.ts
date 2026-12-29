@@ -1,6 +1,6 @@
 import type { Motor } from '../core/drive';
 import type { GameEvent } from '../core/events';
-import type { Storm } from '../data';
+import type { Goes, Storm } from '../data';
 
 interface Engine {
   hums: { o: OscillatorNode; by: number }[];
@@ -138,7 +138,7 @@ export class Sound {
   }
 
   /** How the car sounds right now, or with null, nothing. */
-  drive(m: Motor | null): void {
+  drive(m: Motor | null, { pitch: deep, loud: big }: Goes['sound'] = { pitch: 1, loud: 1 }): void {
     const [ctx, e] = [this.#ctx, this.#engine];
     if (!ctx || !e) return;
     const t = ctx.currentTime;
@@ -155,10 +155,10 @@ export class Sound {
     // With the wheels spinning it revs on past the speed it's doing.
     const loose = Math.min(0.5, Math.abs(m.aside) * 0.035 + (m.slide ? 0.12 : 0)) * pull;
     const revs = Math.min(1.15, Math.max(0, (speed - from) / (to - from)) + loose);
-    const hz = 34 + 64 * revs + 5 * pull;
+    const hz = (34 + 64 * revs + 5 * pull) * deep;
     for (const { o, by } of e.hums) o.frequency.setTargetAtTime(hz * by, t, 0.07);
     e.low.frequency.setTargetAtTime(170 + 260 * revs + 420 * pull * (0.4 + revs), t, 0.08);
-    e.gain.gain.setTargetAtTime(0.05 + 0.055 * pull + 0.03 * revs, t, 0.08);
+    e.gain.gain.setTargetAtTime((0.05 + 0.055 * pull + 0.03 * revs) * big, t, 0.08);
     const { pitch, loud } = this.snow;
     const rush = Math.min(1, speed / 20);
     e.tyres.band.frequency.setTargetAtTime((260 + 900 * rush) * pitch, t, 0.08);

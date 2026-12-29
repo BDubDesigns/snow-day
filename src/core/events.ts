@@ -1,4 +1,4 @@
-import type { LineId, ShovelId } from '../data';
+import type { LineId, RideId, ShovelId, VehicleId } from '../data';
 import type { ToolId } from './belt';
 import type { Face } from './carSnow';
 
@@ -17,7 +17,9 @@ export type GameEvent =
   /** The car's met something that doesn't move, this fast (m/s), or gone into a bank of snow. */
   | ({ type: 'knock'; speed: number } & At)
   | ({ type: 'plough'; speed: number } & At)
-  | { type: 'gotIn' }
+  | { type: 'gotIn'; is: RideId }
+  /** They want to know about something with a sign on it. */
+  | { type: 'forSale'; is: VehicleId }
   | { type: 'gotOut' }
   /** The store's doors have started to slide open, or shut again, and they've walked in through them. */
   | { type: 'storeDoor'; open: boolean }

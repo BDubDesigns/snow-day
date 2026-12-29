@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { standing } from '../src/core/drive';
+import { buttonsFor } from '../src/core/buttons';
+import { atDoor, forSaleAt, standing, takeOver } from '../src/core/drive';
 import { atHouse } from '../src/core/house';
 import { goTo, stopAt } from '../src/core/places';
 import { letOut, townOf } from '../src/core/roam';
 import { SnowField } from '../src/core/snowField';
 import { type GameState, IDLE, type Input, newGame } from '../src/core/state';
 import { tick } from '../src/core/step';
-import { leaveStore } from '../src/core/storeDoor';
+import { comeOut, leaveStore } from '../src/core/storeDoor';
 import { type Around } from '../src/core/roam';
 import { hillAt, lotAt, toTown, toYard } from '../src/core/town';
 import { data } from './play';
@@ -118,6 +119,45 @@ describe("the store's doors", () => {
     expect(c.town.door.inside).toBe(true);
     // And the car's where it was.
     expect(c.state.motor).toMatchObject({ x: car.x, z: car.z });
+  });
+
+  it('let somebody out into the lot who went in from the job board', () => {
+    // They were never out here at all.
+    const c = new Caller(-40, 200);
+    leaveStore(c.state, data);
+    expect(c.spot.out).toBeCloseTo(200, 5);
+    comeOut(c.state, data);
+    expect(c.spot.x).toBeCloseTo(0, 5);
+    expect(c.spot.out).toBeCloseTo(way.outM, 5);
+    expect(c.town.door.inside).toBe(false);
+  });
+
+  it('are a short walk from the truck, and it has room round it', () => {
+    const c = new Caller(way.x, 1.5);
+    c.state.motor = stopAt(data, 'store');
+    const truck = forSaleAt(data, 'truck', 'sale');
+    c.state.others = [truck];
+    const place = c.town.place;
+    const to = toYard(place, truck);
+    const { x, z } = c.state.player;
+    expect(Math.hypot(to.x - x, to.z - z)).toBeLessThan(16);
+    const yaw = Math.atan2(to.x - x, -(to.z - z));
+    for (let s = 0; s < 8 && !atDoor(c.state, c.at); s += 0.1) c.go(0.1, { yaw, moveZ: 1 });
+    expect(atDoor(c.state, c.at)).toMatchObject({ way: 'ask', motor: { is: 'truck' } });
+    expect(buttonsFor(c.state, c.at).grab).toBe('For sale: old pickup');
+    // Asking about it isn't getting in.
+    c.go(0.1, { grab: true });
+    expect(c.events.filter((e) => e === 'forSale')).toHaveLength(1);
+    expect(truck.on).toBe(false);
+    // Paid for, the sign's gone and it's theirs to get into. The car stays where it was.
+    const car = c.state.motor;
+    takeOver(c.state, truck);
+    expect(truck.sign).toBeNull();
+    c.go(0.2).go(0.1, { grab: true });
+    expect(truck.on).toBe(true);
+    expect(c.state.motor).toBe(truck);
+    expect(c.state.others).toEqual([car]);
+    expect(c.events).toContain('gotIn');
   });
 
   it('are a short walk from where the car stops', () => {

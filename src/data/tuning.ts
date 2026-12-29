@@ -318,6 +318,62 @@ export const tuning = {
       ],
     },
     {
+      name: 'Truck',
+      dials: [
+        {
+          id: 'vehicles.truck.drive.topMps',
+          name: 'Truck: top speed',
+          says: 'Air drag takes a little of it back off',
+          ...mph,
+          min: 10,
+          max: 100,
+          step: 1,
+        },
+        {
+          id: 'vehicles.truck.drive.pullMps2',
+          name: 'Truck: acceleration',
+          says: 'How hard it pulls away',
+          ...perSecond,
+          min: 2,
+          max: 30,
+          step: 0.5,
+        },
+        {
+          id: 'vehicles.truck.drive.twist',
+          name: 'Truck: swing weight',
+          says: 'How heavy it is to swing round. High feels late',
+          min: 0.3,
+          max: 6,
+          step: 0.1,
+        },
+        {
+          id: 'vehicles.truck.drive.grip.rear',
+          name: 'Truck: back grip',
+          says: 'Low swings the tail out',
+          min: 1,
+          max: 18,
+          step: 0.2,
+        },
+        {
+          id: 'vehicles.truck.drive.leans',
+          name: 'Truck: leans over',
+          says: 'How far it tips on its springs in a turn',
+          times: 100,
+          min: 1,
+          max: 40,
+          step: 1,
+        },
+        {
+          id: 'vehicles.truck.drive.deep.perM',
+          name: 'Truck: snow drag',
+          says: 'How hard deep snow holds it back',
+          min: 0.5,
+          max: 80,
+          step: 0.5,
+        },
+      ],
+    },
+    {
       name: 'Camera',
       dials: [
         {

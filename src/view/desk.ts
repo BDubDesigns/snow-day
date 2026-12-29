@@ -1,6 +1,7 @@
 import type { Log } from '@qcfailed/kit/logs';
 import {
   buy,
+  buyRide,
   type Career,
   careerJob,
   fromSave,
@@ -14,7 +15,7 @@ import {
   toSave,
   type Worked,
 } from '../core/career';
-import type { GameData, Recipe, ToolId, Ware } from '../data';
+import type { GameData, Recipe, ToolId, VehicleId, Ware } from '../data';
 
 const KEY = 'snow-day-career';
 
@@ -92,6 +93,26 @@ export class Desk {
     return true;
   }
 
+  /** Buys something to drive, if they can. */
+  buyRide(ride: VehicleId): boolean {
+    const next = buyRide(this.#data, this.#career, ride);
+    if (!next) return false;
+    this.#career = next;
+    this.#save();
+    const { price } = this.#data.vehicles[ride];
+    this.#log.log('career.bought', { ride, price, day: next.day, money: next.money });
+    return true;
+  }
+
+  /** A walk round town with no job on: the yard the next one's in, or anybody's, lying behind it. */
+  dayOff(): Recipe {
+    const [first] = this.offers();
+    const { neighbors } = this.#data.career;
+    const neighbor = first?.neighbor ?? neighbors[0];
+    if (!neighbor) throw new Error('There are no neighbors');
+    return careerJob(this.#data, this.#career, neighbor);
+  }
+
   sleep(): void {
     const { day, money, worked } = this.#career;
     this.#log.log('career.sleep', { day, jobs: worked.length, money });
@@ -137,7 +158,7 @@ export class Desk {
     }
     const tool = ask.get('with');
     if (!tool) return null;
-    const career = justBought(this.#data, tool as ToolId);
+    const career = justBought(this.#data, tool as ToolId | VehicleId);
     if (career) this.#log.log('career.ahead', { tool, jobs: career.worked.length });
     return career;
   }
