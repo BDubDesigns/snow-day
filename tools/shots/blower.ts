@@ -50,7 +50,7 @@ if (want('out')) {
   };
   while (o.shovel !== 'blower') play(0.05, { tool: !input.tool });
   Object.assign(o, { x: 6.6, z: 7.6 });
-  Object.assign(p, { x: 9.6, z: 7 });
+  Object.assign(p, { x: 9.6, z: 7, shovel: null });
   play(0.5, { tool: false });
   play(3, { main: true });
   const from = (name: string, x: number, z: number): void => {
