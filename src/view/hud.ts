@@ -605,7 +605,11 @@ export class Hud {
         const called = desk.offers().find((o) => o.neighbor.needs === ware.tool);
         const next = called
           ? `, and word got round: ${called.neighbor.name} just called.`
-          : '. Try it out on the next job!';
+          : ware.tool === 'salt'
+            ? '. It comes along whenever a job is icy.'
+            : ware.tool === data.career.ice.needs
+              ? '. When it freezes hard, icy jobs will call.'
+              : '. Try it out on the next job!';
         this.#bought = `The ${toolName(data, ware.tool)} is yours${next}`;
         this.#store.tell(this.#bought);
       },
