@@ -116,8 +116,9 @@ test('with a controller, the map is beside the clipboard and not on top of it', 
 }) => {
   const tap = await holdPad(page);
   await openMain(page);
-  // The first press only counts once it's seen the controller, and this is when it has.
   await expect(page.getByRole('button', { name: 'Arcade' })).toHaveClass(/picked/);
+  // The first press only says that there's a controller. It's the next one that does something.
+  await tap(1);
   await tap(1);
   const storms = page.getByRole('region', { name: 'Pick your storm' });
   await expect(storms.locator('.card').first()).toHaveClass(/picked/);
