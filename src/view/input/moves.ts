@@ -28,6 +28,10 @@ export interface Moves {
   /** In the car: go or stop (-1 to 1), and let the back of it slide. */
   gas: number;
   slide: boolean;
+  /** Tapped, with a plow on it: the blade up or down, or round to one side. */
+  blade: boolean;
+  bladeLeft: boolean;
+  bladeRight: boolean;
 }
 
 export const STILL: Moves = {
@@ -48,6 +52,9 @@ export const STILL: Moves = {
   board: false,
   gas: 0,
   slide: false,
+  blade: false,
+  bladeLeft: false,
+  bladeRight: false,
 };
 
 export type DeviceKind = 'touch' | 'keys' | 'pad';

@@ -129,6 +129,8 @@ export class SnowField {
   readonly broken: Float32Array;
   /** There's an icy patch this morning. Without one, none of the four above are ever touched. */
   icy = false;
+  /** Nobody has plowed the road since it snowed. It counts from the next time it falls. */
+  snowedIn = false;
   /** How high the snow is past the edge of the grid, if anybody can go there. Without it, the edge just carries on. */
   beyond: ((x: number, z: number, packed: boolean) => number) | null = null;
   /** Where the grid's own snow stops, to the south: the middle of a wide road, since the far side is somebody else's (m). */
@@ -396,7 +398,7 @@ export class SnowField {
         const bank = plowBank ? inside(plowBank, x, z) : 0;
         if (plowBank) depth += plowBank.extraM * bank * (0.85 + 0.3 * bumps.at(x * 1.9, z * 1.9));
         const side = roadside(this.#data, bumps, x, z);
-        const { road } = side;
+        const road = this.snowedIn ? 0 : side.road;
         let thrown = side.bank * (0.9 + 0.2 * bumps.at(x * 2.1, z * 2.1));
         if (at) {
           const there = (side.bank / ragged(bumps, x, z)) * ragged(this.#swells, at.x, at.z);
@@ -1232,6 +1234,7 @@ export class SnowField {
   /**
    * A blade's edge slides from one spot to the next, `w` wide, and takes everything above `floor`.
    * Going over the same spot twice takes nothing more. Returns the snow taken (m³), `most` at the most.
+   * With `breaks`, snow that's packed solid comes away in lumps.
    */
   shave(
     from: { x: number; z: number },
@@ -1240,6 +1243,7 @@ export class SnowField {
     w: number,
     floor: number,
     most: number,
+    breaks = true,
   ): number {
     const { packSquash, churn } = this.#snow;
     const edge = this.#data.tools.edgeM;
@@ -1300,7 +1304,7 @@ export class SnowField {
       packed: packed * each,
     };
     this.#touch(p, true);
-    if (firm > 0) this.#loosen(p, { x: to.x, z: to.z }, floor);
+    if (firm > 0 && breaks) this.#loosen(p, { x: to.x, z: to.z }, floor);
     return want * share;
   }
 

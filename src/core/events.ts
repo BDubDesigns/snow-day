@@ -17,6 +17,12 @@ export type GameEvent =
   /** The car's met something that doesn't move, this fast (m/s), or gone into a bank of snow. */
   | ({ type: 'knock'; speed: number } & At)
   | ({ type: 'plough'; speed: number } & At)
+  /** The plow's blade: up or down, round to the left (-1), straight or right (1), and stuck behind this much.
+   *  They've sat down behind it. */
+  | { type: 'plowReady' }
+  | { type: 'blade'; down: boolean }
+  | { type: 'angle'; way: -1 | 0 | 1 }
+  | { type: 'plowStuck'; kg: number }
   | { type: 'gotIn' }
   | { type: 'gotOut' }
   /** The store's doors have started to slide open, or shut again, and they've walked in through them. */

@@ -1,5 +1,6 @@
 import type { Motor } from '../core/drive';
 import type { GameEvent } from '../core/events';
+import type { Plow } from '../core/plow';
 import type { Storm } from '../data';
 
 interface Engine {
@@ -23,6 +24,8 @@ export class Sound {
   #digFor = 0;
   #brush: { gain: GainNode; band: BiquadFilterNode } | null = null;
   #pencil: { gain: GainNode; band: BiquadFilterNode } | null = null;
+  /** A plow's blade: its edge on the road, and the snow rolling along it. */
+  #blade: Record<'edge' | 'snow', { gain: GainNode; band: BiquadFilterNode }> | null = null;
   #engine: Engine | null = null;
   /** How loud the bristles are, and how long until they go quiet (s). */
   #sweeping = { loud: 0, s: 0 };
@@ -53,6 +56,7 @@ export class Sound {
       this.#brush = this.#scrunch(ctx, out, buf);
       this.#pencil = this.#scrunch(ctx, out, buf);
       this.#engine = this.#motor(ctx, out, buf);
+      this.#blade = { edge: this.#scrunch(ctx, out, buf), snow: this.#scrunch(ctx, out, buf) };
     } catch {
       // No sound on this device. The game plays on without it.
       this.#ctx = null;
@@ -170,6 +174,24 @@ export class Sound {
     const skid = Math.min(1, Math.abs(m.aside) / 9) + (m.slide ? 0.25 * rush : 0);
     e.slide.band.frequency.setTargetAtTime((1250 + 900 * rush) * pitch, t, 0.05);
     e.slide.gain.gain.setTargetAtTime(0.24 * Math.min(1, skid) * loud, t, 0.06);
+  }
+
+  /** How a plow's blade sounds right now, or with null, nothing. */
+  plow(plow: Plow | null, m: Motor | null): void {
+    const [ctx, b] = [this.#ctx, this.#blade];
+    if (!ctx || !b) return;
+    const t = ctx.currentTime;
+    const speed = plow && m?.on && !this.muted && plow.up < 0.12 ? Math.hypot(m.vx, m.vz) : 0;
+    const rush = Math.min(1, speed / 11);
+    const { pitch, loud } = this.snow;
+    // Steel on asphalt growls, and the more snow there is in the way, the less of that gets out.
+    const much = plow ? Math.min(1, plow.kg / 90) : 0;
+    b.edge.band.Q.setTargetAtTime(2.4, t, 0.05);
+    b.edge.band.frequency.setTargetAtTime(420 + 760 * rush, t, 0.06);
+    b.edge.gain.gain.setTargetAtTime(0.2 * Math.min(1, speed / 3) * (1 - 0.6 * much), t, 0.05);
+    b.snow.band.Q.setTargetAtTime(0.5, t, 0.05);
+    b.snow.band.frequency.setTargetAtTime((300 + 520 * rush) * pitch, t, 0.08);
+    b.snow.gain.gain.setTargetAtTime(0.42 * Math.min(1, speed / 4) * much * loud, t, 0.07);
   }
 
   /** One puff of filtered noise: most of what snow sounds like. */
@@ -319,6 +341,17 @@ export class Sound {
     this.#sweeping.s -= dt;
     for (const e of events) {
       switch (e.type) {
+        case 'blade':
+          // The pump whines, and a drop ends with steel on the road.
+          this.#tone(e.down ? 210 : 150, e.down ? 120 : 260, 0.05, 0.4, 'sawtooth');
+          if (e.down) {
+            this.#puff(300, 1.2, 0.5, 0.004, 0.16, 0.4, 90);
+            this.#ding(310, 0.05, 0.35, 0.4);
+          }
+          break;
+        case 'angle':
+          this.#tone(190, 235, 0.035, 0.3, 'sawtooth');
+          break;
         case 'storeDoor':
           this.#slideDoor(e.open);
           break;

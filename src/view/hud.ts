@@ -78,6 +78,18 @@ const ICONS: Record<ButtonIcon, string> = {
     '<rect x="11" y="9" width="26" height="32" rx="3" fill="currentColor" fill-opacity=".22"/><path d="M19 9c0-5 10-5 10 0"/><path d="M24 18v14M18 27l6 6 6-6"/>',
   ),
   cancel: line('<path d="M15 15l18 18M33 15L15 33"/>'),
+  bladeDown: line(
+    '<path d="M8 22c7 3 7 12 0 16h32c-6-4-6-13 0-16z" fill="currentColor" fill-opacity=".22"/><path d="M24 4v12M18 11l6 6 6-6"/>',
+  ),
+  bladeUp: line(
+    '<path d="M8 25c7 3 7 12 0 16h32c-6-4-6-13 0-16z" fill="currentColor" fill-opacity=".22"/><path d="M24 18V6M18 11l6-6 6 6"/>',
+  ),
+  throwLeft: line(
+    '<path d="M18 40L42 26" stroke-width="7"/><path d="M27 21C23 12 15 10 7 13M12 6l-6 7 8 5"/>',
+  ),
+  throwRight: line(
+    '<path d="M30 40L6 26" stroke-width="7"/><path d="M21 21c4-9 12-11 20-8M36 6l6 7-8 5"/>',
+  ),
 };
 
 const GEAR = line(
@@ -162,6 +174,8 @@ export interface Saved {
   storm: string;
   /** They want ice under the snow. */
   icy: boolean;
+  /** They want to plow the roads. */
+  plow: boolean;
   /** The house they picked. */
   house: string;
   /** Everywhere they've got to in the car. */
@@ -1006,14 +1020,17 @@ export class Hud {
 
   /** What drives the car: what slides it, the gas, what gets them out, and the brake. */
   #pedals(): string[] {
-    if (this.#using !== 'pad' || !this.#pad) return ['Space', 'W', this.#name('grab'), 'S', ''];
+    if (this.#using !== 'pad' || !this.#pad)
+      return ['Space', 'W', this.#name('grab'), 'S', 'Q', 'Z', 'C'];
     const [slide] = this.#pad.slides();
     return [
       slide === undefined ? 'nothing yet' : buttonName(this.#pad.brand, slide),
       this.#name('shovel'),
       this.#name('grab'),
       this.#name('second'),
-      '',
+      this.#name('swap'),
+      '\u25c0',
+      '\u25b6',
     ];
   }
 
@@ -1161,6 +1178,7 @@ export class Hud {
       else if (e.type === 'noCar') this.#toast('Aim at the car to brush it');
       else if (e.type === 'noYard') this.#toast("Save it for somebody's yard");
       else if (e.type === 'notMine') this.#toast("This yard's not your job");
+      else if (e.type === 'plowStuck') this.#toast('Too much snow! Lift the blade and back up');
       else if (e.type === 'stuck') this.#toast('Stuck! Take it down with a shovel');
       else if (e.type === 'refused') this.#toast('Still too heavy. A shovel can take it down');
       else if (e.type === 'clunk') this.#toast('Solid ice. Chop a hole to start from');
@@ -1263,8 +1281,7 @@ export class Hud {
               : (['shovel', 'second', 'grab', 'source', 'swap'] as const).map((a) =>
                   this.#name(a),
                 )),
-            this.#side('left'),
-            this.#side('right'),
+            ...(b.drives ? [] : [this.#side('left'), this.#side('right')]),
           ];
     const key = JSON.stringify([b, p.pocket, p.shovel, using, names, this.#pad?.binds()]);
     if (key !== this.#shown) {
@@ -1276,8 +1293,23 @@ export class Hud {
       face(main, b.main);
       face(second, b.second);
       face(tool, b.tool);
-      face(left, b.tip ? { icon: 'tipLeft', label: 'Tip left' } : null);
-      face(right, b.tip ? { icon: 'tipRight', label: 'Tip right' } : null);
+      const { sides } = b;
+      face(
+        left,
+        b.tip
+          ? { icon: 'tipLeft', label: 'Tip left' }
+          : sides?.left
+            ? { icon: 'throwLeft', label: 'Swing left' }
+            : null,
+      );
+      face(
+        right,
+        b.tip
+          ? { icon: 'tipRight', label: 'Tip right' }
+          : sides?.right
+            ? { icon: 'throwRight', label: 'Swing right' }
+            : null,
+      );
       // With a tool in hand there's no second button, so this takes its place.
       tool.classList.toggle('alone', !b.second);
       grab.hidden = !b.grab;
@@ -1309,8 +1341,8 @@ export class Hud {
               : undefined,
         ),
         label(4, b.tip && using !== 'touch' ? undefined : b.tool?.label),
-        label(5, b.tip ? 'Tip left' : undefined),
-        label(6, b.tip ? 'Tip right' : undefined),
+        label(5, b.tip ? 'Tip left' : sides?.left ? 'Swing left' : undefined),
+        label(6, b.tip ? 'Tip right' : sides?.right ? 'Swing right' : undefined),
       ];
       this.#el.tips.replaceChildren(
         ...this.#now.map((l) => {
@@ -1333,9 +1365,11 @@ export class Hud {
         b.drives ? input.gas > 0 : input.second,
         input.grab,
         b.drives ? input.gas < 0 : input.source,
-        input.tool || input.swap || (!this.#data.tools.putsDown && input.grab),
-        input.dumpLeft,
-        input.dumpRight,
+        b.drives
+          ? input.blade
+          : input.tool || input.swap || (!this.#data.tools.putsDown && input.grab),
+        b.drives ? input.bladeLeft : input.dumpLeft,
+        b.drives ? input.bladeRight : input.dumpRight,
       ],
       dt,
     );

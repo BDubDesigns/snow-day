@@ -17,6 +17,8 @@ export class MouseKeys implements Device {
     board: false,
     left: false,
     right: false,
+    bladeLeft: false,
+    bladeRight: false,
   };
   readonly #turned = { x: 0, y: 0 };
   /** The page wouldn't lock the mouse, so it looks around as it moves, and a drag held at an edge keeps turning. */
@@ -83,7 +85,8 @@ export class MouseKeys implements Device {
       // Either side of W, so with a load up they tip it out to that side.
       if (e.code === 'KeyE') this.#tapped.grab = this.#tapped.right = true;
       if (e.code === 'KeyQ') this.#tapped.swap = this.#tapped.left = true;
-      if (e.code === 'KeyC') this.#tapped.source = true;
+      if (e.code === 'KeyC') this.#tapped.source = this.#tapped.bladeRight = true;
+      if (e.code === 'KeyZ') this.#tapped.bladeLeft = true;
       if (e.code === 'KeyB') this.#tapped.tool = true;
       if (e.code === 'KeyT') this.#tapped.board = true;
     });
@@ -127,6 +130,8 @@ export class MouseKeys implements Device {
       lookY -= pastEdge(this.#at.y, h, c.edge.px) * c.edge.radPerS * dt * 0.6;
     }
     const { grab, swap, source, tool, toolBack, board, left, right } = this.#tapped;
+    const { bladeLeft, bladeRight } = this.#tapped;
+    this.#tapped.bladeLeft = this.#tapped.bladeRight = false;
     this.#tapped.left = this.#tapped.right = this.#tapped.board = false;
     this.#tapped.tool = this.#tapped.toolBack = false;
     this.#tapped.grab = this.#tapped.swap = this.#tapped.source = false;
@@ -147,6 +152,9 @@ export class MouseKeys implements Device {
       toolBack,
       dumpLeft: left,
       dumpRight: right,
+      blade: swap,
+      bladeLeft,
+      bladeRight,
       board,
     };
   }

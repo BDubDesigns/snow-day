@@ -2,6 +2,7 @@ import { atHouse, houseOf } from './core/house';
 import { arcadeJob, type Mode } from './core/recipe';
 import { behind, parkedAt } from './core/drive';
 import { goTo, reached } from './core/places';
+import { newPlow } from './core/plow';
 import { cross, crossing, letOut, townOf } from './core/roam';
 import { newGame, restart, type GameState } from './core/state';
 import { SnowField } from './core/snowField';
@@ -49,6 +50,7 @@ function settings(start: number, coarse: boolean): Saved {
     mode: 'arcade',
     storm: '',
     icy: true,
+    plow: false,
     house: '',
     been: [],
   };
@@ -62,6 +64,7 @@ function settings(start: number, coarse: boolean): Saved {
     if (old.mode === 'career') saved.mode = old.mode;
     if (typeof old.storm === 'string') saved.storm = old.storm;
     saved.icy = old.icy !== false;
+    saved.plow = old.plow === true;
     if (typeof old.house === 'string') saved.house = old.house;
     if (Array.isArray(old.been)) saved.been = old.been.filter((b) => typeof b === 'string');
     if (typeof old.full === 'boolean') saved.full = old.full;
@@ -75,6 +78,8 @@ function settings(start: number, coarse: boolean): Saved {
   } catch {
     // No storage here, or it's garbled. The defaults will do.
   }
+  // A link can come with the plow already on.
+  if (new URLSearchParams(location.search).has('plow')) saved.plow = true;
   return saved;
 }
 
@@ -121,6 +126,8 @@ function start(): void {
   let house = houseOf(data, saved.house).id;
   const yards = new Yards(data, view, { data: here, snow: state.snow, car: state.car }, house);
   const town = townOf(data);
+  /** The same with last night's snow still on its roads, made the first time somebody's to plow them. */
+  let snowedIn: typeof town | null = null;
   /** Whose job it is, for the clipboard. */
   const heading = (): void => {
     // Test hook, like the one for the view.
@@ -135,13 +142,14 @@ function start(): void {
   const play = (from: Mode, job: Recipe): void => {
     mode = from;
     house = job.house;
-    const { icy, tools, hour } = job;
+    const { icy, tools, hour, plow = false } = job;
     view.setHour(hour);
     const storm = stormOf(data, job.storm);
     const next = atHouse(data, house);
     if (next.yard !== here.yard) {
       const { snow, car, data: at } = yards.take(house, storm);
       here = at;
+      snow.snowedIn = plow;
       snow.fall(storm, icy);
       car.fall(storm);
       Object.assign(state, newGame(here, 'snow-day', snow, car, tools));
@@ -149,13 +157,19 @@ function start(): void {
     }
     // Nothing to lay down again if they haven't touched the one that's there.
     const same =
-      storm === state.snow.storm && icy === state.snow.icy && tools.join() === state.tools.join();
+      storm === state.snow.storm &&
+      icy === state.snow.icy &&
+      plow === state.snow.snowedIn &&
+      tools.join() === state.tools.join();
+    state.snow.snowedIn = plow;
     if (!same || state.ticks > 0) restart(state, here, 'snow-day', storm, icy, tools);
-    letOut(state, here, town);
+    if (plow) snowedIn ??= townOf(data, true, town.solids);
+    letOut(state, here, plow && snowedIn ? snowedIn : town);
     // Their own car's by the road out front. In a career they haven't bought one yet.
     state.motor = from === 'arcade' ? parkedAt(data, house) : null;
+    state.plow = state.motor && plow ? newPlow(data, data.plow.mounts.car) : null;
     if (state.motor) hud.reached(house, false);
-    yards.begin(house, { storm, icy, everyYard: from === 'arcade' });
+    yards.begin(house, { storm, icy, snowedIn: plow, everyYard: from === 'arcade' });
     sound.snow = storm.sound;
     controls.clear();
     controls.face(state.player.yaw, state.player.pitch);
@@ -325,6 +339,7 @@ function start(): void {
     view.render(state, Math.min(dt, data.timing.maxStepS));
     sound.react(events, dt);
     sound.drive(still ? null : state.motor);
+    sound.plow(still ? null : state.plow, state.motor);
     const { ready: due, done, signed } = state.job;
     sound.write(signed > wrote && signed < 1 && !controls.paused ? signed : null);
     wrote = signed;

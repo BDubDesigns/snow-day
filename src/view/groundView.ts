@@ -3,6 +3,7 @@ import { WIDE_M } from '../core/snowField';
 import { NOWHERE, placeOf, toTown } from '../core/town';
 import { HEAP, TownSnow } from '../core/townSnow';
 import type { GameData, House, Look } from '../data';
+import { type Hole, RoadView } from './roadView';
 import { asLane, dressSnow, snowMaterial, snowUniforms, type Uniforms } from './snowMesh';
 
 /** The ground is drawn a square of the town at a time (m), so what's behind them costs nothing. */
@@ -13,6 +14,13 @@ const ALONG_M = 1.6;
 /** It lies this much lower than the snow in a yard, and runs this far in under the edge of it (m). */
 const UNDER_M = 0.03;
 const LAP_M = 0.15;
+
+/** Some of the ground's pieces, all in one of the squares a blade's snow is kept in. */
+interface Cut {
+  index: THREE.BufferAttribute;
+  from: number;
+  was: Uint16Array | Uint32Array;
+}
 
 interface Rect {
   x0: number;
@@ -33,9 +41,18 @@ export class GroundView {
   readonly #patches = new Map<string, THREE.Object3D[]>();
   /** How deep the snow was when it was built (m). */
   readonly #builtM: number;
+  /** What a blade has been through, in place of the ground there. Null unless the roads are snowed in. */
+  readonly roads: RoadView | null = null;
+  /** The pieces that make way for it, by which square they're in, and which have. */
+  readonly #cuts = new Map<number, Cut[]>();
+  readonly #gone: Cut[] = [];
+  readonly #keyAt: ((x: number, z: number) => number) | null = null;
+  readonly #lying = new THREE.Group();
 
-  constructor(data: GameData, noise: THREE.Texture) {
-    const lies = new TownSnow(data);
+  /** With `snowedIn`, last night's snow is still on the roads, ready to be plowed. */
+  constructor(data: GameData, noise: THREE.Texture, snowedIn = false) {
+    const lies = new TownSnow(data, snowedIn);
+    this.group.add(this.#lying);
     const { town, street, snow } = data;
     this.#builtM = snow.depthM;
     const legs = lies.swept.map((l) => new THREE.Vector4(l.x, l.z, l.w / 2, l.d / 2));
@@ -43,7 +60,9 @@ export class GroundView {
     this.#uniforms = {
       ...snowUniforms(data, noise),
       uPathAt: { value: legs },
-      uLanes: { value: roads },
+      // Under fresh snow, there's no telling what's road.
+      uLanes: { value: snowedIn ? roads.map(() => new THREE.Vector4(1e4, 0, 0, 0)) : roads },
+      uSnowedIn: { value: snowedIn ? 1 : 0 },
       // Nobody's driveway, and nobody's car.
       uDriveAt: { value: new THREE.Vector4(1e4, 0, 0, 0) },
       uCarAt: { value: new THREE.Vector4(1e4, 0, 0, 0) },
@@ -61,7 +80,27 @@ export class GroundView {
         hilly,
       );
     const [plain, hilly] = [made(false), made(true)];
-    const holes = town.homes.map(({ house }) => ({ house, ...yardIn(data, house) }));
+    const holes: Hole[] = town.homes.map(({ house }) => ({ house, ...yardIn(data, house) }));
+    const { roads: kept } = lies;
+    if (kept) {
+      this.#keyAt = (x, z) => kept.keyOf(Math.floor(x / kept.sizeM), Math.floor(z / kept.sizeM));
+      const scraped = snowMaterial(
+        { ...this.#uniforms, uLanes: { value: roads } },
+        false,
+        legs.length,
+        roads.length,
+        false,
+        0,
+        0,
+        lies.tarred,
+        false,
+        true,
+      );
+      this.roads = new RoadView(scraped, holes, (key) => {
+        this.#makeWay(key);
+      });
+      this.group.add(this.roads.group);
+    }
     const profile = [0, street.shoulderM];
     for (const n of [-0.45, 0, 0.45, 1, 1.6]) profile.push(street.bank.offM + n);
 
@@ -117,6 +156,8 @@ export class GroundView {
           const edges = inIt.flatMap((h) => (alongX ? [h.z0, h.z1] : [h.x0, h.x1]));
           const every = busy ? ALONG_M : LAWN_M;
           for (let v = lo; v < hi; v += every) out.push(v);
+          // A blade's snow takes over a whole square at a time, so none of these runs over the edge of one.
+          if (kept) for (let v = lo; v < hi; v += kept.sizeM) edges.push(v);
           return between(lo, hi, out, edges);
         };
         const mat = town.hills.some((h) => meet(square, spread(h, 0))) ? hilly : plain;
@@ -185,13 +226,19 @@ export class GroundView {
     geo.setAttribute('aDug', new THREE.Float32BufferAttribute(dug, 1));
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(ups, 3));
     const group = new THREE.Group();
-    this.group.add(group);
+    this.#lying.add(group);
     const mid = (all: number[]): number => ((all[0] as number) + (all.at(-1) as number)) / 2;
     this.#squares.push({ x: mid(xs), z: mid(zs), group });
-    const mesh = (index: number[]): THREE.Mesh => {
+    const mesh = (all: number[]): THREE.Mesh => {
       const own = new THREE.BufferGeometry();
       for (const [name, a] of Object.entries(geo.attributes)) own.setAttribute(name, a);
+      const { index, parts } = this.#sorted(all, pos);
       own.setIndex(index);
+      const made = own.getIndex() as THREE.BufferAttribute;
+      for (const { key, from, n } of parts) {
+        const was = (made.array as Uint16Array | Uint32Array).slice(from, from + n);
+        this.#cuts.set(key, [...(this.#cuts.get(key) ?? []), { index: made, from, was }]);
+      }
       own.computeBoundingSphere();
       const m = new THREE.Mesh(own, mat);
       m.receiveShadow = true;
@@ -203,16 +250,64 @@ export class GroundView {
       this.#patches.set(house, [...(this.#patches.get(house) ?? []), mesh(index)]);
   }
 
+  /** Puts pieces in the same square of a blade's snow next to each other, if there's going to be any. */
+  #sorted(
+    index: number[],
+    pos: readonly number[],
+  ): { index: number[]; parts: { key: number; from: number; n: number }[] } {
+    const keyAt = this.#keyAt;
+    if (!keyAt) return { index, parts: [] };
+    const by = new Map<number, number[]>();
+    for (let t = 0; t < index.length; t += 3) {
+      const three = [index[t], index[t + 1], index[t + 2]] as [number, number, number];
+      const mid = (axis: number): number =>
+        three.reduce((sum, k) => sum + (pos[k * 3 + axis] as number), 0) / 3;
+      const key = keyAt(mid(0), mid(2));
+      const list = by.get(key) ?? [];
+      by.set(key, list);
+      list.push(...three);
+    }
+    const parts: { key: number; from: number; n: number }[] = [];
+    const out: number[] = [];
+    for (const [key, list] of by) {
+      parts.push({ key, from: out.length, n: list.length });
+      for (const k of list) out.push(k);
+    }
+    return { index: out, parts };
+  }
+
+  /** Takes the ground away from a square that's drawn from a blade's snow instead. */
+  #makeWay(key: number): void {
+    for (const cut of this.#cuts.get(key) ?? []) {
+      cut.index.array.fill(0, cut.from, cut.from + cut.was.length);
+      cut.index.addUpdateRange(cut.from, cut.was.length);
+      cut.index.needsUpdate = true;
+      this.#gone.push(cut);
+    }
+  }
+
+  /** A new morning, with nothing plowed. */
+  dawn(): void {
+    this.roads?.clear();
+    for (const { index, from, was } of this.#gone) {
+      index.array.set(was, from);
+      index.addUpdateRange(from, was.length);
+      index.needsUpdate = true;
+    }
+    this.#gone.length = 0;
+  }
+
   /** Whether a yard has snow of its own to show, or wants the patch over it. */
   uncover(house: House['id'], on: boolean): void {
     for (const p of this.#patches.get(house) ?? []) p.visible = !on;
+    this.roads?.uncover(house, on);
   }
 
   /** Takes on the colours of a new storm, and comes up or down to its depth. */
   setLook(look: Look, { depthM, packSquash }: GameData['snow']): void {
     dressSnow(this.#uniforms, look, packSquash);
     const lift = depthM - this.#builtM;
-    this.group.position.y = lift;
+    this.#lying.position.y = lift;
     (this.#uniforms['uLift'] as THREE.IUniform<number>).value = lift;
   }
 

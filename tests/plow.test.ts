@@ -1,0 +1,260 @@
+import { describe, expect, it } from 'vitest';
+import { standing } from '../src/core/drive';
+import type { GameEvent } from '../src/core/events';
+import { atHouse } from '../src/core/house';
+import { newPlow, type Plow } from '../src/core/plow';
+import { RoadSnow } from '../src/core/roadSnow';
+import { cross, crossing, letOut, townOf } from '../src/core/roam';
+import { SnowField } from '../src/core/snowField';
+import { type GameState, IDLE, type Input, newGame } from '../src/core/state';
+import { step } from '../src/core/step';
+import { stormOf } from '../src/core/storm';
+import { data } from './play';
+
+const snowedIn = townOf(data, true);
+const TICK = data.timing.tickS + 1e-6;
+const MPS = 0.44704;
+/** Down a side road with no yards on it. */
+const LINK = { x: -78.5, z: -230 };
+/** Down the main street, up to the town hall's yard. */
+const MAIN = { x: 2.3, z: 24 };
+
+/** A morning with last night's snow still on the roads, and a blade on the front of their car. */
+class Shift {
+  readonly state: GameState;
+  at = atHouse(data, 'hall');
+  readonly events: GameEvent[] = [];
+
+  constructor({ x, z }: { x: number; z: number }, storm = 'fresh', way: Plow['way'] = 1) {
+    const field = new SnowField(this.at, stormOf(this.at, storm));
+    field.snowedIn = true;
+    field.fall(stormOf(this.at, storm));
+    this.state = newGame(this.at, 'plow', field);
+    letOut(this.state, this.at, snowedIn);
+    this.state.motor = standing({ x, z }, 0);
+    this.state.motor.on = true;
+    const plow = newPlow(data, data.plow.mounts.car);
+    plow.way = way;
+    plow.angle *= way;
+    this.state.plow = plow;
+    this.go(0.1, {});
+  }
+
+  get car(): NonNullable<GameState['motor']> {
+    if (!this.state.motor) throw new Error('No car');
+    return this.state.motor;
+  }
+
+  get plow(): Plow {
+    if (!this.state.plow) throw new Error('No plow');
+    return this.state.plow;
+  }
+
+  get mph(): number {
+    return Math.hypot(this.car.vx, this.car.vz) / MPS;
+  }
+
+  go(s: number, input: Partial<Input>): this {
+    for (let t = 0; t < s; t += data.timing.tickS) {
+      step(this.state, { ...IDLE, ...input }, TICK, this.at);
+      this.events.push(...this.state.events.splice(0));
+      const to = crossing(this.state, this.at);
+      const over = to === null ? null : cross(this.state, to);
+      if (over) this.at = over.data;
+    }
+    return this;
+  }
+
+  /** Straight up the road with the gas down. */
+  drive(s: number, x: number, input: Partial<Input> = {}): this {
+    for (let t = 0; t < s; t += data.timing.tickS) {
+      const turn = (x - this.car.x) * 0.5 - this.car.yaw * 3;
+      this.go(data.timing.tickS, { gas: 1, moveX: Math.max(-1, Math.min(1, turn)), ...input });
+    }
+    return this;
+  }
+
+  tap(change: Partial<Input>): this {
+    return this.go(TICK, change).go(0.1, {});
+  }
+
+  /** How deep it is at a spot in the town (m), a yard's own snow included. */
+  deep(x: number, z: number): number {
+    const { snow } = snowedIn;
+    return snow.yards(x, z) ?? snow.at(this.state.snow.under, x, z).deep;
+  }
+
+  /** The most there is on a line across the road. */
+  most(from: number, to: number, z: number): number {
+    let most = 0;
+    for (let x = from; x <= to; x += 0.1) most = Math.max(most, this.deep(x, z));
+    return most;
+  }
+}
+
+describe('plowing a road', () => {
+  it('leaves a clean lane, with what was on it in a bank down the right', () => {
+    const s = new Shift(LINK);
+    const z = LINK.z - 12;
+    const before = s.deep(LINK.x, z);
+    expect(before).toBeGreaterThan(0.1);
+    s.tap({ blade: true }).drive(5, LINK.x);
+    expect(s.car.z).toBeLessThan(z - 5);
+    expect(s.most(LINK.x - 0.7, LINK.x + 0.7, z)).toBeLessThan(0.03);
+    expect(s.most(LINK.x + 0.9, LINK.x + 2.2, z)).toBeGreaterThan(before * 1.8);
+    // Nothing went out to the left.
+    expect(s.most(LINK.x - 2, LINK.x - 1.4, z)).toBeLessThan(before * 1.25);
+  });
+
+  it('throws to the left once it is swung round', () => {
+    const s = new Shift(LINK);
+    s.tap({ bladeLeft: true }).tap({ bladeLeft: true });
+    expect(s.plow.way).toBe(-1);
+    s.go(1, {}).tap({ blade: true }).drive(5, LINK.x);
+    const z = LINK.z - 12;
+    expect(s.most(LINK.x - 2.2, LINK.x - 0.9, z)).toBeGreaterThan(s.deep(LINK.x + 2, z) * 1.7);
+  });
+
+  it("only moves the snow, and doesn't make or lose any", () => {
+    const s = new Shift(LINK);
+    const roads = snowedIn.snow.roads as RoadSnow;
+    for (let a = -8; a <= -2; a++) for (let b = -20; b <= -12; b++) roads.make(a, b);
+    const before = roads.total();
+    s.tap({ blade: true }).drive(4, LINK.x);
+    const { plow } = s;
+    const load = plow.load.reduce((sum, v) => sum + v, 0);
+    expect(plow.moved).toBeGreaterThan(1);
+    // Fresh snow packs down as it's rolled along, so there's less of it, but never by more than that.
+    const gone = before - roads.total() - load;
+    expect(gone).toBeGreaterThan(0);
+    expect(gone).toBeLessThan(plow.moved * (1 / data.plow.packs - 1) * 1.05);
+  });
+
+  it('stays plowed while they drive off and come back, until the next morning', () => {
+    const s = new Shift(LINK);
+    const z = LINK.z - 12;
+    s.tap({ blade: true }).drive(5, LINK.x).tap({ blade: true }).drive(4, LINK.x);
+    const [lane, bank] = [s.deep(LINK.x, z), s.most(LINK.x + 0.9, LINK.x + 2.2, z)];
+    s.car.x = 2.3;
+    s.car.z = 60;
+    s.go(3, { gas: 0.4 });
+    expect(s.deep(LINK.x, z)).toBe(lane);
+    expect(s.most(LINK.x + 0.9, LINK.x + 2.2, z)).toBeCloseTo(bank, 2);
+    letOut(s.state, s.at, snowedIn);
+    expect(s.deep(LINK.x, z)).toBeGreaterThan(0.1);
+  });
+
+  it('goes straight on through a yard with snow of its own, with no line left where they meet', () => {
+    const s = new Shift(MAIN);
+    s.tap({ blade: true }).drive(9, MAIN.x);
+    expect(s.car.z).toBeLessThan(-14);
+    let most = 0;
+    for (let z = -6; z > -11; z -= 0.05) most = Math.max(most, s.deep(MAIN.x, z));
+    expect(most).toBeLessThan(0.03);
+  });
+});
+
+describe('what it does to the driving', () => {
+  it('holds them back while it plows, and what they plowed is far quicker to drive on', () => {
+    const s = new Shift(LINK).tap({ blade: true }).drive(8, LINK.x);
+    const plowing = s.mph;
+    expect(plowing).toBeGreaterThan(9);
+    expect(plowing).toBeLessThan(20);
+    // Back to where they began, and down the same lane with the blade up.
+    s.tap({ blade: true });
+    s.state.motor = standing(LINK, 0);
+    s.state.motor.on = true;
+    s.go(0.5, {}).drive(4, LINK.x);
+    expect(s.mph).toBeGreaterThan(plowing * 1.25);
+  });
+
+  it('heaps up in front and gets heavier with the blade straight', () => {
+    const angled = new Shift(LINK).tap({ blade: true }).drive(4, LINK.x);
+    const straight = new Shift(LINK, 'fresh', 0).tap({ blade: true }).drive(4, LINK.x);
+    expect(straight.plow.kg).toBeGreaterThan(angled.plow.kg * 2);
+    expect(straight.mph).toBeLessThan(angled.mph);
+  });
+
+  it('gets through a deep storm slowly, and gets stuck in heavy wet snow with the blade straight', () => {
+    const deep = new Shift(LINK, 'deep').tap({ blade: true }).drive(6, LINK.x);
+    expect(deep.mph).toBeGreaterThan(2);
+    expect(deep.mph).toBeLessThan(9);
+    const wet = new Shift(LINK, 'wet', 0).tap({ blade: true }).drive(8, LINK.x);
+    expect(wet.events.some((e) => e.type === 'plowStuck')).toBe(true);
+    // Backing off leaves the pile there, and they're free.
+    const z = wet.car.z;
+    wet.go(2.5, { gas: -1 });
+    expect(wet.car.z).toBeGreaterThan(z + 1);
+    expect(wet.plow.kg).toBeLessThan(5);
+    expect(wet.most(LINK.x - 0.5, LINK.x + 0.5, z - 3.2)).toBeGreaterThan(0.3);
+  });
+
+  it('leaves what it was pushing in a pile when it comes up', () => {
+    const s = new Shift(LINK, 'fresh', 0).tap({ blade: true }).drive(4, LINK.x);
+    expect(s.plow.kg).toBeGreaterThan(100);
+    s.tap({ blade: true }).go(1, {});
+    expect(s.plow.kg).toBe(0);
+    expect(s.events.filter((e) => e.type === 'blade').map((e) => e.down)).toEqual([true, false]);
+  });
+
+  it('changes nothing for a car without one', () => {
+    const run = (snowy: boolean): number[] => {
+      const at = atHouse(data, 'hall');
+      const state = newGame(at, 'plain', new SnowField(at, stormOf(at, 'fresh')));
+      letOut(state, at, townOf(data, false, snowedIn.solids));
+      state.motor = standing(LINK, 0);
+      state.motor.on = true;
+      if (snowy) state.plow = null;
+      for (let i = 0; i < 240; i++)
+        step(state, { ...IDLE, gas: 1, moveX: i > 120 ? 0.4 : 0, blade: i === 60 }, TICK, at);
+      expect(state.town?.snow.roads).toBeNull();
+      return [state.motor.x, state.motor.z, state.motor.yaw];
+    };
+    expect(run(true)).toEqual(run(false));
+  });
+});
+
+describe('the snow it pushes', () => {
+  const flat = (): RoadSnow => new RoadSnow(data.plow, () => 0.2);
+  const road = (): 'road' => 'road';
+
+  it('is only kept where a blade has been', () => {
+    const snow = flat();
+    expect(snow.heightAt(3, 3)).toBeNull();
+    snow.scrape({ x: 5, z: 5, yaw: 0 }, { x: 5, z: 4, yaw: 0 }, 2, 0, road, () => undefined);
+    expect(snow.heightAt(5, 4.5)).toBeLessThan(0.01);
+    expect(snow.heightAt(12, 12)).toBeCloseTo(0.2, 6);
+    expect(snow.heightAt(40, 40)).toBeNull();
+  });
+
+  it('comes off once, however slowly the blade goes over it', () => {
+    const take = (steps: number): number => {
+      const snow = flat();
+      let all = 0;
+      for (let i = 0; i < steps; i++)
+        snow.scrape(
+          { x: 5, z: 8 - (3 * i) / steps, yaw: 0.5 },
+          { x: 5, z: 8 - (3 * (i + 1)) / steps, yaw: 0.5 },
+          2,
+          0,
+          road,
+          (v) => (all += v),
+        );
+      return all;
+    };
+    expect(take(300)).toBeCloseTo(take(20), 1);
+  });
+
+  it('slides down until it is no steeper than snow stands', () => {
+    const snow = flat();
+    snow.drop(5, 5, 0.3, 1, road);
+    const before = snow.total();
+    for (let i = 0; i < 600; i++) snow.settle(data.snow, road);
+    expect(snow.total()).toBeCloseTo(before, 4);
+    const { slopeLoose } = data.snow;
+    for (let x = 3; x < 7; x += 0.25) {
+      const drop = Math.abs((snow.heightAt(x, 5) ?? 0) - (snow.heightAt(x + 0.25, 5) ?? 0));
+      expect(drop).toBeLessThan(slopeLoose * 0.25 * 1.15 + 0.01);
+    }
+  });
+});

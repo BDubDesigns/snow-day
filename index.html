@@ -244,6 +244,17 @@
       .tip svg {
         width: 32px;
       }
+      /* A plow's go over to the other thumb, since this one's steering. */
+      .driving .tip {
+        bottom: calc(var(--low) + 86px);
+        left: auto;
+      }
+      .driving .tip.left {
+        right: calc(var(--gap) + 200px);
+      }
+      .driving .tip.right {
+        right: calc(var(--gap) + 116px);
+      }
       .pill {
         min-height: 44px;
         padding: 0 16px;

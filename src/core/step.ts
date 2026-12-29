@@ -6,6 +6,7 @@ import { stepIce } from './ice';
 import { stepJob } from './job';
 import { useHands, walk } from './player';
 import type { GameState, Input } from './state';
+import { stepPlow } from './plow';
 import { stepStoreDoor } from './storeDoor';
 import { stepStuck } from './stuckPiles';
 
@@ -16,6 +17,7 @@ export function tick(state: GameState, input: Input, data: GameData): void {
     walk(state, data, input, dt);
     useHands(state, data, input, dt);
   }
+  stepPlow(state, data, input, dt);
   stepStoreDoor(state, data, input, dt);
   stepCar(state, data);
   stepBodies(state, data, dt);

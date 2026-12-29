@@ -300,6 +300,14 @@ if (onRoad > 0.) {
   // Where two roads cross, everybody has turned a different way.
   wheels = mix(wheels, .42, crossed);
   float worn = smoothstep(.5, .85, wheels * .8 + (near.a - .5) * .7 + (grain.g - .5) * .3);
+  // Scraped by a blade: wet asphalt, with the last of the snow smeared along it where the road dips.
+  if (uSnowedIn > .5) {
+    vec4 smear = texture2D(uNoise, roadWay * vec2(.055, 1.9));
+    float film = smoothstep(.46, .7, smear.b * .62 + near.a * .28 + (grain.g - .5) * .3);
+    driven = mix(vec3(.62, .67, .74), vec3(.84, .88, .94), smear.a);
+    wetRoad = uDrive * (.62 + .3 * (grain.a - .5) + .25 * (pebble.b - .5) * close);
+    worn = 1. - film * .62;
+  }
   hard = mix(hard, mix(driven, wetRoad, worn * .8), onRoad);
 }`;
 
@@ -359,6 +367,7 @@ export function snowUniforms({ look, street, snow }: GameData, noise: THREE.Text
     uSkyLow: c(look.sky.low),
     uSpot: { value: new THREE.Vector4() },
     uSpotOn: { value: 0 },
+    uSnowedIn: { value: 0 },
   };
 }
 
@@ -389,6 +398,8 @@ export function snowMaterial(
   worn: number,
   tarred: readonly [number, number] = [0, 0],
   hilly = false,
+  /** For snow a blade has been through out on the roads: what lies at each corner comes with it (`aSnow`). */
+  plowed = false,
 ): THREE.MeshLambertMaterial {
   const lot = tarred[1] > tarred[0];
   const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
@@ -401,7 +412,7 @@ export function snowMaterial(
         varying vec3 vAt;
         varying vec4 vSnow;
         ${yard ? '' : 'varying vec3 vUp;'}
-        ${yard ? '' : 'attribute float aDug; uniform float uLift;'}
+        ${yard ? '' : plowed ? 'attribute vec2 aSnow;' : 'attribute float aDug; uniform float uLift;'}
                 ${yard ? `uniform sampler2D uField; uniform vec2 uTexel; uniform float uCell; uniform vec2 uHalf; uniform vec4 uFine; ${PLACE}` : ''}`,
       )
       .replace(
@@ -421,7 +432,10 @@ export function snowMaterial(
           ? `vSnow = texture2D(uField, fuv0);
              vec3 transformed = vec3(fieldAt.x, vSnow.r - sunk(position), fieldAt.y);
              vAt = vec3(fieldAt.x, vSnow.r, fieldAt.y);`
-          : `vec3 transformed = position; vSnow = vec4(position.y, .4, 0., 0.); vAt = position; vUp = normal;
+          : plowed
+            ? `vec3 transformed = position; vAt = position; vUp = normal;
+             vSnow = vec4(position.y, aSnow.x, aSnow.y * .9, 0.);`
+            : `vec3 transformed = position; vSnow = vec4(position.y, .4, 0., 0.); vAt = position; vUp = normal;
              transformed.y -= uLift * aDug;`,
       );
     shader.fragmentShader = shader.fragmentShader
@@ -435,7 +449,7 @@ export function snowMaterial(
         uniform vec4 uDriveAt, uPathAt[${legs}];
         uniform sampler2D uNoise; uniform float uShoulder; uniform vec4 uLanes[${lanes}];
         uniform vec3 uSun, uFresh, uChurned, uDeep, uGrass, uGrassDark, uDrive, uPath, uEye;
-        uniform float uSparkle;
+        uniform float uSparkle, uSnowedIn;
         uniform vec4 uSpot;
         uniform float uSpotOn;
         ${yard ? LEFT_PARTS : 'uniform vec4 uCarAt;'}
@@ -462,8 +476,8 @@ export function snowMaterial(
         }
         // What lies on a road that hasn't just been driven flat.
         ${LANES.replace('LANE_COUNT', String(lanes))}
-        ${yard ? '' : '// Nobody has driven up the piles that shut a road off.\n        onRoad *= smoothstep(.34, .16, vAt.y);'}
-        ${yard ? `field.g -= onRoad * ${ROAD_FILM_M.toFixed(3)};` : 'field.g *= 1. - onRoad;'}
+        ${yard || plowed ? '' : '// Nobody has driven up the piles that shut a road off.\n        onRoad *= smoothstep(.34, .16, vAt.y);'}
+        ${yard || plowed ? `field.g -= onRoad * ${ROAD_FILM_M.toFixed(3)};` : 'field.g *= 1. - onRoad;'}
         float away = distance(uEye, vAt);
         float close = 1. - smoothstep(3., 16., away);
         float loose = field.b;
@@ -481,7 +495,7 @@ export function snowMaterial(
           rimmed = max(rimmed, min(in2.x, in2.y));
           if (min(in2.x, in2.y) < 0.) continue;
           onPath = 1.;
-          ${yard ? '' : '// Swept already, but for a few scraps.\n          field.g = .06 * max(0., near.a - .5);'}
+          ${yard || plowed ? '' : '// Swept already, but for a few scraps.\n          field.g = .06 * max(0., near.a - .5);'}
           bool across = leg.z > leg.w;
           slab = (across ? vAt.x - leg.x + leg.z : vAt.z - leg.y + leg.w) / 1.28;
           grainWay = across ? vAt.zx : vAt.xz;
@@ -576,7 +590,7 @@ export function snowMaterial(
       );
   };
   mat.customProgramCacheKey = () =>
-    `${yard ? 'snow-yard' : 'snow-far'}-${legs}-${lanes}${tarmac ? '-tarmac' : ''}${bricks ? `-brick${bricks}` : ''}${worn ? `-worn${worn}` : ''}${lot ? `-lot${tarred.join()}` : ''}${hilly ? '-hilly' : ''}`;
+    `${yard ? 'snow-yard' : 'snow-far'}-${legs}-${lanes}${tarmac ? '-tarmac' : ''}${bricks ? `-brick${bricks}` : ''}${worn ? `-worn${worn}` : ''}${lot ? `-lot${tarred.join()}` : ''}${hilly ? '-hilly' : ''}${plowed ? '-plowed' : ''}`;
   return mat;
 }
 
@@ -938,6 +952,7 @@ export class SnowMesh {
   /** Takes on the colours of a new storm. */
   setLook(look: Look, packSquash: number): void {
     dressSnow(this.#uniforms, look, packSquash);
+    (this.#uniforms['uSnowedIn'] as THREE.IUniform<number>).value = this.#field.snowedIn ? 1 : 0;
   }
 
   /** The soft ring on the snow where the next scoop or toss goes, or null for none. */

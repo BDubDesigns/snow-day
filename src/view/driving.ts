@@ -79,9 +79,9 @@ export class Driving {
       const spot = at(along as number, across as number);
       const there = toYard(place, spot);
       // A yard's own snow is really pressed down, so it needs no picture of it.
-      const lies = state.snow.holds(there.x, there.z)
-        ? null
-        : state.snow.heightAt(there.x, there.z);
+      const high = state.snow.heightAt(there.x, there.z);
+      // Nor does a road that's been scraped down to the asphalt.
+      const lies = state.snow.holds(there.x, there.z) || (state.plow && high < 0.03) ? null : high;
       this.#ruts.roll(i, spot.x, spot.z, lies, dark);
     });
 

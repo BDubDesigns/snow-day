@@ -14,6 +14,11 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 - `src/core/drive.ts` their own car, with its numbers in `src/data/drive.ts`: two axles that each hold on sideways only so
   hard, so it slides. It's always in the town's metres, whichever yard they're in. `src/view/driving.ts` draws it, its
   tracks and the snow it throws up, and swings the view out behind it
+- `src/core/plow.ts` a snowplow's blade, with its numbers in `src/data/plow.ts`: it takes what's in its way, rolls it off to
+  the side and gets heavier as it does. To put one on something else they drive, add where it goes to `mounts` there and
+  give it to `newPlow`. `src/core/roadSnow.ts` is the snow on the roads, kept only where a blade has been and handed to a yard's
+  own snow at its edge. `src/view/plowView.ts` and `src/view/roadView.ts` draw them. In Arcade, **Plow the roads** leaves last
+  night's snow on the streets and puts a plow on the car, and a link with `/?plow` comes with that on
 - `src/core/places.ts` everywhere on the map, and where the car stops for it. `src/view/map/` is the map itself. Its
   picture is taken from the game by `tools/shots/map.ts` and `map.py`, so retake it when the town changes
 - `src/core/` the rules, with no drawing code: the snow grid, digging, sliding, throwing, hits. They

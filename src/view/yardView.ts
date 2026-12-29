@@ -193,13 +193,17 @@ export class YardView {
     if (snow) this.snow.detail(snow);
   }
 
+  #skip = false;
+
   get shown(): { props: boolean; snow: boolean } {
     return { props: this.#props.visible, snow: this.snow?.group.visible ?? false };
   }
 
   /** What's changed since the last frame, in the yard they're in. Returns true if the shadows are due. */
   update(state: GameState, dt: number): boolean {
-    const snow = this.snow?.update() ?? false;
+    // A plow changes so much of it at once that every other frame has to do. At that speed, nobody can tell.
+    this.#skip = !this.#skip && (state.plow?.takes ?? 0) > 0;
+    const snow = (!this.#skip && this.snow?.update()) || false;
     this.#man = state.snowman;
     const man = this.#snowman.update(state, dt);
     const car = this.car?.update(dt) ?? false;

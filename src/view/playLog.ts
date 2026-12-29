@@ -64,6 +64,7 @@ export class PlayLog {
       });
     }
     for (const e of events) this.#react(e);
+    if (events.some((e) => e.type === 'blade')) this.#plowing(state);
     this.#drive.frame(state.motor, dt);
     this.#brushing(state, scene, dt);
     if (!job.started) return;
@@ -85,6 +86,16 @@ export class PlayLog {
       icy,
       ...(house !== undefined && { house }),
     };
+  }
+
+  /** The blade went down or came up: which way it throws, and how much it's moved since they started. */
+  #plowing({ plow }: GameState): void {
+    if (!plow) return;
+    this.#log.log(plow.down ? 'plow.down' : 'plow.up', {
+      throws: plow.way < 0 ? 'left' : plow.way > 0 ? 'right' : 'ahead',
+      metres: Math.round(plow.went),
+      m3: tenth(plow.moved),
+    });
   }
 
   /** How the car's coming along, every so often while they brush. */
@@ -241,6 +252,9 @@ export class PlayLog {
         break;
       case 'bump':
         log.log('tool.bump');
+        break;
+      case 'plowStuck':
+        log.log('plow.stuck', { kg: Math.round(e.kg) });
         break;
       case 'stuck':
         log.log('cant.push');

@@ -3,6 +3,8 @@ import { eyeOf, workSpot } from '../core/aim';
 import { leftAreas } from '../core/job';
 import type { GameEvent } from '../core/events';
 import type { GameState } from '../core/state';
+import type { Motor } from '../core/drive';
+import type { Plow } from '../core/plow';
 import type { Shopper } from '../core/store';
 import { houseIn } from '../core/house';
 import type { Crossed } from '../core/roam';
@@ -17,6 +19,8 @@ import { Lit } from './leftover';
 import { shovelGeometry } from './gear/shovel';
 import { Driving } from './driving';
 import { Held } from './held';
+import { bladeAt } from '../core/plow';
+import { PlowView } from './plowView';
 import { clodBlock, noiseTexture } from './noise';
 import { Clods } from './clods';
 import { Thrown } from './thrown';
@@ -84,7 +88,10 @@ export class GameView {
   readonly #laid = new Set<House['id']>();
   readonly #compiled = new Set<House['id']>();
   readonly #town: TownView;
-  readonly #ground: GroundView;
+  #ground: GroundView;
+  /** The ground with its roads plowed, and with last night's snow still on them, made the first time that's wanted. */
+  readonly #grounds: { plowed: GroundView; snowedIn: GroundView | null };
+  #plow: PlowView | null = null;
   readonly #tracks = new Tracks();
   /** Their own car, made the first time there is one. */
   #driving: Driving | null = null;
@@ -205,6 +212,7 @@ export class GameView {
     this.#prop = prop;
     this.#town = new TownView(data, tier, noise, (walls) => this.#propFor(walls));
     this.#ground = new GroundView(data, noise);
+    this.#grounds = { plowed: this.#ground, snowedIn: null };
     this.#hills = new Hills(noise);
     this.#over.add(this.#hills.mesh);
     scene.add(this.#town.group, this.#over);
@@ -274,6 +282,18 @@ export class GameView {
     this.#shadowDue = true;
   }
 
+  /** Swaps the ground for the one with snow on its roads, or back. */
+  #swapGround(snowedIn: boolean): void {
+    if (snowedIn) this.#grounds.snowedIn ??= new GroundView(this.#data, this.#noise, true);
+    const ground = (snowedIn && this.#grounds.snowedIn) || this.#grounds.plowed;
+    ground.dawn();
+    if (ground === this.#ground) return;
+    this.#ground.group.removeFromParent();
+    this.#ground = ground;
+    this.#town.group.add(ground.group);
+    if (this.#storm) ground.setLook(this.#look, snowUnder(this.#data, this.#storm));
+  }
+
   /**
    * Gets another yard ready to be walked into, a little at a time: all that stands in it, and what its snow
    * and its car are drawn with.
@@ -300,8 +320,9 @@ export class GameView {
     this.#laid.add(yard.id);
   }
 
-  /** A new morning, so every other yard's snow is yet to come. */
-  dawn(): void {
+  /** A new morning, so every other yard's snow is yet to come. With `snowedIn`, nobody has plowed the roads. */
+  dawn(snowedIn = false): void {
+    this.#swapGround(snowedIn);
     this.#laid.clear();
     for (const yard of this.#yards.values()) yard.trodden = false;
     this.#tracks.clear();
@@ -1030,6 +1051,7 @@ export class GameView {
     this.#placeBodies(state);
     this.#air(dt, drives ? null : cam);
     for (const yard of this.#yards.values()) yard.blow(dt);
+    this.#plows(state, dt);
     this.#town.storeDoors(state.town?.door.open ?? 0);
     this.#town.update(dt);
     this.#particles.update(dt);
@@ -1079,6 +1101,70 @@ export class GameView {
     this.#held.group.visible = this.#driving.out < 0.02;
     if (!motor.on) return null;
     return { x: p.x + Math.sin(p.yaw) * 5, z: p.z - Math.cos(p.yaw) * 5 };
+  }
+
+  /** The blade on the front of it, the snow it throws up, and what it's done to the road and to the yards along it. */
+  #plows(state: GameState, dt: number): void {
+    const { plow, motor, town } = state;
+    const { roads } = this.#ground;
+    if (this.#plow) this.#plow.group.visible = plow !== null && motor !== null;
+    if (!town || !roads || !town.snow.roads) return;
+    const eye = toTown(this.#at.place, this.#camera.position);
+    const seenM = Math.min(this.#data.town.seenM, this.#fog.far);
+    roads.update(town.snow.roads, town.snow.yards, eye, seenM);
+    for (const [id, kept] of town.kept) {
+      if (this.#frame % 2 && plow?.takes) break;
+      const yard = kept.plowed ? this.#yards.get(id) : undefined;
+      if (!yard) continue;
+      yard.trodden = true;
+      yard.snow?.update();
+    }
+    if (!plow || !motor) return;
+    if (!this.#plow) {
+      this.#plow = new PlowView(this.#data, this.#kit.gear, roads.mat, plow);
+      this.#town.group.add(this.#plow.group);
+    }
+    const lies = (x: number, z: number): number =>
+      town.snow.yards(x, z) ?? town.snow.at(state.snow.under, x, z).deep;
+    this.#plow.update(plow, motor, lies, state.spareS, dt);
+    this.#spray(state, plow, motor, dt);
+  }
+  /** Snow still owed to the air off each end of the blade, less than one bit of it. */
+  readonly #owed = [0, 0];
+
+  /** What rolls off the end of the blade goes up in a curl of crumbs and powder. */
+  #spray(state: GameState, plow: Plow, motor: Motor, dt: number): void {
+    const place = state.town?.place;
+    if (!place || dt <= 0) return;
+    const speed = Math.hypot(motor.vx, motor.vz);
+    const at = bladeAt(motor, plow);
+    const half = this.#data.plow.blade.w / 2;
+    for (const end of [0, 1] as const) {
+      const much = plow.off[end];
+      if (much < 0.01 || speed < 1.5) continue;
+      this.#owed[end] =
+        (this.#owed[end] as number) + Math.min(70, 26 + much * 60) * dt * Math.min(1, speed / 6);
+      while (this.#owed[end] >= 1) {
+        this.#owed[end] = this.#owed[end] - 1;
+        const s = end ? 1 : -1;
+        const [rx, rz] = [Math.cos(at.yaw) * s, Math.sin(at.yaw) * s];
+        const from = toYard(place, { x: at.x + rx * half, z: at.z + rz * half });
+        const out = turned(place, {
+          x: rx * (0.8 + speed * 0.2) + motor.vx * 0.35,
+          z: rz * (0.8 + speed * 0.2) + motor.vz * 0.35,
+        });
+        const mist = Math.random() < 0.3;
+        this.#puff({
+          at: { ...from, y: 0.25 + Math.random() * 0.35 },
+          n: 1,
+          dir: { x: out.x, y: 0.7 + speed * 0.12, z: out.z },
+          spread: 0.45 + speed * 0.05,
+          size: mist ? 0.5 + speed * 0.05 : 0.06,
+          life: mist ? 0.9 : 0.6,
+          ...(mist && { mist: 1, alpha: Math.min(0.5, 0.16 + speed * 0.035) }),
+        });
+      }
+    }
   }
 
   /** A still from anywhere, with nobody in it. For the pictures on the job cards (tools/cards). */

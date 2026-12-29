@@ -17,6 +17,8 @@ export interface Ground {
 interface Night {
   storm: Storm;
   icy: boolean;
+  /** Nobody's plowed the roads. */
+  snowedIn?: boolean;
   /** Whether every yard's a job, or only the one they were sent to. */
   everyYard: boolean;
 }
@@ -61,7 +63,7 @@ export class Yards {
     this.#job = null;
     this.#laid.clear();
     this.#laid.add(house);
-    this.#view.dawn();
+    this.#view.dawn(night.snowedIn ?? false);
   }
 
   /** Gets on with it for this long (ms). */
@@ -103,6 +105,7 @@ export class Yards {
 
   *#lay(state: GameState, house: House['id'], night: Night): Generator {
     const { data, snow, car } = yield* this.#make(house, night.storm);
+    snow.snowedIn = night.snowedIn ?? false;
     yield* snow.falling(night.storm, night.icy);
     yield* car.falls(night.storm);
     yield;

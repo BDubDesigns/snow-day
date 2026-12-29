@@ -10,6 +10,7 @@ import { jobs } from './jobs';
 import { logs } from './logs';
 import { controls, look } from './look';
 import { player, snowman, throwing, timing, tools } from './play';
+import { plow } from './plow';
 import type { GameData, GameDataInput } from './schema';
 import { snow } from './snow';
 import { store } from './store';
@@ -39,6 +40,7 @@ export const rawGameData: GameDataInput = {
   career,
   store,
   drive,
+  plow,
   tuning,
   timing,
   look,

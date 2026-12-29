@@ -613,6 +613,8 @@ export const recipeSchema = z.object({
   storm: stormId,
   icy: z.boolean(),
   tools: z.array(toolId).min(1),
+  /** Nobody has plowed the roads yet, and their car has a blade on the front. */
+  plow: z.boolean().optional(),
   /** What the sky's like. Without one it's the look's own, a winter afternoon. */
   hour: hour.optional(),
 });
@@ -898,6 +900,38 @@ export const driveSchema = z.object({
   }),
 });
 
+/** Where a blade goes on something they drive: how far ahead of its middle, and how heavy that is next to the car. */
+const plowMount = z.object({ aheadM: positive, heavy: positive });
+
+/** A snowplow's blade, and the road snow it pushes. plow.ts says what each number does. */
+export const plowSchema = z.object({
+  cellM: positive,
+  chunk: count,
+  blade: z.object({
+    w: positive,
+    h: positive,
+    angleDeg: z.number().min(5).max(60),
+    swingDegPerS: positive,
+    liftS: positive,
+    liftsM: positive,
+    pieces: z.number().int().min(3).max(41),
+    leavesM: z.number().min(0),
+  }),
+  packs: share,
+  rolls: positive,
+  slope: positive,
+  spillsAt: positive,
+  spillPerS: positive,
+  off: z.object({ pastM: z.number().min(0), perMps: z.number().min(0), wideM: positive }),
+  drag: z.object({
+    per100kg: z.number().min(0),
+    throwing: z.number().min(0),
+    scrape: z.number().min(0),
+  }),
+  stuck: z.object({ mps: positive, s: positive }),
+  mounts: z.object({ car: plowMount }),
+});
+
 /** Live tuning (src/tuning): what can be turned while the game runs, and how a change gets here. */
 export const tuningSchema = z.object({
   /** This game's name in the database every game shares. */
@@ -1145,6 +1179,8 @@ export const controlsSchema = z.object({
   }),
   /** How long a tap on a small button stays pressed (s). */
   tapS: positive,
+  /** The same for the buttons that work a plow (s). */
+  bladeTapS: positive,
   /** The shortest a press on a big button counts for (s). */
   pressS: positive,
   sensitivity: z.object({ min: positive, max: positive, start: positive }),
@@ -1230,6 +1266,7 @@ export const gameDataShape = z.object({
   ice: iceSchema,
   car: carSchema,
   drive: driveSchema,
+  plow: plowSchema,
   tuning: tuningSchema,
   player: playerSchema,
   tools: toolsSchema,
@@ -1268,3 +1305,4 @@ export type ToolId = z.output<typeof toolId>;
 /** What a line on the clipboard is about. */
 export type LineId = keyof GameData['jobs'][number]['lines'];
 export type Tier = z.output<typeof tier>;
+export type PlowMount = z.output<typeof plowMount>;

@@ -5,7 +5,7 @@ import { Solids } from './solids';
 import type { SnowField } from './snowField';
 import { type GameState, newGame } from './state';
 import { shutDoor, type StoreDoor } from './storeDoor';
-import { lotAt, type Place, placeOf, toTown, toYard, turned } from './town';
+import { lotAt, type Place, placeOf, type Spot, toTown, toYard, turned } from './town';
 import { TownSnow } from './townSnow';
 
 // Walking out of one yard, through the town and into another. The rules only ever play one yard at a time,
@@ -22,6 +22,8 @@ export interface Kept extends Theirs {
   data: GameData;
   /** They've been in it, so something may have changed. */
   visited: boolean;
+  /** A blade has gone through it from the road, without them coming in. */
+  plowed?: boolean;
 }
 
 /** The town round the yard they're in. */
@@ -51,9 +53,32 @@ function theirs(from: Theirs): Theirs {
   return { snow, car, carShare, carDone, byCar, snowman, stuckPiles, ice, job };
 }
 
-/** The town as it stands this morning. It takes a moment, and it's the same whichever yard it's asked from. */
-export function townOf(data: GameData): Pick<Around, 'snow' | 'solids'> {
-  return { snow: new TownSnow(data), solids: new Solids(data) };
+/**
+ * The town as it stands this morning. It takes a moment, and it's the same whichever yard it's asked from. With
+ * `snowedIn`, nobody has plowed its roads.
+ */
+export function townOf(
+  data: GameData,
+  snowedIn = false,
+  solids = new Solids(data),
+): Pick<Around, 'snow' | 'solids'> {
+  return { snow: new TownSnow(data, snowedIn), solids };
+}
+
+/** The yard whose own snow lies at a spot in the town, and where that is in its metres. Null out in between them. */
+export function yardAt(
+  { town, snow }: Pick<GameState, 'town' | 'snow'>,
+  at: Spot,
+): { snow: SnowField; place: Place; at: Spot; kept: Kept | null } | null {
+  if (!town) return null;
+  const here = toYard(town.place, at);
+  if (snow.holds(here.x, here.z)) return { snow, place: town.place, at: here, kept: null };
+  for (const kept of town.kept.values()) {
+    const place = placeOf(kept.data, houseIn(kept.data).id);
+    const there = toYard(place, at);
+    if (kept.snow.holds(there.x, there.z)) return { snow: kept.snow, place, at: there, kept };
+  }
+  return null;
 }
 
 /** Opens the gate: from now on they can walk out of the yard they're in. */
@@ -66,6 +91,11 @@ export function letOut(
   const door = shutDoor();
   state.town = { house: id, place: placeOf(data, id), snow, solids, door, kept: new Map() };
   open(state.snow, state.town, state.town.place);
+  snow.dawn(state.snow.under);
+  snow.yards = (x, z) => {
+    const yard = yardAt(state, { x, z });
+    return yard && yard.snow.heightAt(yard.at.x, yard.at.z);
+  };
 }
 
 /** Tells a yard's snow what lies past its edge: the next yard's, or the town's own. */
