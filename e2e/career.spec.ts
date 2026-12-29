@@ -65,7 +65,8 @@ test('evening leads to bed, and the next morning brings every job back', async (
   await picture(page, 'night');
   await night.getByRole('button', { name: 'Wake up' }).tap();
   await expect(board.getByRole('heading')).toHaveText('Day 2');
-  await expect(board.locator('.call')).toHaveCount(3);
+  // All three from yesterday, and one of the ones who take turns.
+  await expect(board.locator('.call')).toHaveCount(4);
   await expect(board.locator('.purse')).toContainText('$71');
   await picture(page, 'second-morning');
 });
