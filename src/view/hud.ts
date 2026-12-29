@@ -454,6 +454,9 @@ export class Hud {
       close: () => {
         this.#leave();
       },
+      yard: () => {
+        this.#stay();
+      },
     });
     get('.to-tuner button').addEventListener('click', () => {
       this.#show(this.#el.tuner);

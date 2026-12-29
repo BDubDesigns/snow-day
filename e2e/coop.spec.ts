@@ -1,4 +1,4 @@
-import { type BrowserContext, expect, type Page, test } from '@playwright/test';
+import { type BrowserContext, expect, type Locator, type Page, test } from '@playwright/test';
 import { Site } from '../tests/meetingSite';
 import { openMain, scoopAndThrow } from './yard';
 
@@ -11,17 +11,84 @@ test.use({
     // build machine has nothing to look it up with.
     args: ['--disable-features=WebRtcHideLocalIpsWithMdns'],
   },
+  // The same goes for a page that may use the camera. The game never asks to.
+  permissions: ['camera', 'microphone'],
 });
 
 const picture = async (page: Page, name: string): Promise<void> => {
   await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
 };
 
+/** It's all on the screen, with nothing to scroll to and nothing running off the side. */
+async function fits(page: Page, what: Locator): Promise<void> {
+  const [box, view] = [await what.boundingBox(), page.viewportSize()];
+  if (!box || !view) throw new Error('Nothing to measure');
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(view.width);
+  expect(box.y + box.height).toBeLessThanOrEqual(view.height);
+  const over = await what.evaluate((el) => [
+    el.scrollWidth - el.clientWidth,
+    el.scrollHeight - el.clientHeight,
+  ]);
+  expect(Math.max(...over)).toBeLessThanOrEqual(1);
+}
+
+/** Neither of two things on the screen covers any of the other. */
+async function apart(a: Locator, b: Locator): Promise<void> {
+  const [one, two] = [await a.boundingBox(), await b.boundingBox()];
+  if (!one || !two) throw new Error('Nothing to measure');
+  const clear =
+    one.x + one.width <= two.x ||
+    two.x + two.width <= one.x ||
+    one.y + one.height <= two.y ||
+    two.y + two.height <= one.y;
+  expect(clear).toBe(true);
+}
+
+type WithLines = Window & { lines: RTCPeerConnection[] };
+/** The ways in that the pages have told each other about, in case it goes wrong. */
+let ways: string[] = [];
+
+test.beforeEach(async ({ context }) => {
+  ways = [];
+  // Keeps hold of every line a page lays, to see how it's doing, or to cut it.
+  await context.addInitScript(() => {
+    const lines: RTCPeerConnection[] = [];
+    Object.assign(window, { lines });
+    const Real = RTCPeerConnection;
+    window.RTCPeerConnection = class extends Real {
+      constructor(c?: RTCConfiguration) {
+        super(c);
+        lines.push(this);
+      }
+    };
+  });
+});
+
+test.afterEach(async ({ context }, { status, expectedStatus }) => {
+  if (status === expectedStatus) return;
+  const lines = await Promise.all(
+    context
+      .pages()
+      .map((page) =>
+        page.evaluate(() =>
+          (window as unknown as WithLines).lines.map(
+            (l) => `${l.signalingState}, ${l.iceConnectionState}, ${l.connectionState}`,
+          ),
+        ),
+      ),
+  );
+  console.log(JSON.stringify({ lines, ways }, null, 1));
+});
+
 /** Every page in here finds the same site. */
 async function meetAt(context: BrowserContext, errors: string[]): Promise<Site> {
   const site = new Site();
   await context.route('**/api/coop', async (route) => {
-    const answer = await site.ask(route.request().postData() ?? '');
+    const said = route.request().postData() ?? '';
+    ways.push(...(said.match(/candidate:.*?(?=\\r)/g) ?? []));
+    const answer = await site.ask(said);
     await route.fulfill({
       status: answer.status,
       contentType: 'application/json',
@@ -42,15 +109,6 @@ async function slow(context: BrowserContext, ms: number, loses: number): Promise
         send: (this: RTCDataChannel, data: never) => void;
       };
       const { send } = line;
-      const lines: RTCPeerConnection[] = [];
-      Object.assign(window, { lines });
-      const Real = RTCPeerConnection;
-      window.RTCPeerConnection = class extends Real {
-        constructor(c?: RTCConfiguration) {
-          super(c);
-          lines.push(this);
-        }
-      };
       let free = 0;
       line.send = function (data) {
         if (!this.ordered && Math.random() < loses) return;
@@ -70,22 +128,30 @@ async function slow(context: BrowserContext, ms: number, loses: number): Promise
 }
 
 const panel = (page: Page) => page.getByRole('region', { name: 'Two players' });
+// A page that draws in software takes its time over everything, so it's given plenty.
 const coop = (page: Page, how: string) =>
-  expect(page.locator('body')).toHaveAttribute('data-coop', how);
+  expect(page.locator('body')).toHaveAttribute('data-coop', how, { timeout: 90_000 });
 
 /** Starts a yard for two, and returns its code. */
 async function host(page: Page): Promise<string> {
   await openMain(page);
   await page.getByRole('button', { name: 'Two players' }).tap();
+  await fits(page, panel(page));
   await picture(page, 'two players');
   await panel(page).getByRole('button', { name: 'Start a yard' }).tap();
   await page.getByRole('region', { name: 'Pick your storm' }).locator('.card').first().tap();
   await coop(page, 'waiting');
   const code = (await panel(page).locator('.code b').textContent()) ?? '';
   expect(code).toMatch(/^[A-Z2-9]{3} [A-Z2-9]{3}$/);
+  await fits(page, panel(page));
   await picture(page, 'the code');
   await panel(page).getByRole('button', { name: 'Start shoveling' }).tap();
   await expect(panel(page)).toBeHidden();
+  const sign = page.locator('.coop-sign');
+  await fits(page, sign);
+  await apart(sign, page.getByRole('button', { name: 'Settings' }));
+  await apart(sign, page.locator('.clip'));
+  await apart(sign, page.locator('.ring'));
   return code.replace(' ', '');
 }
 
@@ -180,9 +246,11 @@ test('a friend follows a link into the yard, and the snow one of them digs is du
 
   // The host closes it, and the friend's told why it's over.
   await page.locator('.coop-sign').tap();
+  await fits(page, panel(page));
   await picture(page, 'both in the yard');
   await panel(page).getByRole('button', { name: 'Close the yard' }).tap();
   await expect(panel(friend).getByRole('alert')).toHaveText(/closed their yard/);
+  await fits(friend, panel(friend));
   await picture(friend, 'the host has gone');
   await coop(page, 'off');
   expect(site.count('coop_rooms')).toBe(0);
@@ -213,7 +281,7 @@ test('on a slow line that drops, they find their way back to the same snow', asy
 
   // The line goes dead with neither of them saying goodbye.
   await friend.evaluate(() => {
-    for (const line of (window as unknown as { lines: RTCPeerConnection[] }).lines) line.close();
+    for (const line of (window as unknown as WithLines).lines) line.close();
   });
   await coop(page, 'waiting');
   await scoopAndThrow(page);

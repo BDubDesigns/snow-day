@@ -213,7 +213,7 @@ export class Session {
       if (this.#laying === laying) this.#laying = null;
       return;
     }
-    if (!this.#line) this.#say({ how: 'linking' });
+    if (!this.#line) this.#say({ how: 'linking', trouble: null });
     await this.#door.answer(code, this.#key, n, line.way);
     setTimeout(() => {
       if (turn !== this.#turn || this.#laying !== laying) return;
@@ -328,7 +328,8 @@ export class Session {
       if (over()) return;
       if (heard.ok) answer = heard.got.answer;
       else if (heard.why !== 'offline') {
-        failed(heard.why);
+        // The knock's gone, so there's nobody left to answer it.
+        failed(heard.why === 'none' ? 'nobody' : heard.why);
         return;
       }
       if (answer === undefined && this.#clock() > until) {

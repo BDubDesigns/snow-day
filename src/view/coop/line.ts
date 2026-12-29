@@ -65,8 +65,12 @@ export function lineLayer(coop: GameData['coop']): LayLine {
       if (pc.connectionState === 'failed') gone();
     };
     try {
-      if (to !== null) await pc.setRemoteDescription({ type: 'offer', sdp: to });
-      await pc.setLocalDescription();
+      // Said outright, since a browser of a few years ago can't tell which it is by itself.
+      if (to === null) await pc.setLocalDescription(await pc.createOffer());
+      else {
+        await pc.setRemoteDescription({ type: 'offer', sdp: to });
+        await pc.setLocalDescription(await pc.createAnswer());
+      }
       const way = await gathered(pc, coop.gatherS);
       return {
         way,

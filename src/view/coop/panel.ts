@@ -39,7 +39,9 @@ export interface PanelHooks {
 /** What it needs of the rest of the screen: to be shown, and to be put away. */
 export interface PanelPlace {
   open: () => void;
+  /** Back to wherever it was opened from. */
   close: () => void;
+  yard: () => void;
 }
 
 /** A code as it's easiest to read out: in two halves. */
@@ -96,7 +98,7 @@ export class CoopPanel {
       </div>`;
     this.#on('.start', this.#hooks.start);
     this.#on('.leave', this.#hooks.leave);
-    this.#on('.go', place.close);
+    this.#on('.go', place.yard);
     this.#on('.quit', place.close);
     this.#on('.send', () => void this.#send());
     root.querySelector('form')?.addEventListener('submit', (e) => {
