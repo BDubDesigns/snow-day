@@ -74,30 +74,18 @@ test('a controller works the main screen', async ({ page }) => {
     Object.assign(window, { pad: { ...pad, axes: [0, 0, 0, 0] } });
     navigator.getGamepads = () => [(window as unknown as { pad: Gamepad }).pad];
   });
-  const hold = (button: number, value: number): Promise<void> =>
-    page.evaluate(
-      ([b, v]) => {
-        const { pad } = window as unknown as {
-          pad: { buttons: { pressed: boolean; value: number }[] };
-        };
-        pad.buttons[b as number] = { pressed: v === 1, value: v as number };
-      },
-      [button, value],
-    );
-  /** Two frames drawn, so a press or a letting go has been looked at. */
-  const frames = (): Promise<void> =>
-    page.evaluate(
-      () =>
-        new Promise((done) => {
-          requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done)));
-        }),
-    );
-  const tap = async (button: number): Promise<void> => {
-    await hold(button, 1);
-    await frames();
-    await hold(button, 0);
-    await frames();
-  };
+  // Down for two frames, and then up for two, so each has been looked at. All in the page, since on a slow
+  // one the wait for word from here can be long enough to count as holding it down.
+  const tap = (button: number): Promise<void> =>
+    page.evaluate(async (b) => {
+      const { pad } = window as unknown as {
+        pad: { buttons: { pressed: boolean; value: number }[] };
+      };
+      for (const value of [1, 0]) {
+        pad.buttons[b] = { pressed: value === 1, value };
+        for (let i = 0; i < 2; i++) await new Promise((next) => requestAnimationFrame(next));
+      }
+    }, button);
   await openMain(page);
   const main = page.getByRole('region', { name: 'Main screen' });
   const arcade = main.getByRole('button', { name: 'Arcade' });

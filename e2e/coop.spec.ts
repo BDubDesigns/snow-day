@@ -15,8 +15,18 @@ test.use({
   permissions: ['camera', 'microphone'],
 });
 
+type InPage = Window & { lines: RTCPeerConnection[]; drawing: boolean };
+
+/** The yard's drawn only for this (see `beforeEach`). */
 const picture = async (page: Page, name: string): Promise<void> => {
+  const draw = (on: boolean): Promise<void> =>
+    page.evaluate(async (on) => {
+      (window as unknown as InPage).drawing = on;
+      for (let i = 0; i < 2; i++) await new Promise((next) => requestAnimationFrame(next));
+    }, on);
+  await draw(true);
   await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
+  await draw(false);
 };
 
 /** It's all on the screen, with nothing to scroll to and nothing running off the side. */
@@ -46,7 +56,6 @@ async function apart(a: Locator, b: Locator): Promise<void> {
   expect(clear).toBe(true);
 }
 
-type WithLines = Window & { lines: RTCPeerConnection[] };
 /** The ways in that the pages have told each other about, in case it goes wrong. */
 let ways: string[] = [];
 
@@ -63,6 +72,18 @@ test.beforeEach(async ({ context }) => {
         lines.push(this);
       }
     };
+    // Two yards drawn in software on one machine take seconds a frame each, and nothing gets a word in. What
+    // they look like is for the other tests, so here the 3D is left out but for the pictures.
+    const gl = WebGL2RenderingContext.prototype as unknown as Record<
+      string,
+      (this: unknown, ...a: unknown[]) => void
+    >;
+    for (const name of ['', 'Instanced'].flatMap((n) => [`drawArrays${n}`, `drawElements${n}`])) {
+      const real = gl[name] as (this: unknown, ...a: unknown[]) => void;
+      gl[name] = function (...a) {
+        if ((window as unknown as InPage).drawing) real.apply(this, a);
+      };
+    }
   });
 });
 
@@ -73,7 +94,7 @@ test.afterEach(async ({ context }, { status, expectedStatus }) => {
       .pages()
       .map((page) =>
         page.evaluate(() =>
-          (window as unknown as WithLines).lines.map(
+          (window as unknown as InPage).lines.map(
             (l) => `${l.signalingState}, ${l.iceConnectionState}, ${l.connectionState}`,
           ),
         ),
@@ -281,7 +302,7 @@ test('on a slow line that drops, they find their way back to the same snow', asy
 
   // The line goes dead with neither of them saying goodbye.
   await friend.evaluate(() => {
-    for (const line of (window as unknown as WithLines).lines) line.close();
+    for (const line of (window as unknown as InPage).lines) line.close();
   });
   await coop(page, 'waiting');
   await scoopAndThrow(page);

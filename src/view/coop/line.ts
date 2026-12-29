@@ -13,21 +13,26 @@ const QUICK = 1;
 
 export const canLay = (): boolean => typeof RTCPeerConnection === 'function';
 
-/** Everything it's found out about how it can be reached, once it has it all or has looked long enough. */
-function gathered(pc: RTCPeerConnection, mostS: number): Promise<string> {
+/** A way in that another phone could use. The other sort can only ever call out. */
+const USABLE = /^a=candidate:\S+ \d+ udp /im;
+
+/**
+ * Everything it's found out about how it can be reached: once it has it all, or has looked for long enough and
+ * has something. A phone that's busy laying a yard can take a while over even the first.
+ */
+function gathered(pc: RTCPeerConnection, enoughS: number, mostS: number): Promise<string> {
   return new Promise((done, fail) => {
-    const finish = (): void => {
-      clearTimeout(timer);
-      pc.removeEventListener('icegatheringstatechange', look);
-      const sdp = pc.localDescription?.sdp;
+    const began = performance.now();
+    const look = (): void => {
+      const s = (performance.now() - began) / 1000;
+      const sdp = pc.localDescription?.sdp ?? '';
+      const all = pc.iceGatheringState === 'complete';
+      if (!all && s < mostS && (s < enoughS || !USABLE.test(sdp))) return;
+      clearInterval(timer);
       if (sdp) done(sdp);
       else fail(new Error('No way to be reached'));
     };
-    const look = (): void => {
-      if (pc.iceGatheringState === 'complete') finish();
-    };
-    const timer = setTimeout(finish, mostS * 1000);
-    pc.addEventListener('icegatheringstatechange', look);
+    const timer = setInterval(look, 100);
     look();
   });
 }
@@ -71,7 +76,7 @@ export function lineLayer(coop: GameData['coop']): LayLine {
         await pc.setRemoteDescription({ type: 'offer', sdp: to });
         await pc.setLocalDescription(await pc.createAnswer());
       }
-      const way = await gathered(pc, coop.gatherS);
+      const way = await gathered(pc, coop.gatherS, coop.connectS);
       return {
         way,
         take: (answer) => pc.setRemoteDescription({ type: 'answer', sdp: answer }),

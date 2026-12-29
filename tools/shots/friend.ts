@@ -49,16 +49,21 @@ r.save('f5-carry');
 play(0.16, { main: false });
 r.save('f6-toss');
 play(1);
-play(0.1, { tool: true });
-play(1.2, { tool: false, pitch: -0.6 });
-r.save('f7-steel');
-play(0.1, { tool: true });
-play(1.2, { tool: false, pitch: -0.5 });
-play(1, { main: true, moveZ: 1 });
+// Round to the pusher, and off down the yard with it.
+while (other.player.shovel !== 'pusher') {
+  play(0.1, { tool: true });
+  play(0.5, { tool: false, pitch: -0.5 });
+}
+play(1.1, { main: true, moveZ: 1 });
 from(other.player.x + 1.8, other.player.z - 0.6, 0.6);
 play(0.1);
-r.save('f8-push');
-play(1, { main: false, moveZ: 0 });
-play(0.6, { second: true, pitch: -0.1 });
-r.save('f9-hands');
+r.save('f7-push');
+while (other.player.shovel || other.player.brush || other.player.salting) {
+  play(0.1, { main: false, moveZ: 0, tool: true });
+  play(0.5, { tool: false });
+}
+play(0.5, { main: true, pitch: 0 });
+r.save('f8-windup');
+play(0.12, { main: false });
+r.save('f9-throw');
 console.log(r.view.cost, other.player.shovel, other.player.act.kind);
