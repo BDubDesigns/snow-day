@@ -98,14 +98,14 @@ class Edge {
     }
   }
 
-  /** Makes the rows past the line the same as what lies there in the other yard. */
-  copy(): void {
+  /** Makes the rows past the line the same as what lies there in the other yard, or `justNow` only the first of them. */
+  copy(justNow: boolean): void {
     const [a, b] = [this.from.snow, this.to.snow];
     const fresh = this.#morning !== a.mornings;
     this.#morning = a.mornings;
     a.meets = true;
     const [here, there] = [a.squares, b.squares];
-    const all = fresh || this.#ticks++ % SELDOM === 0;
+    const all = fresh || (!justNow && this.#ticks++ % SELDOM === 0);
     const rows = all ? this.#mine.length / a.cols : 1;
     for (let r = 0; r < rows; r++)
       for (let from = 0; from < a.cols; from += SPAN) {
@@ -253,8 +253,11 @@ export function level(
   }
 }
 
-/** Snow slides on across the middle of the road between any two yards a blade has been in. Call it once a tick. */
-export function meet(sides: readonly Side[]): void {
+/**
+ * Snow slides on across the middle of the road between any two yards a blade has been in. Call it once a tick, and
+ * again with `justNow` when a blade has cut into either.
+ */
+export function meet(sides: readonly Side[], justNow = false): void {
   const all: Edge[] = [];
   for (let i = 0; i < sides.length; i++)
     for (let j = i + 1; j < sides.length; j++) {
@@ -262,7 +265,7 @@ export function meet(sides: readonly Side[]): void {
       if (!a.snow.plowed && !b.snow.plowed) continue;
       const edges = between(a, b);
       for (const e of edges) e.carry();
-      for (const e of edges) e.copy();
+      for (const e of edges) e.copy(justNow);
       all.push(...edges);
     }
   for (const { snow } of sides) if (snow.plowed && snow.lastRow < snow.rows - 1) mirror(snow, all);

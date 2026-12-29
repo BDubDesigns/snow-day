@@ -29,8 +29,18 @@ export const plow = {
   spillPerS: 24,
   // Where what rolls off the end comes down: this far past it, further the faster they go, and spread this wide (m).
   // On a bank that's higher than `bankM` beside them already, it tumbles on over that, up to `overM` further.
-  // Along the lane, the bank is pressed to stand as steep as `cut`, and pushed back to that this far out (`leanM`).
-  off: { pastM: 0.24, perMps: 0.045, wideM: 0.3, bankM: 0.6, overM: 2.4, leanM: 0.8, cut: 2.2 },
+  // Along the lane, the bank is pushed back to a slope of `cut`, this far out (`leanM`). Pressed like that, the edge can
+  // take a lot more on top of it before any comes down on the lane (`stands`).
+  off: {
+    pastM: 0.24,
+    perMps: 0.045,
+    wideM: 0.3,
+    bankM: 0.6,
+    overM: 2.4,
+    leanM: 0.8,
+    cut: 2.2,
+    stands: 4,
+  },
   // What holds it back: every 100 kg in front of it, throwing snow aside at speed, and the blade on the road.
   // Past `fullKg`, a blade that's all the way round to a side only pushes some of the rest, and `angledEases` of it
   // slides on by (0 to 1). Straight on, it's all in the way.

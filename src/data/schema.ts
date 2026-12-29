@@ -943,6 +943,7 @@ export const plowSchema = z.object({
     overM: z.number().min(0),
     leanM: positive,
     cut: positive,
+    stands: positive,
   }),
   drag: z.object({
     per100kg: z.number().min(0),

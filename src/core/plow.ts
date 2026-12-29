@@ -139,7 +139,7 @@ export function stepPlow(state: GameState, data: GameData, input: Input, dt: num
   const { roads } = town.snow;
   const its = whose(state, data);
   const sides = sidesOf(state, town);
-  roads?.settle(state.snow.under, its, data.plow.off.cut, holds, beside);
+  roads?.settle(state.snow.under, its, data.plow.off.stands, holds, beside);
   if (roads) level(sides, roads, its, m, true);
   for (const { snow } of town.kept.values()) if (snow.plowed) snow.settle();
   meet(sides);
@@ -174,6 +174,8 @@ export function stepPlow(state: GameState, data: GameData, input: Input, dt: num
   }
   // The blade itself has been through both of them, so there's nothing to hand over for that.
   if (roads) level(sides, roads, its, m, false);
+  // Where two yards meet, neither may go on leaning on snow that the blade has just taken from the other.
+  if (plow.takes > 0) meet(sides, true);
   weigh(state, data, plow);
   if (m.on) hold(state, data, m, plow, speed, dt);
 }

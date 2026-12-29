@@ -109,6 +109,7 @@ for (let pass = 0; pass < Number(many); pass++) {
         ['pushing-beside', 1.1, -0.18],
         ['pushing-above', 0.12, -1.15],
         ['pushing-behind', 0.25, -0.55],
+        ['pushing-edge', 0, -0.85],
       ] as const) {
         r.input = { ...r.input, yaw: yaw + by, pitch: down };
         r.run(1 / 60);

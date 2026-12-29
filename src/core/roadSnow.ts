@@ -40,6 +40,9 @@ export type Whose = (x: number, z: number) => 'road' | 'edge' | null;
 const WIDE = 4096;
 /** Less than this sliding down is as good as none (m). */
 const LEAST_M = 0.004;
+/** Less than this at the edge of a lane is only crumbs, and this much is left once they're pressed into the bank (m). */
+const CRUMBS_M = 0.15;
+const SWEPT_M = 0.01;
 const LOOSE = 1;
 const CLEARED = 2;
 /** How much of what's too steep slides each time, and how many times a tick. */
@@ -144,6 +147,18 @@ export class RoadSnow {
     const { n } = this;
     const [a, b] = [Math.floor(i / n), Math.floor(j / n)];
     return (this.#at(a, b)?.moved[(j - b * n) * n + i - a * n] ?? 0) !== 0;
+  }
+
+  /**
+   * What's plowing leans on the bank as it goes by, and presses its edge: from one corner that's under it to the next
+   * one up. Crumbs on the lane go up against the bank, so the edge is a clean one.
+   */
+  #press(i: number, j: number, ui: number, uj: number): void {
+    const low = this.corner(i, j);
+    const crumbs = low < CRUMBS_M ? Math.max(0, low - SWEPT_M) : 0;
+    if (!crumbs && this.#cleared(i, j)) return;
+    this.#set(i, j, low - crumbs, CLEARED);
+    if (crumbs) this.#set(ui, uj, this.corner(ui, uj) + crumbs);
   }
 
   /** Whether it's part of a lane that a blade has cleared. */
@@ -296,13 +311,13 @@ export class RoadSnow {
 
   /**
    * Whatever stands too steep slides a little way down. Only snow that's been moved does, or a cut edge of the rest.
-   * It stands steeper along the edge of a cleared lane, where the blade has pressed it, by as much as `cut`.
+   * It stands steeper along the edge of a cleared lane, where it's been pressed, by as much as `edge`.
    * None of it goes through a `blade` that's down, or in under the `ride` that's pushing that until it's gone by.
    */
   settle(
     { slopeLoose, slopeFresh }: GameData['snow'],
     whose: Whose,
-    cut = 0,
+    edge = 0,
     blade: (BladeAt & { w: number }) | null = null,
     ride: (BladeAt & { w: number; long: number }) | null = null,
   ): void {
@@ -319,6 +334,12 @@ export class RoadSnow {
       if (Math.abs(x * cos + z * sin) > blade.w / 2) return 0;
       return x * sin - z * cos >= 0 ? 1 : -1;
     };
+    /** Right up against the blade, where a yard's own snow is being cut already and the road's beside it isn't yet. */
+    const atBlade = (i: number, j: number): boolean => {
+      if (!blade) return false;
+      const [x, z] = [i * cell - blade.x, j * cell - blade.z];
+      return Math.abs(x * cos + z * sin) < blade.w / 2 && Math.abs(x * sin - z * cos) < cell;
+    };
     const [rs, rc] = ride ? [Math.sin(ride.yaw), Math.cos(ride.yaw)] : [0, 0];
     const underIt = (i: number, j: number): boolean => {
       if (!ride) return false;
@@ -326,7 +347,7 @@ export class RoadSnow {
       return Math.abs(x * rc + z * rs) < ride.w / 2 && Math.abs(x * rs - z * rc) < ride.long / 2;
     };
     let next: Area = { i0: Infinity, i1: -Infinity, j0: Infinity, j1: -Infinity };
-    /** From one corner to the next. Returns how much went, or 0. */
+    /** From one corner to the next. */
     const slide = (
       i: number,
       j: number,
@@ -334,28 +355,31 @@ export class RoadSnow {
       nj: number,
       one: number,
       two: number,
-    ): number => {
+    ): void => {
       const down = one > two;
       const loose = down ? this.movedAt(i, j) : this.movedAt(ni, nj);
       let stands = loose ? slopeLoose : slopeFresh;
-      if (cut > stands && (down ? this.#cleared(ni, nj) : this.#cleared(i, j))) stands = cut;
+      const [li, lj, ui, uj] = down ? [ni, nj, i, j] : [i, j, ni, nj];
+      if (edge > stands && this.#cleared(li, lj)) stands = edge;
       const over = Math.abs(one - two) - stands * cell;
-      if (over < LEAST_M) return 0;
-      if (!whose(i * cell, j * cell) || !whose(ni * cell, nj * cell)) return 0;
+      if (over < LEAST_M) return;
+      const [low, high] = [whose(li * cell, lj * cell), whose(ui * cell, uj * cell)];
+      if (!low || !high) return;
       // The blade's in the way, and what's ahead of it leans on that.
-      if (blade && sideOf(i, j) * sideOf(ni, nj) < 0) return 0;
+      if (blade && sideOf(i, j) * sideOf(ni, nj) < 0) return;
+      // What went over the edge of a yard here would land behind it, on what it has just cleared.
+      if (low === 'edge' && atBlade(li, lj)) return;
       const leans = ride !== null && underIt(i, j) !== underIt(ni, nj);
-      const by = leans ? 0 : over * SLIDES.share * (down ? 1 : -1);
       if (!leans) {
+        const by = over * SLIDES.share * (down ? 1 : -1);
         this.#set(i, j, one - by);
         this.#set(ni, nj, two + by);
-      }
+      } else if (underIt(li, lj)) this.#press(li, lj, ui, uj);
       // What leans on it comes down once it's gone by, so that's looked at again.
       next.i0 = Math.min(next.i0, i);
       next.i1 = Math.max(next.i1, ni);
       next.j0 = Math.min(next.j0, j);
       next.j1 = Math.max(next.j1, nj);
-      return by;
     };
     for (const a of areas) {
       // Only where something slid can anything slide next.
@@ -365,7 +389,10 @@ export class RoadSnow {
           for (let i = a.i0 - 1; i <= a.i1 + 1; i++) {
             let one = this.corner(i, j);
             const right = this.corner(i + 1, j);
-            if (Math.abs(one - right) >= least) one -= slide(i, j, i + 1, j, one, right);
+            if (Math.abs(one - right) >= least) {
+              slide(i, j, i + 1, j, one, right);
+              one = this.corner(i, j);
+            }
             const down = this.corner(i, j + 1);
             if (Math.abs(one - down) >= least) slide(i, j, i, j + 1, one, down);
           }

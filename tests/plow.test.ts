@@ -162,15 +162,18 @@ describe('pushing the same bank over again', () => {
   const OVER_M = 0.9;
   const HALL = { x: 0.2, z: -4 };
 
-  const shoves = (from: { x: number; z: number }, times: number): Shift => {
-    const s = new Shift(from, 'deep');
-    // The yard across the street has snow of its own too.
+  /** The yard across the street from the town hall has snow of its own too. */
+  const across = (s: Shift, id: string): Shift => {
     const brick = atHouse(data, 'brick');
-    const storm = stormOf(brick, 'deep');
+    const storm = stormOf(brick, id);
     const snow = new SnowField(brick, storm, true);
     snow.snowedIn = true;
     snow.fall(storm);
     ready(s.state, brick, snow, new CarSnow(brick), true);
+    return s;
+  };
+  const shoves = (from: { x: number; z: number }, times: number): Shift => {
+    const s = across(new Shift(from, 'deep'), 'deep');
     for (let n = 0; n < times; n++) {
       Object.assign(s.car, { x: from.x + n * OVER_M, z: from.z, vx: 0, vz: 0, yaw: 0 });
       s.plow.was = null;
@@ -215,6 +218,73 @@ describe('pushing the same bank over again', () => {
     expect(s.most(x - 0.9, x + 0.6, z)).toBeLessThan(0.04);
     s.go(4, {});
     expect(s.most(x - 0.9, x + 0.6, z)).toBeLessThan(0.04);
+  });
+
+  /**
+   * Goes along the lane once more, and says how much comes back on it (m), wherever along the blade that is, once the
+   * bumper has gone by a spot. `way` is 1 for down the street and -1 for up it.
+   */
+  const comesBack = (s: Shift, x: number, z: number, way: 1 | -1): number => {
+    const aim = way > 0 ? Math.PI : 0;
+    Object.assign(s.car, { x, z, vx: 0, vz: 0, yaw: aim });
+    s.plow.was = null;
+    s.go(0.1, {});
+    if (!s.plow.down) s.tap({ blade: true });
+    s.go(0.6, {});
+    const spots = Array.from({ length: 24 }, (_, n) => z + way * (6 + n / 2));
+    const line = (at: number): number[] =>
+      Array.from({ length: 27 }, (_, n) => s.deep(x - 1.3 + n / 10, at));
+    const gone = new Map<number, number[]>();
+    for (let t = 0; t < 11; t += data.timing.tickS) {
+      const off = aim - Math.atan2((x - s.car.x) * way, 7) - s.car.yaw;
+      const turn = Math.atan2(Math.sin(off), Math.cos(off)) * 3;
+      s.go(data.timing.tickS, { gas: 1, moveX: Math.max(-1, Math.min(1, turn)) });
+      for (const at of spots)
+        if (!gone.has(at) && (s.car.z - at) * way > 0.6) gone.set(at, line(at));
+    }
+    s.go(1, {});
+    expect(gone.size).toBeGreaterThan(12);
+    let most = 0;
+    for (const [at, was] of gone)
+      line(at).forEach((now, n) => {
+        // Only on what the blade cleared. The bank itself may do as it likes.
+        const lay = was[n] as number;
+        if (lay < 0.06) most = Math.max(most, now - lay);
+      });
+    return most;
+  };
+
+  it('has the edge of the lane stay where the blade cut it, row after row, in any snow', () => {
+    for (const storm of ['deep', 'fresh', 'wet'])
+      for (const way of [1, -1] as const) {
+        const s = new Shift(LINK, storm, way);
+        for (let n = 0; n < 4; n++)
+          expect(
+            comesBack(s, LINK.x + n * 1.24 * way, LINK.z, -1),
+            `${storm} ${way}, row ${n + 1}`,
+          ).toBeLessThan(0.03);
+      }
+  });
+
+  it('has nothing come back along the middle of the street, where two yards meet', () => {
+    for (const [down, way] of [
+      [1, 1],
+      [1, -1],
+      [-1, 1],
+    ] as const) {
+      const s = across(new Shift({ x: 3, z: -42 }, 'deep', way), 'deep');
+      // Over towards the side it's thrown to, until the edge of the lane is past the line.
+      const side = down * way > 0 ? -1 : 1;
+      for (let n = 3; n >= 0; n--) {
+        const which = `${down} ${way}, row ${4 - n}`;
+        const x = (0.6 - n * 1.2) * side;
+        expect(comesBack(s, x, down > 0 ? -42 : -8, down), which).toBeLessThan(0.03);
+        // Nor is any left there in the first place.
+        if (n < 2)
+          for (let z = -27; z < -20; z += 0.25)
+            expect(s.most(-0.05, 0.05, z), `${which}, at ${z}`).toBeLessThan(0.03);
+      }
+    }
   });
 
   it("leaves no line of snow where the blade straddles the edge of a yard's snow", () => {
