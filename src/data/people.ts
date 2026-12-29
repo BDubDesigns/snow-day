@@ -10,19 +10,24 @@ export const people = {
       z: -5.32,
       faceDeg: -4,
       says: 'Looks great, thank you!',
-      // Bundled right up, with the scarf over the nose. Nobody's modelled on anybody.
+      // Bundled right up, with the scarf over the nose and goggles on. Nobody's modelled on anybody.
       wears: {
         coat: 0x47647b,
         hemM: 0.56,
         trousers: 0x2e2f38,
         boots: 0x3a2a1e,
         gloves: 0xe4dac2,
-        hat: 0xe4dac2,
-        bobble: 0x9a3328,
         scarf: 0x9a3328,
-        glasses: 0x2a2a2e,
+        face: {
+          kind: 'goggles',
+          hat: 0xe4dac2,
+          bobble: 0x9a3328,
+          lens: 0x4f5f72,
+          rim: 0x1d1e22,
+          strap: 0x24262c,
+        },
       },
-      build: { tall: 0.92, wide: 1.05, belly: 0.75, skin: 0xb98468, hair: 0xb9b4ac },
+      build: { tall: 0.92, wide: 1.05, belly: 0.75, hair: 0xb9b4ac },
     },
   ],
   // One wave each time somebody turns up, and that's it: `restS` and a trip out past `goneM` before the next.

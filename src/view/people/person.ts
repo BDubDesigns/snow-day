@@ -1,17 +1,19 @@
 import * as THREE from 'three';
 import type { Porch } from '../../data';
-import { KNIT, METAL, PLASTIC, SKIN, WOOL } from '../gear/material';
+import { CHUNKY, KNIT, LENSED, NYLON, PLASTIC, WOOL } from '../gear/material';
 import { blend, Body, type Cloth, ease, type Goes, profile, type Ring } from './body';
 import type { Skeleton } from './skeleton';
 
-// Somebody dressed for the snow, made to measure round their own bones: a long wool coat, gloves, a bobble hat,
-// and a scarf up over the nose. All of it in metres, on somebody 1.8 m tall with their arms straight out.
+// Somebody dressed for the snow, made to measure round their own bones: a long wool coat, gloves, a scarf up over
+// the nose, and goggles or a low hood over the rest. A face that's nearly real looks wrong up close, so there's
+// never any showing. All of it in metres, on somebody 1.8 m tall with their arms straight out.
 
 const X = new THREE.Vector3(1, 0, 0);
 const Y = new THREE.Vector3(0, 1, 0);
 const Z = new THREE.Vector3(0, 0, 1);
 const SOLE = 0x1a1a1c;
 const BUTTON = 0x2a221c;
+const LINER = 0x1b1c21;
 const SIDES = [
   ['l', 1],
   ['r', -1],
@@ -333,71 +335,32 @@ function leg(b: Body, joint: Joint, s: 'l' | 'r', cloth: Cloth, boot: Cloth): vo
 
 const onHead = (x: number, y: number, z: number): THREE.Vector3 => HEAD.clone().add(v3(x, y, z));
 
-/** From the chin up: how high, half as wide, half as deep, and how far forward. A chin and cheeks, and not a ball. */
+/** From the chin up: how high, half as wide, half as deep, and how far forward. */
 const SKULL = [
-  [-0.125, 0.012, 0.012, 0.045],
-  [-0.1, 0.045, 0.05, 0.028],
-  [-0.075, 0.057, 0.066, 0.015],
-  [-0.045, 0.066, 0.078, 0.008],
-  [-0.015, 0.071, 0.083, 0.004],
+  [-0.13, 0.03, 0.03, 0.02],
+  [-0.09, 0.056, 0.062, 0.016],
+  [-0.045, 0.067, 0.078, 0.008],
   [0.015, 0.073, 0.082, 0.002],
-  [0.045, 0.075, 0.085, 0],
-  [0.075, 0.07, 0.08, -0.003],
-  [0.1, 0.054, 0.062, -0.006],
-  [0.125, 0.008, 0.008, -0.008],
+  [0.06, 0.07, 0.08, -0.002],
+  [0.1, 0.05, 0.06, -0.006],
 ] as const;
 
-/** All that shows between a hat and a scarf in a cold wind: the eyes, mostly lids, and some hair. */
-function head(b: Body, skin: number, hair: number, glasses?: number): void {
-  const face = { kind: SKIN, colour: skin };
-  const wool = { kind: WOOL, colour: hair };
+/** Which way round somebody a share of the way is (0 to 1): nought's the nose, and it goes by their left. */
+const about = (u: number): number => (u - 0.5) * Math.PI * 2;
+
+/** What's under it all: a dark knitted balaclava, so there's no bare face however they're looked at, and hair. */
+function head(b: Body, hair?: number): void {
   const rings = SKULL.map(([y, rx, rz, z]) => {
     return { at: onHead(0, y, z), x: X, z: Z, rx, rz, square: 0.92, goes: HEAD_GOES };
   });
-  b.loft(rings, 26, face, {
-    // The sockets, and under the brow.
-    shade: (i, a) => {
-      if (i === 5) return Math.abs(Math.abs(a - Math.PI / 2) - 0.42) < 0.25 ? 0.8 : 0;
-      return i === 6 && Math.sin(a) > 0 ? 0.55 : i === 7 ? 0.6 : 0;
-    },
-  });
-  const ball = (r: number, x: number, y: number, z: number): THREE.BufferGeometry =>
-    new THREE.SphereGeometry(r, 12, 8).scale(x, y, z);
-  for (const [, s] of SIDES) {
-    const white = { kind: PLASTIC, colour: 0x8f867d };
-    b.stick(
-      ball(0.0115, 1.25, 0.62, 0.6),
-      onHead(s * 0.03, 0.012, 0.0785),
-      HEAD_GOES,
-      white,
-      0,
-      0.6,
-    );
-    const dark = { kind: PLASTIC, colour: 0x18120e };
-    b.stick(ball(0.0062, 1, 1, 0.55), onHead(s * 0.029, 0.0115, 0.0838), HEAD_GOES, dark);
-    const lid = new THREE.SphereGeometry(0.0132, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.42);
-    lid.scale(1.28, 0.78, 0.8);
-    b.stick(lid, onHead(s * 0.03, 0.0125, 0.0775), HEAD_GOES, face, 0, 0.75);
-    const brow = new THREE.CapsuleGeometry(0.0042, 0.026, 3, 6);
-    brow.rotateZ(Math.PI / 2 - s * 0.12).rotateY(s * 0.3);
-    b.stick(brow, onHead(s * 0.031, 0.0335, 0.0835), HEAD_GOES, wool);
-    if (glasses === undefined) continue;
-    const metal = { kind: METAL, colour: glasses };
-    const rim = new THREE.TorusGeometry(0.021, 0.0022, 6, 18).scale(1.12, 0.88, 1);
-    b.stick(rim.rotateY(s * 0.12), onHead(s * 0.0305, 0.008, 0.0935), HEAD_GOES, metal);
-    const side = new THREE.CylinderGeometry(0.0018, 0.0018, 0.085, 5).rotateX(Math.PI / 2);
-    b.stick(side.rotateY(-s * 0.2), onHead(s * 0.063, 0.012, 0.048), HEAD_GOES, metal);
-  }
-  const crown = new THREE.SphereGeometry(0.086, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.62);
-  crown.rotateX(-0.55).scale(0.93, 1.32, 1.06);
-  b.stick(crown, onHead(0, 0.016, -0.008), HEAD_GOES, wool);
-  // Down to the collar at the back.
+  b.loft(rings, 18, { kind: WOOL, colour: LINER });
+  if (hair === undefined) return;
+  // Down inside the scarf at the back.
   const long = [
-    [0, 0.08, 0.055],
-    [-0.07, 0.085, 0.05],
-    [-0.14, 0.088, 0.044],
-    [-0.2, 0.08, 0.034],
-    [-0.235, 0.05, 0.016],
+    [0.05, 0.076, 0.036],
+    [0, 0.077, 0.036],
+    [-0.05, 0.068, 0.032],
+    [-0.1, 0.05, 0.024],
   ] as const;
   b.loft(
     long.map(([y, rx, rz]) => {
@@ -405,7 +368,139 @@ function head(b: Body, skin: number, hair: number, glasses?: number): void {
       return { at: onHead(0, y, -0.052), x: X, z: Z, rx, rz, goes };
     }),
     16,
-    wool,
+    { kind: WOOL, colour: hair },
+  );
+}
+
+type Goggles = Extract<Porch['wears']['face'], { kind: 'goggles' }>;
+
+/** How far round the lens goes to each side (radians), and half as high (m). */
+const LENS = { round: 1.08, high: 0.037 };
+
+/** A spot on the lens or its rim: `a` is how far round the outline, `k` how far out from the middle (0 to 1). */
+function onLens(a: number, k: number, proud = 0): THREE.Vector3 {
+  const [c, s] = [Math.cos(a), Math.sin(a)];
+  // Squarer than an oval, with a notch for the nose.
+  const u = Math.sign(c) * Math.abs(c) ** 0.62 * k;
+  let y = Math.sign(s) * Math.abs(s) ** 0.62 * LENS.high * k;
+  if (s < 0) y += 0.013 * k * Math.exp(-((u / 0.2) ** 2));
+  const turn = u * LENS.round;
+  const out = 0.104 + proud - 0.35 * (y / LENS.high) ** 2 * 0.012;
+  return onHead(Math.sin(turn) * out * 0.9, 0.012 + y, 0.016 + Math.cos(turn) * out);
+}
+
+/** Ski goggles, on over the hat: one big curved lens with the sky in it, a padded rim, and the strap. */
+function goggles(b: Body, { lens, rim, strap }: Goggles): void {
+  const goes = (): Goes => HEAD_GOES;
+  const round = (u: number): number => u * Math.PI * 2;
+  b.sheet(
+    (u, v) => onLens(round(u), 1 - v, 0.002),
+    [40, 5],
+    [true, false],
+    { kind: LENSED, colour: lens },
+    goes,
+  );
+  // Round the outline, and round the thickness of it.
+  b.sheet(
+    (u, v) => {
+      const t = v * Math.PI * 2;
+      return onLens(round(u), 1.05 + 0.1 * Math.cos(t), -0.002 + 0.009 * Math.sin(t));
+    },
+    [36, 6],
+    [true, true],
+    { kind: PLASTIC, colour: rim },
+    goes,
+  );
+  // Foam, from the back of the rim in to the face.
+  b.sheet(
+    (u, v) => onLens(round(u), 1.12 - 0.12 * v, -0.004 - 0.028 * v),
+    [40, 2],
+    [true, false],
+    { kind: WOOL, colour: LINER },
+    goes,
+  );
+  const half = 0.0135;
+  b.sheet(
+    (u, v) => {
+      const a = about(u) + Math.PI;
+      const behind = (1 - Math.cos(a)) / 2;
+      const t = v * Math.PI * 2;
+      // Over the turn-up of the hat, and higher at the back.
+      const out = 1.012 + 0.03 * ease(0.2, 0.5, behind) + 0.02 * Math.cos(t);
+      const y = 0.014 + 0.05 * ease(0.15, 0.85, behind) + half * Math.sin(t);
+      const front = Math.abs(a) < LENS.round || Math.abs(a - Math.PI * 2) < LENS.round;
+      const k = front ? 0.86 : 1;
+      return onHead(Math.sin(a) * 0.094 * out * k, y, 0.002 + Math.cos(a) * 0.1 * out * k);
+    },
+    [40, 6],
+    [true, true],
+    { kind: NYLON, colour: strap },
+    goes,
+  );
+}
+
+type Hood = Extract<Porch['wears']['face'], { kind: 'hood' }>;
+
+/** The coat's own hood, pulled right down, with fluff round the edge. */
+function hood(b: Body, coat: Cloth, { trim }: Hood): void {
+  // Each a loop round their head: the opening, low over the brow, and the widest part, over the crown.
+  const edge = (u: number): THREE.Vector3 => {
+    const [c, x] = [Math.cos(u * Math.PI * 2), Math.sin(u * Math.PI * 2)];
+    return onHead(x * 0.1, -0.034 + 0.08 * c, 0.09 + 0.03 * c);
+  };
+  const crown = (u: number): THREE.Vector3 => {
+    const [c, x] = [Math.cos(u * Math.PI * 2), Math.sin(u * Math.PI * 2)];
+    return onHead(x * 0.112, 0.002 + 0.13 * c, -0.01);
+  };
+  const goes = (at: THREE.Vector3): Goes =>
+    blend('neck_01', 'Head', ease(1.55, 1.63, at.y + at.z * 0.2));
+  b.sheet(
+    (u, v) => {
+      const wide = crown(u);
+      if (v < 0.4) {
+        const t = v / 0.4;
+        const at = edge(u).lerp(wide, Math.sin((t * Math.PI) / 2));
+        at.z = THREE.MathUtils.lerp(edge(u).z, wide.z, t);
+        return at;
+      }
+      // Round to the back of the head.
+      const t = ((v - 0.4) / 0.6) * (Math.PI / 2);
+      const back = onHead(0, 0.02, -0.01);
+      return back
+        .clone()
+        .lerp(wide, Math.cos(t))
+        .add(v3(0, 0, -0.125 * Math.sin(t)));
+    },
+    [28, 12],
+    [true, false],
+    coat,
+    goes,
+    { snow: (u) => 0.4 * Math.max(0, Math.cos(u * Math.PI * 2)) },
+  );
+  // The lining, dark enough that there's nothing to make out.
+  b.sheet(
+    (u, v) => edge(1 - u).lerp(crown(1 - u), v * 0.9),
+    [28, 1],
+    [true, false],
+    { kind: WOOL, colour: LINER },
+    goes,
+  );
+  b.sheet(
+    (u, v) => {
+      const at = edge(u);
+      const t = -v * Math.PI * 2;
+      const fluff = 0.017 * (1 + 0.13 * Math.sin(u * 190) * Math.sin(v * 25 + u * 90));
+      const away = at
+        .clone()
+        .sub(onHead(0, -0.034, at.z))
+        .normalize();
+      return at.addScaledVector(away, Math.cos(t) * fluff).add(v3(0, 0, Math.sin(t) * fluff));
+    },
+    [56, 8],
+    [true, true],
+    { kind: WOOL, colour: trim },
+    goes,
+    { snow: () => 0.25 },
   );
 }
 
@@ -424,7 +519,14 @@ function hat(b: Body, colour: number, bobble: number): void {
   ] as const;
   const points = knitted.map(([r, y]) => new THREE.Vector2(r, y));
   const dome = new THREE.LatheGeometry(points, 26).scale(0.95, 1, 1.08).rotateX(-0.1);
-  b.stick(dome, onHead(0, 0, -0.004), HEAD_GOES, { kind: KNIT, colour }, 0.25);
+  // Pulled down over the ears.
+  const wool = dome.getAttribute('position');
+  for (let i = 0; i < wool.count; i++) {
+    const [x, y, z] = [wool.getX(i), wool.getY(i), wool.getZ(i)];
+    const down = 0.042 * (1 - ease(0.03, 0.085, y)) * (1 - ease(-0.01, 0.055, z));
+    wool.setXYZ(i, x, y - down, z);
+  }
+  b.stick(dome, onHead(0, 0, -0.004), HEAD_GOES, { kind: CHUNKY, colour }, 0.1);
   // Yarn ends, so it's not a perfect ball.
   const yarn = new THREE.IcosahedronGeometry(0.03, 3);
   const at = yarn.getAttribute('position');
@@ -436,35 +538,72 @@ function hat(b: Body, colour: number, bobble: number): void {
   b.stick(yarn, onHead(0, 0.185, -0.03), HEAD_GOES, { kind: WOOL, colour: bobble }, 0.2);
 }
 
-const WRAP = profile([
-  [0, 0.108],
-  [0.35, 0.104],
-  [0.7, 0.094],
-  [1, 0.087],
-]);
+/** One turn of a scarf: how high its middle is, how much higher on their left, how big round, how far forward, and half as tall and thick (m). */
+const WRAPS = [
+  { y: 1.545, tilt: -0.012, rx: 0.1, rz: 0.098, z: -0.006, tall: 0.042, thick: 0.017, crease: 1.3 },
+  { y: 1.602, tilt: 0.009, rx: 0.092, rz: 0.1, z: 0.001, tall: 0.041, thick: 0.014, crease: 4.1 },
+  {
+    y: 1.655,
+    tilt: -0.007,
+    rx: 0.083,
+    rz: 0.097,
+    z: 0.002,
+    tall: 0.036,
+    thick: 0.011,
+    crease: 0.4,
+  },
+] as const;
 
-/** Round and round the neck and up over the nose, with one end hanging down the front. */
-function scarf(b: Body, { mid, deep, belly }: Trunk, colour: number): void {
-  const cloth = { kind: KNIT, colour };
-  const rings = Array.from({ length: 27 }, (_, i): Ring => {
-    const t = i / 26;
-    const y = 1.475 + 0.215 * t;
-    const fold = 0.007 * Math.sin(t * Math.PI * 6 + 0.6);
-    const r = WRAP(t);
-    const goes =
-      y < 1.52
-        ? blend('spine_03', 'neck_01', ease(1.46, 1.54, y))
-        : blend('neck_01', 'Head', ease(1.53, 1.61, y));
-    return { at: v3(0, y, 0.038 * t - 0.02), x: X, z: Z, rx: r + fold, rz: r * 1.02 + fold, goes };
-  });
-  b.loft(rings, 26, cloth, { shut: [false, true], snow: () => 0.1 });
-  const end = Array.from({ length: 10 }, (_, i): Ring => {
-    const y = 1.5 - i * 0.034;
-    const z = mid(y) + deep(y) * 0.95 + THICK + 0.02 + belly(y) * 0.9;
-    const at = v3(0.055 + i * 0.002, y, z);
-    return { at, x: X, z: Z, rx: 0.042, rz: 0.012, square: 0.6, goes: spine(y) };
-  });
-  b.loft(end, 10, cloth, { snow: () => 0.1 });
+const onNeck = (y: number): Goes =>
+  y < 1.52
+    ? blend('spine_03', 'neck_01', ease(1.46, 1.54, y))
+    : blend('neck_01', 'Head', ease(1.53, 1.61, y));
+
+/** A thick soft one, wound round flat and tucked down into the coat, with the top turn up over the nose. */
+function scarf(b: Body, colour: number): void {
+  for (const w of WRAPS) {
+    b.sheet(
+      (u, v) => {
+        const a = about(u);
+        const t = v * Math.PI * 2;
+        const [c, s] = [Math.cos(t), Math.sin(t)];
+        // Flat, with a rolled edge, and creased on the slant where it's pulled round.
+        const up = Math.sign(s) * Math.abs(s) ** 0.7 * w.tall;
+        const pull = Math.sin(a * 3 + up * 70 + w.crease) * Math.sin(a * 1.5 + w.crease * 2);
+        const out = Math.sign(c) * Math.abs(c) ** 0.8 * w.thick + 0.0035 * pull;
+        const nose = w.y > 1.64 ? 0.009 * Math.exp(-((a / 0.3) ** 2)) * ease(-0.02, 0.03, up) : 0;
+        const y = w.y + up + w.tilt * Math.sin(a) + 0.004 * Math.sin(a * 2 + w.crease);
+        return v3(Math.sin(a) * (w.rx + out), y, w.z + Math.cos(a) * (w.rz + out + nose));
+      },
+      [32, 10],
+      [true, true],
+      { kind: CHUNKY, colour },
+      ({ y }) => onNeck(y),
+      { shade: (_, v) => 0.45 * Math.max(0, -Math.sin(v * Math.PI * 2)) ** 3 },
+    );
+  }
+}
+
+/** The coat's collar, turned up round the scarf. */
+function collar(b: Body, cloth: Cloth): void {
+  b.sheet(
+    (u, v) => {
+      const a = about(u);
+      const t = v * Math.PI * 2;
+      const [c, s] = [Math.cos(t), Math.sin(t)];
+      const front = Math.exp(-((a / 0.55) ** 2));
+      const tall = 0.036 - 0.014 * front;
+      const up = s * tall;
+      const y = 1.512 - 0.022 * front + up;
+      const out = 0.118 + 0.008 * c + 0.16 * up;
+      return v3(Math.sin(a) * out, y, -0.018 + Math.cos(a) * out);
+    },
+    [32, 10],
+    [true, true],
+    cloth,
+    ({ y }) => blend('spine_03', 'neck_01', ease(1.44, 1.6, y) * 0.6),
+    { snow: (_, v) => 0.5 * Math.max(0, Math.sin(v * Math.PI * 2)) },
+  );
 }
 
 /** Somebody's whole self in one skin, dressed the way the data says. The bones have to be at rest. */
@@ -481,8 +620,15 @@ export function dress(bones: Skeleton, { wears, build }: Porch): THREE.BufferGeo
     const boot = { kind: PLASTIC, colour: wears.boots };
     leg(b, joint, s, { kind: WOOL, colour: wears.trousers }, boot);
   }
-  head(b, build.skin, build.hair, wears.glasses);
-  hat(b, wears.hat, wears.bobble);
-  scarf(b, trunk, wears.scarf);
+  if (wears.face.kind === 'goggles') {
+    head(b, build.hair);
+    hat(b, wears.face.hat, wears.face.bobble);
+    goggles(b, wears.face);
+  } else {
+    head(b);
+    hood(b, wool, wears.face);
+  }
+  scarf(b, wears.scarf);
+  collar(b, { ...wool, colour: darker(wears.coat, 0.86) });
   return b.geometry();
 }

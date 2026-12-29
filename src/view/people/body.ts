@@ -140,6 +140,39 @@ export class Body {
     if (end) cap(rings.length - 1, true);
   }
 
+  /**
+   * Cloth of any shape: `at` says where each spot of it is, `u` across and `v` along, both 0 to 1. A way that's
+   * joined up comes back round to where it started. It faces the way `u` turning onto `v` would screw.
+   */
+  sheet(
+    at: (u: number, v: number) => THREE.Vector3,
+    [nu, nv]: readonly [number, number],
+    [ringU, ringV]: readonly [boolean, boolean],
+    cloth: Cloth,
+    goes: (at: THREE.Vector3) => Goes,
+    how: {
+      snow?: (u: number, v: number) => number;
+      shade?: (u: number, v: number) => number;
+    } = {},
+  ): void {
+    const colour = new THREE.Color(cloth.colour);
+    const first = this.#pos.length / 3;
+    const [wide, long] = [ringU ? nu : nu + 1, ringV ? nv : nv + 1];
+    for (let j = 0; j < long; j++)
+      for (let i = 0; i < wide; i++) {
+        const [u, v] = [i / nu, j / nv];
+        const spot = at(u, v);
+        const [snow, shade] = [how.snow?.(u, v) ?? 0, how.shade?.(u, v) ?? 0];
+        this.#spot(spot, cloth, colour, snow, shade, goes(spot));
+      }
+    const id = (i: number, j: number): number => first + (j % long) * wide + (i % wide);
+    for (let j = 0; j < nv; j++)
+      for (let i = 0; i < nu; i++) {
+        const [a, b, c, d] = [id(i, j), id(i + 1, j), id(i, j + 1), id(i + 1, j + 1)];
+        this.#index.push(a, b, c, b, d, c);
+      }
+  }
+
   /** Any ready-made shape, moved to `at` and stuck there. */
   stick(
     shape: THREE.BufferGeometry,

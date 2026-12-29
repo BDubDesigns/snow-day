@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { openMain, scoopAndThrow, takeFirstJob } from './yard';
+import { apart, openMain, scoopAndThrow, takeFirstJob } from './yard';
 
 const picture = async (page: Page, name: string): Promise<void> => {
   await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
@@ -67,7 +67,8 @@ test('Arcade asks what fell, can be backed out of, and remembers it was played l
   );
 });
 
-test('a controller works the main screen', async ({ page }) => {
+/** Plugs in a pretend controller. What comes back presses one of its buttons. */
+async function holdPad(page: Page): Promise<(button: number) => Promise<void>> {
   await page.addInitScript(() => {
     const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));
     const pad = { id: 'Pro Controller', mapping: '', index: 0, connected: true, buttons };
@@ -76,7 +77,7 @@ test('a controller works the main screen', async ({ page }) => {
   });
   // Down for two frames, and then up for two, so each has been looked at. All in the page, since on a slow
   // one the wait for word from here can be long enough to count as holding it down.
-  const tap = (button: number): Promise<void> =>
+  return (button) =>
     page.evaluate(async (b) => {
       const { pad } = window as unknown as {
         pad: { buttons: { pressed: boolean; value: number }[] };
@@ -86,6 +87,10 @@ test('a controller works the main screen', async ({ page }) => {
         for (let i = 0; i < 2; i++) await new Promise((next) => requestAnimationFrame(next));
       }
     }, button);
+}
+
+test('a controller works the main screen', async ({ page }) => {
+  const tap = await holdPad(page);
   await openMain(page);
   const main = page.getByRole('region', { name: 'Main screen' });
   const arcade = main.getByRole('button', { name: 'Arcade' });
@@ -104,6 +109,23 @@ test('a controller works the main screen', async ({ page }) => {
   // Plus opens Settings from the yard.
   await tap(9);
   await expect(page.getByRole('region', { name: 'Settings' })).toBeVisible();
+});
+
+test('with a controller, the map is beside the clipboard and not on top of it', async ({
+  page,
+}) => {
+  const tap = await holdPad(page);
+  await openMain(page);
+  await tap(1);
+  const storms = page.getByRole('region', { name: 'Pick your storm' });
+  await expect(storms).toBeVisible();
+  await tap(1);
+  await expect(storms).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Settings' })).toBeHidden();
+  const map = page.getByRole('button', { name: 'Map' });
+  await expect(map).toBeVisible();
+  await apart(map, page.locator('.clip'));
+  await picture(page, 'with a controller');
 });
 
 test('up and down go between the rows on the setup screen, and left and right along one', async ({

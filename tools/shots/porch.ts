@@ -1,4 +1,4 @@
-// Whoever's out on their porch: node porch.mjs <hello|flinch|thanks|yard|stamp|road|cost>
+// Whoever's out on their porch: node porch.mjs <hello|close|flinch|thanks|yard|stamp|road|cost>
 import { behind, standing } from '../../src/core/drive';
 import { pelted } from '../../src/core/neighbors';
 import { letOut, townOf } from '../../src/core/roam';
@@ -19,6 +19,20 @@ if (what === 'hello') {
       .run(s)
       .save(`porch-hello${String(Math.round(n.s * 100))}`);
   face().run(3).save('porch-after');
+}
+if (what === 'close') {
+  // Right up against them, which is where everybody goes first: looking up from in front, and from each side.
+  const { onPorch } = data.people;
+  for (const [name, x, z] of [
+    ['front', -2.62, -4.55],
+    ['left', -3.15, -4.75],
+    ['right', -1.95, -4.75],
+  ] as const) {
+    r.put(x, z).run(0.1);
+    r.face(n.x, n.y + 1.5 * (onPorch[0]?.build.tall ?? 1), n.z)
+      .run(5)
+      .save(`porch-close-${name}`);
+  }
 }
 if (what === 'flinch') {
   r.put(-2.8, -2.4);

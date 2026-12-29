@@ -8,8 +8,9 @@ export const WOOD = 3;
 export const METAL = 4;
 export const PLASTIC = 5;
 export const SNOW = 6;
-export const SKIN = 7;
+export const LENSED = 7;
 export const WOOL = 8;
+export const CHUNKY = 9;
 
 /**
  * The material for everything held close to the eye. World things can be simple; these fill a third
@@ -123,6 +124,17 @@ export function gearMaterial(noise: THREE.Texture): THREE.MeshStandardMaterial {
           diffuseColor.rgb *= .86 + .25 * mid.a;
           gHeight = (tiny.b - .5) * .00025 + (scratch.b - .5) * .0004;
           gRough = .42 + .3 * scratch.a;
+        } else if (kind > 8.5) {
+          // Thick wool knitted by hand: rows of little Vs round whoever's in it. Too far off to tell, it's plain.
+          vec2 st = vec2(atan(rp.x, rp.z + .01) * 11., rp.y * 105.);
+          float lean = abs(fract(st.x) - .5) * 2.;
+          float row = fract(st.y - lean * .8) - .5;
+          float yarn = (1. - row * row * 4.) * (1. - pow(abs(lean * 2. - 1.), 3.));
+          float near = 1. - smoothstep(.25, .8, max(fwidth(st.y), fwidth(rp.x) * 110.));
+          yarn = mix(.55, yarn, near);
+          gHeight = yarn * .0021 + (tiny.b - .5) * .0006 * near + (mid.a - .5) * .002;
+          diffuseColor.rgb *= .55 + .55 * yarn + .2 * (tiny.b - .5) + .14 * mid.a;
+          gRough = 1.;
         } else if (kind > 7.5) {
           // Wool, canvas or denim on somebody across the yard: a soft flat weave and slow folds.
           vec4 fold = texture2D(uNoise, vec2(rp.x * .9 + rp.z * .7, rp.y * 1.6));
@@ -131,10 +143,8 @@ export function gearMaterial(noise: THREE.Texture): THREE.MeshStandardMaterial {
           diffuseColor.rgb *= .78 + .3 * fold.a + .18 * (tiny.b - .5) + .1 * mid.a;
           gRough = .96;
         } else if (kind > 6.5) {
-          // Skin, a little blotchy.
-          diffuseColor.rgb *= .94 + .1 * mid.a;
-          gHeight = (tiny.b - .5) * .0002;
-          gRough = .58;
+          // A dark mirrored lens.
+          gRough = .12 + .06 * mid.a; gMetal = .9;
         } else {
           // Fine grain fades out where it's smaller than a pixel, or it breaks up into blocks.
           float px = length(fwidth(rp));
@@ -165,6 +175,7 @@ export function gearMaterial(noise: THREE.Texture): THREE.MeshStandardMaterial {
         '#include <aomap_fragment>',
         `float open = 1. - vGear.z;
         reflectedLight.indirectDiffuse *= open; reflectedLight.indirectSpecular *= open * open;
+        if (vGear.x > 6.5 && vGear.x < 7.5) reflectedLight.indirectSpecular *= 1.7;
         if (vGear.x > 5.5 && vGear.x < 6.5) totalEmissiveRadiance += vec3(.05, .075, .12);`,
       );
   };

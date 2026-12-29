@@ -552,7 +552,10 @@
           opacity 0.2s,
           transform 0.25s ease-in;
       }
-      .pad:not(.no-menu) .clip {
+      /* A controller needs none of the buttons over it, so it goes up into the corner, unless something's
+         still in that row: the map, once there's a car, or a sign. */
+      .pad:not(.no-menu, :has(:is(.to-map, .to-board, .fps, .tune-sign, .coop-sign):not([hidden])))
+        .clip {
         top: max(14px, env(safe-area-inset-top));
       }
       .clip.up {
@@ -802,7 +805,7 @@
         --row: 58px;
       }
       .pad:not(.no-menu)#hud {
-        --row: 0px;
+        --row: -58px;
       }
       .problem {
         left: calc(max(12px, env(safe-area-inset-left)) + 58px);

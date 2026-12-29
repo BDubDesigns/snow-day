@@ -1421,13 +1421,22 @@ const peopleSchema = z.object({
         trousers: colour,
         boots: colour,
         gloves: colour,
-        hat: colour,
-        bobble: colour,
         scarf: colour,
-        glasses: colour.optional(),
+        /** What covers the rest of their face, since nobody's shows: goggles over a hat, or the coat's hood pulled low. */
+        face: z.discriminatedUnion('kind', [
+          z.object({
+            kind: z.literal('goggles'),
+            hat: colour,
+            bobble: colour,
+            lens: colour,
+            rim: colour,
+            strap: colour,
+          }),
+          z.object({ kind: z.literal('hood'), trim: colour }),
+        ]),
       }),
       /** How tall and wide they are, as multiples, and how round (0 to 1). */
-      build: z.object({ tall: positive, wide: positive, belly: share, skin: colour, hair: colour }),
+      build: z.object({ tall: positive, wide: positive, belly: share, hair: colour }),
     }),
   ),
   manners: z.object({

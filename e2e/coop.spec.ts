@@ -1,6 +1,6 @@
 import { type BrowserContext, expect, type Locator, type Page, test } from '@playwright/test';
 import { Site } from '../tests/meetingSite';
-import { openMain, scoopAndThrow } from './yard';
+import { apart, openMain, scoopAndThrow } from './yard';
 
 // Two real pages, joined up by real WebRTC on one machine. The site between them is the real endpoint on
 // a database of its own. What this can't tell is how two phones fare on two networks.
@@ -42,18 +42,6 @@ async function fits(page: Page, what: Locator): Promise<void> {
     el.scrollHeight - el.clientHeight,
   ]);
   expect(Math.max(...over)).toBeLessThanOrEqual(1);
-}
-
-/** Neither of two things on the screen covers any of the other. */
-async function apart(a: Locator, b: Locator): Promise<void> {
-  const [one, two] = [await a.boundingBox(), await b.boundingBox()];
-  if (!one || !two) throw new Error('Nothing to measure');
-  const clear =
-    one.x + one.width <= two.x ||
-    two.x + two.width <= one.x ||
-    one.y + one.height <= two.y ||
-    two.y + two.height <= one.y;
-  expect(clear).toBe(true);
 }
 
 /** The ways in that the pages have told each other about, in case it goes wrong. */
