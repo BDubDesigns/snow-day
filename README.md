@@ -132,6 +132,34 @@ INSERT INTO tuning (game, code, what) VALUES ('snow-day', 'moose-42', 'reset'); 
 A `value` of NULL puts one dial back. Several rows in one statement are one change, so one undo takes them all
 back.
 
+## Two players
+
+A first go at it, in Arcade: two phones, one yard, a shovel each. **Two players** on the main screen starts a yard and
+gives it a six-letter code and a link (`/#join=CODE`). Nothing connects to anything until somebody starts one or
+presses Join.
+
+- **Each phone plays its own player**, by the same rules as ever, on its own copy of the yard, so nothing waits for
+  the other phone and nothing feels different. What crosses over is what became of it (`src/coop/together.ts`):
+  the squares of snow that changed ten times a second, what's in the air, and where they are and what
+  their hands are doing
+- **The snow comes out the same** (`src/coop/shared.ts`). How much there is on a square is sent as what was added or taken
+  away, so the order it gets there in doesn't matter and none is made or lost. For everything else about a square
+  the host has the last word. A pile slides on the phone of whoever moved it, and salt melts on the host's
+- **The yard is the host's.** A friend can leave and come back, and finds it as it is by then. When the host goes, it's
+  over for both. While it's shared the town is shut: no car or truck, no roads to plow, and no walking off into the next yard
+- **The phones talk straight to each other** by WebRTC (`src/view/coop/line.ts`), encrypted, with no server in between.
+  That means each learns the other's internet address, and the panel says so. Some networks won't allow it (some
+  phone carriers, offices and schools). A relay would fix that, and isn't built
+- **To find each other** they swap one message each through `functions/api/coop.ts` (`src/server/meeting.ts`), kept in two D1
+  tables in the same database as live tuning. Set those up with `src/server/coop.sql`. What's in them is deleted once
+  it's been used, or in minutes, and holds no names
+- **Whatever the other phone sends is checked first** (`src/coop/talk.ts`, `moves.ts`, `shared.ts`), and too much nonsense hangs up
+- `src/coop/session.ts` is all of it from start to goodbye, `src/view/coop/company.ts` is what the page asks of it, `panel.ts` the screens,
+  and `friendView.ts` the other player, drawn round the same `Held` as your own hands. Numbers are in `src/data/coop.ts`
+
+Both phones need the same build. `tests/coop.test.ts` plays two whole games against each other over a poor line,
+`tests/meeting.test.ts` is finding each other, and `e2e/coop.spec.ts` is two real pages.
+
 ## Build and deploy
 
 A static Vite and TypeScript site, deployed on Cloudflare Pages. `npm ci`, then:

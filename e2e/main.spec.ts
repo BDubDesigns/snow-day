@@ -74,30 +74,18 @@ test('a controller works the main screen', async ({ page }) => {
     Object.assign(window, { pad: { ...pad, axes: [0, 0, 0, 0] } });
     navigator.getGamepads = () => [(window as unknown as { pad: Gamepad }).pad];
   });
-  const hold = (button: number, value: number): Promise<void> =>
-    page.evaluate(
-      ([b, v]) => {
-        const { pad } = window as unknown as {
-          pad: { buttons: { pressed: boolean; value: number }[] };
-        };
-        pad.buttons[b as number] = { pressed: v === 1, value: v as number };
-      },
-      [button, value],
-    );
-  /** Two frames drawn, so a press or a letting go has been looked at. */
-  const frames = (): Promise<void> =>
-    page.evaluate(
-      () =>
-        new Promise((done) => {
-          requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done)));
-        }),
-    );
-  const tap = async (button: number): Promise<void> => {
-    await hold(button, 1);
-    await frames();
-    await hold(button, 0);
-    await frames();
-  };
+  // Down for two frames, and then up for two, so each has been looked at. All in the page, since on a slow
+  // one the wait for word from here can be long enough to count as holding it down.
+  const tap = (button: number): Promise<void> =>
+    page.evaluate(async (b) => {
+      const { pad } = window as unknown as {
+        pad: { buttons: { pressed: boolean; value: number }[] };
+      };
+      for (const value of [1, 0]) {
+        pad.buttons[b] = { pressed: value === 1, value };
+        for (let i = 0; i < 2; i++) await new Promise((next) => requestAnimationFrame(next));
+      }
+    }, button);
   await openMain(page);
   const main = page.getByRole('region', { name: 'Main screen' });
   const arcade = main.getByRole('button', { name: 'Arcade' });
@@ -126,7 +114,7 @@ test('up and down go between the rows on the setup screen, and left and right al
   const storms = page.getByRole('region', { name: 'Pick your storm' });
   const cards = storms.locator('.card');
   const houses = storms.locator('.which button');
-  const ice = storms.getByRole('switch');
+  const [ice, plow] = [storms.getByRole('switch').nth(0), storms.getByRole('switch').nth(1)];
   await expect(cards.nth(0)).toHaveClass(/picked/);
   // The arrow keys take the same steps the D-pad does.
   await page.keyboard.press('ArrowRight');
@@ -143,9 +131,18 @@ test('up and down go between the rows on the setup screen, and left and right al
   await expect(ice).toHaveAttribute('aria-checked', 'false');
   await page.keyboard.press('ArrowRight');
   await expect(ice).toHaveAttribute('aria-checked', 'true');
+  // Each switch goes by itself, whichever way the other one is.
+  await page.keyboard.press('ArrowDown');
+  await expect(plow).toHaveClass(/picked/);
+  await page.keyboard.press('ArrowRight');
+  await expect(plow).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('ArrowLeft');
+  await expect(plow).toHaveAttribute('aria-checked', 'false');
+  await expect(ice).toHaveAttribute('aria-checked', 'true');
   await page.keyboard.press('ArrowDown');
   await expect(storms.getByRole('button', { name: 'Back' })).toHaveClass(/picked/);
   // All the way back up, to the house that's chosen and the card they were on.
+  await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowUp');
   await expect(houses.nth(1)).toHaveClass(/picked/);

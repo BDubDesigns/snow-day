@@ -245,10 +245,12 @@ src/
   data/       single source of truth (schema.ts + validate.ts + one file per area)
   core/       rules and game state, seeded RNG; no rendering
   view/       three.js: draws the state
-  server/     limits in front of the log endpoint
+  server/     limits in front of the log endpoint, and where two players' phones find each other
+  coop/       two players in one yard: what crosses over, checked and with no rendering
   tuning/     live tuning, for any game: dials, history, changes from away, the panel
   main.ts     loads the data, runs the frame loop
-functions/    Cloudflare Pages Functions (api/logs.ts takes the playtest logs, api/tuning.ts gives out tuning)
+functions/    Cloudflare Pages Functions (api/logs.ts takes the playtest logs, api/tuning.ts gives out tuning,
+              api/coop.ts lets two players' phones find each other)
 tests/        Vitest unit tests      e2e/   Playwright tests
 tools/        asset build scripts, one folder per area (add when needed)
 ```

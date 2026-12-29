@@ -71,6 +71,7 @@ export class StormPicker {
   readonly #cards: { id: StormId; el: HTMLButtonElement }[];
   /** The rows a controller steps up and down through: what fell, which house, the ice, and the way back. */
   readonly #rows: () => HTMLElement[][];
+  readonly #plow: HTMLButtonElement;
   /** The card they were last on, to come back to from the row below. */
   #lastCard: HTMLElement | null = null;
   /** Whether there's to be ice under the snow. */
@@ -109,6 +110,7 @@ export class StormPicker {
       });
     const ice = root.querySelector('.switch.ice') as HTMLButtonElement;
     const plow = root.querySelector('.switch.plow') as HTMLButtonElement;
+    this.#plow = plow;
     const show = (): void => {
       ice.setAttribute('aria-checked', String(this.icy));
       plow.setAttribute('aria-checked', String(this.plow));
@@ -126,7 +128,9 @@ export class StormPicker {
     this.#rows = () => {
       const rest = [...root.querySelectorAll<HTMLElement>('button')].filter(
         (el) =>
-          !cards.includes(el as HTMLButtonElement) && !which.includes(el as HTMLButtonElement),
+          !el.hidden &&
+          !cards.includes(el as HTMLButtonElement) &&
+          !which.includes(el as HTMLButtonElement),
       );
       return [cards, which, ...rest.map((el) => [el])];
     };
@@ -139,6 +143,11 @@ export class StormPicker {
       show();
     });
     show();
+  }
+
+  /** Two are to share the yard. The town's shut then, so there are no roads to plow. */
+  set together(v: boolean) {
+    this.#plow.hidden = v;
   }
 
   /** The card for the storm they had last, or the first one. */
@@ -161,7 +170,8 @@ export class StormPicker {
     if (row === 0) this.#lastCard = from;
     if (way === 'left' || way === 'right') {
       // The switch goes the way it slides.
-      if (from?.role === 'switch' && this.icy !== (way === 'right')) from.click();
+      if (from?.role === 'switch' && (from.ariaChecked === 'true') !== (way === 'right'))
+        from.click();
       const next = here[here.indexOf(from as HTMLElement) + (way === 'right' ? 1 : -1)];
       // Only one house can be chosen, so moving onto it chooses it. A card starts the job, so that waits for a press.
       if (next?.ariaPressed) next.click();

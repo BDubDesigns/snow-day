@@ -304,7 +304,8 @@ export class Pad implements Device {
     else if (this.#repeat?.nav !== way) {
       this.#repeat = { nav: way, s: 0.42 };
       this.#navs.push(way);
-    } else if ((this.#repeat.s -= dt) <= 0) {
+      // However long a slow frame took, it was one look at the stick and not a long hold.
+    } else if ((this.#repeat.s -= Math.min(dt, this.#data.timing.maxStepS)) <= 0) {
       this.#repeat.s = 0.13;
       this.#navs.push(way);
     }

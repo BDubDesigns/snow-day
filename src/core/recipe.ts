@@ -10,16 +10,20 @@ export function allTools(data: GameData, icy: boolean): ToolId[] {
   return [shovel, ...also, ...(icy ? [...onIce, 'salt' as const] : []), 'hands', 'brush'];
 }
 
+/** What's theirs in Arcade: whatever they drove last, then everything else they've driven. The car's there from the start. */
+export const arcadeRides = (data: GameData, driven: readonly RideId[], plow = false): RideId[] => [
+  ...new Set<RideId>([...(plow ? plowRides(data) : []), ...driven, 'car']),
+];
+
 /**
- * Arcade's job: whatever they picked, with every tool. Whatever they drove last is parked out front, with
- * everything else they've driven here behind it. The car's there from the start. With roads to plow, what wears the
- * blade comes first of all.
+ * Arcade's job: whatever they picked, with every tool, and what's theirs parked out front. With roads to plow, what
+ * wears the blade comes first of all.
  */
 export function arcadeJob(
   data: GameData,
   picked: Omit<Recipe, 'tools' | 'rides'>,
   driven: readonly RideId[] = [],
 ): Recipe {
-  const rides = [...new Set<RideId>([...(picked.plow ? plowRides(data) : []), ...driven, 'car'])];
+  const rides = arcadeRides(data, driven, picked.plow);
   return { ...picked, tools: allTools(data, picked.icy), rides };
 }

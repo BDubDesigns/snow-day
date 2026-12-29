@@ -15,6 +15,8 @@ export class Arm {
   /** Where its two ends are, in the player's own space. */
   readonly ends = { wrist: new THREE.Vector3(), shoulder: new THREE.Vector3() };
   readonly #sleeve: Sleeve;
+  /** How it was last held, for whoever moves the shoulder afterwards. */
+  #last = { back: new THREE.Vector3(), up: new THREE.Vector3(), pole: new THREE.Vector3() };
 
   constructor(side: 1 | -1, glove: THREE.Material, cloth: THREE.Material, coat: number) {
     this.hand = new Hand(side, glove);
@@ -46,6 +48,15 @@ export class Arm {
     this.ends.shoulder.copy(shoulder);
     const back = new THREE.Vector3(0, 0, 1).applyQuaternion(pose.q);
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(pose.q);
+    Object.assign(this.#last, { back, up, pole: pole.clone() });
+    this.#sleeve.bend(wrist, back, Arm.elbow(shoulder, wrist, pole), shoulder, up);
+  }
+
+  /** Puts its shoulder somewhere else, with the hand still where it was. */
+  hang(from: THREE.Vector3): void {
+    const { wrist, shoulder } = this.ends;
+    const { back, up, pole } = this.#last;
+    shoulder.copy(from);
     this.#sleeve.bend(wrist, back, Arm.elbow(shoulder, wrist, pole), shoulder, up);
   }
 }

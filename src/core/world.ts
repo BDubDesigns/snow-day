@@ -82,6 +82,7 @@ export function pushOut(
   const rounds = [
     ...data.yard.posts.map((p) => ({ x: p.x, z: p.z, r: p.r })),
     { x: man.x, z: man.z, r: data.snowman.base.r * 0.85 },
+    ...(state.friend ? [{ ...state.friend, r: data.coop.friend.radiusM }] : []),
   ];
   for (const c of rounds) {
     const dx = px - c.x;
