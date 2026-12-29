@@ -47,7 +47,17 @@ test('driving to the store, walking in through its doors, and back out to the ca
   await page.keyboard.down('KeyW');
   await expect(store).toHaveAttribute('data-at', 'pusher');
   await page.keyboard.up('KeyW');
-  await expect(store.getByRole('button', { name: 'Yours in Arcade' })).toBeDisabled();
+  // They come in as far to one side of the doors as they walked up to them, so it can slip out of view again
+  // on the way. Then they look round to it.
+  await expect(async () => {
+    if (!(await store.getAttribute('data-at'))) {
+      await page.keyboard.down('ArrowLeft');
+      await expect(store).not.toHaveAttribute('data-at', '', { timeout: 20000 });
+      await page.keyboard.up('ArrowLeft');
+    }
+    const yours = store.getByRole('button', { name: 'Yours in Arcade' });
+    await expect(yours).toBeDisabled({ timeout: 3000 });
+  }).toPass({ timeout: 90000 });
   await picture('inside');
   // The map's for out in the car, and the main screen is out in the yard.
   await page.keyboard.press('KeyM');
