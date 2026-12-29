@@ -56,11 +56,15 @@ export function gapsOf({ way }: GameData['store']): { panes: Gap[]; door: Gap } 
   };
 }
 
-export function storeFront(
+/**
+ * The walls with their windows and what shows through them. It's a piece of its own, since from inside the real
+ * room's there in its place.
+ */
+export function storeShell(
   p: Pieces,
   lit: Pieces,
   glows: Glow[],
-  { w, d, h, posts }: Landmark,
+  { w, d }: Landmark,
   store: GameData['store'],
 ): void {
   const paint = store.paints[store.paint] as GameData['store']['paints'][string];
@@ -153,10 +157,22 @@ export function storeFront(
     pattern: PLANKS,
     at: [way.x, (HEAD + way.h + 0.2) / 2, front],
   });
-  p.box(way.w + 0.5, 0.02, 1.2, { colour: 0x33363a, at: [way.x, 0.03, Z + 0.75] });
-
   inside(p, lit, panes, X, Z);
   signs(p, lit, glows, store, X, Z);
+}
+
+/** Everything else: the roof and what holds it up, the tall front, and all that's out on the walk and the lot. */
+export function storeFront(
+  p: Pieces,
+  lit: Pieces,
+  glows: Glow[],
+  { w, d, h, posts }: Landmark,
+  store: GameData['store'],
+): void {
+  const paint = store.paints[store.paint] as GameData['store']['paints'][string];
+  const [X, Z] = [w / 2, d / 2];
+  const { way } = store;
+  p.box(way.w + 0.5, 0.02, 1.2, { colour: 0x33363a, at: [way.x, 0.03, Z + 0.75] });
   roof(p, X, Z, paint.edge);
   tallFront(p, X, Z, h, paint.boards);
   const name = store.name.toUpperCase().split(' ');

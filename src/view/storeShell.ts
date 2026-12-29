@@ -1,17 +1,28 @@
 import * as THREE from 'three';
 import type { GameData, Town } from '../data';
-import { slidingDoor, TRACK_M, windows } from './storeFront';
+import { glowPoints } from './particles';
+import { type Glow, Pieces } from './propKit';
+import { slidingDoor, storeShell, TRACK_M, windows } from './storeFront';
 
-/** The store's windows, and the two glass doors that slide apart by themselves. */
-export class StoreGlass {
+/**
+ * The store's walls and windows, and the two glass doors that slide apart by themselves: all of it that the
+ * room takes the place of while they're inside.
+ */
+export class StoreShell {
   readonly group = new THREE.Group();
+  readonly glows: THREE.Points;
   readonly #frames: THREE.InstancedMesh;
   readonly #panes: THREE.InstancedMesh;
   readonly #way: GameData['store']['way'];
   readonly #z: number;
   #open = -1;
 
-  constructor(mark: Town['landmarks'][number], store: GameData['store'], solid: THREE.Material) {
+  constructor(
+    mark: Town['landmarks'][number],
+    store: GameData['store'],
+    solid: THREE.Material,
+    shine: THREE.Material,
+  ) {
     this.#way = store.way;
     this.#z = mark.d / 2 - TRACK_M;
     // Mostly see-through, with a little of the sky in it.
@@ -21,6 +32,14 @@ export class StoreGlass {
       opacity: 0.17,
       depthWrite: false,
     });
+    const [walls, lit, glows] = [new Pieces(true), new Pieces(true), [] as Glow[]];
+    storeShell(walls, lit, glows, mark, store);
+    this.glows = glowPoints(glows);
+    this.group.add(
+      new THREE.Mesh(walls.geometry(), solid),
+      new THREE.Mesh(lit.geometry(), shine),
+      this.glows,
+    );
     const door = slidingDoor(store);
     this.#frames = new THREE.InstancedMesh(door.frame, solid, 2);
     this.#panes = new THREE.InstancedMesh(door.glass, glass, 2);

@@ -668,6 +668,7 @@ export const storeSchema = z.object({
     slideS: positive,
     passAt: share,
     inM: positive,
+    throughM: positive,
     outM: positive,
   }),
   /** What the front of it is painted, out of the looks it can have. */

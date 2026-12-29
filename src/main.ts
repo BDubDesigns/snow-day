@@ -7,7 +7,7 @@ import { newGame, restart, type GameState } from './core/state';
 import { SnowField } from './core/snowField';
 import { step } from './core/step';
 import { enterStore, type Shopper, stepStore } from './core/store';
-import { leaveStore } from './core/storeDoor';
+import { leaveStore, walkedIn } from './core/storeDoor';
 import { stormOf } from './core/storm';
 import { toTown } from './core/town';
 import { loadGameData, type Recipe } from './data';
@@ -193,13 +193,19 @@ function start(): void {
       view.setHour(hour);
     },
     store: (inside) => {
-      // Their feet and eyes start fresh on either side of the door.
-      shopper = inside ? enterStore(data) : null;
-      // If it's the one out on the highway they walked into, they come out in front of it.
-      if (!inside) leaveStore(state, data);
+      // Walking through the doors, either way, they carry straight on. Any other way in or out, their feet and
+      // eyes start fresh.
+      let walked = inside ? walkedIn(state, data) : null;
+      if (inside) shopper = enterStore(data, walked);
+      else {
+        if (shopper?.out) walked = { ...shopper, aside: shopper.x - data.store.door.x };
+        shopper = null;
+        leaveStore(state, data, walked);
+      }
       view.visit(shopper, hud.forSale);
       const { yaw, pitch } = shopper ?? state.player;
-      controls.clear();
+      if (walked) controls.carryOn();
+      else controls.clear();
       controls.face(yaw, pitch);
       sound.indoors(inside);
     },

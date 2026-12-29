@@ -1,5 +1,6 @@
 import type { GameData, WareId } from '../data';
 import type { Input } from './state';
+import type { Through } from './storeDoor';
 
 // Walking round the store: where they are, what they're looking at, and when they've gone out the door.
 // What's for sale and what buying does are Career's rules (career.ts). No drawing in here.
@@ -22,11 +23,19 @@ export interface Shopper {
 
 const RAD = Math.PI / 180;
 
-export function enterStore({ store }: GameData): Shopper {
-  const { x, z, yawDeg, pitchDeg } = store.start;
-  const yaw = yawDeg * RAD;
-  const pitch = pitchDeg * RAD;
-  return { x, z, vx: 0, vz: 0, yaw, pitch, at: null, strideM: 0, trod: false, out: false };
+/** Somebody just come in. If they walked in, they're only just inside the doors and still walking. */
+export function enterStore({ store, player }: GameData, walked: Through | null = null): Shopper {
+  const { start, door, room } = store;
+  const fresh = { at: null, strideM: 0, trod: false, out: false };
+  if (walked) {
+    const { aside, ...going } = walked;
+    const most = door.w / 2 - player.radiusM;
+    const x = door.x + Math.min(most, Math.max(-most, aside));
+    return { x, z: room.d / 2 - door.leaveM - 0.05, ...going, ...fresh };
+  }
+  const yaw = start.yawDeg * RAD;
+  const pitch = start.pitchDeg * RAD;
+  return { x: start.x, z: start.z, vx: 0, vz: 0, yaw, pitch, ...fresh };
 }
 
 /** Which peg a tool hangs on. It keeps the same one whatever else has been bought. */

@@ -6,7 +6,7 @@ import { brushGeometry } from '../gear/brush';
 import { gearMaterial } from '../gear/material';
 import { shovelGeometry } from '../gear/shovel';
 import { dollars, wareName } from '../jobBoard';
-import { slidingDoor, TRACK_M } from '../storeFront';
+import { HEAD, SIDE0, SIDE1, SIDE_SILL, slidingDoor, THICK, TRACK_M } from '../storeFront';
 import { buildRoom } from './room';
 import { hang, tag } from './signs';
 import { LIGHTS_M } from './sizes';
@@ -23,26 +23,86 @@ interface Hung {
   taken: number | null;
 }
 
-/** The inside of the store. It has its own room and lights, and borrows the yard's renderer and eyes. */
+/** What it's drawn with that isn't its own. */
+interface With {
+  renderer: THREE.WebGLRenderer;
+  taker: THREE.PMREMGenerator;
+  noise: THREE.Texture;
+  tier: Tier;
+  /** A shovel's own shape, if it's been made already. */
+  shovel: (id: WareId) => THREE.BufferGeometry | undefined;
+  /** Eyes like theirs, to get everything ready for. */
+  camera: THREE.Camera;
+}
+
+/** How big a picture of the room its shiny things reflect (px). The yards' own are the same, so nothing's made twice. */
+const ENV_PX = 256;
+
+/**
+ * The inside of the store. It has its own room and lights, and borrows the yard's renderer and eyes. There's a
+ * lot of it, so `making` puts it together a sliver at a time, long before they get to the doors.
+ */
 export class StoreView {
   readonly #data: GameData;
+  readonly #with: With;
   readonly #scene = new THREE.Scene();
-  readonly #hung: Hung[];
-  readonly #doors: THREE.Object3D[];
+  /** The glass between them and the lot, which goes on over everything else. */
+  readonly #glass = new THREE.Scene();
+  #hung: Hung[] = [];
+  #doors: THREE.Object3D[][] = [];
+  /** Where the lot can be seen through: the front of the store, and the window round the side. */
+  readonly #openings: THREE.Box3[];
+  readonly #sight = new THREE.Frustum();
   /** How far the doors have slid (0 shut, 1 open). They're open as somebody walks in. */
   #open = 1;
   #time = 0;
+  /** What's still to be done before it can be seen. */
+  #steps: Generator<'wait' | undefined> | null;
+  /** They're at the door already, so nothing's to wait for anything. */
+  #rushed = false;
 
-  constructor(data: GameData, renderer: THREE.WebGLRenderer, noise: THREE.Texture, tier: Tier) {
+  constructor(data: GameData, uses: With) {
     this.#data = data;
-    const { store, career } = data;
+    this.#with = uses;
+    const { room } = data.store;
+    const [x, z] = [room.w / 2, room.d / 2];
+    const box = (a: [number, number, number], b: [number, number, number]): THREE.Box3 =>
+      new THREE.Box3(new THREE.Vector3(...a), new THREE.Vector3(...b));
+    this.#openings = [
+      box([-x, 0, z], [x, room.h, z + THICK]),
+      box([x, SIDE_SILL, z + THICK - SIDE1], [x + THICK, HEAD, z + THICK - SIDE0]),
+    ];
+    this.#steps = this.#making();
+  }
+
+  get ready(): boolean {
+    return this.#steps === null;
+  }
+
+  /** Does a little more of it. Says 'wait' when there's no more to be done this frame. */
+  step(): 'wait' | undefined {
+    const got = this.#steps?.next();
+    if (got?.done) this.#steps = null;
+    return got?.done ? undefined : got?.value;
+  }
+
+  /** Does all that's left of it at once, for somebody who's already at the door. */
+  rush(): void {
+    this.#rushed = true;
+    while (this.#steps) this.step();
+  }
+
+  *#making(): Generator<'wait' | undefined> {
+    const { store, career } = this.#data;
+    const { noise, tier, renderer, taker } = this.#with;
     const scene = this.#scene;
-    scene.background = new THREE.Color(0xc9d9ea);
-    const room = buildRoom(data);
-    const walls = storeMaterial(noise, data);
-    const solid = new THREE.Mesh(room.solid, walls);
-    solid.castShadow = solid.receiveShadow = true;
-    const bright = new THREE.Mesh(room.bright, new THREE.MeshBasicMaterial({ vertexColors: true }));
+    const room = yield* buildRoom(this.#data);
+    const walls = storeMaterial(noise, this.#data);
+    for (const part of room.solid) {
+      const solid = new THREE.Mesh(part, walls);
+      solid.castShadow = solid.receiveShadow = true;
+      scene.add(solid);
+    }
     const pane = new THREE.MeshBasicMaterial({
       color: 0xdbe8f2,
       transparent: true,
@@ -51,21 +111,26 @@ export class StoreView {
     });
     const glass = new THREE.Mesh(room.glass, pane);
     glass.renderOrder = 2;
-    const stock = room.stock.meshes(tier.shadowPx > 1024 ? 256 : 176);
-    scene.add(solid, bright, glass, ...stock);
+    scene.add(
+      new THREE.Mesh(room.bright, new THREE.MeshBasicMaterial({ vertexColors: true })),
+      glass,
+    );
+    this.#glass.add(new THREE.Mesh(room.windows, pane));
+    yield;
+    const stock = yield* room.stock.meshes(tier.shadowPx > 1024 ? 256 : 176);
+    scene.add(...stock);
     const signs = hang(room.signs);
     if (signs) scene.add(signs);
+    yield;
 
     // The doors, sliding along behind the front.
     const leaf = slidingDoor(store);
     this.#doors = [-1, 1].map((s) => {
-      const door = new THREE.Group();
-      const through = new THREE.Mesh(leaf.glass, pane);
-      through.renderOrder = 2;
-      door.add(new THREE.Mesh(leaf.frame, walls), through);
-      door.position.z = store.room.d / 2 + TRACK_M + s * 0.004;
-      scene.add(door);
-      return door;
+      const both = [new THREE.Mesh(leaf.frame, walls), new THREE.Mesh(leaf.glass, pane)];
+      for (const m of both) m.position.z = store.room.d / 2 + TRACK_M + s * 0.004;
+      scene.add(both[0] as THREE.Mesh);
+      this.#glass.add(both[1] as THREE.Mesh);
+      return both;
     });
     this.#slide(0);
 
@@ -88,12 +153,13 @@ export class StoreView {
     day.position.set(0.25, 0.35, 1);
     scene.add(main, main.target, down, day);
     scene.add(new THREE.HemisphereLight(0xfaf8f2, 0x9a9284, 2.1));
+    yield;
 
     // Tools hang by their handles, face out, the same models they'll carry.
     const gear = gearMaterial(noise);
-    this.#hung = career.shop.map(({ tool: id, price }) => {
-      const at = slotOf(data, id);
-      const tool = new THREE.Mesh(hanging(id, data), gear);
+    for (const { tool: id, price } of career.shop) {
+      const at = slotOf(this.#data, id);
+      const tool = new THREE.Mesh(hanging(id, this.#data, this.#with.shovel(id)), gear);
       tool.castShadow = true;
       const box = new THREE.Box3().setFromBufferAttribute(
         tool.geometry.getAttribute('position') as THREE.BufferAttribute,
@@ -101,26 +167,103 @@ export class StoreView {
       const home = new THREE.Vector3(at.x, at.y - box.max.y + 0.05, rack.z + 0.05 - box.min.z);
       tool.position.copy(home);
       scene.add(tool);
-      const card = tag(wareName(data, id), dollars(price));
+      const card = tag(wareName(this.#data, id), dollars(price));
       if (card) {
         card.position.set(at.x + 0.33, at.y - 0.3, rack.z + 0.04);
         card.rotation.z = -0.04;
         scene.add(card);
       }
-      return { id, tool, tag: card, home, out: 0, taken: null };
-    });
-    // What shines reflects the room itself: a tiny picture of it from head height, taken once.
-    const taker = new THREE.PMREMGenerator(renderer);
-    renderer.shadowMap.needsUpdate = true;
-    const env = taker.fromScene(scene, 0.03, 0.05, 30, {
-      size: 128,
-      position: new THREE.Vector3(first.x, 1.5, rack.z + 2.4),
-    });
-    taker.dispose();
-    walls.envMap = gear.envMap = env.texture;
-    for (const { material } of stock) (material as THREE.MeshStandardMaterial).envMap = env.texture;
+      this.#hung.push({ id, tool, tag: card, home, out: 0, taken: null });
+      yield;
+    }
+
+    // What shines reflects the room itself: a tiny picture of it from head height, taken once. The first one's
+    // black, so everything's made ready for one that size before there is one.
+    taker.compileCubemapShader();
+    yield;
+    const black = taker.fromScene(new THREE.Scene(), 0, 0.1, 1, { size: ENV_PX });
+    const shiny = [walls, gear, ...stock.map((s) => s.material as THREE.MeshStandardMaterial)];
+    for (const m of shiny) m.envMap = black.texture;
     gear.envMapIntensity = 1;
-    walls.needsUpdate = gear.needsUpdate = true;
+    yield;
+    // Out past the glass there's only pale daylight, for that.
+    scene.background = new THREE.Color(0xc9d9ea);
+    const round = new THREE.WebGLCubeRenderTarget(ENV_PX, { type: THREE.HalfFloatType });
+    yield* this.#warm(round);
+    const cube = new THREE.CubeCamera(0.05, 30, round);
+    cube.position.set(first.x, 1.5, rack.z + 2.4);
+    cube.coordinateSystem = renderer.coordinateSystem;
+    cube.updateCoordinateSystem();
+    cube.updateMatrixWorld();
+    for (let i = 0; i < 6; i++) {
+      this.#into(round, i, scene, cube.children[i] as THREE.PerspectiveCamera);
+      yield;
+    }
+    const env = taker.fromCubemap(round.texture);
+    for (const m of shiny) m.envMap = env.texture;
+    // From here on what's past the glass is the real thing, and it's drawn over whatever was there.
+    scene.background = null;
+    black.dispose();
+    round.dispose();
+    this.#slide(1);
+  }
+
+  /**
+   * Whatever draws it is made ready now, and sent over a piece at a time, or the first sight of it would hold
+   * everything up.
+   */
+  *#warm(round: THREE.WebGLCubeRenderTarget): Generator<'wait' | undefined> {
+    // Asked again each time, since they can turn up at the door while it's waiting.
+    const hurry = (): boolean => this.#rushed;
+    if (hurry()) return;
+    const { renderer, camera } = this.#with;
+    const parts = [...this.#scene.children, ...this.#glass.children].filter(
+      (o) => o instanceof THREE.Mesh,
+    );
+    // It's drawn onto the screen, and into the picture that its shiny things reflect.
+    for (const target of [round, null]) {
+      const drawn = { ready: false };
+      const all: Promise<unknown>[] = [];
+      for (const part of parts) {
+        const was = renderer.getRenderTarget();
+        renderer.setRenderTarget(target);
+        all.push(renderer.compileAsync(part, camera, this.#scene));
+        renderer.setRenderTarget(was);
+        yield;
+      }
+      void Promise.all(all).then(() => {
+        drawn.ready = true;
+      });
+      while (!drawn.ready && !hurry()) yield 'wait';
+    }
+    const eye = new THREE.PerspectiveCamera(150, 1, 0.05, 40);
+    eye.position.set(0, 2, 0);
+    for (const part of parts) {
+      for (const p of parts) p.visible = p === part;
+      const { frustumCulled } = part;
+      part.frustumCulled = false;
+      this.#into(round, 0, this.#scene, eye);
+      part.frustumCulled = frustumCulled;
+      for (const p of parts) p.visible = true;
+      yield;
+    }
+  }
+
+  /** Paints it into one side of a picture, shadows and all, and leaves the renderer as it was. */
+  #into(
+    round: THREE.WebGLCubeRenderTarget,
+    side: number,
+    scene: THREE.Scene,
+    from: THREE.Camera,
+  ): void {
+    const { renderer } = this.#with;
+    const was = renderer.getRenderTarget();
+    const { needsUpdate } = renderer.shadowMap;
+    renderer.shadowMap.needsUpdate = true;
+    renderer.setRenderTarget(round, side);
+    renderer.render(scene, from);
+    renderer.setRenderTarget(was);
+    renderer.shadowMap.needsUpdate = needsUpdate;
   }
 
   /** Hangs up what's still for sale, as they walk in. */
@@ -177,19 +320,31 @@ export class StoreView {
     this.#open = open;
     const { door, way } = this.#data.store;
     const by = open * open * (3 - 2 * open);
-    this.#doors.forEach((d, i) => {
-      d.position.x = door.x + (i ? 1 : -1) * (0.25 + 0.47 * by) * way.w;
+    this.#doors.forEach((parts, i) => {
+      for (const p of parts) p.position.x = door.x + (i ? 1 : -1) * (0.25 + 0.47 * by) * way.w;
     });
   }
 
   get scene(): THREE.Scene {
     return this.#scene;
   }
+
+  get glass(): THREE.Scene {
+    return this.#glass;
+  }
+
+  /** Whether any of the lot might be seen from where they're looking. */
+  seesOut(cam: THREE.PerspectiveCamera): boolean {
+    this.#sight.setFromProjectionMatrix(
+      new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse),
+    );
+    return this.#openings.some((o) => this.#sight.intersectsBox(o));
+  }
 }
 
 /** A tool turned to hang from the top of its handle, showing its front to the room, clean and dry. */
-function hanging(id: WareId, data: GameData): THREE.BufferGeometry {
-  const g = id === 'brush' ? brushGeometry(data) : shovelGeometry(id, data);
+function hanging(id: WareId, data: GameData, made?: THREE.BufferGeometry): THREE.BufferGeometry {
+  const g = made?.clone() ?? (id === 'brush' ? brushGeometry(data) : shovelGeometry(id, data));
   const surface = g.getAttribute('aGear');
   for (let i = 0; i < surface.count; i++) surface.setY(i, -1);
   // Both are built lying along +z with the handle rising, so find which way that handle runs.

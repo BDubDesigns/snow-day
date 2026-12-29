@@ -7,8 +7,19 @@ export const store = {
   name: 'Landing Mercantile',
   // The sliding doors out front. `x` is from the middle of the building, and `w` is both of them together. They
   // open by themselves for anybody on foot within `senseM`, and take `slideS` to. Once they're this far open
-  // (`passAt`), walking up to within `inM` of them is walking in. Coming out leaves them `outM` in front.
-  way: { x: 9.5, w: 1.9, h: 2.3, senseM: 3.4, slideS: 0.75, passAt: 0.6, inM: 0.75, outM: 1.6 },
+  // (`passAt`), walking up to within `inM` of them is walking in. Walking back
+  // out leaves them `throughM` in front and still walking, and leaving any other way stands them `outM` in front.
+  way: {
+    x: 9.5,
+    w: 1.9,
+    h: 2.3,
+    senseM: 3.4,
+    slideS: 0.75,
+    passAt: 0.6,
+    inM: 0.75,
+    throughM: 0.9,
+    outM: 1.6,
+  },
   // The boards along the top of the front, and the block walls, posts and roof edge that go with them. The wall
   // round the side never gets the sun, so `shaded` is its own colour, light enough to still read there.
   paint: 'maroon',

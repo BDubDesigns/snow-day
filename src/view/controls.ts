@@ -128,6 +128,11 @@ export class Controls {
   /** Drops any press still being kept, for starting over. */
   clear(): void {
     this.release();
+    this.carryOn();
+  }
+
+  /** Drops a press that's being kept for them, and nothing they're really holding, for walking on through a door. */
+  carryOn(): void {
     this.#kept = this.#main = false;
   }
 

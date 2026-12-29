@@ -145,6 +145,9 @@ export class Particles {
   }
 }
 
+/** For nowhere at all to be under a roof. */
+export const NO_ROOF = [-1e9, -1e9] as const;
+
 /** Snow still falling, a few slow flakes. They wrap round the camera, so a small number fill the sky. */
 export function fallingSnow(count: number): THREE.Points {
   const g = new THREE.BufferGeometry();
@@ -158,15 +161,21 @@ export function fallingSnow(count: number): THREE.Points {
       uEye: { value: new THREE.Vector3() },
       uScale: { value: 500 },
       uSize: { value: 1 },
+      // None falls under a roof: where that is, and how far out along x and z it goes.
+      uRoof: { value: new THREE.Matrix4() },
+      uRoofTo: { value: new THREE.Vector2(...NO_ROOF) },
     },
     vertexShader: `uniform float uTime; uniform vec3 uEye; uniform float uScale; uniform float uSize; varying float vA;
+      uniform mat4 uRoof; uniform vec2 uRoofTo;
       void main() { vec3 box = vec3(22., 13., 22.);
         vec3 drift = vec3(uTime * .35 + sin(uTime * .7 + position.y * 40.) * .35, -uTime * (.55 + position.x * .4), sin(uTime * .5 + position.x * 50.) * .4);
         vec3 p = mod(position * box + drift - uEye, box) - box * .5 + uEye;
         vec4 mv = viewMatrix * vec4(p, 1.); float d = -mv.z;
         vA = smoothstep(.3, 1.4, d) * smoothstep(11., 6., d);
         gl_PointSize = clamp((.016 + position.z * .014) * uSize * uScale / max(d, .1), 1., 14.);
-        gl_Position = projectionMatrix * mv; }`,
+        gl_Position = projectionMatrix * mv;
+        vec2 under = (uRoof * vec4(p, 1.)).xz;
+        if (under.x < uRoofTo.x && under.y < uRoofTo.y) gl_Position = vec4(0., 0., 2., 1.); }`,
     fragmentShader: `varying float vA; void main() { vec2 q = gl_PointCoord * 2. - 1.; float d = dot(q, q);
       if (d > 1.) discard; gl_FragColor = vec4(vec3(1.), (1. - d) * vA * .9); }`,
   });

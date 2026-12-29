@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Rng } from '../../core/rng';
 import type { GameData } from '../../data';
 import { Pieces } from '../propKit';
@@ -43,15 +44,19 @@ const BLACK = 0x17181a;
 const STEEL = 0x8d9499;
 const COUNTER = 0xbfb49c;
 
+/** About how wide each door of the drinks coolers is (m). */
+const DOOR_M = 0.78;
 /** The high windows start this far up, and stop under the beams (m). */
 const [LOW, HIGH] = [2.78, 3.72];
 export interface Room {
-  /** Everything the light falls on, in one draw. */
-  solid: THREE.BufferGeometry;
-  /** Tubes, the light in the coolers, and the daylight outside, which make their own. */
+  /** Everything the light falls on, in a draw for each part of the store. */
+  solid: THREE.BufferGeometry[];
+  /** Tubes, and the light in the coolers, which make their own. */
   bright: THREE.BufferGeometry;
-  /** Window glass, all in one. */
+  /** The glass in the coolers. */
   glass: THREE.BufferGeometry;
+  /** The glass in the windows, which the lot's seen through. */
+  windows: THREE.BufferGeometry;
   stock: Stock;
   signs: Hanging[];
 }
@@ -59,12 +64,23 @@ export interface Room {
 type At = [number, number, number];
 type Box = GameData['store']['runs'][number];
 
-/** Builds the store from the data's sizes. Everything lines up with what they bump into (core/store.ts). */
-export function buildRoom({ store }: GameData): Room {
+/** An onion or an apple, before it's squashed. Its corners are shared, since there are hundreds of them. */
+function roundish(): THREE.BufferGeometry {
+  const g = new THREE.IcosahedronGeometry(1, 1);
+  g.deleteAttribute('uv');
+  return mergeVertices(g);
+}
+
+/**
+ * Builds the store from the data's sizes, a piece at a time, so it can be got ready while they're still out
+ * driving. Everything lines up with what they bump into (core/store.ts).
+ */
+export function* buildRoom({ store }: GameData): Generator<undefined, Room> {
   const { room, solids, runs, rack } = store;
-  const solid = new Pieces();
+  let solid = new Pieces();
   const bright = new Pieces();
   const glass = new Pieces();
+  const windows = new Pieces();
   const rng = new Rng('store');
   const stock = new Stock(rng);
   const signs: Hanging[] = [];
@@ -78,31 +94,56 @@ export function buildRoom({ store }: GameData): Room {
     draw(m);
     solid.frame = bright.frame = glass.frame = new THREE.Matrix4();
   };
+  /** The same, for something with enough in it to stop for breath along the way. */
+  function* standSlowly(
+    x: number,
+    z: number,
+    turn: number,
+    draw: (m: THREE.Matrix4) => Generator<undefined, void>,
+  ): Generator<undefined, void> {
+    const m = new THREE.Matrix4().makeRotationY(turn).setPosition(x, 0, z);
+    solid.frame = bright.frame = glass.frame = m;
+    yield* draw(m);
+    solid.frame = bright.frame = glass.frame = new THREE.Matrix4();
+  }
 
-  shell();
-  outside();
-  for (const run of runs.slice(0, 3)) aisle(run);
-  back();
-  coolers();
-  drinks();
-  tools();
-  tills();
-  coffee();
-  dry();
-  freezer();
-  salt();
-  stand(solids.endWall.x - solids.endWall.w / 2, solids.endWall.z, Math.PI / 2, (m) => {
-    shelving(m, solids.endWall.d, 'bath', 1.85, solids.endWall.w);
-  });
-  stand(solids.sideWall.x + solids.sideWall.w / 2, solids.sideWall.z, -Math.PI / 2, (m) => {
-    shelving(m, solids.sideWall.d, 'odds', 1.85, solids.sideWall.w);
-  });
-  overhead();
-
+  const ends = (): void => {
+    const { endWall, sideWall } = solids;
+    stand(endWall.x - endWall.w / 2, endWall.z, Math.PI / 2, (m) => {
+      shelving(m, endWall.d, 'bath', 1.85, endWall.w);
+    });
+    stand(sideWall.x + sideWall.w / 2, sideWall.z, -Math.PI / 2, (m) => {
+      shelving(m, sideWall.d, 'odds', 1.85, sideWall.w);
+    });
+  };
+  // What's drawn together stands together, so whatever's behind them is left out.
+  const parts: (() => unknown)[][] = [
+    [shell, porch, overhead],
+    ...runs.slice(0, 3).map((run) => [() => aisle(run)]),
+    [coolers],
+    [drinks],
+    [back, ends],
+    [tools, coffee],
+    [dry, salt],
+    [tills, freezer],
+  ];
+  const made: THREE.BufferGeometry[] = [];
+  for (const part of parts) {
+    solid = new Pieces();
+    for (const build of part) {
+      // The biggest of them stop for breath in the middle.
+      const more = build() as Generator<undefined, void> | undefined;
+      if (more) yield* more;
+      yield;
+    }
+    made.push(solid.geometry());
+    yield;
+  }
   return {
-    solid: solid.geometry(),
+    solid: made,
     bright: bright.geometry(),
     glass: glass.geometry(),
+    windows: windows.geometry(),
     stock,
     signs,
   };
@@ -148,7 +189,7 @@ export function buildRoom({ store }: GameData): Room {
       for (const x of [a, b])
         solid.box(0.09, HEAD - SILL, 0.14, { ...frame, at: [x, (HEAD + SILL) / 2, z] });
       solid.box(b - a, 0.06, 0.1, { ...frame, at: [at, HEAD - 0.62, z] });
-      glass.box(b - a, HEAD - SILL, 0.01, { colour: 0xffffff, at: [at, (HEAD + SILL) / 2, z] });
+      windows.box(b - a, HEAD - SILL, 0.01, { colour: 0xffffff, at: [at, (HEAD + SILL) / 2, z] });
       // The backs of the pictures stuck along the bottom of the glass.
       bright.box(b - a - 0.1, 0.62, 0.01, { colour: 0x9fb2bd, at: [at, SILL + 0.39, z - 0.02] });
     }
@@ -169,7 +210,7 @@ export function buildRoom({ store }: GameData): Room {
     solid.box(room.w, 0.09, T, { ...frame, at: [0, LOW + 0.045, z] });
     solid.box(room.w, H - HIGH, T, { colour: BEAM, pattern: WOOD_X, at: [0, (H + HIGH) / 2, z] });
     solid.box(room.w, 0.08, T, { ...frame, at: [0, HIGH - 0.04, z] });
-    glass.box(room.w, HIGH - LOW, 0.01, { colour: 0xffffff, at: [0, (HIGH + LOW) / 2, z] });
+    windows.box(room.w, HIGH - LOW, 0.01, { colour: 0xffffff, at: [0, (HIGH + LOW) / 2, z] });
     for (let x = -X; x <= X + 0.01; x += BAY_M) {
       solid.box(0.24, HIGH - LOW, T + 0.02, { ...frame, at: [x, (HIGH + LOW) / 2, z] });
       if (x < X)
@@ -180,7 +221,7 @@ export function buildRoom({ store }: GameData): Room {
       solid.box(0.12, HEAD - SIDE_SILL, 0.08, { ...frame, at: [side, (HEAD + SIDE_SILL) / 2, zz] });
     for (const y of [SIDE_SILL, HEAD])
       solid.box(T + 0.1, 0.07, s1 - s0 + 0.08, { ...frame, at: [side - 0.03, y, (s0 + s1) / 2] });
-    glass.box(0.01, HEAD - SIDE_SILL, s1 - s0, {
+    windows.box(0.01, HEAD - SIDE_SILL, s1 - s0, {
       colour: 0xffffff,
       at: [side, (HEAD + SIDE_SILL) / 2, (s0 + s1) / 2],
     });
@@ -200,8 +241,12 @@ export function buildRoom({ store }: GameData): Room {
     });
   }
 
-  /** What's past the glass: the walk under its plank roof, the plowed lot, and the trees behind the haze. */
-  function outside(): void {
+  /**
+   * The underside of the porch roof, which shows through the high windows: planks sloping down, with the braces
+   * that hold them. From out on the walk there's a ceiling under it all. The rest of what's past the glass is
+   * the real lot (gameView.ts).
+   */
+  function porch(): void {
     const at = Z + THICK;
     const [walk, eave] = [2.5, 3.1];
     // Planks under the roof, sloping down to the edge, with the beam and the braces that hold it.
@@ -221,47 +266,11 @@ export function buildRoom({ store }: GameData): Room {
       });
     }
     const green = new THREE.Color(trim).lerp(new THREE.Color(0x9fc2b4), 0.35).getHex();
-    bright.box(long, 0.24, 0.2, { colour: green, at: [x0, eave - 0.16, at + 2.15] });
     for (let x = -X + BAY_M / 2; x < X + 3; x += BAY_M)
-      bright.box(0.12, 0.14, 1.9, {
+      bright.box(0.12, 0.14, 1.05, {
         colour: green,
-        at: [x, eave + 0.33, at + 1.05],
+        at: [x, eave + 0.52, at + 0.62],
         turn: [0.62, 0, 0],
-      });
-    for (const x of [-7.4, -3.6, 0.4, 6.4, 10.2]) {
-      bright.box(0.19, eave, 0.19, { colour: green, at: [x, eave / 2, at + 2.15] });
-      bright.box(0.29, 0.95, 0.29, { colour: green, at: [x, 0.475, at + 2.15] });
-    }
-    bright.box(60, 0.02, walk, { colour: 0xa5a8ab, at: [0, -0.03, at + walk / 2] });
-    // The lot goes pale with the light on it, up to a bank of snow, the road, and a field.
-    const ground: [number, number, number][] = [
-      [14, 0x7d868f, -0.12],
-      [6, 0xdfe8f2, 0.25],
-      [9, 0x949da6, 0],
-      [50, 0xe6edf5, 0.2],
-    ];
-    let z = at + walk;
-    for (const [deep, colour, y] of ground) {
-      bright.box(150, 0.02, deep, { colour, at: [0, y, z + deep / 2] });
-      z += deep;
-    }
-    bright.box(90, 0.02, 60, { colour: 0xe0e8f1, at: [X + 60, -0.02, -14] });
-    // Hazy firs, near and far, all round what can be seen from in here.
-    for (let i = 0; i < 90; i++) {
-      const a = -1.2 + (i / 90) * 3.4;
-      const far = rng.range(38, 70);
-      const high = rng.range(7, 13);
-      const haze = Math.min(0.72, 0.02 + far / 130 + rng.range(-0.05, 0.05));
-      bright.add(new THREE.ConeGeometry(high * 0.2, high, 5, 1, true), {
-        colour: new THREE.Color(0x1d3329).lerp(new THREE.Color(0xbccfdd), haze).getHex(),
-        at: [Math.cos(a) * far, high / 2 - 0.4, Z + Math.sin(a) * far],
-      });
-    }
-    for (let i = 0; i < 8; i++)
-      bright.add(new THREE.CylinderGeometry(95, 95, 6, 36, 1, true, -1.2, 3.6), {
-        colour: new THREE.Color(0xdbe6f2).lerp(new THREE.Color(0x9dbbe0), i / 7).getHex(),
-        at: [0, 2 + i * 6, 0],
-        scale: [-1, 1, 1],
       });
   }
 
@@ -294,7 +303,7 @@ export function buildRoom({ store }: GameData): Room {
   }
 
   /** A run to walk either side of, with one more set of shelves across the end by the doors. */
-  function aisle(run: Box): void {
+  function* aisle(run: Box): Generator<undefined, void> {
     const n = runs.indexOf(run);
     const sells: [Section, Section][] = [
       ['snacks', 'baking'],
@@ -308,9 +317,11 @@ export function buildRoom({ store }: GameData): Room {
     stand(mid, run.z, 0, (m) => {
       shelving(m, long, front, 1.85, run.d / 2);
     });
+    yield;
     stand(mid, run.z, Math.PI, (m) => {
       shelving(m, long, rear, 1.85, run.d / 2);
     });
+    yield;
     stand(end - 0.42, run.z, Math.PI / 2, (m) => {
       shelving(m, run.d, (['snacks', 'drinks', 'paper'] as const)[n] ?? 'snacks', 1.85, 0.42);
     });
@@ -338,9 +349,12 @@ export function buildRoom({ store }: GameData): Room {
   }
 
   /** Tall black open coolers along the front: what grows in one, and meat and cheese in the other. */
-  function coolers(): void {
-    const cooler = (b: Box, fill: (m: THREE.Matrix4, long: number) => void): void => {
-      stand(b.x, b.z + b.d / 2, Math.PI, (m) => {
+  function* coolers(): Generator<undefined, void> {
+    const cooler = (
+      b: Box,
+      fill: (m: THREE.Matrix4, long: number) => Generator<undefined, void>,
+    ): Generator<undefined, void> =>
+      standSlowly(b.x, b.z + b.d / 2, Math.PI, function* (m) {
         const { w, d } = b;
         const black = { colour: BLACK, pattern: PAINT };
         solid.box(w, 2.12, 0.05, { ...black, at: [0, 1.06, 0.025] });
@@ -360,9 +374,8 @@ export function buildRoom({ store }: GameData): Room {
         bright.box(w - 0.12, 0.035, 0.07, { colour: 0xffffff, at: [0, 1.8, d - 0.2] });
         bright.box(w - 0.1, 1.3, 0.01, { colour: 0x4b4f50, at: [0, 1.15, 0.056] });
         bright.box(w - 0.1, 0.012, d - 0.2, { colour: 0xc4c8c6, at: [0, 1.815, d / 2 - 0.05] });
-        fill(m, w - 0.1);
+        yield* fill(m, w - 0.1);
       });
-    };
     /** A black shelf in one, tipped toward whoever's looking. */
     const shelf = (y: number, deep: number, long: number): void => {
       solid.box(long, 0.02, deep, { colour: 0x24262a, at: [0, y - 0.01, 0.06 + deep / 2] });
@@ -375,7 +388,7 @@ export function buildRoom({ store }: GameData): Room {
     const shift = (m: THREE.Matrix4, x: number, y: number, z: number): THREE.Matrix4 =>
       m.clone().multiply(new THREE.Matrix4().makeTranslation(x, y, z));
 
-    cooler(solids.dairy, (m, long) => {
+    yield* cooler(solids.dairy, function* (m, long) {
       const ups: [number, number, Section][] = [
         [0.86, 0.56, 'cheese'],
         [1.1, 0.5, 'cheese'],
@@ -387,6 +400,7 @@ export function buildRoom({ store }: GameData): Room {
         const gap = (ups[i + 1]?.[0] ?? 1.86) - y - 0.02;
         stock.fill({ frame: shift(m, -long / 2, y, 0.06 + deep), long, gap, section, glow: 0.42 });
       });
+      yield;
       // Meat, wrapped on its trays, lying in the bottom.
       for (let row = 0; row < 4; row++)
         for (let x = -long / 2 + 0.12; x < long / 2 - 0.1; x += rng.range(0.205, 0.23))
@@ -400,8 +414,9 @@ export function buildRoom({ store }: GameData): Room {
           });
     });
 
-    cooler(solids.produce, (_m, long) => {
-      const ball = new THREE.IcosahedronGeometry(1, 1);
+    yield;
+    yield* cooler(solids.produce, function* (_m, long) {
+      const ball = roundish();
       const heap = (y: number, z: number, x0: number, x1: number, r: number, colour: number) => {
         for (let row = 0; row < 3; row++)
           for (let x = x0 + r + (row % 2) * r; x < x1 - r; x += r * 2.02) {
@@ -436,16 +451,17 @@ export function buildRoom({ store }: GameData): Room {
           [0.045, 0xd9d2ba],
         ],
       ];
-      [0.52, 0.86, 1.14, 1.42].forEach((y, i) => {
+      for (const [i, y] of [0.52, 0.86, 1.14, 1.42].entries()) {
         const deep = [0.74, 0.54, 0.47, 0.42][i] as number;
         if (i) shelf(y, deep, long);
         const row = kinds[i] ?? [];
-        row.forEach(([r, colour], k) => {
+        for (const [k, [r, colour]] of row.entries()) {
           const each = long / row.length;
           const x0 = -long / 2 + k * each;
           heap(y, 0.02 + deep - r, x0 + 0.02, x0 + each - 0.02, r, colour);
-        });
-      });
+          yield;
+        }
+      }
     });
 
     const over = Z - 0.03;
@@ -464,12 +480,12 @@ export function buildRoom({ store }: GameData): Room {
   }
 
   /** Along the back: tall coolers with glass doors, for anything to drink. */
-  function drinks(): void {
+  function* drinks(): Generator<undefined, void> {
     const b = solids.drinks;
-    stand(b.x, b.z - b.d / 2, 0, (m) => {
+    stand(b.x, b.z - b.d / 2, 0, () => {
       const { w, d } = b;
       const black = { colour: BLACK, pattern: PAINT };
-      const doors = Math.round(w / 0.78);
+      const doors = Math.round(w / DOOR_M);
       const each = w / doors;
       solid.box(w, 2.15, 0.04, { ...black, at: [0, 1.075, 0.02] });
       solid.box(w, 0.2, d, { ...black, at: [0, 0.1, d / 2] });
@@ -477,7 +493,6 @@ export function buildRoom({ store }: GameData): Room {
       for (const s of [-1, 1])
         solid.box(0.05, 2.15, d, { ...black, at: [s * (w / 2 - 0.025), 1.075, d / 2] });
       bright.box(w - 0.1, 1.7, 0.01, { colour: 0x8c979d, at: [0, 1.04, 0.32] });
-      const milk = 4;
       for (let i = 0; i <= doors; i++) {
         const x = -w / 2 + i * each;
         solid.box(0.075, 1.72, 0.05, { ...black, at: [x, 1.04, d - 0.03] });
@@ -489,12 +504,20 @@ export function buildRoom({ store }: GameData): Room {
             at: [x + (i % 2 ? 0.075 : each - 0.075), 1.1, d + 0.02],
           });
       }
-      for (const [y, gap] of [
-        [0.21, 0.36],
-        [0.6, 0.36],
-        [0.98, 0.33],
-        [1.33, 0.4],
-      ] as const) {
+      glass.box(w - 0.1, 1.7, 0.006, { colour: 0xffffff, at: [0, 1.04, d - 0.03] });
+    });
+    const { w, d } = b;
+    const doors = Math.round(w / DOOR_M);
+    const each = w / doors;
+    const milk = 4;
+    for (const [y, gap] of [
+      [0.21, 0.36],
+      [0.6, 0.36],
+      [0.98, 0.33],
+      [1.33, 0.4],
+    ] as const) {
+      yield;
+      stand(b.x, b.z - d / 2, 0, (m) => {
         solid.box(w - 0.1, 0.015, 0.4, { colour: 0xb9bec0, at: [0, y - 0.01, d - 0.3] });
         for (let i = 0; i < doors; i++)
           stock.fill({
@@ -506,9 +529,8 @@ export function buildRoom({ store }: GameData): Room {
             section: i < milk ? 'milk' : 'drinks',
             glow: 0.34,
           });
-      }
-      glass.box(w - 0.1, 1.7, 0.006, { colour: 0xffffff, at: [0, 1.04, d - 0.03] });
-    });
+      });
+    }
     signs.push({
       ...{ w: 3.2, h: 0.46, px: 260, paint: carved('COLD DRINKS') },
       at: [2.6, 2.86, -Z + 0.03],
@@ -516,7 +538,7 @@ export function buildRoom({ store }: GameData): Room {
   }
 
   /** The rack just inside the doors, with the tools on it. */
-  function tools(): void {
+  function* tools(): Generator<undefined, void> {
     const b = solids.rack;
     const face = rack.z;
     const top = 2.18;
@@ -573,6 +595,7 @@ export function buildRoom({ store }: GameData): Room {
         });
       }
     }
+    yield;
     // Wool hats under those on the left, and boots along the deck.
     for (const [x, colour] of [
       [b.x - 0.55, 0x6d2430],
@@ -597,6 +620,7 @@ export function buildRoom({ store }: GameData): Room {
         at: [x, 0.45, face + 0.18],
       });
     }
+    yield;
     snowshoes(solid, b.x - 1.12, 1.28, face + 0.05);
     // Jugs and bags of ice melt along the deck, at the ends where nothing hangs.
     const deck = new THREE.Matrix4().makeTranslation(0, 0.14, face);
@@ -870,13 +894,13 @@ export function buildRoom({ store }: GameData): Room {
   }
 
   /** What grows and keeps without a cooler, heaped in wooden bins under the window. */
-  function dry(): void {
+  function* dry(): Generator<undefined, void> {
     const b = solids.dry;
     const wood = (colour: number) => ({ colour, pattern: WOOD_X });
-    const ball = new THREE.IcosahedronGeometry(1, 1);
+    const ball = roundish();
     // One banana, bent round, with the ends tapered.
     const curve = new THREE.TorusGeometry(0.105, 0.019, 6, 7, 1.75);
-    stand(b.x, b.z + b.d / 2, Math.PI, () => {
+    yield* standSlowly(b.x, b.z + b.d / 2, Math.PI, function* () {
       const { w, d } = b;
       const bins = 4;
       const each = w / bins;
@@ -925,11 +949,17 @@ export function buildRoom({ store }: GameData): Room {
               });
       };
       heap(0, 0, 0.042, [0x9d2f2a, 0xa83a2c, 0xb5542e]);
+      yield;
       heap(1, 0, 0.04, [0x4d2342, 0x5c2a4c, 0x431d3a]);
+      yield;
       heap(0, 1, 0.043, [0xa87c4e, 0x9a6f45, 0xb0875a], 1.35);
+      yield;
       heap(1, 1, 0.044, [0xc98f3e, 0xbf8433, 0xd39c4c]);
+      yield;
       heap(2, 1, 0.055, [0xb06a34, 0xa5602e, 0xb9743c], 1.45);
+      yield;
       heap(3, 1, 0.036, [0x3c4a2a, 0x334024, 0x46542f], 1.3);
+      yield;
       // Bananas, a hand of them at a time, over two bins of the top row.
       const [y, z] = tiers[0] as (typeof tiers)[number];
       for (let row = 0; row < 2; row++)

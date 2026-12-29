@@ -117,7 +117,8 @@ export class StormPicker {
     });
     this.#rows = () => {
       const rest = [...root.querySelectorAll<HTMLElement>('button')].filter(
-        (el) => !cards.includes(el as HTMLButtonElement) && !which.includes(el as HTMLButtonElement),
+        (el) =>
+          !cards.includes(el as HTMLButtonElement) && !which.includes(el as HTMLButtonElement),
       );
       return [cards, which, ...rest.map((el) => [el])];
     };
