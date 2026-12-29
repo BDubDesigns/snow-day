@@ -116,13 +116,15 @@ test('with a controller, the map is beside the clipboard and not on top of it', 
 }) => {
   const tap = await holdPad(page);
   await openMain(page);
+  // The first press only counts once it's seen the controller, and this is when it has.
+  await expect(page.getByRole('button', { name: 'Arcade' })).toHaveClass(/picked/);
   await tap(1);
   const storms = page.getByRole('region', { name: 'Pick your storm' });
-  await expect(storms).toBeVisible();
+  await expect(storms.locator('.card').first()).toHaveClass(/picked/);
   await tap(1);
   await expect(storms).toBeHidden();
   await expect(page.getByRole('button', { name: 'Settings' })).toBeHidden();
-  const map = page.getByRole('button', { name: 'Map' });
+  const map = page.getByRole('button', { name: 'Map', exact: true });
   await expect(map).toBeVisible();
   await apart(map, page.locator('.clip'));
   await picture(page, 'with a controller');
