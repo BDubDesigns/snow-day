@@ -124,7 +124,8 @@ test('plowing the snowed-in loop, picked with a link', async ({ page }) => {
   await expect(page.locator('#hud .tool')).toHaveText('Lift blade');
   const clipboard = page.getByRole('button', { name: /^Clipboard: Blockade/ });
   await expect(clipboard).toBeVisible();
-  await expect(page.locator('#hud .hint span').first()).toContainText('steers');
+  // How to steer comes first, and may be gone by now. This one's words stay put.
+  await expect(page.locator('#hud .hint span').first()).toContainText('Drive into the pile');
   await picture('at the pile');
   await page.keyboard.down('KeyW');
   await expect(clipboard).toHaveAttribute('aria-label', /Blockade [1-9]\d*%/, { timeout: 150_000 });
