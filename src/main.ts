@@ -5,9 +5,10 @@ import { goTo, reached } from './core/places';
 import { cross, crossing, letOut, townOf } from './core/roam';
 import { newGame, restart, type GameState } from './core/state';
 import { SnowField } from './core/snowField';
+import { walkedIn, walkedOut, walkIn, walkOut } from './core/threshold';
 import { step } from './core/step';
 import { enterStore, type Shopper, stepStore } from './core/store';
-import { leaveStore, walkedIn } from './core/storeDoor';
+import { leaveStore } from './core/storeDoor';
 import { stormOf } from './core/storm';
 import { toTown } from './core/town';
 import { loadGameData, type Recipe } from './data';
@@ -193,15 +194,13 @@ function start(): void {
       view.setHour(hour);
     },
     store: (inside) => {
-      // Walking through the doors, either way, they carry straight on. Any other way in or out, their feet and
-      // eyes start fresh.
-      let walked = inside ? walkedIn(state, data) : null;
-      if (inside) shopper = enterStore(data, walked);
-      else {
-        if (shopper?.out) walked = { ...shopper, aside: shopper.x - data.store.door.x };
-        shopper = null;
-        leaveStore(state, data, walked);
-      }
+      // Their feet and eyes start fresh on either side of the door, unless they walked through it.
+      const walked = inside ? walkedIn(state, data) : walkedOut(state, data, shopper);
+      shopper = inside ? enterStore(data) : null;
+      // If it's the one out on the highway they walked into, they come out in front of it.
+      if (!inside) leaveStore(state, data);
+      if (walked && shopper) walkIn(shopper, data, walked);
+      else if (walked) walkOut(state, data, walked);
       view.visit(shopper, hud.forSale);
       const { yaw, pitch } = shopper ?? state.player;
       if (walked) controls.carryOn();

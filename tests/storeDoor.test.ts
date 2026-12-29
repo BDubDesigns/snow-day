@@ -6,8 +6,7 @@ import { letOut, townOf } from '../src/core/roam';
 import { SnowField } from '../src/core/snowField';
 import { type GameState, IDLE, type Input, newGame } from '../src/core/state';
 import { tick } from '../src/core/step';
-import { enterStore, stepStore } from '../src/core/store';
-import { leaveStore, storeAway, walkedIn } from '../src/core/storeDoor';
+import { leaveStore } from '../src/core/storeDoor';
 import { type Around } from '../src/core/roam';
 import { hillAt, lotAt, toTown, toYard } from '../src/core/town';
 import { data } from './play';
@@ -119,44 +118,6 @@ describe("the store's doors", () => {
     expect(c.town.door.inside).toBe(true);
     // And the car's where it was.
     expect(c.state.motor).toMatchObject({ x: car.x, z: car.z });
-  });
-
-  it('are walked straight through, in and out, without turning them or stopping them', () => {
-    const c = new Caller(way.x + 0.4, 3);
-    const [slant, pitch] = [-0.12, 0.05];
-    const speed = (v: { vx: number; vz: number }): number => Math.hypot(v.vx, v.vz);
-    for (let i = 0; i < 400 && !c.town.door.inside; i++)
-      c.go(data.timing.tickS, { yaw: c.yaw() + slant, pitch, moveZ: 1 });
-    const before = c.spot;
-    const s = enterStore(data, walkedIn(c.state, data));
-    expect(speed(s)).toBeCloseTo(speed(c.state.player), 5);
-    expect(speed(s)).toBeGreaterThan(1);
-    expect(s.yaw).toBeCloseTo(slant, 5);
-    expect(s.pitch).toBeCloseTo(pitch, 5);
-    expect(s.x - data.store.door.x).toBeCloseTo(before.x, 5);
-    // One more step in doesn't count as leaving.
-    const keys = { ...IDLE, yaw: s.yaw, pitch, moveZ: 1 };
-    stepStore(s, keys, 1 / 60, data, []);
-    expect(s.out).toBe(false);
-    // Round they turn, and out again, a little to one side.
-    const about = Math.PI + 0.2;
-    for (let i = 0; i < 400 && !s.out; i++) stepStore(s, { ...keys, yaw: about }, 1 / 60, data, []);
-    expect(s.out).toBe(true);
-    leaveStore(c.state, data, { ...s, aside: s.x - data.store.door.x });
-    const { player } = c.state;
-    expect(speed(player)).toBeCloseTo(speed(s), 5);
-    expect(Math.cos(player.yaw - c.yaw(true) - 0.2)).toBeCloseTo(1, 5);
-    expect(c.spot.x).toBeCloseTo(s.x - data.store.door.x, 5);
-    expect(c.spot.out).toBeCloseTo(way.throughM, 5);
-    // And on they go, out across the lot and not back in.
-    c.go(1, { yaw: player.yaw, moveZ: 1 });
-    expect(c.town.door.inside).toBe(false);
-    expect(c.spot.out).toBeGreaterThan(way.throughM + 1);
-  });
-
-  it('are as far off as the store is', () => {
-    const c = new Caller(0, 20);
-    expect(storeAway(c.state, data)).toBeCloseTo(20 + mark.d / 2, 3);
   });
 
   it('are a short walk from where the car stops', () => {

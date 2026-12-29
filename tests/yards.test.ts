@@ -4,6 +4,8 @@ import { atHouse } from '../src/core/house';
 import { letOut, townOf } from '../src/core/roam';
 import { SnowField } from '../src/core/snowField';
 import { newGame } from '../src/core/state';
+import { storeIn } from '../src/core/storeDoor';
+import { toTown, toYard } from '../src/core/town';
 import type { GameView } from '../src/view/gameView';
 import { type Ground, Yards } from '../src/yards';
 import { data } from './play';
@@ -13,6 +15,9 @@ class Screen {
   readonly raised: string[] = [];
   readonly spread_: string[] = [];
   mornings = 0;
+  /** Whether the store's been made ready, and how many yards had their snow by then. */
+  storeReady = false;
+  before = 0;
   readonly #name = (at: unknown): string =>
     data.town.homes.find((h) => atHouse(data, h.house).yard === (at as Ground['data']).yard)
       ?.house ?? '';
@@ -25,6 +30,12 @@ class Screen {
   *spread(at: unknown): Generator {
     yield;
     this.spread_.push(this.#name(at));
+  }
+
+  *raiseStore(): Generator {
+    yield;
+    this.before = this.spread_.length;
+    this.storeReady = true;
   }
 
   dawn(): void {
@@ -47,6 +58,8 @@ describe('getting the other yards ready', () => {
     for (let i = 0; i < 40; i++) yards.work(state, 50);
     expect(screen.raised).toHaveLength(data.town.homes.length - 1);
     expect(screen.spread_).toEqual([]);
+    // With nothing else to do, that's the time for the store too.
+    expect(screen.storeReady).toBe(true);
 
     letOut(state, atHouse(data, 'hall'), townOf(data));
     yards.begin('hall', { storm, icy, everyYard: false });
@@ -61,6 +74,19 @@ describe('getting the other yards ready', () => {
     );
     // Only the one they were sent to is anybody's job.
     expect([...(state.town?.kept.values() ?? [])].every((k) => k.job.off)).toBe(true);
+  }, 60000);
+
+  it('has the store ready before any yard, for somebody on their way there', () => {
+    const { screen, yards, state } = start();
+    const { storm, icy } = state.snow;
+    letOut(state, atHouse(data, 'hall'), townOf(data));
+    yards.begin('hall', { storm, icy, everyYard: false });
+    const store = storeIn(data);
+    if (!store || !state.town) throw new Error('No store');
+    Object.assign(state.player, toYard(state.town.place, toTown(store.place, { x: 0, z: 30 })));
+    for (let i = 0; i < 400 && !screen.storeReady; i++) yards.work(state, 20);
+    expect(screen.storeReady).toBe(true);
+    expect(screen.before).toBe(0);
   }, 60000);
 
   it('lays snow a little at a time just as it falls all at once', () => {
