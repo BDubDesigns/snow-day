@@ -845,7 +845,8 @@ export class CarSnow {
       left += this.cling[c];
     }
     this.changed.top = this.changed.cling = true;
-    if (left <= 0) this.finishing = false;
+    // Some of it may still be in the air, and about to come down on the car again.
+    if (left <= 0 && !this.#falling.size) this.finishing = false;
   }
 
   #stir(i: number, j: number): void {

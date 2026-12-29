@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { deepOf, walkLegs } from '../core/ground';
 import type { Lane } from '../core/town';
+import { Blocks } from '../core/blocks';
 import { REDRAW, type Patch, type SnowField } from '../core/snowField';
 import type { GameData, Look } from '../data';
 import { BRICKWORK } from './propKit';
@@ -43,11 +44,14 @@ float sparkle(vec3 at, vec3 view, float away) {
  */
 const PLACE = /* glsl */ `
 uniform vec4 uSteps; uniform float uMidZ, uEndZ, uAtRest; uniform sampler2D uTiles; uniform vec2 uTileUv;
+// None of it goes over the middle of a wide road, where the yard across from it starts.
 #ifdef TILED
 attribute vec2 aTile;
-vec2 placed(vec3 p) { return p.xz + aTile; }
+vec2 placed(vec3 p) {
+  vec2 at = p.xz + aTile;
+  return vec2(at.x, min(at.y, uEndZ));
+}
 #else
-// None of it goes over the middle of a wide road, where the yard across from it starts.
 vec2 placed(vec3 p) {
   vec2 at = p.xz + step(.5, p.y) * step(p.y, 1.5) * uFine.xy;
   return vec2(at.x, min(at.y, uEndZ));
@@ -658,6 +662,13 @@ export class SnowMesh {
   #wasIcy = false;
   /** The whole picture still has to go to the graphics chip, so a part won't do. */
   #allDue = true;
+  /** The same two pictures again, only for sending bits of them: these never go to the chip themselves. */
+  readonly #from: THREE.DataTexture;
+  readonly #coldFrom: THREE.DataTexture;
+  readonly #renderer: THREE.WebGLRenderer | null;
+  /** Which bits have to be worked out again, and how high the snow lies in every square (m). */
+  readonly #due: Blocks;
+  readonly #tops: Float32Array;
   readonly #uniforms: Uniforms;
   /** The light on what's left to clear, and the part of it that shows through things. */
   readonly #lit: LeftUniforms;
@@ -687,13 +698,19 @@ export class SnowMesh {
     clods: THREE.Data3DTexture,
     carried: THREE.Texture,
     wideStep: number,
+    renderer: THREE.WebGLRenderer | null = null,
   ) {
+    this.#renderer = renderer;
     this.#field = field;
     this.#data = data;
     const { cols, rows, cell } = field;
     this.#px = new Uint16Array(cols * rows * 4);
     this.#tex = new THREE.DataTexture(this.#px, cols, rows, THREE.RGBAFormat, THREE.HalfFloatType);
+    this.#from = new THREE.DataTexture(this.#px, cols, rows, THREE.RGBAFormat, THREE.HalfFloatType);
+    this.#due = new Blocks(cols, rows);
+    this.#tops = new Float32Array(cols * rows);
     this.#coldPx = new Uint8Array(cols * rows * 4);
+    this.#coldFrom = new THREE.DataTexture(this.#coldPx, cols, rows, THREE.RGBAFormat);
     this.#cold = new THREE.DataTexture(this.#coldPx, cols, rows, THREE.RGBAFormat);
     this.#cold.magFilter = this.#cold.minFilter = THREE.LinearFilter;
     this.#cracksPx = new Uint8Array(cols * rows);
@@ -1046,10 +1063,18 @@ export class SnowMesh {
     (this.#uniforms['uIcy'] as THREE.IUniform<number>).value = f.icy ? 1 : 0;
     this.#wasIcy = f.icy;
     this.#allDue = true;
-    this.#tex.clearUpdateRanges();
-    this.#cold.clearUpdateRanges();
+    const some = (j: number, n: number): Patch => ({
+      i0: 0,
+      i1: f.cols - 1,
+      j0: j,
+      j1: Math.min(f.rows, j + n) - 1,
+    });
+    for (let j = 0; j < f.rows; j += ROWS * 8) {
+      this.#measure(some(j, ROWS * 8));
+      yield;
+    }
     for (let j = 0; j < f.rows; j += ROWS) {
-      this.#writeRows(j, Math.min(f.rows, j + ROWS) - 1, 0, f.cols - 1, cold);
+      this.#writeRows(some(j, ROWS), cold);
       yield;
     }
     this.#tiles.changed([{ i0: 0, i1: f.cols - 1, j0: 0, j1: f.rows - 1 }]);
@@ -1075,8 +1100,6 @@ export class SnowMesh {
     this.#wasIcy = this.#field.icy;
     this.#write(changed, cold);
     this.#tiles.changed(changed);
-    this.#tex.needsUpdate = true;
-    if (cold) this.#cold.needsUpdate = true;
     return true;
   }
 
@@ -1132,48 +1155,59 @@ export class SnowMesh {
   }
 
   #write(changed: readonly Patch[], cold: boolean): void {
-    const { rows } = this.#field;
-    // A small change sends only its own rows to the graphics chip.
-    const sent = changed.reduce((n, p) => n + p.j1 - p.j0 + 1 + 2 * REDRAW, 0);
-    if (sent > rows / 3) this.#allDue = true;
+    const { cols, rows } = this.#field;
+    for (const p of changed) this.#due.mark(p, REDRAW);
+    const due = this.#due.patches();
+    this.#due.clear();
+    for (const p of due) this.#measure(p);
+    for (const p of due) this.#writeRows(p, cold);
+    // Only what's new goes to the graphics chip, unless that's most of it.
+    const cells = due.reduce((n, p) => n + (p.i1 - p.i0 + 1) * (p.j1 - p.j0 + 1), 0);
+    if (!this.#renderer || cells > (rows * cols) / 2) this.#allDue = true;
     if (this.#allDue) {
-      this.#tex.clearUpdateRanges();
-      this.#cold.clearUpdateRanges();
+      this.#tex.needsUpdate = true;
+      if (cold) this.#cold.needsUpdate = true;
+      return;
     }
-    for (const p of changed) this.#writePatch(p, cold);
+    for (const p of due) {
+      this.#box.min.set(p.i0, p.j0);
+      this.#box.max.set(p.i1 + 1, p.j1 + 1);
+      this.#renderer?.copyTextureToTexture(this.#from, this.#tex, this.#box, this.#box.min);
+      if (cold)
+        this.#renderer?.copyTextureToTexture(this.#coldFrom, this.#cold, this.#box, this.#box.min);
+    }
   }
+  readonly #box = new THREE.Box2();
 
-  #writePatch(p: Patch, cold: boolean): void {
+  /** How high the snow lies in each square, for working out how far down in a hole the ones round it are. */
+  #measure({ i0, i1, j0, j1 }: Patch): void {
     const f = this.#field;
-    this.#writeRows(
-      Math.max(0, p.j0 - REDRAW),
-      Math.min(f.rows - 1, p.j1 + REDRAW),
-      Math.max(0, p.i0 - REDRAW),
-      Math.min(f.cols - 1, p.i1 + REDRAW),
-      cold,
-    );
-  }
-
-  #writeRows(j0: number, j1: number, i0: number, i1: number, cold: boolean): void {
-    const f = this.#field;
-    const half = (v: number): number => THREE.DataUtils.toHalfFloat(v);
-    for (let j = j0; j <= j1; j++) {
-      if (!this.#allDue) {
-        this.#tex.addUpdateRange((j * f.cols + i0) * 4, (i1 - i0 + 1) * 4);
-        if (cold) this.#cold.addUpdateRange((j * f.cols + i0) * 4, (i1 - i0 + 1) * 4);
-      }
+    for (let j = j0; j <= j1; j++)
       for (let i = i0; i <= i1; i++) {
         const k = j * f.cols + i;
-        const h = f.surface(k);
+        this.#tops[k] = f.surface(k);
+      }
+  }
+
+  #writeRows({ i0, i1, j0, j1 }: Patch, cold: boolean): void {
+    const f = this.#field;
+    const { cols, rows, solid, stepped, ground, amount, churn, ice, lift } = f;
+    const [px, tops] = [this.#px, this.#tops];
+    const half = (v: number): number => THREE.DataUtils.toHalfFloat(v);
+    const beside = AROUND.map(([di, dj]) => dj * cols + di);
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const k = j * cols + i;
+        const h = tops[k] as number;
         // How far this spot sits below the snow around it: the shade at the bottom of a hole.
-        let round = 0;
-        for (const [di, dj] of AROUND) {
-          const ii = Math.min(f.cols - 1, Math.max(0, i + di));
-          const jj = Math.min(f.rows - 1, Math.max(0, j + dj));
-          const n = jj * f.cols + ii;
-          round += f.solid[n] ? h : Math.max(h, f.surface(n));
+        const within = i >= OUT && j >= OUT && i < cols - OUT && j < rows - OUT;
+        let above = 0;
+        for (let a = 0; a < beside.length; a++) {
+          const n = within ? k + (beside[a] as number) : nearest(f, i, j, AROUND[a] as Off);
+          const top = tops[n] as number;
+          if (top > h && !solid[n]) above += top - h;
         }
-        const sunk = (round / AROUND.length - h) * 3.4;
+        const sunk = (above / beside.length) * 3.4;
         if (cold) {
           this.#coldPx[k * 4] = Math.min(255, (f.ice[k] as number) * 255 * 30);
           this.#coldPx[k * 4 + 1] = (f.wet[k] as number) * 255;
@@ -1187,19 +1221,28 @@ export class SnowMesh {
           }
         }
         // On a step, the last of the snow sinks into the stone, and the stone itself shows.
-        const stone = f.stepped && (f.ground[k] as number) > 0;
-        const dip = stone ? 0.035 * (1 - Math.min(1, (f.amount[k] as number) / 0.02)) : 0;
-        this.#px[k * 4] = half(h + (f.ice[k] as number) + (f.lift[k] as number) - dip);
+        const stone = stepped && (ground[k] as number) > 0;
+        const dip = stone ? 0.035 * (1 - Math.min(1, (amount[k] as number) / 0.02)) : 0;
+        px[k * 4] = half(h + (ice[k] as number) + (lift[k] as number) - dip);
         // Walls count as snowy, so no bare ground shows at their feet.
-        this.#px[k * 4 + 1] = half(f.walled(k) ? 0.4 : f.shown(f.amount, k));
-        this.#px[k * 4 + 2] = half(f.shown(f.churn, k));
-        this.#px[k * 4 + 3] = half(Math.min(1, sunk));
+        const open = !solid[k];
+        px[k * 4 + 1] = half(open ? (amount[k] as number) : f.walled(k) ? 0.4 : f.shown(amount, k));
+        px[k * 4 + 2] = half(open ? (churn[k] as number) : f.shown(churn, k));
+        px[k * 4 + 3] = half(Math.min(1, sunk));
       }
     }
   }
 }
 
-const AROUND: readonly (readonly [number, number])[] = [
+type Off = readonly [number, number];
+
+/** The square that far off, or the last one that way. */
+const nearest = ({ cols, rows }: SnowField, i: number, j: number, [di, dj]: Off): number =>
+  Math.min(rows - 1, Math.max(0, j + dj)) * cols + Math.min(cols - 1, Math.max(0, i + di));
+
+/** The furthest any of these goes. */
+const OUT = 7;
+const AROUND: readonly Off[] = [
   [3, 0],
   [-3, 0],
   [0, 3],

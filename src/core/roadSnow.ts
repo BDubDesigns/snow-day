@@ -126,6 +126,17 @@ export class RoadSnow {
     return c.high[(j - b * n) * n + i - a * n] as number;
   }
 
+  /** Whether a blade has been in the square a corner's in. */
+  keeps(i: number, j: number): boolean {
+    return this.#at(Math.floor(i / this.n), Math.floor(j / this.n))?.touched ?? false;
+  }
+
+  /** Puts a corner on the edge of a yard at the height of that yard's own snow. */
+  level(i: number, j: number, high: number): void {
+    this.#set(i, j, high);
+    this.#slide({ i0: i, i1: i, j0: j, j1: j });
+  }
+
   /** Whether what's at a corner has been moved. */
   movedAt(i: number, j: number): boolean {
     const { n } = this;
@@ -271,35 +282,77 @@ export class RoadSnow {
     this.#sliding.push({ ...a });
   }
 
-  /** Whatever stands too steep slides a little way down. Only snow that's been moved does, or a cut edge of the rest. */
-  settle({ slopeLoose, slopeFresh }: GameData['snow'], whose: Whose): void {
+  /**
+   * Whatever stands too steep slides a little way down. Only snow that's been moved does, or a cut edge of the rest.
+   * None of it goes through a `blade` that's down, or in under the `ride` that's pushing that until it's gone by.
+   */
+  settle(
+    { slopeLoose, slopeFresh }: GameData['snow'],
+    whose: Whose,
+    blade: (BladeAt & { w: number }) | null = null,
+    ride: (BladeAt & { w: number; long: number }) | null = null,
+  ): void {
     const { cell } = this;
     const areas = this.#sliding;
     this.#sliding = [];
+    // Nothing gentler than this slides, however it got there.
+    const least = Math.min(slopeLoose, slopeFresh) * cell + LEAST_M;
+    const [sin, cos] = blade ? [Math.sin(blade.yaw), Math.cos(blade.yaw)] : [0, 0];
+    /** Which side of the blade a corner is on: 1 ahead of it, -1 behind it, or 0 out past its ends. */
+    const sideOf = (i: number, j: number): number => {
+      if (!blade) return 0;
+      const [x, z] = [i * cell - blade.x, j * cell - blade.z];
+      if (Math.abs(x * cos + z * sin) > blade.w / 2) return 0;
+      return x * sin - z * cos >= 0 ? 1 : -1;
+    };
+    const [rs, rc] = ride ? [Math.sin(ride.yaw), Math.cos(ride.yaw)] : [0, 0];
+    const underIt = (i: number, j: number): boolean => {
+      if (!ride) return false;
+      const [x, z] = [i * cell - ride.x, j * cell - ride.z];
+      return Math.abs(x * rc + z * rs) < ride.w / 2 && Math.abs(x * rs - z * rc) < ride.long / 2;
+    };
+    let next: Area = { i0: Infinity, i1: -Infinity, j0: Infinity, j1: -Infinity };
+    /** From one corner to the next. Returns how much went, or 0. */
+    const slide = (
+      i: number,
+      j: number,
+      ni: number,
+      nj: number,
+      one: number,
+      two: number,
+    ): number => {
+      const down = one > two;
+      const loose = down ? this.movedAt(i, j) : this.movedAt(ni, nj);
+      const over = Math.abs(one - two) - (loose ? slopeLoose : slopeFresh) * cell;
+      if (over < LEAST_M) return 0;
+      if (!whose(i * cell, j * cell) || !whose(ni * cell, nj * cell)) return 0;
+      // The blade's in the way, and what's ahead of it leans on that.
+      if (blade && sideOf(i, j) * sideOf(ni, nj) < 0) return 0;
+      const leans = ride !== null && underIt(i, j) !== underIt(ni, nj);
+      const by = leans ? 0 : over * SLIDES.share * (down ? 1 : -1);
+      if (!leans) {
+        this.#set(i, j, one - by);
+        this.#set(ni, nj, two + by);
+      }
+      // What leans on it comes down once it's gone by, so that's looked at again.
+      next.i0 = Math.min(next.i0, i);
+      next.i1 = Math.max(next.i1, ni);
+      next.j0 = Math.min(next.j0, j);
+      next.j1 = Math.max(next.j1, nj);
+      return by;
+    };
     for (const a of areas) {
       // Only where something slid can anything slide next.
-      const next: Area = { i0: Infinity, i1: -Infinity, j0: Infinity, j1: -Infinity };
+      next = { i0: Infinity, i1: -Infinity, j0: Infinity, j1: -Infinity };
       for (let pass = 0; pass < SLIDES.passes; pass++)
         for (let j = a.j0 - 1; j <= a.j1 + 1; j++)
-          for (let i = a.i0 - 1; i <= a.i1 + 1; i++)
-            for (const [ni, nj] of [
-              [i + 1, j],
-              [i, j + 1],
-            ] as const) {
-              const [one, two] = [this.corner(i, j), this.corner(ni, nj)];
-              const down = one > two;
-              const loose = down ? this.movedAt(i, j) : this.movedAt(ni, nj);
-              const over = Math.abs(one - two) - (loose ? slopeLoose : slopeFresh) * cell;
-              if (over < LEAST_M) continue;
-              if (!whose(i * cell, j * cell) || !whose(ni * cell, nj * cell)) continue;
-              const by = over * SLIDES.share * (down ? 1 : -1);
-              this.#set(i, j, one - by);
-              this.#set(ni, nj, two + by);
-              next.i0 = Math.min(next.i0, i);
-              next.i1 = Math.max(next.i1, ni);
-              next.j0 = Math.min(next.j0, j);
-              next.j1 = Math.max(next.j1, nj);
-            }
+          for (let i = a.i0 - 1; i <= a.i1 + 1; i++) {
+            let one = this.corner(i, j);
+            const right = this.corner(i + 1, j);
+            if (Math.abs(one - right) >= least) one -= slide(i, j, i + 1, j, one, right);
+            const down = this.corner(i, j + 1);
+            if (Math.abs(one - down) >= least) slide(i, j, i, j + 1, one, down);
+          }
       if (next.i1 >= next.i0) this.#slide(next);
     }
   }

@@ -104,13 +104,21 @@ export class YardView {
 
   /** Makes what this snow and this car are drawn with, a little at a time, unless that's been done. */
   *raising({ snow, car }: Pick<Lies, 'snow' | 'car'>): Generator<void> {
-    const { noise, clods, tier, gear } = this.#kit;
+    const { noise, clods, tier, gear, renderer } = this.#kit;
     if (snow !== this.#field) {
       this.snow?.dispose();
       this.snow?.group.removeFromParent();
       this.#field = snow;
       this.ride = new Ride(snow);
-      this.snow = new SnowMesh(snow, this.data, noise, clods, this.ride.tex, tier.snowStep);
+      this.snow = new SnowMesh(
+        snow,
+        this.data,
+        noise,
+        clods,
+        this.ride.tex,
+        tier.snowStep,
+        renderer,
+      );
       this.group.add(this.snow.group);
       this.snow.group.visible = false;
       yield;

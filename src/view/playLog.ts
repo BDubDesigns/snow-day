@@ -133,10 +133,12 @@ export class PlayLog {
       this.#log.log('job.left', this.#sums(this.#job));
     this.#job = job;
     this.#started = false;
-    this.#nextS = this.#data.logs.progressS;
+    // They may have come back to one they'd put some time in on already.
+    const { progressS } = this.#data.logs;
+    this.#nextS = (Math.floor(job.workedS / progressS) + 1) * progressS;
     this.#count = { scoops: 0, throws: 0, snowballs: 0, chops: 0, slabs: 0 };
     this.#with = {};
-    this.#brush = { s: 0, nextS: this.#data.logs.progressS, shedM3: 0 };
+    this.#brush = { s: 0, nextS: progressS, shedM3: 0 };
     this.#sprinkled = { s: 0, lb: 0 };
   }
 

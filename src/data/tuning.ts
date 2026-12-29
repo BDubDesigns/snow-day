@@ -455,6 +455,15 @@ export const tuning = {
           step: 1,
         },
         {
+          id: 'plow.drag.angledEases',
+          name: 'Angled lets by',
+          says: 'How much of a big load slides past the blade when it is angled',
+          ...percent,
+          min: 0,
+          max: 100,
+          step: 5,
+        },
+        {
           id: 'plow.rolls',
           name: 'Rolls to the side',
           says: 'How quickly snow works its way off the end of the blade',

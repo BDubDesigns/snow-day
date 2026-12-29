@@ -28,9 +28,12 @@ export const plow = {
   spillsAt: 1.05,
   spillPerS: 24,
   // Where what rolls off the end comes down: this far past it, further the faster they go, and spread this wide (m).
-  off: { pastM: 0.24, perMps: 0.045, wideM: 0.3 },
+  // On a bank that's higher than `bankM` beside them already, it tumbles on over that, up to `overM` further.
+  off: { pastM: 0.24, perMps: 0.045, wideM: 0.3, bankM: 0.6, overM: 2.4 },
   // What holds it back: every 100 kg in front of it, throwing snow aside at speed, and the blade on the road.
-  drag: { per100kg: 1.1, throwing: 0.011, scrape: 0.25 },
+  // Past `fullKg`, a blade that's all the way round to a side only pushes some of the rest, and `angledEases` of it
+  // slides on by (0 to 1). Straight on, it's all in the way.
+  drag: { per100kg: 1.1, throwing: 0.011, scrape: 0.25, fullKg: 150, angledEases: 0.6 },
   // Slower than this for this long with the gas down, and it's stuck.
   stuck: { mps: 0.3, s: 0.6 },
   mounts: {

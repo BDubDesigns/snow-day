@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { buttonsFor } from '../src/core/buttons';
+import { CarSnow } from '../src/core/carSnow';
 import { carOff, parkedOut, standing, takeOver } from '../src/core/drive';
 import type { GameEvent } from '../src/core/events';
 import { atHouse } from '../src/core/house';
 import { besideBlade, bladeAt, newPlow, type Plow, wearsPlow } from '../src/core/plow';
 import { arcadeJob } from '../src/core/recipe';
 import { RoadSnow } from '../src/core/roadSnow';
-import { cross, crossing, letOut, townOf } from '../src/core/roam';
+import { cross, crossing, letOut, ready, townOf } from '../src/core/roam';
 import { SnowField } from '../src/core/snowField';
 import { type GameState, IDLE, type Input, newGame } from '../src/core/state';
 import { step } from '../src/core/step';
@@ -153,6 +154,120 @@ describe('plowing a road', () => {
     let most = 0;
     for (let z = -6; z > -11; z -= 0.05) most = Math.max(most, s.deep(MAIN.x, z));
     expect(most).toBeLessThan(0.03);
+  });
+});
+
+describe('pushing the same bank over again', () => {
+  /** How much further over they are each time (m). */
+  const OVER_M = 0.9;
+  const HALL = { x: 0.2, z: -4 };
+
+  const shoves = (from: { x: number; z: number }, times: number): Shift => {
+    const s = new Shift(from, 'deep');
+    // The yard across the street has snow of its own too.
+    const brick = atHouse(data, 'brick');
+    const storm = stormOf(brick, 'deep');
+    const snow = new SnowField(brick, storm, true);
+    snow.snowedIn = true;
+    snow.fall(storm);
+    ready(s.state, brick, snow, new CarSnow(brick), true);
+    for (let n = 0; n < times; n++) {
+      Object.assign(s.car, { x: from.x + n * OVER_M, z: from.z, vx: 0, vz: 0, yaw: 0 });
+      s.plow.was = null;
+      s.go(0.1, {});
+      if (!s.plow.down) s.tap({ blade: true });
+      s.go(0.6, {}).drive(11, from.x + n * OVER_M);
+    }
+    return s;
+  };
+  /** The top of the bank beside the lane they were in last, every 10 cm of a stretch. */
+  const crest = (s: Shift, x: number, from: number, to: number): number[] => {
+    const tops: number[] = [];
+    for (let z = from; z > to; z -= 0.1) tops.push(s.most(x + 0.9, x + 2.4, z));
+    return tops;
+  };
+  const mean = (all: readonly number[]): number => all.reduce((sum, v) => sum + v, 0) / all.length;
+
+  it('makes one even bank in front of the town hall, that grows, with no spikes', () => {
+    const [once, thrice] = [1, 3].map((n) =>
+      crest(shoves(HALL, n), HALL.x + (n - 1) * OVER_M, -10, -16),
+    ) as [number[], number[]];
+    // Some of it goes over the top and makes it wider instead.
+    expect(mean(thrice)).toBeGreaterThan(mean(once) * 1.12);
+    const steps = thrice.slice(1).map((v, i) => Math.abs(v - (thrice[i] as number)));
+    expect(mean(steps)).toBeLessThan(0.012);
+    expect(Math.max(...thrice) - Math.min(...thrice)).toBeLessThan(0.3);
+  });
+
+  it('leaves a clean lane behind the blade, on the road and in a yard', () => {
+    for (const from of [LINK, HALL]) {
+      const s = shoves(from, 2);
+      const x = from.x + OVER_M;
+      expect(s.most(x - 0.9, x, s.car.z + 4)).toBeLessThan(0.03);
+      expect(s.most(x + 0.9, x + 2.4, s.car.z + 4)).toBeGreaterThan(0.6);
+    }
+  });
+
+  it('can go on row after row with the blade angled, however heavy the snow', () => {
+    // How fast they get along each row, once they're under way (mph).
+    const rows = (storm: string, { x: x0, z: z0 }: { x: number; z: number }): number[] => {
+      const s = new Shift({ x: x0, z: z0 }, storm);
+      return [0, 1, 2, 3, 4].map((n) => {
+        const x = x0 + n * 1.2;
+        Object.assign(s.car, { x, z: z0, vx: 0, vz: 0, yaw: 0 });
+        s.plow.was = null;
+        s.go(0.1, {});
+        if (!s.plow.down) s.tap({ blade: true });
+        s.go(0.6, {}).drive(3, x);
+        const { z } = s.car;
+        s.drive(4, x);
+        return (z - s.car.z) / 4 / MPS;
+      });
+    };
+    for (const from of [LINK, { x: 1.5, z: -4 }]) {
+      const [deep, wet] = [rows('deep', from), rows('wet', from)];
+      // The bank weighs something: later rows are slower, but nowhere near half as fast.
+      expect(deep[4]).toBeLessThan((deep[0] as number) * 0.95);
+      expect(deep[4]).toBeGreaterThan((deep[0] as number) * 0.62);
+      expect(Math.min(...wet)).toBeGreaterThan(2.5);
+    }
+  });
+
+  it('stops dead with the blade straight in a bank of heavy snow', () => {
+    const s = new Shift(LINK, 'wet');
+    s.tap({ blade: true }).drive(6, LINK.x);
+    s.tap({ bladeLeft: true }).go(1, {});
+    expect(s.plow.way).toBe(0);
+    Object.assign(s.car, { x: LINK.x - 4, z: LINK.z - 9, vx: 0, vz: 0, yaw: Math.PI / 2 });
+    s.plow.was = null;
+    s.go(0.3, {}).go(7, { gas: 1 });
+    expect(s.mph).toBeLessThan(0.5);
+  });
+
+  it('lies right across the middle of the street, where two yards meet', () => {
+    const s = shoves({ x: -1.6, z: -4 }, 1);
+    let [steepest, high] = [0, 0];
+    for (let z = -10; z > -14; z -= 0.5)
+      for (let x = -0.6; x < 0.6; x += 0.05) {
+        const [here, next] = [s.deep(x, z), s.deep(x + 0.05, z)];
+        steepest = Math.max(steepest, Math.abs(next - here));
+        high = Math.max(high, here);
+      }
+    expect(high).toBeGreaterThan(0.5);
+    // No cliff in it anywhere: it's never much steeper than snow stands.
+    expect(steepest).toBeLessThan(0.15);
+
+    // And what slides over the line is all still there on the other side.
+    s.tap({ blade: true });
+    const all = (): number => {
+      const { state } = s;
+      let sum = 0;
+      for (let z = -4; z > -24; z -= 0.05) for (let x = -5; x < 3; x += 0.05) sum += s.deep(x, z);
+      return state.town ? sum * 0.05 * 0.05 : 0;
+    };
+    const before = all();
+    s.go(5, {});
+    expect(Math.abs(all() - before)).toBeLessThan(before * 0.005);
   });
 });
 

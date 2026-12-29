@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SnowField } from '../src/core/snowField';
+import { type Patch, SnowField } from '../src/core/snowField';
 import { data } from './play';
 
 const blade = { x: 0, z: 2.5, yaw: 0.4, w: 0.3, l: 0.3 };
@@ -7,6 +7,10 @@ const blade = { x: 0, z: 2.5, yaw: 0.4, w: 0.3, l: 0.3 };
 function settle(snow: SnowField, ticks = 400): void {
   for (let i = 0; i < ticks; i++) snow.settle();
 }
+
+/** How much ground some patches cover (m²). */
+const m2Of = ({ cell }: SnowField, patches: readonly Patch[]): number =>
+  patches.reduce((sum, p) => sum + (p.i1 - p.i0 + 1) * (p.j1 - p.j0 + 1), 0) * cell * cell;
 
 describe('the snow', () => {
   it('digging takes exactly what it says it took', () => {
@@ -63,12 +67,38 @@ describe('the snow', () => {
       snow.add(there.x, there.z, 0.1, 0.004);
       snow.settle();
       const changed = snow.takeChanged();
-      expect(changed).toHaveLength(2);
-      for (const p of changed) {
-        expect((p.i1 - p.i0) * snow.cell).toBeLessThan(4);
-        expect((p.j1 - p.j0) * snow.cell).toBeLessThan(4);
-      }
+      expect(m2Of(snow, changed)).toBeLessThan(8);
     }
+  });
+
+  it("a long bank that slides at both ends isn't gone over from end to end", () => {
+    const snow = new SnowField(data);
+    for (let z = -5; z <= 7; z += 0.1) snow.add(8, z, 0.3, 0.02, 0, 0.8);
+    settle(snow);
+    snow.takeChanged();
+    let most = 0;
+    for (let i = 0; i < 40; i++) {
+      snow.add(8, -4.5, 0.2, 0.004);
+      snow.add(8, 6.5, 0.2, 0.004);
+      snow.settle();
+      most = Math.max(most, m2Of(snow, snow.takeChanged()));
+    }
+    // A patch round both ends would be more than 15 m².
+    expect(most).toBeLessThan(8);
+  });
+
+  it('says everywhere it has slid by the time it stops', () => {
+    const snow = new SnowField(data);
+    const seen = Float32Array.from(snow.amount);
+    snow.add(1, 2, 0.15, 0.12);
+    for (let i = 0; i < 600; i++) {
+      snow.settle();
+      for (const { i0, i1, j0, j1 } of snow.takeChanged())
+        for (let j = j0; j <= j1; j++)
+          for (let k = j * snow.cols + i0; k <= j * snow.cols + i1; k++)
+            seen[k] = snow.amount[k] as number;
+    }
+    expect(seen).toEqual(snow.amount);
   });
 
   it('a tall pile slumps until it holds, then stops', () => {

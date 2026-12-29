@@ -80,7 +80,8 @@ export class GroundView {
         hilly,
       );
     const [plain, hilly] = [made(false), made(true)];
-    const holes: Hole[] = town.homes.map(({ house }) => ({ house, ...yardIn(data, house) }));
+    const yards: Hole[] = town.homes.map(({ house }) => ({ house, ...yardIn(data, house) }));
+    const holes = [...yards, ...yards.flatMap((h) => yards.flatMap((o) => upTo(data, h, o)))];
     const { roads: kept } = lies;
     if (kept) {
       this.#keyAt = (x, z) => kept.keyOf(Math.floor(x / kept.sizeM), Math.floor(z / kept.sizeM));
@@ -184,18 +185,20 @@ export class GroundView {
     const w = xs.length;
     const open: number[] = [];
     const over = new Map<string, number[]>();
+    /** The pieces a yard's snow takes the place of are kept apart, and so is whatever hangs down from them. */
+    const at = (x: number, z: number): number[] => {
+      const hole = holes.find((h) => x > h.x0 && x < h.x1 && z > h.z0 && z < h.z1);
+      if (!hole) return open;
+      const index = over.get(hole.house) ?? [];
+      over.set(hole.house, index);
+      return index;
+    };
     for (let j = 0; j < zs.length - 1; j++)
       for (let i = 0; i < w - 1; i++) {
         const x = ((xs[i] as number) + (xs[i + 1] as number)) / 2;
         const z = ((zs[j] as number) + (zs[j + 1] as number)) / 2;
-        const hole = holes.find((h) => x > h.x0 && x < h.x1 && z > h.z0 && z < h.z1);
-        let index = open;
-        if (hole) {
-          index = over.get(hole.house) ?? [];
-          over.set(hole.house, index);
-        }
         const k = j * w + i;
-        index.push(k, k + w, k + 1, k + 1, k + w, k + w + 1);
+        at(x, z).push(k, k + w, k + 1, k + 1, k + w, k + w + 1);
       }
     const lying = new THREE.BufferGeometry();
     lying.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -203,7 +206,7 @@ export class GroundView {
     lying.computeVertexNormals();
     const ups = [...(lying.getAttribute('normal').array as Float32Array)];
     // The edges hang down a little, so there's no crack where the next square's corners are elsewhere.
-    const skirt = (row: number[]): void => {
+    const skirt = (row: number[], inX: number, inZ: number): void => {
       const base = pos.length / 3;
       row.forEach((k, i) => {
         pos.push(pos[k * 3] as number, (pos[k * 3 + 1] as number) - 0.4, pos[k * 3 + 2] as number);
@@ -212,14 +215,46 @@ export class GroundView {
         const next = row[i + 1];
         if (next === undefined) return;
         const n = base + i;
-        open.push(k, n, next, next, n, n + 1, k, next, n, next, n + 1, n);
+        const half = (axis: number): number =>
+          ((pos[k * 3 + axis] as number) + (pos[next * 3 + axis] as number)) / 2;
+        at(half(0) + inX, half(2) + inZ).push(
+          k,
+          n,
+          next,
+          next,
+          n,
+          n + 1,
+          k,
+          next,
+          n,
+          next,
+          n + 1,
+          n,
+        );
       });
     };
     const last = zs.length - 1;
-    skirt(xs.map((_, i) => i));
-    skirt(xs.map((_, i) => last * w + i));
-    skirt(zs.map((_, j) => j * w));
-    skirt(zs.map((_, j) => j * w + w - 1));
+    const just = 0.01;
+    skirt(
+      xs.map((_, i) => i),
+      0,
+      just,
+    );
+    skirt(
+      xs.map((_, i) => last * w + i),
+      0,
+      -just,
+    );
+    skirt(
+      zs.map((_, j) => j * w),
+      just,
+      0,
+    );
+    skirt(
+      zs.map((_, j) => j * w + w - 1),
+      -just,
+      0,
+    );
 
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -340,6 +375,29 @@ function yardIn(data: GameData, house: House['id']): Rect {
     z0: Math.min(a.z, b.z),
     z1: Math.max(a.z, b.z),
   };
+}
+
+/**
+ * Two yards across a wide road from each other meet in the middle of it. There's no more to overlap with there, so
+ * this one's hole goes on right up to the line, as far along as they both do.
+ */
+function upTo(data: GameData, yard: Hole, other: Hole): Hole[] {
+  const [one, two] = [placeOf(data, yard.house).faces, placeOf(data, other.house).faces];
+  if (one.x + two.x || one.z + two.z) return [];
+  const meets: Hole = { ...yard };
+  const near = (from: number, to: number): boolean => Math.abs(to - from - 2 * LAP_M) < 0.01;
+  if (one.x) {
+    if (one.x > 0 ? !near(yard.x1, other.x0) : !near(other.x1, yard.x0)) return [];
+    const line = one.x > 0 ? yard.x1 : yard.x0 - LAP_M;
+    Object.assign(meets, { x0: line, x1: line + LAP_M });
+    Object.assign(meets, { z0: Math.max(yard.z0, other.z0), z1: Math.min(yard.z1, other.z1) });
+  } else {
+    if (one.z > 0 ? !near(yard.z1, other.z0) : !near(other.z1, yard.z0)) return [];
+    const line = one.z > 0 ? yard.z1 : yard.z0 - LAP_M;
+    Object.assign(meets, { z0: line, z1: line + LAP_M });
+    Object.assign(meets, { x0: Math.max(yard.x0, other.x0), x1: Math.min(yard.x1, other.x1) });
+  }
+  return meets.x1 > meets.x0 && meets.z1 > meets.z0 ? [meets] : [];
 }
 
 /** All the ground a pile stands on, and this much more round it (m). */

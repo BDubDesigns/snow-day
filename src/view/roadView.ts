@@ -87,10 +87,14 @@ export class RoadView {
     if (snow !== this.#snow) this.clear();
     this.#snow = snow;
     const size = snow.sizeM;
+    // At most one new one is drawn each time, so nothing hitches. Until then, the ground's still there.
+    let busy = false;
     for (const chunk of snow.chunks.values()) {
       if (!chunk.touched) continue;
       let d = this.#drawn.get(chunk.key);
       if (d?.chunk !== chunk) {
+        if (busy) continue;
+        busy = true;
         d = this.#make(snow, chunk);
         this.#drawn.set(chunk.key, d);
         this.#took(chunk.key);
@@ -128,7 +132,11 @@ export class RoadView {
     this.group.add(mesh);
     const [x0, z0] = [chunk.a * size, chunk.b * size];
     const holes = this.#holes.filter(
-      (h) => h.x0 < x0 + size && h.x1 > x0 && h.z0 < z0 + size && h.z1 > z0,
+      (h) =>
+        h.x0 < x0 + size + snow.cell &&
+        h.x1 > x0 - snow.cell &&
+        h.z0 < z0 + size + snow.cell &&
+        h.z1 > z0 - snow.cell,
     );
     return { chunk, mesh, pos, up, lies, holes, cuts: new Map(), how: '' };
   }
@@ -155,24 +163,30 @@ export class RoadView {
       for (let i = 0; i < w; i++) {
         const [ci, cj] = [i0 - 1 + i, j0 - 1 + j];
         const inside = ci >= 0 && cj >= 0 && ci < n && cj < n;
-        pad[j * w + i] = inside
-          ? (chunk.high[cj * n + ci] as number)
-          : snow.corner(ai + ci, aj + cj);
+        const [x, z] = [(ai + ci) * cell, (aj + cj) * cell];
+        // What's in a yard only counts for the light on the road beside it, and lies as that yard has it.
+        const its = holes.some((o) => x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1);
+        pad[j * w + i] =
+          (its ? yards(x, z) : null) ??
+          (inside ? (chunk.high[cj * n + ci] as number) : snow.corner(ai + ci, aj + cj));
       }
     for (let j = j0; j <= j1; j++) {
       for (let i = i0; i <= i1; i++) {
         const p = (j - j0 + 1) * w + (i - i0 + 1);
         let high = pad[p] as number;
-        let [x, z] = [(ai + i) * cell, (aj + j) * cell];
+        let x = (ai + i) * cell;
+        let z = (aj + j) * cell;
         for (const hole of holes) {
           // Right up to the edge of a yard's own snow, and as high as that is there.
-          const inX = x > hole.x0 - cell / 2 && x < hole.x1 + cell / 2;
-          const inZ = z > hole.z0 - cell / 2 && z < hole.z1 + cell / 2;
-          if (!inX || !inZ) continue;
-          const [bx, bz] = [x, z];
-          for (const edge of [hole.x0, hole.x1]) if (Math.abs(x - edge) <= cell / 2) x = edge;
-          for (const edge of [hole.z0, hole.z1]) if (Math.abs(z - edge) <= cell / 2) z = edge;
-          if (x !== bx || z !== bz) high = yards(x, z) ?? high;
+          const half = cell / 2;
+          if (x <= hole.x0 - half || x >= hole.x1 + half) continue;
+          if (z <= hole.z0 - half || z >= hole.z1 + half) continue;
+          const ex = x <= hole.x0 + half ? hole.x0 : x >= hole.x1 - half ? hole.x1 : x;
+          const ez = z <= hole.z0 + half ? hole.z0 : z >= hole.z1 - half ? hole.z1 : z;
+          if (x === ex && z === ez) continue;
+          x = ex;
+          z = ez;
+          high = yards(x, z) ?? high;
         }
         const moved = i < n && j < n ? chunk.moved[j * n + i] === 1 : snow.movedAt(ai + i, aj + j);
         const k = j * across + i;

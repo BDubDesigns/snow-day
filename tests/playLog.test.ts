@@ -68,6 +68,14 @@ describe('the playtest log', () => {
     expect(along.at(-1)).toBeGreaterThan(along[0] ?? 100);
   });
 
+  it('says how far along they are once in a while, and not over and over after coming back to a job', () => {
+    const s = new Logged();
+    restart(s.state, data, 'test', stormOf(data));
+    s.state.job.workedS = data.logs.progressS * 10.5;
+    s.put(0, 5, 0, -0.9).run(1.5, { main: true });
+    expect(s.of('job.progress')).toEqual([]);
+  });
+
   it('writes down chops, slabs, salt, and running into solid ice', () => {
     const s = new Logged();
     restart(s.state, data, 'test', stormOf(data), true);

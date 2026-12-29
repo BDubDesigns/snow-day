@@ -22,8 +22,6 @@ export interface Kept extends Theirs {
   data: GameData;
   /** They've been in it, so something may have changed. */
   visited: boolean;
-  /** A blade has gone through it from the road, without them coming in. */
-  plowed?: boolean;
 }
 
 /** The town round the yard they're in. */

@@ -1137,7 +1137,9 @@ export class GameView {
     const speed = Math.hypot(p.vx, p.vz);
     const step = Math.sin(this.#time * 10.5) * Math.min(1, speed / 4) * 0.012;
     // The body moves with the work. It shifts the eyes a little and never where they're aimed.
-    this.#held.update(state, dt, this.#upright, (this.#fov * Math.PI) / 360);
+    // At the wheel, their hands are out of sight.
+    if (!state.motor?.on || this.#held.group.visible)
+      this.#held.update(state, dt, this.#upright, (this.#fov * Math.PI) / 360);
     const { lean } = this.#held;
     const ahead = { x: Math.sin(p.yaw), z: -Math.cos(p.yaw) };
     cam.position.set(
@@ -1244,7 +1246,7 @@ export class GameView {
     roads.update(town.snow.roads, town.snow.yards, eye, seenM);
     for (const [id, kept] of town.kept) {
       if (this.#frame % 2 && plow?.takes) break;
-      const yard = kept.plowed ? this.#yards.get(id) : undefined;
+      const yard = kept.snow.plowed ? this.#yards.get(id) : undefined;
       if (!yard) continue;
       yard.trodden = true;
       yard.snow?.update();
