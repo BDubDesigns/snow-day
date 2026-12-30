@@ -311,6 +311,32 @@ another. The first time one is opened Windows says it doesn't know who made it: 
 **On a Steam Deck** the Linux app has to be started with `--no-sandbox`, since Steam doesn't keep the permissions
 Chromium's sandbox needs. That goes in the launch options on Steam's side. Nobody has tried it on one yet.
 
+## Store page
+
+The pictures, trailer and art for Steam are filmed from the real game by a simulated player, so they can all be taken again
+when the look changes. It's one command, about an hour and a half on a machine with no graphics card, and none of it is in
+the page or the app:
+
+```bash
+npx playwright install chromium            # once, or CHROMIUM=<path to one>
+python3 -m pip install pillow numpy scipy  # once, for the lettering. The trailer needs ffmpeg too
+npm run steam -- --font Fredoka-SemiBold.ttf --out /tmp/steam
+```
+
+The font is Google's Fredoka, the one the game uses. `--only pictures,screens,art,clips,trailer` does some of it over, and
+`node tools/steam/take.mjs p1-walk --size 960x540 --ratio 1` is a quick look at one shot.
+
+- `tools/steam/shots.ts` is the shot list: where each one is, and what the player does there. Everything's played with the
+  game's own rules, from where a player's eyes really are
+- `tools/steam/stage.ts` sets a scene and plays it, and `tape.ts` keeps every frame and the game's own sounds, so a slow
+  machine films as smoothly as a fast one
+- `tools/steam/screens.mjs` takes the ones with words and buttons on, from the real page as the desktop app shows it
+- `tools/steam/cut.mjs` is the trailer: which clip, from when to when, and what it says over it
+- `tools/steam/art/` is the name in snowy letters, and where it goes on each size Valve asks for
+
+Leave the brick house and the sign on the town hall out of them, and the store till it has its real name (`u2-store` is ready
+for when it does).
+
 ## Build and deploy
 
 A static Vite and TypeScript site, deployed on Cloudflare Pages. `npm ci`, then:
