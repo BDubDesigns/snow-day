@@ -17,7 +17,7 @@ import { jobOn, sign } from './job';
 import { heave, inTheWay, shove, startShove } from './pusher';
 import { heaviness, spawnBody } from './bodies';
 import { noWork, type ActKind, type GameState, type Input, type Player } from './state';
-import { pushOut } from './world';
+import { openWay, pushOut } from './world';
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
@@ -171,6 +171,10 @@ function release(
     };
     // Beside a tall pile, it leaves the blade over the top of it.
     if (side) from.y = Math.max(from.y, landingAt(state, from.x, from.z) + 0.08);
+    // Nor does it leave from the far side of a wall, or a hedge.
+    const open = openWay(data, p, from);
+    from.x = p.x + (from.x - p.x) * open;
+    from.z = p.z + (from.z - p.z) * open;
     // Right up against the car, it starts from this side of the doors.
     const { shape } = state.car;
     for (let k = 0; k < 24 && shape.inside(from.x - shape.x, from.y, from.z - shape.z, 0.08); k++) {

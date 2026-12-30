@@ -22,6 +22,7 @@ import { singleWide } from './singleWide';
 import type { Hoist } from './flag';
 import { birch, bush, flagpole, hoistOn, marker, townHall } from './townHall';
 import { Wire, wireFence, wireGate } from './wireFence';
+import { bench, boardGate, hedge, henhouse, oldMaple, sideDoor, woodpile } from './yardThings';
 
 const PINE = 0x2c5240;
 const BARK_BROWN = 0x5a4638;
@@ -599,6 +600,8 @@ const FRONTS: Record<
     shrubs: number[];
     /** What colour its garage is, if that isn't the usual blue. */
     garage?: number;
+    /** Its end faces the street, with a window up in the point. Its own front, and the door, face west. */
+    sideOn?: { doorZ: number; windows: [z: number, y: number, w: number, h: number][] };
   }
 > = {
   gold: {
@@ -642,6 +645,44 @@ const FRONTS: Record<
     tree: { x: 4.6, y: 1.7 },
     shrubs: [-10.1, -9.2, -8.1, -7.1, -0.9, 0.1, 1.2, 2.2],
     garage: 0x9a4a40,
+  },
+  sage: {
+    look: { wall: 0x8c9f83, door: 0x8e3b2f, roof: 0x4a4640, seed: 'side', detail: true },
+    windows: [
+      [-3.1, 1.75, 1.9, 1.35],
+      [2.5, 1.75, 2.1, 1.35],
+      [0, 4.15, 0.95, 1.05],
+    ],
+    tree: { x: 2.5, y: 1.7 },
+    shrubs: [-2.6, -1.6, 0.3, 1.2, 4.9, 5.8],
+    sideOn: {
+      doorZ: -4.1,
+      windows: [
+        [-1.5, 1.95, 0.9, 0.8],
+        [-7.6, 1.95, 0.9, 0.8],
+      ],
+    },
+  },
+  white: {
+    look: { wall: 0xe3e1d8, door: 0x7d2a2a, roof: 0x3d4a45, seed: 'ring', detail: true },
+    windows: [
+      [-5.1, 1.75, 1.5, 1.45],
+      [5.1, 1.75, 1.5, 1.45],
+      [-2.2, 1.9, 1, 1.25],
+      [2.3, 1.9, 1, 1.25],
+    ],
+    tree: { x: 5.1, y: 1.65 },
+    shrubs: [-6.1, -5.1, -4.2, 4.3, 5.2, 6.1],
+  },
+  butter: {
+    look: { wall: 0xdcc88f, door: 0x35564a, roof: 0x4c4a4f, seed: 'hens', detail: true },
+    windows: [
+      [1.9, 1.75, 1.8, 1.4],
+      [-2.7, 1.9, 0.8, 1.15],
+      [0.45, 1.9, 0.8, 1.15],
+    ],
+    tree: { x: 1.9, y: 1.7 },
+    shrubs: [-5.7, -4.7, -3.6],
   },
 };
 
@@ -692,9 +733,22 @@ export function buildYard(data: GameData, far = false): YardModels {
       chimney = singleWide(p, lit, home, stoop, own);
     });
   }
+  const sideOn = front?.sideOn;
+  if (front && sideOn) {
+    const turn = -Math.PI / 2;
+    const box = { w: home.d, d: home.w, h: home.h };
+    at(place(home.x, 0, home.z, turn), (own) => {
+      chimney = house(p, lit, box, front.look, own).applyMatrix4(p.frame);
+      for (const [z, y, w, h] of sideOn.windows)
+        windowAt(p, lit, z - home.z, y, box.d / 2, w, h, 0xffd48c);
+    });
+    at(place(home.x - home.w / 2, 0, sideOn.doorZ, turn), (own) => {
+      sideDoor(p, lit, front.look.door, own);
+    });
+  }
   at(place(home.x, 0, home.z), (own) => {
     if (!front) return;
-    chimney = house(p, lit, home, front.look, own);
+    if (!sideOn) chimney = house(p, lit, home, front.look, own);
     const f = home.d / 2;
     for (const [x, y, w, h] of front.windows)
       windowAt(p, lit, x, y, f, w, h, w > 1 ? 0xffd48c : 0xffcf80);
@@ -724,7 +778,7 @@ export function buildYard(data: GameData, far = false): YardModels {
         own.push({ x, y: y - 0.05, z: f + 0.3, colour: 0xffb765, size: i ? 2.6 : 3 });
       });
   });
-  if (!whole) chimney.add(new THREE.Vector3(home.x, 0, home.z));
+  if (!whole && !sideOn) chimney.add(new THREE.Vector3(home.x, 0, home.z));
   const { garage: shed } = boxes;
   if (shed)
     at(place(shed.x, 0, shed.z), (own) => {
@@ -750,6 +804,29 @@ export function buildYard(data: GameData, far = false): YardModels {
       else fence(p, f, high);
     });
   }
+  for (const b of data.yard.blocks) {
+    if (b.is === 'hedge')
+      at(place(b.x, 0, b.z), () => {
+        hedge(p, b);
+      });
+    else if (b.is === 'gate')
+      at(place(b.x, 0, b.z), () => {
+        boardGate(p, b);
+      });
+    else if (b.is === 'coop')
+      at(place(b.x, 0, b.z), (own) => {
+        henhouse(p, lit, b, own);
+      });
+    else if (b.is === 'woodpile')
+      at(place(b.x, 0, b.z), () => {
+        woodpile(p, b);
+      });
+    else if (b.is === 'bench')
+      // Its back's to the fence, so it looks out at the yard.
+      at(place(b.x, 0, b.z, b.x > 0 ? -Math.PI / 2 : Math.PI / 2), () => {
+        bench(p, b.d, b.w, b.h);
+      });
+  }
   const { fenceSouthWest: before, fenceSouth: after } = boxes;
   if (wired && before && after) {
     // The gate stands wide open, folded back along the inside of the fence.
@@ -768,6 +845,7 @@ export function buildYard(data: GameData, far = false): YardModels {
       else if (t.kind === 'birch') birch(p, t.h, t.r);
       else if (t.kind === 'bush') bush(p, t.h, t.r);
       else if (t.kind === 'maple') maple(p, t.h, t.r);
+      else if (t.kind === 'oldMaple') oldMaple(p, t.h, t.r);
       else if (t.kind === 'barrel') barrel(p, t.h, t.r);
       else if (t.kind === 'birdhouse') birdhouse(p, t.h);
       else if (t.kind === 'flagpole') {

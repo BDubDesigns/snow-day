@@ -64,6 +64,14 @@ export function icyToday(data: GameData, { day, tools }: Career): boolean {
 const icyJob = (data: GameData, career: Career, { route }: Pick<Neighbor, 'route'>): boolean =>
   !route && icyToday(data, career);
 
+/** Whether today's one of the days they call at all. */
+function comesOn(data: GameData, career: Career, { comes }: Neighbor): boolean {
+  if (!comes) return true;
+  const since = career.day - comes.from;
+  if (since < 0 || since % comes.every) return false;
+  return !comes.notAfter.includes(lastNight(data, career).storm.id);
+}
+
 /** Who's still waiting. A job they've been on, finished or not, is gone till tomorrow. */
 export function offers(data: GameData, career: Career): Offer[] {
   const { neighbors, parts, roundTo, carPays, ice } = data.career;
@@ -72,6 +80,7 @@ export function offers(data: GameData, career: Career): Offer[] {
   const rate = lastNight(data, career).pays;
   return neighbors
     .filter((n) => day > 1 || n.firstCalls <= worked.length)
+    .filter((n) => comesOn(data, career, n))
     .filter(({ needs }) => !needs || (needs === 'plow' ? plow : tools.includes(needs)))
     .filter((n) => !worked.some((w) => w.neighbor === n.id))
     .map((neighbor) => {

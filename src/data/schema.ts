@@ -86,7 +86,9 @@ const stepsSchema = spot.extend({
 export const yardSchema = z.object({
   seed: z.string().min(1),
   /** Which way the view builds the house. */
-  style: z.enum(['gold', 'blue', 'single', 'red', 'hall', 'brick']).default('gold'),
+  style: z
+    .enum(['gold', 'blue', 'single', 'red', 'hall', 'brick', 'sage', 'white', 'butter'])
+    .default('gold'),
   /** Where the player can walk. */
   walk: z.object({ minX: z.number(), maxX: z.number(), minZ: z.number(), maxZ: z.number() }),
   spawn: spot.extend({ yawDeg: z.number(), pitchDeg: z.number() }),
@@ -104,8 +106,18 @@ export const yardSchema = z.object({
   }),
   /** What the fences are: wooden pickets and boards, or low chain link. */
   fence: z.enum(['wood', 'wire']).default('wood'),
-  /** Whatever else is solid: the rest of a big building, or a bench. */
-  blocks: z.array(boxSchema.extend({ on: z.enum(['wall', 'wood']) })).default([]),
+  /**
+   * Whatever else is solid: the rest of a big building, or a bench. `is` says what to draw there. Without it,
+   * the house's own style draws it.
+   */
+  blocks: z
+    .array(
+      boxSchema.extend({
+        on: z.enum(['wall', 'wood']),
+        is: z.enum(['hedge', 'gate', 'bench', 'coop', 'woodpile']).optional(),
+      }),
+    )
+    .default([]),
   /** Raised floors with a roof over them, open at the sides. You can walk on them, and no snow falls there. */
   decks: z.array(boxSchema).default([]),
   /** Nobody has parked here today. The `car` box is still where it would be. */
@@ -119,6 +131,7 @@ export const yardSchema = z.object({
         'birch',
         'bush',
         'maple',
+        'oldMaple',
         'barrel',
         'birdhouse',
         'column',
@@ -133,6 +146,8 @@ export const yardSchema = z.object({
   /** The front walk, from the street. It can turn: `legs` are the rest of it, in order, and then `steps`. */
   path: patch,
   legs: z.array(patch).default([]),
+  /** Somewhere to dig a way through to, over the lawn from the walk: just outside a door. */
+  trail: z.object({ x: z.number(), z: z.number() }).optional(),
   /** What the walk is laid in. */
   paving: z.enum(['concrete', 'worn']).default('concrete'),
   steps: stepsSchema.optional(),
@@ -550,6 +565,8 @@ export const toolsSchema = z.object({
     gentleM: positive,
     reachM: positive,
     minM: positive,
+    /** The tallest thing to throw over, from right up against it (m). What hits anything taller drops at its foot. */
+    overM: positive,
     flightS: positive,
     flightPerM: positive,
   }),
@@ -655,7 +672,19 @@ export const jobSchema = z.object({
   eraseShare: share,
   signS: positive,
   awayS: positive,
-  lines: z.object({ path: z.string().min(1), driveway: z.string().min(1), car: z.string().min(1) }),
+  lines: z.object({
+    path: z.string().min(1),
+    driveway: z.string().min(1),
+    car: z.string().min(1),
+    trail: z.string().min(1),
+  }),
+  trail: z.object({
+    wideM: positive,
+    openM: positive,
+    shutM: positive,
+    endM: positive,
+    everyNth: count,
+  }),
   car: z.boolean(),
   carCounts: positive,
   out: z.object({
@@ -743,6 +772,10 @@ export const careerSchema = z.object({
         firstCalls: z.number().int().min(0),
         /** They only call somebody who has one of these. */
         needs: z.enum([...toolId.options, 'plow']).optional(),
+        /** They don't call every day: the first day they do, how many days apart, and never after these. */
+        comes: z
+          .object({ from: count, every: count, notAfter: z.array(stormId).default([]) })
+          .optional(),
       }),
     )
     .min(1),

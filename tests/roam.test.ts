@@ -7,7 +7,7 @@ import { type GameState, IDLE, type Input, newGame } from '../src/core/state';
 import { step } from '../src/core/step';
 import { placeOf, toTown, toYard } from '../src/core/town';
 import type { GameData } from '../src/data';
-import { data } from './play';
+import { game as data } from './play';
 
 const town = townOf(data);
 

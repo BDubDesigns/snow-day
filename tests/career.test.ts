@@ -33,13 +33,16 @@ import { SnowField } from '../src/core/snowField';
 import { CarSnow } from '../src/core/carSnow';
 import type { Recipe } from '../src/data';
 import { cardPicture } from '../src/view/cardPictures';
-import { data, Script } from './play';
+import { game as data, Script } from './play';
 import { clearLegs, clearWalk, pushLegs } from './walker';
 
 const { neighbors, parts, nights, quitPays } = data.career;
 const start = newCareer(data);
 /** Who calls with nothing but the red shovel to their name. */
-const early = neighbors.filter((n) => !n.needs);
+const early = neighbors.filter((n) => !n.needs && !n.comes);
+/** The ones who take turns, and whether one of them calls on a day. */
+const turns = neighbors.filter((n) => n.comes);
+const always = neighbors.filter((n) => !n.comes);
 const who = (c: Career): string[] => offers(data, c).map((o) => o.neighbor.id);
 const next = (c: Career): Offer => {
   const [offer] = offers(data, c);
@@ -91,9 +94,40 @@ describe('a Career day', () => {
 
   it('lets them pick whoever they like once everybody has called', () => {
     const two = sleep(wholeDay(start));
-    expect(who(two)).toEqual(early.map((n) => n.id));
+    const all = who(two);
+    expect(all).toEqual(expect.arrayContaining(early.map((n) => n.id)));
     const last = offers(data, two).at(-1) as Offer;
-    expect(who(getPaid(data, two, last, 100))).toEqual(early.slice(0, -1).map((n) => n.id));
+    expect(who(getPaid(data, two, last, 100))).toEqual(all.slice(0, -1));
+  });
+
+  it('has somebody different calling as the days go by, one at a time, and never on a bad night', () => {
+    const owned = {
+      ...start,
+      plow: true,
+      tools: data.career.shop.map((w) => w.tool).concat(['red']),
+    };
+    const seen = new Map(turns.map((n) => [n.id, 0]));
+    for (let day = 1; day <= 30; day++) {
+      const c = { ...owned, day };
+      const called = offers(data, c).map((o) => o.neighbor);
+      const extra = called.filter((n) => n.comes);
+      expect(extra.length).toBeLessThan(2);
+      if (day > 1) expect(called).toHaveLength(always.length + extra.length);
+      for (const { id, comes } of extra) {
+        expect(day).toBeGreaterThanOrEqual(comes?.from ?? 0);
+        expect(comes?.notAfter).not.toContain(lastNight(data, c).storm.id);
+        seen.set(id, (seen.get(id) ?? 0) + 1);
+      }
+    }
+    for (const n of seen.values()) expect(n).toBeGreaterThan(5);
+  });
+
+  it('has ice for each of those now and then, and not always for the same one', () => {
+    const owned = { ...start, tools: data.career.shop.map((w) => w.tool).concat(['red']) };
+    const icy = new Map(turns.map((n) => [n.id, new Set<boolean>()]));
+    for (let day = 2; day <= 60; day++)
+      for (const o of offers(data, { ...owned, day })) icy.get(o.neighbor.id)?.add(o.icy);
+    for (const days of icy.values()) expect(days.size).toBe(2);
   });
 
   it('keeps the money and the tools overnight, and brings new snow and every job back', () => {
@@ -180,7 +214,7 @@ describe('the shop', () => {
       tools: ['pusher', 'red'],
     });
     // From then on there's always one more waiting than the day has room for.
-    expect(who(sleep(c))).toEqual([...early.map((n) => n.id), 'linden']);
+    expect(who(sleep(c))).toEqual(expect.arrayContaining([...early.map((n) => n.id), 'linden']));
   });
 
   it('can start a playtest right there', () => {
@@ -505,10 +539,10 @@ describe('the first day, played', () => {
     while (offers(data, c).length) {
       const offer = next(c);
       const s = work(careerJob(data, c, offer.neighbor));
-      const { steps } = s.data.yard;
-      const { seconds } = steps
-        ? clearLegs(s, 1200)
-        : clearWalk(s, { turnS: 0.5, thinkS: 0.4, slopM: 0.08 }, 900);
+      const { seconds } =
+        offer.neighbor.house === 'single'
+          ? clearWalk(s, { turnS: 0.5, thinkS: 0.4, slopM: 0.08 }, 900)
+          : clearLegs(s, 1200);
       expect(s.sign().state.job.done, offer.neighbor.id).toBe(true);
       took.push(seconds);
       c = getPaid(data, c, offer, 100);

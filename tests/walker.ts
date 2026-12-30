@@ -1,5 +1,6 @@
 import { Rng } from '../src/core/rng';
 import { walkLegs } from '../src/core/ground';
+import { openWay } from '../src/core/world';
 import { data, type Script } from './play';
 
 /** How quickly a person does things between scoops. */
@@ -13,6 +14,13 @@ export interface Pace {
   early?: number;
   /** Tips each load out beside them, instead of turning to throw it. */
   dump?: boolean;
+}
+
+/** Whether a load thrown this way from here gets clear, with no wall or hedge close by to stop it. */
+function clearThrow(s: Script, yaw: number, metres: number): boolean {
+  const { x, z } = s.state.player;
+  const to = { x: x + Math.sin(yaw) * metres, z: z - Math.cos(yaw) * metres };
+  return openWay(s.data, s.state.player, to) === 1;
 }
 
 /**
@@ -94,7 +102,8 @@ export function clearWalk(s: Script, pace: Pace, maxS = 900): { scoops: number; 
     s.run(1 / 60, { moveZ: 0 });
     scoops++;
     if (p.load > 0) {
-      const side = p.x < path.x ? -1 : 1;
+      const near = p.x < path.x ? -1 : 1;
+      const side = clearThrow(s, near * 1.25, 3) ? near : -near;
       if (pace.dump) {
         // A moment to find the button, then the load slides off.
         s.run(pace.turnS * 0.3);
@@ -326,15 +335,20 @@ export function pushWalk(
  * Clears a walk with corners and steps in it: up each leg from the street, then each step from the one
  * two below, throwing every load off to the nearer side. Returns when the job's done or time runs out.
  */
-export function clearLegs(s: Script, maxS = 1200): { scoops: number; seconds: number } {
+export function clearLegs(
+  s: Script,
+  maxS = 1200,
+  more: ReturnType<typeof walkLegs> = [],
+): { scoops: number; seconds: number } {
   const { state } = s;
   const { job, player: p, snow } = state;
   const { yard, jobs } = s.data;
   const { steps } = yard;
   const under = jobs[0].clearM;
   const w = data.tools.shovels[p.shovel ?? 'red'].bladeW;
-  const ways = walkLegs(yard);
-  const flight = steps ? ways.length - 1 : -1;
+  // And any way of their own across the lawn.
+  const ways = [...walkLegs(yard), ...more];
+  const flight = steps ? walkLegs(yard).length - 1 : -1;
   const legs = ways.map((leg, i, all) => {
     // Steps always go up toward the house, however wide they are.
     const across = i !== flight && leg.w > leg.d;
@@ -443,7 +457,17 @@ export function clearLegs(s: Script, maxS = 1200): { scoops: number; seconds: nu
       s.run(1 / 60, { moveZ: p.scoop.arm > 0.55 && at.back > 0.8 ? 0.8 : 0 });
     s.run(1 / 60, { moveZ: 0 });
     scoops++;
-    if (p.load > 0) turnTo(at.yaw + (at.side < 0 ? -1.25 : 1.25), -0.36, 0.35);
+    if (p.load > 0) {
+      const near = at.side < 0 ? -1.25 : 1.25;
+      const way = [near, -near].find((off) => clearThrow(s, at.yaw + off, 2));
+      if (way !== undefined) turnTo(at.yaw + way, -0.36, 0.35);
+      else {
+        // Walls both sides: round they go, and out with it till they can throw it off to one side.
+        const out = Math.PI - 0.42;
+        while (!clearThrow(s, out, 5.6) && p.z < 8) walkTo(p.x, p.z + 0.6);
+        turnTo(out, 0.02, 0.55);
+      }
+    }
     s.run(1 / 60, { main: false });
     s.run(0.42);
   }

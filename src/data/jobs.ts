@@ -17,7 +17,11 @@ export const jobs = [
     eraseShare: 0.93,
     signS: 1,
     awayS: 0.9,
-    lines: { path: 'Walkway', driveway: 'Driveway', car: 'Car' },
+    lines: { path: 'Walkway', driveway: 'Driveway', car: 'Car', trail: 'Path to hens' },
+    // A yard can want a way through as well (`trail` in its plan): from the walk to a door across the lawn,
+    // by any way they like. It's clear with less than `openM` of snow for `wideM` across, and once it's had its check it
+    // takes `shutM` to lose it. The last `endM` is what lights up, and it's looked at every `everyNth` time.
+    trail: { wideM: 0.4, openM: 0.06, shutM: 0.12, endM: 1.1, everyNth: 4 },
     // A house with a car to do says so (houses.ts). It counts this much next to the ground's 1.
     car: false,
     carCounts: 0.25,

@@ -1,5 +1,6 @@
 import type { GameData, Tool } from '../data';
 import type { GameState } from './state';
+import { openWay } from './world';
 
 export interface Vec {
   x: number;
@@ -57,8 +58,11 @@ export function aimAtSnow(
   reach = Math.min(far, Math.max(near, reach));
   // Nothing they throw at the road goes further than the snow there does, or it'd be gone when it landed.
   if (throwing) reach = state.snow.reachOver(p, p.yaw, reach);
-  const x = p.x + Math.sin(p.yaw) * reach;
-  const z = p.z - Math.cos(p.yaw) * reach;
+  const by = { x: Math.sin(p.yaw) * reach, z: -Math.cos(p.yaw) * reach };
+  // Nor over a wall: up against one, it drops at the foot of it.
+  const open = throwing ? openWay(data, p, { x: p.x + by.x, z: p.z + by.z }) : 1;
+  const x = p.x + by.x * open;
+  const z = p.z + by.z * open;
   return { x, y: heightAt(x, z), z };
 }
 

@@ -20,6 +20,8 @@ export const WAVY = 10;
 export const SEAMS = 11;
 export const BLOCK = 12;
 export const STONES = 13;
+/** Clipped evergreen: small leaves lying every way over each other, dark in between. */
+export const LEAFY = 14;
 
 export const WHITE = 0xf2f6ff;
 export const TRIM = 0xe9edf2;
@@ -439,7 +441,7 @@ export function propMaterial(
           float joint = smoothstep(.009 + px, .003, min(e.x, e.y)) * (1. - smoothstep(.03, .14, px));
           diffuseColor.rgb *= (.985 + .03 * fract(sin(dot(floor(b), vec2(12.98, 78.2))) * 43758.5)) * (1. - .2 * joint);
           diffuseColor.rgb *= .95 + .1 * fine.a - .1 * (1. - smoothstep(.0, .5, vWorld.y)) * (.5 + nz.b);
-        } else if (kind > 12.5) {
+        } else if (kind > 12.5 && kind < 13.5) {
           // The nearest stone, and the next nearest. Where they're as near as each other is the mortar.
           vec2 at = wall * vec2(3.4, 4.3) + (nz.rg - .5) * .5;
           float near1 = 9.; float near2 = 9.; float id = 0.;
@@ -454,6 +456,25 @@ export function propMaterial(
           stone = mix(stone, vec3(.25, .19, .14), step(.72, fract(id * 3.1)));
           stone *= (.75 + .5 * fine.a) * (.72 + .4 * smoothstep(.05, .35, gap));
           diffuseColor.rgb = mix(vec3(.07, .068, .066), stone, smoothstep(.04, .11, gap)) * diffuseColor.rgb * .95;
+        } else if (kind > 13.5) {
+          // Three layers of them, each turned another way, the nearest one last.
+          float px = fwidth(wall.x) + fwidth(wall.y);
+          float seen = 1. - smoothstep(.02, .06, px);
+          float light = .3;
+          for (int i = 0; i < 3; i++) {
+            float a = float(i) * 2.1 + .5;
+            vec2 q = mat2(cos(a), sin(a), -sin(a), cos(a)) * (wall + float(i) * 3.7) * vec2(24., 40.);
+            q.x += .5 * mod(floor(q.y), 2.) + (nz.r - .5) * 2.;
+            vec2 id = floor(q);
+            float h = fract(sin(dot(id, vec2(12.9898, 78.233)) + float(i)) * 43758.5);
+            vec2 f = fract(q) - .5 + (h - .5) * .24;
+            float leaf = smoothstep(.5, .36, length(f * vec2(.95, 1.25))) * step(.12, h);
+            float tone = .62 + .62 * h + f.x * .55 - .28 * smoothstep(.07, .0, abs(f.y));
+            light = mix(light, tone * (.7 + .15 * float(i)), leaf);
+          }
+          // Hollows in it, where the clippers went in further.
+          diffuseColor.rgb *= mix(.72, light, seen) * (.62 + .76 * nz.b);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.8, .86, .95), smoothstep(.62, .78, fine.a * .6 + nz.g * .45 + .1 * wn.y) * .75);
         }
         diffuseColor.rgb *= .93 + .14 * nz.a;
         ${walls ? `vec3 lean = vec3(0.);${walls === 'vinyl' ? GROOVES : OLD_BOARDS}` : ''}

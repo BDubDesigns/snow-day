@@ -12,7 +12,7 @@ import {
   turned,
 } from '../src/core/town';
 import { parseGameData, rawGameData } from '../src/data';
-import { data } from './play';
+import { game as data } from './play';
 
 const { town } = data;
 const ids = town.homes.map((h) => h.house);

@@ -175,6 +175,7 @@ export const tools = {
     gentleM: 1.5,
     reachM: 5.5,
     minM: 0.75,
+    overM: 1.5,
     flightS: 0.3,
     flightPerM: 0.07,
   },

@@ -19,7 +19,8 @@ export const career = {
   // The usual pay for a walk, by about how long it takes with the red shovel. The first two together
   // come to $45, and that's what the first upgrade is meant to cost. `firstCalls` is how many jobs into
   // the first day they ring: one at a time, shortest walk first. After that they've all called by morning.
-  // Anybody who `needs` a tool waits to call until it's theirs.
+  // Anybody who `needs` a tool waits to call until it's theirs. The ones with a `comes` take turns, so
+  // there's somebody different most days, and never more on the board than fit across a phone.
   neighbors: [
     {
       id: 'alder',
@@ -32,7 +33,7 @@ export const career = {
     {
       id: 'birch',
       name: 'The Birches',
-      says: 'A straight front walk',
+      says: 'A front walk by a tall hedge',
       house: 'short',
       pays: 30,
       firstCalls: 1,
@@ -67,6 +68,34 @@ export const career = {
       pays: 150,
       firstCalls: 2,
       needs: 'plow',
+    },
+    {
+      // Nowhere to throw it down there, so a deep night would be all carrying.
+      id: 'pruitt',
+      name: 'Mr. Pruitt',
+      says: 'Down the side, to the door',
+      house: 'side',
+      pays: 40,
+      firstCalls: 0,
+      comes: { from: 2, every: 4, notAfter: ['deep'] },
+    },
+    {
+      id: 'halloran',
+      name: 'The Hallorans',
+      says: 'Both ways round the old maple',
+      house: 'ring',
+      pays: 45,
+      firstCalls: 0,
+      comes: { from: 3, every: 4, notAfter: ['deep'] },
+    },
+    {
+      id: 'juniper',
+      name: 'Miss Juniper',
+      says: 'The walk, and a way to the hens',
+      house: 'hens',
+      pays: 40,
+      firstCalls: 0,
+      comes: { from: 4, every: 4, notAfter: ['deep'] },
     },
   ],
   // What falls each night, over and over, and what that does to the pay. The first is the easiest going.

@@ -9,7 +9,7 @@ import { risen } from '../src/view/haze';
 import { FarSnowman } from '../src/view/snowmanView';
 import { TreesView } from '../src/view/treesView';
 import { buildYard } from '../src/view/yardProps';
-import { data } from './play';
+import { game as data } from './play';
 
 const plain = new THREE.MeshLambertMaterial();
 const tris = (g: THREE.BufferGeometry): number => (g.index?.count ?? 0) / 3;
