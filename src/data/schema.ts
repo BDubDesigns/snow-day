@@ -1342,6 +1342,7 @@ const tier = z.object({
       nearM: positive,
       wideM: positive,
       dark: share,
+      darkInside: share,
       spots: z.number().int().min(4).max(32),
       handsM: positive,
       farM: positive,

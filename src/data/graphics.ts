@@ -44,7 +44,7 @@ export const graphics = {
         snow: 'fine',
         farShade: { px: 4096, reachM: 84, everyS: 1.5 },
         finish: {
-          ...{ samples: 4, nearM: 0.3, wideM: 2, dark: 0.9 },
+          ...{ samples: 4, nearM: 0.3, wideM: 2, dark: 0.9, darkInside: 0.5 },
           ...{ spots: 16, handsM: 1.15, farM: 80 },
         },
       },

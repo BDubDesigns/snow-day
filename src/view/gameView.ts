@@ -396,7 +396,16 @@ export class GameView {
     shadow.radius = tier.shadowPx > 1500 ? 2 : 1.2;
     this.#farShade.look = tier.farShade;
     // Something has to smooth the edges, if the screen itself doesn't and this level would have them smooth.
-    const plain = { samples: 4, nearM: 1, wideM: 1, dark: 0, spots: 4, handsM: 1, farM: 1 };
+    const plain = {
+      samples: 4,
+      nearM: 1,
+      wideM: 1,
+      dark: 0,
+      darkInside: 0,
+      spots: 4,
+      handsM: 1,
+      farM: 1,
+    };
     this.#finish.look = tier.finish ?? (tier.antialias && !this.#smooth ? plain : null);
     snowDetail.set(tier.snow);
     const { puffs, powder, puffPx, lumps, banksShade } = tier.plow;
@@ -715,7 +724,7 @@ export class GameView {
       this.#over.visible = true;
     }
     r.render(store.glass, cam);
-    this.#finish.end(cam);
+    this.#finish.end(cam, true);
     r.info.autoReset = true;
     r.autoClear = true;
   }

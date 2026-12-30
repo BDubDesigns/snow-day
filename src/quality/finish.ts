@@ -8,6 +8,8 @@ export interface FinishLook {
   wideM: number;
   /** How dark it gets where the least light gets in, 0 to 1. 0 leaves it out. */
   dark: number;
+  /** The same under a roof, where the light comes from all over. */
+  darkInside: number;
   /** How many spots are looked at round each one. */
   spots: number;
   /** Anything nearer than this is in their hands, and takes no light from what's beyond it (m). */
@@ -98,7 +100,7 @@ void main() {
 const OVER = /* glsl */ `
 ${DEPTH}
 in vec2 vUv; out vec4 colour;
-uniform sampler2D uPicture, uShade; uniform float uDark, uFar;
+uniform sampler2D uPicture, uShade; uniform float uDark, uFar; uniform vec3 uLeft;
 void main() {
   vec4 c = texture(uPicture, vUv);
 #ifdef SHADED
@@ -117,12 +119,15 @@ void main() {
     // What the sun's full on is lit by that and hardly by the sky, so it's touched the least.
     float bright = dot(c.rgb, vec3(.3, .55, .15));
     shut *= mix(1., .6, smoothstep(.7, .95, bright));
-    // Only the light from the sky goes missing, and in snow what's left is blue.
-    c.rgb *= mix(vec3(1.), vec3(.16, .24, .4), shut);
+    c.rgb *= mix(vec3(1.), uLeft, shut);
   }
 #endif
   colour = vec4(c.rgb, 1.);
 }`;
+
+/** What's left where the light can't get in. Out in the snow only the sky's goes missing, so that's blue. */
+const SKY = new THREE.Vector3(0.16, 0.24, 0.4);
+const LAMPS = new THREE.Vector3(0.27, 0.25, 0.23);
 
 /**
  * What's done to a picture once it's drawn, for a machine with power to spare. It's drawn off the screen, with its
@@ -180,7 +185,7 @@ export class Finish {
     const shared = ['uDepth', 'uRange', 'uFar'];
     this.#over = make(
       OVER,
-      [...shared, 'uPicture', 'uShade', 'uDark'],
+      [...shared, 'uPicture', 'uShade', 'uDark', 'uLeft'],
       look.dark > 0 ? { SHADED: '' } : {},
     );
     if (look.dark <= 0) return;
@@ -224,8 +229,8 @@ export class Finish {
     this.#renderer.setRenderTarget(this.#picture);
   }
 
-  /** Puts it on the screen, finished. */
-  end(camera: THREE.PerspectiveCamera): void {
+  /** Puts it on the screen, finished. `inside` is under a roof. */
+  end(camera: THREE.PerspectiveCamera, inside = false): void {
     const [look, picture, over] = [this.#look, this.#picture, this.#over];
     const [shading, smoothing] = [this.#shading, this.#smoothing];
     if (!look || !picture || !over) return;
@@ -265,7 +270,8 @@ export class Finish {
       ...shared,
       uPicture: picture.texture,
       uShade: this.#smooth?.texture ?? null,
-      uDark: seen ? Math.max(1e-6, look.dark * this.strength) : 0,
+      uDark: seen ? Math.max(1e-6, (inside ? look.darkInside : look.dark) * this.strength) : 0,
+      uLeft: inside ? LAMPS : SKY,
     });
     this.#paint(over, null);
     r.autoClear = autoClear;
