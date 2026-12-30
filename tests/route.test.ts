@@ -4,7 +4,7 @@ import { throughPile } from '../src/core/blockade';
 import { parkedOut } from '../src/core/drive';
 import type { GameEvent } from '../src/core/events';
 import { atHouse } from '../src/core/house';
-import { jobOn } from '../src/core/job';
+import { jobOn, toSay } from '../src/core/job';
 import { newPlow } from '../src/core/plow';
 import { arcadeJob } from '../src/core/recipe';
 import { letOut, townOf } from '../src/core/roam';
@@ -33,6 +33,9 @@ class Shift {
   readonly #at = atHouse(data, route?.house);
   readonly events: GameEvent[] = [];
   s = 0;
+  /** How far they weave to either side, and which way they start (0 is dead straight). */
+  weaves = 0;
+  whim = 1;
 
   constructor(storm = 'fresh', open = false) {
     const field = new SnowField(this.#at, stormOf(this.#at, storm));
@@ -71,10 +74,28 @@ class Shift {
   /** At a spot for one tick, with the gas down as long as it's slower than `most` (m/s). */
   toward(x: number, z: number, most = 9): this {
     const m = this.truck;
-    const off = Math.atan2(x - m.x, -(z - m.z)) - m.yaw;
+    const way = Math.atan2(x - m.x, -(z - m.z));
+    const by =
+      this.weaves *
+      (0.6 * Math.sin(this.s * 0.9 + this.whim) + 0.7 * Math.sin(this.s * 0.37 + 2 * this.whim));
+    const off = Math.atan2(x + Math.cos(way) * by - m.x, -(z + Math.sin(way) * by - m.z)) - m.yaw;
     const turn = Math.atan2(Math.sin(off), Math.cos(off)) * 2.5;
-    const gas = Math.hypot(m.vx, m.vz) < most ? 1 : 0;
+    const speed = Math.hypot(m.vx, m.vz);
+    const gas = speed < most ? 1 : this.weaves && speed > most + 1 ? -1 : 0;
     return this.go(TICK, { gas, moveX: Math.max(-1, Math.min(1, turn)) });
+  }
+
+  /** Once round each way with the blade swung over in between, and back out the way they came. */
+  laps(out = 0.8): this {
+    this.follow([[339.2, this.truck.z], [339.2, -129], ...lap(out), [330, -128.8]]);
+    this.tap({ bladeLeft: true }).tap({ bladeLeft: true });
+    return this.follow([[332, -128], ...lap(-out), [340.8, -127.2], [340.8, -196]]);
+  }
+
+  /** How much of what counts is really clear. */
+  get clear(): number {
+    const on = this.state.route;
+    return on ? on.many / on.clear.length : 0;
   }
 
   /** Runs at the pile and backs off, over and over, till there's a way through. Returns how many hits that took. */
@@ -241,6 +262,100 @@ describe('a road to plow as a job', () => {
     expect(job.done).toBe(true);
     expect(shift.events.some((e) => e.type === 'cleared')).toBe(true);
     expect(job.liftedM3).toBeGreaterThan(100);
+  }, 30_000);
+
+  it('is good enough after two laps by somebody who weaves all over it', () => {
+    for (const storm of ['fresh', 'deep'])
+      for (const whim of [1, 3]) {
+        const shift = new Shift(storm, true);
+        Object.assign(shift, { weaves: 1, whim });
+        shift.laps();
+        expect(shift.checked, `${storm} ${String(whim)}`).toEqual(['road']);
+        // They've left plenty of it.
+        expect(shift.clear).toBeLessThan(0.85);
+      }
+  }, 60_000);
+
+  it('says the one number everywhere, and never takes a check back', () => {
+    const shift = new Shift('fresh', true);
+    const { state } = shift;
+    const job = jobOn(state);
+    const said: number[] = [];
+    const look = (): void => {
+      const [line] = job.lines;
+      const percent = Math.round(toSay(job, data) * 100);
+      expect(line?.percent).toBe(percent);
+      expect(percent === 100).toBe(job.ready);
+      if (percent !== said.at(-1)) said.push(percent);
+    };
+    const go = shift.go.bind(shift);
+    shift.go = (s, input) => {
+      go(s, input);
+      look();
+      return shift;
+    };
+    shift.laps();
+    expect(said.at(-1)).toBe(100);
+    expect(said.length).toBeGreaterThan(30);
+    // All of it back on there wouldn't undo it, so there's no harm in stacking it up.
+    const roads = opened.snow.roads;
+    for (let z = -120; z <= -60; z += 1) roads?.drop(306, z, 1.5, 1.2, () => 'road');
+    shift.go(3, {});
+    expect(shift.clear).toBeLessThan(0.7);
+    expect(said.at(-1)).toBe(100);
+    expect(shift.events.filter((e) => e.type === 'checked')).toHaveLength(1);
+    expect(shift.events.filter((e) => e.type === 'erased')).toHaveLength(0);
+    // Not till they sign is there any help with it.
+    const high = (x: number, z: number): number => roads?.heightAt(x, z) ?? 9;
+    expect(high(306, -90)).toBeGreaterThan(0.3);
+    shift.tap({ board: true });
+    expect(job.done).toBe(true);
+  }, 30_000);
+
+  it('leaves everything as it is till it is signed for, then clears the road and not the banks', () => {
+    const shift = new Shift('deep', true);
+    shift.weaves = 1;
+    shift.laps().go(4, {});
+    const roads = opened.snow.roads;
+    if (!roads) throw new Error('No snow on the roads');
+    const sum = (): number => roads.total();
+    const before = sum();
+    shift.go(3, {});
+    expect(sum()).toBeCloseTo(before, 3);
+    const spots = routeSpots(data, route);
+    const left = (): number => {
+      let n = 0;
+      for (let k = 0; k < spots.length; k += 2)
+        if (roads.corner(spots[k] ?? 0, spots[k + 1] ?? 0) > 0.03) n++;
+      return n;
+    };
+    expect(left()).toBeGreaterThan(300);
+    /** The highest there is beside the west street, all the way down it. */
+    const bank = (side: number): number[] =>
+      Array.from({ length: 25 }, (_, n) =>
+        Math.max(
+          ...[2, 2.25, 2.5, 2.75, 3].map((o) => roads.heightAt(306 + side * o, -115 + 2 * n) ?? 0),
+        ),
+      );
+    const banks = [...bank(-1), ...bank(1)];
+    expect(Math.max(...banks)).toBeGreaterThan(0.8);
+    shift.tap({ board: true }).go(2, {});
+    expect(left()).toBe(0);
+    [...bank(-1), ...bank(1)].forEach((high, n) => {
+      expect(high).toBeGreaterThan((banks[n] ?? 0) - 0.02);
+    });
+    expect(shift.events.filter((e) => e.type === 'swept').length).toBeGreaterThan(10);
+    // Right through where the streets meet, too, and it stays that way.
+    shift.go(3, {});
+    for (const [x, z] of [
+      [306, -128],
+      [305, -53],
+      [374, -52],
+      [340, -128],
+      [340, -200],
+    ] as const)
+      expect(roads.heightAt(x, z), `${String(x)} ${String(z)}`).toBeLessThan(0.03);
+    expect(left()).toBe(0);
   }, 30_000);
 
   it('counts the middle of the road, and nothing the pile leaves lying about', () => {

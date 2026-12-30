@@ -716,8 +716,7 @@ export const routeSchema = z.object({
   clearM: positive,
   cornerM: z.number().min(0),
   doneShare: share,
-  eraseShare: share,
-  gate: z.object({ wideM: positive, overM: positive }),
+  gate: z.object({ wideM: positive, overM: positive, doneShare: share }),
   everyTicks: count,
   lines: z.object({ gate: z.string().min(1), road: z.string().min(1) }),
   /** Something to say to anybody who digs through what shuts it off by hand. routes.ts says more. */

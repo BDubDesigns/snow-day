@@ -14,7 +14,7 @@ import {
 } from '../core/career';
 import { nextUp } from '../core/editions';
 import type { GameEvent } from '../core/events';
-import { type Job, jobOn, shareToSay } from '../core/job';
+import { type Job, jobOn, toSay } from '../core/job';
 import { powerLeft } from '../core/player';
 import type { Mode } from '../core/recipe';
 import type { GameState, Input } from '../core/state';
@@ -311,7 +311,7 @@ export class Hud {
   /** Everything on the clipboard's checked, and it isn't signed yet. */
   #ready = false;
   /** How far along it is, and what they were paid for it in Career. */
-  #share = 0;
+  #said = 0;
   /** The job they're on, wherever they've wandered off to, and the one they've just finished. */
   #job: Job | null = null;
   #cleared: Job | null = null;
@@ -986,7 +986,7 @@ export class Hud {
     this.company('friend');
     this.#mode = 'arcade';
     this.#shown = '';
-    this.#share = 0;
+    this.#said = 0;
     this.#job = null;
     this.#desk.drop();
     this.closeFinish();
@@ -1075,7 +1075,7 @@ export class Hud {
     this.#mode = this.#saved.mode = mode;
     this.#save();
     this.#shown = '';
-    this.#share = 0;
+    this.#said = 0;
     this.#job = null;
     // Whatever else they were out on, they've left it, and it's still waiting.
     this.#desk.drop();
@@ -1092,7 +1092,7 @@ export class Hud {
 
   /** How much of the job they're out on is done, as they'd be paid for it (whole percent). */
   #percent(): number {
-    return Math.round(shareToSay(this.#share, this.#data) * 100);
+    return Math.round(this.#said * 100);
   }
 
   /**
@@ -1616,7 +1616,8 @@ export class Hud {
         this.#toast('Right in the face!');
       else if (e.type === 'carClear') this.#toast('Ready to roll!');
       else if (e.type === 'shut') this.#toast('Nearly! Now clear the car a way out');
-      else if (e.type === 'ready') this.#toast('All checked. Time to sign!');
+      else if (e.type === 'ready')
+        this.#toast(e.wheel ? 'All checked! Sign whenever you like' : 'All checked. Time to sign!');
       else if (e.type === 'noCar') this.#toast('Aim at the car to brush it');
       else if (e.type === 'noYard') this.#toast("Save it for somebody's yard");
       else if (e.type === 'notMine') this.#toast("This yard's not your job");
@@ -1735,7 +1736,7 @@ export class Hud {
     this.#ready = !!job && job.ready && !job.done;
     if (job) this.#mini.update(job, p.board, this.bill(job.saltLb));
     this.#root.classList.toggle('reading', p.board);
-    this.#share = job?.share ?? 0;
+    this.#said = job ? toSay(job, this.#data) : 0;
     if (using !== this.#using) {
       this.#using = using;
       for (const kind of ['touch', 'keys', 'pad'] as const)
@@ -1891,7 +1892,8 @@ export class Hud {
     this.#el.stamina.classList.toggle('low', powerLeft(p, this.#data) < 1);
 
     // Once the wind has been through, a stray flake in a corner shouldn't hold it at 99.
-    const { name, share, done, ready } = job ?? jobOn(state);
+    const going = job ?? jobOn(state);
+    const { name, share, done, ready } = going;
     const finishing = this.#finishIn > 0 || !this.#el.finish.hidden;
     const walk = this.#ringTimer.update(share, done, finishing, dt);
     const car = this.#carTimer.update(state.carShare, state.carDone, false, dt);
@@ -1901,7 +1903,7 @@ export class Hud {
     else {
       this.#ring.set(
         `${name} cleared`,
-        done || ready ? (ready || share > 0.98 ? 1 : share) : shareToSay(share, this.#data),
+        done || ready ? (ready || share > 0.98 ? 1 : share) : toSay(going, this.#data),
       );
     }
     this.#ring.el.classList.toggle('on', onCar ? car : walk);

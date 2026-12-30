@@ -43,6 +43,8 @@ const LEAST_M = 0.004;
 /** Less than this at the edge of a lane is only crumbs, and this much is left once they're pressed into the bank (m). */
 const CRUMBS_M = 0.15;
 const SWEPT_M = 0.01;
+/** How far out from a strip that's cleared the banks beside it are trimmed (m). */
+const LEANS_M = 1;
 const LOOSE = 1;
 const CLEARED = 2;
 /** How much of what's too steep slides each time, and how many times a tick. */
@@ -285,6 +287,33 @@ export class RoadSnow {
     for (const [i, j, share] of into) this.#set(i, j, this.corner(i, j) + each * share, LOOSE);
     this.#slide(area);
     return true;
+  }
+
+  /**
+   * Clears a strip of the road down to `leaves` (m), between two corners of it. Whatever stands beside it stays where it
+   * is, but for what would hang over: from the edge out, nothing's steeper than `cut`. Returns how much went (m³).
+   */
+  wipe(
+    { x, z, w, d }: { x: number; z: number; w: number; d: number },
+    leaves: number,
+    cut: number,
+    whose: Whose,
+  ): number {
+    const { cell } = this;
+    let volume = 0;
+    for (let j = Math.ceil((z - d / 2 - LEANS_M) / cell); j * cell <= z + d / 2 + LEANS_M; j++)
+      for (let i = Math.ceil((x - w / 2 - LEANS_M) / cell); i * cell <= x + w / 2 + LEANS_M; i++) {
+        const past = Math.hypot(
+          Math.max(0, Math.abs(i * cell - x) - w / 2),
+          Math.max(0, Math.abs(j * cell - z) - d / 2),
+        );
+        const high = this.corner(i, j);
+        const most = leaves + past * cut;
+        if (high <= most || !whose(i * cell, j * cell)) continue;
+        this.#set(i, j, most, past ? undefined : CLEARED);
+        volume += (high - most) * cell * cell;
+      }
+    return volume;
   }
 
   /** All the snow in the squares that are kept (m³). */

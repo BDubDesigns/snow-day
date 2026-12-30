@@ -545,7 +545,7 @@ export function besideBlade(
 }
 
 /** Which corners of the road's snow are its own, and which only meet a yard's. */
-function whose(state: GameState, { plow: { cellM } }: GameData): Whose {
+export function whose(state: GameState, { plow: { cellM } }: GameData): Whose {
   const inYard = (x: number, z: number): boolean => yardAt(state, { x, z }) !== null;
   return (x, z) => {
     if (!inYard(x, z)) return 'road';

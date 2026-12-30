@@ -17,10 +17,11 @@ export const routes = [
     wideM: 3,
     clearM: 0.06,
     cornerM: 6.5,
-    doneShare: 0.8,
-    eraseShare: 0.75,
-    // Once there's a gap this wide right through the pile, with less than this lying in it, it's a road again.
-    gate: { wideM: 2, overM: 0.3 },
+    // With this much of that clear it's good enough, and it says 100%: two laps, for somebody who weaves about a bit.
+    // Once it has its check it keeps it, so the banks can go as high as they like. The rest goes when they sign.
+    doneShare: 0.7,
+    // Once there's a gap this wide nearly all the way through the pile, with less than this lying in it, it's a road again.
+    gate: { wideM: 2, overM: 0.3, doneShare: 0.8 },
     // It's all looked over once every this many ticks, a little at a time.
     everyTicks: 40,
     lines: { gate: 'Blockade', road: 'The loop' },

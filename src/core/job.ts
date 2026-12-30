@@ -26,6 +26,8 @@ export interface Job {
   name: string;
   /** How far along it is right now (0 to 1): all the snow that's gone from it, not just bare ground. */
   share: number;
+  /** That's just what to say about it too, since it's what the clipboard says (toSay). */
+  asSaid: boolean;
   /** What lay on it to begin with (m³), once it's been measured. */
   startM3: number | null;
   /** What's on the clipboard, in the order it's best done. */
@@ -83,6 +85,7 @@ export function blankJob(name: string, lines: Line[]): Job {
     signed: 0,
     sinceS: 0,
     share: 0,
+    asSaid: false,
     startM3: null,
     workedS: 0,
     started: false,
@@ -165,6 +168,10 @@ export function progress(clear: number, gone: number, done: number): number {
 export function shareToSay(share: number, data: GameData): number {
   return Math.max(0, Math.min(share, data.jobs[0].doneShare - 0.006));
 }
+
+/** How much of a job to say is done (0 to 1). It's the one number, for the ring as much as for what they're paid. */
+export const toSay = (job: Pick<Job, 'share' | 'asSaid'>, data: GameData): number =>
+  job.asSaid ? job.share : shareToSay(job.share, data);
 
 /** The clipboard: what's clear gets checked, and what's been covered up again loses it. */
 export function mark(
