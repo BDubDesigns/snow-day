@@ -12,6 +12,8 @@ export interface Moves {
   moveX: number;
   moveZ: number;
   run: boolean;
+  /** Held: off the ground, and up again off anything that springs. */
+  jump: boolean;
   /** How far to turn this frame (radians): right and up. */
   lookX: number;
   lookY: number;
@@ -49,6 +51,7 @@ export const STILL: Moves = {
   moveX: 0,
   moveZ: 0,
   run: false,
+  jump: false,
   lookX: 0,
   lookY: 0,
   main: false,

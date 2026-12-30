@@ -151,6 +151,14 @@ export const yardSchema = z.object({
   legs: z.array(patch).default([]),
   /** Somewhere to dig a way through to, over the lawn from the walk: just outside a door. */
   trail: z.object({ x: z.number(), z: z.number() }).optional(),
+  /**
+   * A round trampoline standing on the lawn: `r` is out to the edge of its frame, `matR` how much of that is the mat, and
+   * `h` how high it stands. The snow has drifted in round it, up to `driftM` out, and what's on the mat is a `share` of what
+   * fell, up to `mostM`.
+   */
+  trampoline: spot
+    .extend({ r: positive, matR: positive, h: positive, driftM: positive, share, mostM: positive })
+    .optional(),
   /** What the walk is laid in. */
   paving: z.enum(['concrete', 'worn']).default('concrete'),
   steps: stepsSchema.optional(),
@@ -378,6 +386,28 @@ export const playerSchema = z.object({
     sideM: positive,
     radiusM: positive,
     pack: share,
+  }),
+  /** A hop: how fast they leave the ground, what pulls them back, and how much of that very deep snow takes (0 to 1). */
+  hop: z.object({ upMps: positive, gravity: positive, deepTakes: share }),
+  /** A trampoline. `sagPerS` is how quickly the mat gives and comes back: higher is stiffer. */
+  bounce: z.object({
+    /** Snow thinner than this on it doesn't matter, and this much of the mat has to be that clear before it springs. */
+    thinM: positive,
+    clearShare: share,
+    sagPerS: positive,
+    /** Off a mat at rest, what each bounce adds with the button down, and the most there ever is (m/s). */
+    firstMps: positive,
+    gainMps: positive,
+    mostMps: positive,
+    /** How much of it's left with the button up, and through snow, and slower than this it's over. */
+    keeps: share,
+    muffled: share,
+    restMps: positive,
+    /** How far the mat gives under somebody standing on it (m), and how much of the last of the snow each landing shakes off. */
+    standsM: positive,
+    shakes: share,
+    /** How fast they get about in the air over it, as a share of walking. */
+    walkShare: share,
   }),
   /** Stamina runs from 0 to 1. */
   stamina: z.object({

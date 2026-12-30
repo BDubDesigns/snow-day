@@ -1,4 +1,5 @@
 import type { GameData } from '../data';
+import { onFoot } from './hop';
 import type { GameState } from './state';
 import { doorTo, type Inside, insideOf, storeIn } from './storeDoor';
 import { type Place, toTown, toYard } from './town';
@@ -84,6 +85,7 @@ export function walkOut(
   const at = toYard(place, toTown(store.place, { x, z: store.frontM + way.throughM }));
   const p = Object.assign(state.player, at, carry(store.place, place, walked));
   p.y = state.snow.heightAt(p.x, p.z, true);
+  onFoot(p);
   state.last = { ...state.last, yaw: p.yaw, pitch: p.pitch };
 }
 

@@ -1,4 +1,5 @@
 import type { GameData } from '../data';
+import { onFoot } from './hop';
 import type { GameState, Input } from './state';
 import { lotAt, type Place, toTown, toYard } from './town';
 
@@ -110,6 +111,7 @@ export function comeOut(state: GameState, data: GameData, which: Inside = 'store
   ) as [{ x: number; z: number }, { x: number; z: number }];
   Object.assign(p, at, { vx: 0, vz: 0, yaw: Math.atan2(on.x - at.x, at.z - on.z), pitch: 0 });
   p.y = state.snow.heightAt(p.x, p.z, true);
+  onFoot(p);
   state.last = { ...state.last, yaw: p.yaw, pitch: 0 };
   // Still open behind them.
   Object.assign(door, { open: 1, opening: true, inside: false, justOut: true });

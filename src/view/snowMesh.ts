@@ -1304,7 +1304,7 @@ export class SnowMesh {
 
   #writeRows({ i0, i1, j0, j1 }: Patch, cold: boolean): void {
     const f = this.#field;
-    const { cols, rows, solid, stepped, ground, amount, churn, ice, lift } = f;
+    const { cols, rows, solid, stepped, ground, amount, churn, ice, lift, mat } = f;
     const [px, tops] = [this.#px, this.#tops];
     const half = (v: number): number => THREE.DataUtils.toHalfFloat(v);
     const beside = AROUND.map(([di, dj]) => dj * cols + di);
@@ -1335,11 +1335,14 @@ export class SnowMesh {
         }
         // On a step, the last of the snow sinks into the stone, and the stone itself shows.
         const stone = stepped && (ground[k] as number) > 0;
-        const dip = stone ? 0.035 * (1 - Math.min(1, (amount[k] as number) / 0.02)) : 0;
+        const under = mat ? f.underMat(k) : null;
+        const dip = under ?? (stone ? 0.035 * (1 - Math.min(1, (amount[k] as number) / 0.02)) : 0);
         px[k * 4] = half(h + (ice[k] as number) + (lift[k] as number) - dip);
         // Walls count as snowy, so no bare ground shows at their feet.
         const open = !solid[k];
-        px[k * 4 + 1] = half(open ? (amount[k] as number) : f.walled(k) ? 0.4 : f.shown(amount, k));
+        // Nor does any grass show through what's up on a mat.
+        const lies = Math.max(amount[k] as number, under !== null && stone ? 0.08 : 0);
+        px[k * 4 + 1] = half(open ? lies : f.walled(k) ? 0.4 : f.shown(amount, k));
         px[k * 4 + 2] = half(open ? (churn[k] as number) : f.shown(churn, k));
         px[k * 4 + 3] = half(Math.min(1, sunk));
       }

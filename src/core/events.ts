@@ -48,6 +48,13 @@ export type GameEvent =
   /** The one on the garage at home has started to roll up, or back down. */
   | { type: 'garageDoor'; open: boolean }
   | ({ type: 'step'; deep: number; run: boolean } & At)
+  /** Off the ground, and back down again: how fast (m/s), and how deep the snow is there. */
+  | ({ type: 'hop' } & At)
+  | ({ type: 'landed'; speed: number; deep: number } & At)
+  /** Down into a trampoline: how fast, how many times in a row, and how much snow that shook off (m³). `muffled` under snow. */
+  | ({ type: 'bounce'; speed: number; times: number; muffled: boolean; volume: number } & At)
+  /** They've got up on one, or it's changed under them: how clear it is (0 to 1), and whether that's enough. */
+  | { type: 'onMat'; clear: number; springs: boolean }
   | ({ type: 'stab'; tool: string } & At)
   /** `firm` is how much of it a pusher had packed. */
   | ({

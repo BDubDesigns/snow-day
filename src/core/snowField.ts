@@ -78,6 +78,38 @@ export function distToBox(box: Omit<Box, 'h'>, x: number, z: number): number {
   return Math.sqrt(dx * dx + dz * dz);
 }
 
+/** Where the wind left the side of a trampoline showing: which way that is (radians), and how low the snow is there. */
+const LEE = { turn: -1.35, low: 0.42 };
+
+/** How much of the edge of a trampoline is over its frame, and how far out from there snow lies up against it (m). */
+const RIM_M = 0.16;
+/** As far as its mat ever gives, in the middle (m). */
+const GIVES_M = 0.45;
+
+/** How deep the snow lies round a trampoline that's been drifted in, and on it (m). */
+function drifted(
+  mat: NonNullable<GameData['yard']['trampoline']>,
+  x: number,
+  z: number,
+  depth: number,
+  bumps: Bumps,
+): number {
+  const [dx, dz] = [x - mat.x, z - mat.z];
+  const d = Math.sqrt(dx * dx + dz * dz);
+  if (d > mat.r + mat.driftM) return depth;
+  const on = Math.min(mat.mostM, depth * mat.share);
+  if (d < mat.r) {
+    // It lies in a low dome, and thins out toward the edge.
+    const thin = 0.45 + 0.55 * smooth((mat.r - d) / 0.45);
+    return on * thin * (1 + 0.12 * bumps.at(x * 2.2, z * 2.2));
+  }
+  const away = 1 - smooth((d - mat.r) / mat.driftM);
+  const lee = smooth((Math.cos(Math.atan2(dx, dz) - LEE.turn) - 0.45) / 0.45);
+  const up = mat.h + on * 0.45 - depth;
+  const high = up * away * (1 - (1 - LEE.low) * lee) * (1 + 0.1 * bumps.at(x * 1.6, z * 1.6));
+  return depth + Math.max(0, high);
+}
+
 /** A road ploughed further than this to each side is wide enough to have a side each (m). */
 export const WIDE_M = 4;
 /** How far in from its edge a yard's snow starts to lie as the rest of the town's does (m). */
@@ -113,6 +145,8 @@ export class SnowField {
   readonly ground: Float32Array;
   /** Some of it is above 0. */
   readonly stepped: boolean;
+  /** There's a trampoline in it, holding some of that up. */
+  readonly mat: boolean;
   /** Snow in each square as a height of loose snow (m). Never below zero, so digging stops at the ground. */
   readonly amount: Float32Array;
   /** How packed down each square is (0 to 1). Packing lowers the surface, not the amount. */
@@ -257,7 +291,9 @@ export class SnowField {
     this.#inPile = new Uint8Array(cols * rows);
     this.#pressed = new Uint8Array(cols * rows);
     this.#lumpy = new Float32Array(cols * rows);
-    this.stepped = data.yard.steps !== undefined || data.yard.decks.length > 0;
+    const { steps, decks, trampoline } = data.yard;
+    this.mat = trampoline !== undefined;
+    this.stepped = steps !== undefined || decks.length > 0 || trampoline !== undefined;
     this.#build();
     this.#stand();
     const rng = new Rng(data.yard.seed);
@@ -267,7 +303,7 @@ export class SnowField {
 
   /** Sets out the steps and any raised floors, and carries on under the porch they lead to. */
   #build(): void {
-    const { steps, boxes, decks } = this.#data.yard;
+    const { steps, boxes, decks, trampoline: mat } = this.#data.yard;
     if (!this.stepped) return;
     const { porch } = boxes;
     for (let j = 0; j < this.rows; j++) {
@@ -278,6 +314,7 @@ export class SnowField {
         if (steps && porch && distToBox({ ...porch, w: steps.w - this.cell * 2 }, x, z) < 1e-6)
           high = porch.h;
         for (const deck of decks) if (this.#onDeck(deck, x, z)) high = Math.max(high, deck.h);
+        if (mat && Math.hypot(x - mat.x, z - mat.z) < mat.r) high = mat.h;
         this.ground[j * this.cols + i] = high;
       }
     }
@@ -394,7 +431,7 @@ export class SnowField {
     const halfX = this.xOf(this.cols - 1);
     const place = placeOf(this.#data, houseIn(this.#data).id);
     const { house, porch, garage } = yard.boxes;
-    const { plowBank, sidewalk, apron, blocks, decks } = yard;
+    const { plowBank, sidewalk, apron, blocks, decks, trampoline } = yard;
     const solids = [house, porch, garage, ...blocks].filter((b) => b !== undefined);
     const car = new CarShape(this.#data);
     const { under } = this.#data.car;
@@ -450,6 +487,7 @@ export class SnowField {
           depth += (scraps - depth) * on;
           swept = Math.max(swept, on);
         }
+        if (trampoline) depth = drifted(trampoline, x, z, depth, bumps);
         // The road's been ploughed, and what's left is driven flat.
         depth += (this.#data.street.leftM - depth) * road;
         this.pack[k] = road;
@@ -695,6 +733,61 @@ export class SnowField {
     }
     this.#touch(p, true);
     return want * share;
+  }
+
+  /**
+   * How far below the top of its snow a square on the trampoline, or right up against it, should be drawn (m), or null
+   * for any other. Bare, it goes down out of the way, since the mat gives. Out over the frame it's no higher than the
+   * snow a little way off, so there's no wall of it hanging down the side, and what's slid off it lies smooth.
+   */
+  underMat(k: number): number | null {
+    const { trampoline: t } = this.#data.yard;
+    if (!t) return null;
+    const dx = this.xOf(k % this.cols) - t.x;
+    const dz = this.zOf(Math.floor(k / this.cols)) - t.z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 >= (t.r + RIM_M) ** 2) return null;
+    const d = Math.sqrt(d2);
+    const top = this.#top(k);
+    const out = (t.r + RIM_M + this.cell * 1.5) / Math.max(d, 1e-6);
+    const beside = this.heightAt(t.x + dx * out, t.z + dz * out);
+    if (d >= t.r) return Math.max(0, top - beside);
+    const bare = 1 - Math.min(1, (this.amount[k] as number) / 0.02);
+    if (d >= t.r - RIM_M) return Math.max(bare * 0.05, top - beside);
+    // No lower than it has to be: the mat hardly gives at all by its edge.
+    const gives = Math.max(0, 1 - d2 / (t.matR * t.matR)) * GIVES_M;
+    return bare * (top - Math.min(beside, t.h - 0.05 - gives));
+  }
+
+  /** How much of a round patch has less snow on it than `under` (0 to 1). */
+  clearRound(x: number, z: number, r: number, under: number): number {
+    let [all, clear] = [0, 0];
+    this.#round(x, z, r, (k) => {
+      all++;
+      if (this.depth(k) < under) clear++;
+    });
+    return all ? clear / all : 0;
+  }
+
+  /** Takes a share of what's on a round patch. Returns the snow taken (m³). */
+  liftRound(x: number, z: number, r: number, share: number): number {
+    let sum = 0;
+    this.#round(x, z, r, (k) => {
+      const has = this.amount[k] as number;
+      // The last dusting goes all at once.
+      const takes = has < 0.004 ? has : has * share;
+      this.amount[k] = has - takes;
+      sum += takes;
+    });
+    if (sum > 0) this.#touch(this.#patch(x, z, r), true);
+    return sum * this.cell * this.cell;
+  }
+
+  #round(x: number, z: number, r: number, each: (k: number) => void): void {
+    this.#within({ x, z, w: r * 2, d: r * 2 }, (k) => {
+      const [dx, dz] = [this.xOf(k % this.cols) - x, this.zOf(Math.floor(k / this.cols)) - z];
+      if (dx * dx + dz * dz < r * r) each(k);
+    });
   }
 
   /** Goes over the squares ahead of a blade's edge (or behind it, below 0), as wide as the blade. */

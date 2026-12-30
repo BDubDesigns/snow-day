@@ -398,6 +398,11 @@ export const houses = [
       steps: { x: 0, z: -2.9, w: 3.2, rises: 2, riseM: 0.16, treadM: 0.34, topM: 0.36 },
       // Whoever plowed the road did the drive as well, up to here.
       apron: { x: 0, z: 13.2, w: 3.6, d: 12, leftM: 0.02, toZ: 17.5 },
+      // Out on the front lawn, off to the right of the drive, in the sun, and well clear of the court. Nobody's dug it out yet.
+      trampoline: {
+        ...{ x: 7.3, z: 9, r: 1.5, matR: 1.2, h: 0.56 },
+        ...{ driftM: 1.3, share: 0.8, mostM: 0.17 },
+      },
       shovelSpots: [],
       snowman: { x: 9, z: 2.2, yawDeg: -30 },
     },

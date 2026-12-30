@@ -197,9 +197,9 @@ test('an icy job pays more, and what they shake out comes off it', async ({ page
   }).toPass();
   const clip = page.locator('.clip em');
   await expect(clip).toBeEmpty();
-  await page.keyboard.down('Space');
+  await page.keyboard.down('KeyV');
   await expect(clip).toHaveText(/^Ice melt -\$\d/);
-  await page.keyboard.up('Space');
+  await page.keyboard.up('KeyV');
   await picture(page, 'ice-melt');
 });
 

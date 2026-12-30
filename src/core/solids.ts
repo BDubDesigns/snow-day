@@ -15,8 +15,8 @@ interface Round {
   z: number;
   r: number;
 }
-/** Something that stops a person, and whose yard it's in if it's one of the ones with a yard. */
-type Solid = (Box | Round) & { of?: string; snow?: boolean };
+/** Something that stops a person, or only `wheels`, and whose yard it's in if it's one of the ones with a yard. */
+type Solid = (Box | Round) & { of?: string; snow?: boolean; wheels?: boolean };
 
 /** The town is looked up in squares this big (m). */
 const SQUARE_M = 16;
@@ -57,6 +57,10 @@ export class Solids {
         put(place, { ...car, w: car.w + CAR_M * 2, d: car.d + CAR_M * 2 }, home.house);
       for (const { x, z, r } of [...yard.posts, { ...yard.snowman, r: snowman.base.r * 0.85 }])
         this.#add({ ...toTown(place, { x, z }), r, of: home.house });
+      if (yard.trampoline) {
+        const { x, z, r } = yard.trampoline;
+        this.#add({ ...toTown(place, { x, z }), r, of: home.house, wheels: true });
+      }
     }
     for (const plain of [...town.others, ...town.landmarks])
       put(lotAt(town, plain), { x: 0, z: 0, w: plain.w, d: plain.d });
@@ -118,13 +122,20 @@ export class Solids {
 
   /**
    * Pushes a round body out of whatever it's in. What's in the yard called `but` has been seen to already. A blower
-   * that `digs` goes into the piles that give.
+   * that `digs` goes into the piles that give, and `onFoot` they can get up on a trampoline.
    */
-  keepOut(x: number, z: number, r: number, but?: string, digs = false): { x: number; z: number } {
+  keepOut(
+    x: number,
+    z: number,
+    r: number,
+    but?: string,
+    digs = false,
+    onFoot = false,
+  ): { x: number; z: number } {
     let [px, pz] = [x, z];
     const key = `${Math.floor(x / SQUARE_M)},${Math.floor(z / SQUARE_M)}`;
     for (const s of this.#squares.get(key) ?? []) {
-      if (s.of !== undefined && s.of === but) continue;
+      if ((s.of !== undefined && s.of === but) || (s.wheels && onFoot)) continue;
       if (s.snow && this.gives) {
         if (!digs) ({ x: px, z: pz } = this.#offPile(px, pz));
         continue;

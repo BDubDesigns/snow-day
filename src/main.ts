@@ -515,7 +515,9 @@ function start(): void {
   install.onChange();
   hud.goHome();
   // A link can start them off in the garage: ?home.
-  if (new URLSearchParams(location.search).has('home')) hud.wake();
+  const link = new URLSearchParams(location.search);
+  if (link.has('home')) hud.wake();
+  else if (link.has('bounce') && edition.arcade) toBounce();
   // Last, since a friend's link opens a panel of its own.
   company.watch();
   company.tellTests(() => state);
@@ -523,6 +525,19 @@ function start(): void {
     window.addEventListener(type, () => {
       sound.wake();
     });
+  }
+
+  /** Out on a lawn, looking at the drift there's a trampoline under, for a link that starts there: ?bounce. */
+  function toBounce(): void {
+    const at = data.houses.find((h) => h.yard?.trampoline);
+    if (!at) return;
+    hud.start({ storm: 'fresh', icy: false, plow: false, house: at.id });
+    const { trampoline: t } = here.yard;
+    const { player: p, snow } = state;
+    if (!t) return;
+    Object.assign(p, { x: t.x - t.r - 2.4, z: t.z + 0.3, yaw: Math.PI / 2, pitch: -0.28 });
+    p.y = snow.heightAt(p.x, p.z, true);
+    controls.face(p.yaw, p.pitch);
   }
 
   /** What they're playing with, and what's up, for the log. */
@@ -586,6 +601,8 @@ function start(): void {
     company.before();
     hud.nav(controls.pad.navs());
     if (controls.pad.pinched()) hud.loadTuning();
+    // Indoors, that button on a controller buys something, or leaves.
+    if ((shopper || homebody) && controls.using === 'pad') input.jump = false;
     if (shopper && !controls.paused) {
       stepStore(shopper, input, dt, data, hud.forSale);
       view.visit(shopper, hud.forSale);
@@ -693,6 +710,8 @@ function start(): void {
     // Test hook: where they are in the yard, to the nearest metre.
     const at = `${String(Math.round(state.player.x))} ${String(Math.round(state.player.z))}`;
     if (document.body.dataset['at'] !== at) document.body.dataset['at'] = at;
+    const { at: feet } = state.player.hop;
+    if (document.body.dataset['feet'] !== feet) document.body.dataset['feet'] = feet;
     // Test hook: set once the first frame is drawn.
     if (!ready) {
       ready = true;

@@ -224,8 +224,20 @@
       .tool.alone {
         bottom: var(--low);
       }
-      .tool svg {
+      .tool svg,
+      .jump svg {
         width: 32px;
+      }
+      /* Straight up from the big button, where the same thumb rolls onto it. */
+      .jump {
+        right: calc(var(--gap) + 14px);
+        bottom: calc(var(--low) + 116px);
+        width: 72px;
+        height: 72px;
+        font-size: 13px;
+      }
+      .driving .jump {
+        display: none;
       }
       /* With a load up, by the walking thumb, since the other one is holding the shovel. Clear of
          where that thumb rests, so setting off with a load never tips it out. */
@@ -266,12 +278,13 @@
         right: var(--gap);
         bottom: calc(var(--low) + 116px);
       }
-      /* With three round buttons up, it moves over to make room. */
-      #hud:has(.tool:not([hidden]):not(.alone)) .grab {
+      /* On foot it's up beside the one for jumping, clear of the row under that. */
+      #hud:has(.jump:not([hidden])) .grab {
+        right: calc(var(--gap) + 100px);
         bottom: calc(var(--low) + 172px);
       }
       /* The finish card needs the room on a short screen. */
-      .finish:not([hidden]) ~ .grab {
+      .finish:not([hidden]) ~ :is(.grab, .jump) {
         visibility: hidden;
       }
       .grab.near {
@@ -326,7 +339,7 @@
         }
       }
       /* With a mouse or a controller in use, the buttons make way for a list of what to press. */
-      #hud:not(.touch) :is(.main, .second, .tool, .tip, .grab, .source, .stick),
+      #hud:not(.touch) :is(.main, .second, .tool, .jump, .tip, .grab, .source, .stick),
       .touch .tips,
       .pad:not(.no-menu) :is(.gear, .problem) {
         display: none;

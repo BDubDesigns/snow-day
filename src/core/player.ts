@@ -15,6 +15,7 @@ import { blowerOf, blowOn, startBlow, steerBlower, takeHold, walkBehind } from '
 import { sweep } from './brush';
 import { canChop, chop, edgeAhead, iceSpot, pry, ride, spread, stopPrying, takeOn } from './ice';
 import { jobOn, sign } from './job';
+import { aloft, besideMat, matAt, stepHop, stepUp } from './hop';
 import { heave, inTheWay, shove, startShove } from './pusher';
 import { heaviness, spawnBody } from './bodies';
 import { noWork, type ActKind, type GameState, type Input, type Player } from './state';
@@ -77,27 +78,33 @@ export function walk(state: GameState, data: GameData, input: Input, dt: number)
   }
   const here = state.snow.heightAt(p.x, p.z, true);
   if (speed > 0) {
-    const rise = state.snow.heightAt(p.x + wx * d.probeM, p.z + wz * d.probeM, true) - here;
+    const to = { x: p.x + wx * d.probeM, z: p.z + wz * d.probeM };
+    // The side of a trampoline is something to hop up on, or to go round.
+    const onto = stepUp(state, data, to);
+    const rise = onto ?? state.snow.heightAt(to.x, to.z, true) - here;
     if (rise > 0) speed *= 1 - d.climbSlow * clamp(rise / d.climbM, 0, 1);
-    if (rise > d.climbM) speed = 0;
+    if (rise > d.climbM && onto === null) speed = 0;
+    if (aloft(p) && matAt(data, p)) speed *= d.bounce.walkShare;
   }
   const ease = 1 - Math.exp(-d.accelPerS * dt);
   p.vx += (wx * speed - p.vx) * ease;
   p.vz += (wz * speed - p.vz) * ease;
-  const next = pushOut(state, data, p.x + p.vx * dt, p.z + p.vz * dt, d.radiusM);
+  const out = pushOut(state, data, p.x + p.vx * dt, p.z + p.vz * dt, d.radiusM);
+  const next = besideMat(state, data, out);
   const moved = Math.hypot(next.x - p.x, next.z - p.z);
   p.x = next.x;
   p.z = next.z;
 
   // Feet rest on the snow as a boot packs it. The eyes ease to that height.
   const stand = state.snow.heightAt(p.x, p.z, true);
-  p.y += (stand - p.y) * (1 - Math.exp(-d.heightPerS * dt));
+  const down = stepHop(state, data, input, stand, dt);
+  if (down) p.y += (stand - p.y) * (1 - Math.exp(-d.heightPerS * dt));
   const { snow } = state;
   // On steps, only the snow counts: the next one up isn't something to wade through.
   const on = snow.stepped ? stand - snow.footing(p.x, p.z, 0, 0) : stand;
   p.sunkM = Math.max(0, snow.depthAt(p.x + p.vx * 0.12, p.z + p.vz * 0.12) - on);
 
-  p.strideM += moved;
+  if (down) p.strideM += moved;
   if (p.strideM > (running ? d.step.runStrideM : d.step.strideM)) {
     p.strideM = 0;
     p.leftFoot = !p.leftFoot;
@@ -843,6 +850,12 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
   if (!input.board) p.boardSpent = false;
   const act = p.act;
   act.s += dt;
+  // Up in the air there's nothing to brace against, so whatever they've asked for waits for the ground.
+  if (aloft(p)) {
+    // Signing off in a panel takes no hands.
+    if (input.sign) sign(state, 1, jobOn(state));
+    return;
+  }
   const free =
     act.kind === 'none' || act.kind === 'sweep' || (act.kind === 'throw' && act.s >= t.recoverS);
   if (free && act.kind === 'throw') begin(p, 'none');

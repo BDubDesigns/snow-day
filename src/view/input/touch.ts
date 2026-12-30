@@ -10,6 +10,7 @@ export interface ControlParts {
   grab: HTMLElement;
   source: HTMLElement;
   tool: HTMLElement;
+  jump: HTMLElement;
   left: HTMLElement;
   right: HTMLElement;
   board: HTMLElement;
@@ -35,7 +36,7 @@ export class Touch implements Device {
   readonly kind = 'touch';
   readonly #data: GameData;
   readonly #parts: ControlParts;
-  readonly #held = { main: new Set<number>(), second: new Set<number>() };
+  readonly #held = { main: new Set<number>(), second: new Set<number>(), jump: new Set<number>() };
   readonly #tapped = {
     grab: false,
     source: false,
@@ -45,7 +46,7 @@ export class Touch implements Device {
     board: false,
   };
   /** A press counts for at least this long (s), so a quick one can't fall between two frames. */
-  readonly #atLeast = { main: 0, second: 0 };
+  readonly #atLeast = { main: 0, second: 0, jump: 0 };
   readonly #turned = { x: 0, y: 0 };
   #stick: { id: number; x: number; y: number; dx: number; dy: number } | null = null;
   readonly #lookers = new Map<number, { x: number; y: number }>();
@@ -66,8 +67,8 @@ export class Touch implements Device {
     this.#data = data;
     this.#parts = parts;
     this.#hold = new Hold(data);
-    const { stage, main, second, grab, source, tool, left, right, board } = parts;
-    const button = (el: HTMLElement, which: 'main' | 'second'): void => {
+    const { stage, main, second, grab, source, tool, jump, left, right, board } = parts;
+    const button = (el: HTMLElement, which: 'main' | 'second' | 'jump'): void => {
       el.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         if (e.pointerType !== 'mouse') used();
@@ -92,6 +93,7 @@ export class Touch implements Device {
     };
     button(main, 'main');
     button(second, 'second');
+    button(jump, 'jump');
     for (const [el, which] of [
       [grab, 'grab'],
       [source, 'source'],
@@ -229,7 +231,8 @@ export class Touch implements Device {
   release(): void {
     this.#held.main.clear();
     this.#held.second.clear();
-    this.#atLeast.main = this.#atLeast.second = 0;
+    this.#held.jump.clear();
+    this.#atLeast.main = this.#atLeast.second = this.#atLeast.jump = 0;
     this.#lookers.clear();
     this.#press = null;
     this.#letGo();
@@ -239,6 +242,7 @@ export class Touch implements Device {
     this.#draw();
     this.#parts.main.classList.remove('down');
     this.#parts.second.classList.remove('down');
+    this.#parts.jump.classList.remove('down');
   }
 
   read(dt: number, feel: Feel): Moves {
@@ -270,6 +274,8 @@ export class Touch implements Device {
     this.#tapped.grab = this.#tapped.source = this.#tapped.tool = false;
     const main = this.#held.main.size > 0 || this.#atLeast.main > 0;
     const second = this.#held.second.size > 0 || this.#atLeast.second > 0;
+    const jump = this.#held.jump.size > 0 || this.#atLeast.jump > 0;
+    this.#atLeast.jump -= dt;
     this.#atLeast.main -= dt;
     this.#atLeast.second -= dt;
     const way = walk(this.#stick?.dx ?? 0, this.#stick?.dy ?? 0, c);
@@ -281,6 +287,7 @@ export class Touch implements Device {
       lookY,
       main,
       second,
+      jump,
       grab,
       swap: false,
       wheel,

@@ -15,6 +15,10 @@ export interface Walker {
   /** How far since a boot last came down (m), and whether one did this frame. */
   strideM: number;
   trod: boolean;
+  /** How far off the floor they are (m), how fast they're going up, and whether they have to let go before the next hop. */
+  up: number;
+  upMps: number;
+  hopped: boolean;
   /** They've walked out. */
   out: boolean;
 }
@@ -31,7 +35,7 @@ const RAD = Math.PI / 180;
 
 export const standIn = ({ x, z, yawDeg, pitchDeg }: GameData['store']['start']): Walker => ({
   ...{ x, z, vx: 0, vz: 0, yaw: yawDeg * RAD, pitch: pitchDeg * RAD },
-  ...{ strideM: 0, trod: false, out: false },
+  ...{ strideM: 0, trod: false, up: 0, upMps: 0, hopped: false, out: false },
 });
 
 /** One frame on foot in there. */
@@ -68,9 +72,22 @@ export function walkAbout(
   const wall = { x: room.w / 2 - r, z: room.d / 2 - r };
   s.x = Math.min(wall.x, Math.max(-wall.x, s.x));
   s.z = Math.min(wall.z, Math.max(-wall.z, s.z));
-  s.strideM += Math.hypot(s.x - from.x, s.z - from.z);
+  if (!input.jump) s.hopped = false;
+  const { upMps, gravity } = player.hop;
+  if (input.jump && !s.hopped && s.up <= 0) {
+    s.hopped = true;
+    s.upMps = upMps;
+  }
+  const up = s.up > 0 || s.upMps > 0;
+  if (up) {
+    s.upMps -= gravity * t;
+    s.up = Math.max(0, s.up + s.upMps * t);
+    if (s.up === 0) s.upMps = 0;
+  }
+  const landed = up && s.up === 0;
+  if (!up) s.strideM += Math.hypot(s.x - from.x, s.z - from.z);
   const { strideM, runStrideM } = player.step;
-  s.trod = s.strideM > (input.run ? runStrideM : strideM);
+  s.trod = landed || s.strideM > (input.run ? runStrideM : strideM);
   if (s.trod) s.strideM = 0;
   s.out ||= s.z > room.d / 2 - door.leaveM && Math.abs(s.x - door.x) < door.w / 2;
 }

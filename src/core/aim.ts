@@ -11,7 +11,7 @@ export interface Vec {
 /** Where the eyes are. */
 export function eyeOf(state: GameState, data: GameData): Vec {
   const p = state.player;
-  return { x: p.x, y: p.y + data.player.eyeM, z: p.z };
+  return { x: p.x, y: p.y + p.up + data.player.eyeM, z: p.z };
 }
 
 /** The way a yaw and pitch look. Yaw 0 is north (−z), and turning right goes east (+x). */

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { eyeOf, workSpot } from '../core/aim';
+import { aloft } from '../core/hop';
 import { jobOn, leftAreas } from '../core/job';
 import type { Friend } from '../coop/friend';
 import type { Done } from '../coop/talk';
@@ -143,6 +144,7 @@ export class GameView {
   readonly #over = new THREE.Group();
   readonly #held: Held;
   /** The other player, made the first time there is one. */
+  #company: Player | null = null;
   #friend: FriendView | null = null;
   /** Whoever's out on their porch. */
   readonly #neighbors: NeighborView[];
@@ -1034,6 +1036,7 @@ export class GameView {
 
   /** The other player: where they are right now, or nobody. `did` is what their work's just thrown up. */
   friend(friend: Friend | null, did: readonly Done[], state: GameState, dt: number): void {
+    this.#company = friend?.player ?? null;
     if (friend && !this.#friend) {
       const [gear, cloth] = this.#gear;
       this.#friend = new FriendView(this.#data, gear, cloth);
@@ -1163,6 +1166,44 @@ export class GameView {
             life: 0.35,
           });
           break;
+        case 'landed': {
+          // Both boots at once, and harder the higher it was from.
+          const hard = Math.min(1, e.speed / 4);
+          this.#puff({
+            at: e,
+            n: Math.round((e.deep > 0.03 ? 12 : 3) * (0.4 + hard)),
+            dir: { x: 0, y: 0.5 + hard, z: 0 },
+            spread: 0.6 + hard * 0.5,
+            size: 0.022,
+            life: 0.4,
+          });
+          break;
+        }
+        case 'bounce': {
+          // What was left on it jumps with them.
+          const n = e.muffled ? 8 : Math.min(26, Math.round(e.volume * 700));
+          if (n < 1) break;
+          this.#puff({
+            at: { x: e.x, y: e.y + 0.04, z: e.z },
+            n,
+            dir: { x: 0, y: e.muffled ? 0.8 : 1.1 + e.speed * 0.2, z: 0 },
+            spread: e.muffled ? 0.6 : 1.5,
+            size: 0.026,
+            life: 0.7,
+          });
+          if (e.volume > 0.004)
+            this.#puff({
+              at: { x: e.x, y: e.y + 0.1, z: e.z },
+              n: 3,
+              dir: { x: 0, y: 0.5, z: 0 },
+              spread: 0.9,
+              size: 0.24,
+              life: 0.8,
+              mist: 1,
+              alpha: 0.22,
+            });
+          break;
+        }
         case 'gather':
           this.#puff({
             at: e,
@@ -1462,7 +1503,9 @@ export class GameView {
     const cam = this.#camera;
     const eye = eyeOf(state, this.#data);
     const speed = Math.hypot(p.vx, p.vz);
-    const step = Math.sin(this.#time * 10.5) * Math.min(1, speed / 4) * 0.012;
+    // Off the ground there are no steps to feel.
+    const walks = aloft(p) ? 0 : Math.min(1, speed / 4);
+    const step = Math.sin(this.#time * 10.5) * walks * 0.012;
     // The body moves with the work. It shifts the eyes a little and never where they're aimed.
     // At the wheel, their hands are out of sight.
     if (!state.motor?.on || this.#held.group.visible)
@@ -1486,7 +1529,8 @@ export class GameView {
     this.#loose.update(state, went, pusher.bladeW, this.#chunky, dt);
     this.#thrown.update(state, pusher.bladeW, dt);
     // Wheels press down snow the whole way, and nobody at that speed sees its shadows wait a moment.
-    if (at.update(state, dt) && (!drives || this.#frame % 20 === 0)) this.#shadowDue = true;
+    if (at.update(state, this.#company, dt) && (!drives || this.#frame % 20 === 0))
+      this.#shadowDue = true;
     this.#sight(cam.position);
     // Shadows are the dearest thing to draw, so at speed they come along in longer steps.
     this.#shade(drives ?? cam.position, drives ? DRIVE_SHADE_M : SHADE.stepM);

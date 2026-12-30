@@ -20,6 +20,7 @@ export class MouseKeys implements Device {
     right: false,
     bladeLeft: false,
     bladeRight: false,
+    jump: false,
   };
   readonly #turned = { x: 0, y: 0 };
   readonly #hold: Hold;
@@ -100,6 +101,7 @@ export class MouseKeys implements Device {
       used();
       this.#keys.add(e.code);
       // Either side of W, so with a load up they tip it out to that side.
+      if (e.code === 'Space') this.#tapped.jump = true;
       if (e.code === 'KeyE') this.#tapped.grab = this.#tapped.right = true;
       if (e.code === 'KeyQ') this.#tapped.swap = this.#tapped.left = true;
       if (e.code === 'KeyC') this.#tapped.source = this.#tapped.bladeRight = true;
@@ -134,7 +136,7 @@ export class MouseKeys implements Device {
     this.#keys.clear();
     this.#held.clear();
     this.#hold.drop();
-    this.#tapped.swap = false;
+    this.#tapped.swap = this.#tapped.jump = false;
     this.#at = null;
   }
 
@@ -173,7 +175,8 @@ export class MouseKeys implements Device {
       lookY -= pastEdge(this.#at.y, h, c.edge.px) * c.edge.radPerS * dt * 0.6;
     }
     const { grab, source, tool, toolBack, board, left, right } = this.#tapped;
-    const { bladeLeft, bladeRight } = this.#tapped;
+    const { bladeLeft, bladeRight, jump } = this.#tapped;
+    this.#tapped.jump = false;
     this.#tapped.bladeLeft = this.#tapped.bladeRight = false;
     this.#tapped.left = this.#tapped.right = this.#tapped.board = false;
     this.#tapped.tool = this.#tapped.toolBack = false;
@@ -184,9 +187,11 @@ export class MouseKeys implements Device {
       gas: key('KeyW') - key('KeyS'),
       slide: key('Space') > 0 || this.#held.size > 0,
       run: key('ShiftLeft', 'ShiftRight') > 0,
+      jump: jump || key('Space') > 0,
       lookX,
       lookY,
-      main: this.#held.has('main') || key('Space') > 0,
+      // For anybody with no mouse, or a trackpad that won't hold a click.
+      main: this.#held.has('main') || key('KeyV') > 0,
       second: this.#held.has('second') || key('KeyF') > 0,
       grab,
       swap,

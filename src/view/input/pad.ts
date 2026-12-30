@@ -122,9 +122,9 @@ export class Pad implements Device {
   #grip = { button: -1, s: 0 };
   /** The other one, once it's been pressed to tip a load out: it isn't shovelling until it's let go. */
   readonly #aside = new Set<number>();
-  readonly #down = { main: false, second: false };
+  readonly #down = { main: false, second: false, jump: false };
   /** After letting go of everything, a button still under the finger counts only once it's pressed again. */
-  #deaf = { main: false, second: false };
+  #deaf = { main: false, second: false, jump: false };
   #navs: Nav[] = [];
   /** Both sticks have just been pressed in together. */
   #pinched = false;
@@ -285,6 +285,7 @@ export class Pad implements Device {
     for (const [which, job] of [
       ['main', shovel],
       ['second', binds.second],
+      ['jump', binds.jump],
     ] as const) {
       const held = this.#holds(job, this.#down[which]);
       if (!held) this.#deaf[which] = false;
@@ -317,10 +318,11 @@ export class Pad implements Device {
     };
   }
 
-  /** What lets the back of the car slide: the bottom and right buttons, unless they've been given another job. */
+  /** What lets the back of the car slide: the bottom and right buttons, unless they've a job there too. Jumping isn't one. */
   slides(binds = this.binds()): number[] {
-    const taken = Object.values(binds).flat();
-    return [AT.bottom, AT.right].filter((b) => !taken.includes(b));
+    const { jump, ...jobs } = binds;
+    const taken = Object.values(jobs).flat();
+    return [...new Set([AT.bottom, AT.right, ...jump])].filter((b) => !taken.includes(b));
   }
 
   /** How far in the furthest of them is, 0 to 1. */
@@ -421,8 +423,8 @@ export class Pad implements Device {
   }
 
   release(): void {
-    this.#down.main = this.#down.second = false;
-    this.#deaf = { main: true, second: true };
+    this.#down.main = this.#down.second = this.#down.jump = false;
+    this.#deaf = { main: true, second: true, jump: true };
     this.#tapped.tool = this.#tapped.toolBack = false;
     this.#tapped.grab = this.#tapped.swap = this.#tapped.source = false;
     this.#tapped.left = this.#tapped.right = this.#tapped.board = this.#tapped.both = false;

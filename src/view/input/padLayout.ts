@@ -27,10 +27,11 @@ export const AT = {
 
 /** The things a controller button can do in the yard. */
 export type PadAction =
-  'shovel' | 'second' | 'grab' | 'swap' | 'tool' | 'source' | 'board' | 'report' | 'menu';
+  'shovel' | 'second' | 'jump' | 'grab' | 'swap' | 'tool' | 'source' | 'board' | 'report' | 'menu';
 
 export const ACTIONS: readonly { id: PadAction; name: string }[] = [
   { id: 'shovel', name: 'Shovel or brush' },
+  { id: 'jump', name: 'Jump, or drift at the wheel' },
   { id: 'grab', name: 'Put down or pick up' },
   { id: 'second', name: 'Scoop by hand, or chop ice' },
   { id: 'swap', name: 'Last tool, or hold for all of them' },
@@ -50,6 +51,7 @@ export type PadBinds = Record<PadAction, number[]>;
 export const DEFAULT_BINDS: PadBinds = {
   shovel: [AT.zr, AT.r],
   second: [AT.zl, AT.l],
+  jump: [AT.bottom],
   grab: [AT.left],
   swap: [AT.top],
   tool: [AT.dpadLeft, AT.dpadRight],
@@ -67,6 +69,8 @@ export function fillBinds(mine: Partial<PadBinds> = {}): PadBinds {
   for (const key of Object.keys(out) as PadAction[])
     // Older saves could leave a job with no button at all, so that one gets its usual ones back if they're free.
     out[key] = mine[key]?.length ? mine[key] : out[key].filter((b) => !taken.has(b));
+  // Anybody who'd given that button something else to do before there was any jumping gets the one beside it.
+  if (!out.jump.length && !Object.values(out).flat().includes(AT.right)) out.jump = [AT.right];
   return out;
 }
 

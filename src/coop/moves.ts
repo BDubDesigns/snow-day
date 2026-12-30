@@ -102,7 +102,7 @@ add(
     p.act.s = v;
   },
 );
-plain('glide', 'x', 'y', 'z', 'vx', 'vz', 'pitch', 'sunkM', 'power');
+plain('glide', 'x', 'y', 'z', 'up', 'vx', 'vz', 'pitch', 'sunkM', 'power');
 plain('turn', 'yaw');
 oneOf(
   HELD,

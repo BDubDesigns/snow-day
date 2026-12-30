@@ -16,6 +16,7 @@ import {
 import { nextUp } from '../core/editions';
 import type { GameEvent } from '../core/events';
 import { type Job, jobOn, toSay } from '../core/job';
+import { hops } from '../core/hop';
 import { powerLeft } from '../core/player';
 import type { Mode } from '../core/recipe';
 import type { GameState, Input } from '../core/state';
@@ -78,6 +79,9 @@ const ICONS: Record<ButtonIcon, string> = {
   ),
   dig: line(
     '<path d="M31 6l8 8M35 10L22 23"/><path d="M14 21l13 13-5 6c-6 3-12 1-14-1s-4-8-1-14z" fill="currentColor" fill-opacity=".22"/>',
+  ),
+  jump: line(
+    '<path d="M12 24L24 12l12 12M24 13v18" /><path d="M10 40c4-3 24-3 28 0" fill="currentColor" fill-opacity=".22"/>',
   ),
   toss: line(
     '<path d="M7 30c5 8 17 8 22 0" fill="currentColor" fill-opacity=".22"/><path d="M29 30l12-6"/><circle cx="16" cy="15" r="4.5"/><circle cx="27" cy="11" r="3"/><path d="M16 26v-3M27 21v-3"/>',
@@ -147,6 +151,7 @@ const THANKS_S = 3;
 const KEY_NAMES: Record<Exclude<PadAction, 'menu'>, string> = {
   shovel: 'the left button',
   second: 'F',
+  jump: 'Space',
   grab: 'E',
   swap: 'Q',
   tool: 'B',
@@ -394,6 +399,7 @@ export class Hud {
       <button class="round tool"></button>
       <button class="round second"></button>
       <button class="round main"></button>
+      <button class="round jump" hidden></button>
       <button class="round tip left" hidden></button>
       <button class="round tip right" hidden></button>
       <ul class="tips"></ul>
@@ -455,6 +461,7 @@ export class Hud {
       grab: get('.grab'),
       source: get('.source'),
       tool: get('.tool'),
+      jump: get('.jump'),
       left: get('.tip.left'),
       right: get('.tip.right'),
       board: this.#mini.el,
@@ -1511,6 +1518,12 @@ export class Hud {
   /** That, while it's still to be done. */
   #laying: (() => void) | null = null;
 
+  /** Straight into a yard in Arcade, for a link that starts there. What they've picked for themselves is left as it was. */
+  start(morning: Morning): void {
+    this.#play('arcade');
+    this.#hooks.arcade(morning);
+  }
+
   /** Straight to the first thing in the morning, for a link that starts there. */
   wake(): void {
     this.#openBoard();
@@ -1576,8 +1589,9 @@ export class Hud {
           if (step === 'yes') this.#garage.press();
           else if (step === 'no') this.#garage.leave();
           // At the wheel that button slides the back out.
-        } else if (step === 'yes' && !this.#el.finish.hidden && !this.#hints.driving) this.#again();
-        else if (step === 'no' && this.#hideWith()) this.#hints.dismiss();
+        } else if (step === this.#spare('yes') && !this.#el.finish.hidden) {
+          if (!this.#hints.driving) this.#again();
+        } else if (step === this.#spare('no')) this.#hints.dismiss();
         continue;
       }
       if (panel === this.#el.lost) return;
@@ -1644,9 +1658,27 @@ export class Hud {
   /** What waves a hint away on whatever they're using. Nothing, if they've given that button a job. */
   #hideWith(): string {
     if (this.#using !== 'pad' || !this.#pad) return this.#using === 'keys' ? HIDE_KEY : '\u00d7';
-    const button = noButton(this.#pad.brand);
-    const busy = Object.values(this.#pad.binds()).some((b) => b.includes(button));
-    return busy ? '' : buttonName(this.#pad.brand, button);
+    return this.#spareName('no');
+  }
+
+  /**
+   * Which of a menu's two buttons, yes or no, does that out in the yard: that one, or the other if it's got a job out
+   * there, which one of them usually has, since it jumps. Null with both spoken for.
+   */
+  #spare(want: 'yes' | 'no'): 'yes' | 'no' | null {
+    if (!this.#pad) return null;
+    const { brand } = this.#pad;
+    const taken = Object.values(this.#pad.binds()).flat();
+    const all = want === 'yes' ? (['yes', 'no'] as const) : (['no', 'yes'] as const);
+    return all.find((w) => !taken.includes((w === 'yes' ? yesButton : noButton)(brand))) ?? null;
+  }
+
+  /** What that button's called, or nothing. */
+  #spareName(want: 'yes' | 'no'): string {
+    const spare = this.#spare(want);
+    if (!spare || !this.#pad) return '';
+    const { brand } = this.#pad;
+    return buttonName(brand, (spare === 'yes' ? yesButton : noButton)(brand));
   }
 
   /** A hint, in the words for whatever they're using. */
@@ -1659,6 +1691,7 @@ export class Hud {
       .replace('{slide}', this.#pedals()[0] ?? '')
       .replace('{tool}', this.#name('swap'))
       .replace('{board}', this.#name('board'))
+      .replace('{jump}', this.#name('jump'))
       .replace('{left}', this.#side('left'))
       .replace('{right}', this.#side('right'));
   }
@@ -1696,7 +1729,8 @@ export class Hud {
         ['Walk', 'W A S D'],
         ['Run', 'Shift'],
         ['Look', 'Mouse'],
-        ['Use what you hold', 'Hold the left button'],
+        ['Jump', 'Space'],
+        ['Use what you hold', 'Hold the left button, or V'],
         ['Tip a load left or right', 'Q or E, still holding'],
         ['Swing the chute or the plow', 'Z or C'],
         ...(putsDown ? ([['Put down or pick up', 'E']] as [string, string][]) : []),
@@ -1728,6 +1762,7 @@ export class Hud {
       ['Walk', 'Left thumb, anywhere'],
       ['Run', 'Push it all the way'],
       ['Look', 'Right thumb'],
+      ['Jump', 'The round one above the big one'],
       ['Use what you hold', 'Hold the big button'],
       ['Tip a load left or right', 'Two buttons on the left'],
       ['Swing the chute or the plow', 'The same two'],
@@ -1748,14 +1783,16 @@ export class Hud {
     const what = this.#mode === 'arcade' ? 'a new storm' : 'the job board';
     (finish.querySelector('.again') as HTMLElement).textContent = next;
     (finish.querySelector('.again-key') as HTMLElement).textContent = pad
-      ? `Press ${buttonName(pad.brand, yesButton(pad.brand))} for ${what}`
+      ? this.#spareName('yes') && `Press ${this.#spareName('yes')} for ${what}`
       : this.#using === 'keys'
         ? `Or press R for ${what}`
         : '';
     const rows = this.#guide()
       .filter(([, press]) => press)
       .map(([does, press]) => `<li><span>${does}</span><b>${press}</b></li>`);
-    const hints = hintsWith(this.#tools).map((h) => `<li>${this.#words(h.say)}</li>`);
+    const hints = hintsWith(this.#tools)
+      .filter((h) => !h.quiet)
+      .map((h) => `<li>${this.#words(h.say)}</li>`);
     const more =
       this.#using === 'touch'
         ? '<li>A game controller works too: pair it, then press any button on it</li>'
@@ -1904,7 +1941,7 @@ export class Hud {
     this.#el.toMap.hidden = !state.motor;
     this.#el.toBoard.hidden = this.#mode !== 'career' || this.#desk.out !== null;
     const p = state.player;
-    const { main, second, grab, source, tool, left, right } = this.parts;
+    const { main, second, grab, source, tool, left, right, jump } = this.parts;
     // Off in a yard that's not the job, the job is still however they left it.
     const job = state.job.off && !state.route ? this.#job : jobOn(state);
     if (job !== this.#job) this.#saltLb = job?.saltLb ?? 0;
@@ -1913,6 +1950,7 @@ export class Hud {
     this.#salted(this.#saltLb, salt);
     this.#saltLb = salt;
     const b = buttonsFor(state, this.#data);
+    const hop = hops(state, this.#data);
     this.#tools = this.#hints.tools = state.tools;
     this.#hints.driving = b.drives === true;
     this.#hints.holding(inHand(state));
@@ -1943,6 +1981,7 @@ export class Hud {
               : b.sides && using === 'keys'
                 ? ['Z', 'C']
                 : [this.#side('left'), this.#side('right')]),
+            this.#name('jump'),
           ];
     // On glass a tap goes on to the next tool. A button for it goes back to the last one.
     const swaps =
@@ -1952,6 +1991,7 @@ export class Hud {
     const key = JSON.stringify([
       b,
       swaps,
+      hop,
       p.act.kind === 'blow',
       p.pocket,
       p.shovel,
@@ -1968,6 +2008,7 @@ export class Hud {
       face(main, b.main);
       face(second, b.second);
       face(tool, b.tool);
+      face(jump, hop ? { icon: 'jump', label: 'Jump' } : null);
       const { sides } = b;
       face(
         left,
@@ -1996,7 +2037,7 @@ export class Hud {
         pip.classList.toggle('full', i < p.pocket);
       });
       document.body.dataset['main'] = b.main.label;
-      const press = names || ['Big', 'Small', 'Pill', 'Snow', 'Tool', 'Left', 'Right'];
+      const press = names || ['Big', 'Small', 'Pill', 'Snow', 'Tool', 'Left', 'Right', 'Jump'];
       const label = (i: number, does: string | undefined): Label | null =>
         does ? { press: press[i] ?? '', does } : null;
       this.#root.classList.toggle('driving', !!b.drives);
@@ -2021,6 +2062,7 @@ export class Hud {
         label(4, b.tip && using !== 'touch' ? undefined : swaps),
         label(5, b.tip ? 'Tip left' : sides?.left && swings ? `${swings} left` : undefined),
         label(6, b.tip ? 'Tip right' : sides?.right && swings ? `${swings} right` : undefined),
+        label(7, hop ? 'Jump' : undefined),
       ];
       this.#el.tips.replaceChildren(
         ...this.#now.map((l) => {
@@ -2048,6 +2090,7 @@ export class Hud {
           : input.tool || input.swap || (!this.#data.tools.putsDown && input.grab),
         b.drives ? input.bladeLeft : b.sides ? input.chuteLeft : input.dumpLeft,
         b.drives ? input.bladeRight : b.sides ? input.chuteRight : input.dumpRight,
+        input.jump,
       ],
       dt,
     );
@@ -2055,7 +2098,7 @@ export class Hud {
       // Standing by a shovel is news every time.
       const known = !!l && !NEWS.test(l.does) && this.#labels.known(l);
       this.#el.tips.children[i]?.classList.toggle('known', known);
-      [main, second, grab, null, tool, left, right][i]?.classList.toggle('known', known);
+      [main, second, grab, null, tool, left, right, jump][i]?.classList.toggle('known', known);
     });
     const holding = bladeOf(state, this.#data);
     const winding = p.act.kind === 'wind';

@@ -308,6 +308,15 @@ export class Sound {
   }
 
   /** Snow under a boot is a run of tiny cracks, not one hiss. */
+  /** A mat taking somebody's weight and giving it back, with its springs creaking round the edge. */
+  #boing(hard: number): void {
+    this.#puff(150, 1, 0.1 + 0.14 * hard, 0.006, 0.12, 0, 80);
+    this.#tone(118 - 26 * hard, 172 + 46 * hard, 0.05 + 0.07 * hard, 0.34, 'triangle');
+    this.#tone(236 - 40 * hard, 330 + 70 * hard, 0.014 + 0.02 * hard, 0.26, 'sine', 0.02);
+    for (let i = 0; i < 3; i++)
+      this.#puff(1500 + i * 420 + Math.random() * 200, 9, 0.02 * hard, 0.01, 0.07, 0.03 + i * 0.05);
+  }
+
   #crunch(vol: number, low: number): void {
     const { pitch, loud } = this.snow;
     for (let i = 0; i < 5; i++) {
@@ -469,6 +478,19 @@ export class Sound {
           break;
         case 'garageDoor':
           this.#rollDoor(e.open);
+          break;
+        case 'hop':
+          this.#puff(520, 0.9, 0.05, 0.03, 0.1, 0, 900);
+          break;
+        case 'landed':
+          this.#crunch(0.14 + Math.min(0.16, e.speed * 0.03 + e.deep * 0.5), 800);
+          this.#puff(120, 0.9, 0.1 + 0.03 * e.speed, 0.005, 0.09, 0, 70);
+          break;
+        case 'bounce':
+          if (e.muffled) {
+            this.#crunch(0.16, 700);
+            this.#puff(140, 1, 0.24, 0.006, 0.16, 0, 70);
+          } else this.#boing(Math.min(1, e.speed / 5));
           break;
         case 'step':
           this.#crunch(0.11 + Math.min(0.14, e.deep * 0.7), 950);

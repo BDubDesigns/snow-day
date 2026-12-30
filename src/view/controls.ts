@@ -26,7 +26,7 @@ const TAPS = [
   'bladeLeft',
   'bladeRight',
 ] as const;
-type Tap = (typeof TAPS)[number] | 'pick' | 'sign';
+type Tap = (typeof TAPS)[number] | 'pick' | 'sign' | 'jump';
 
 /**
  * Everything a person can play with, added up into the one input the rules read. The rules never know
@@ -78,7 +78,12 @@ export class Controls {
     bladeRight: 0,
     /** Signed some other way than with the big button. */
     sign: 0,
+    /** A jump asked for just before they're down again still counts. */
+    jump: 0,
   };
+  /** The button for it's down, and it was down already when the yard started up again, so it isn't meant for this. */
+  #jump = false;
+  #jumpDeaf = false;
   /**
    * Set when the button was let go for them: a menu opened, the page lost focus, or the controller
    * dropped out. The shovel stays up until they press again, so nothing gets thrown by accident. With nothing up
@@ -226,11 +231,15 @@ export class Controls {
   read(dt: number): Input {
     this.pad.poll(dt);
     const input: Input = { ...IDLE, yaw: this.#yaw, pitch: this.#pitch };
-    if (this.paused) return input;
+    if (this.paused) {
+      this.#jumpDeaf = true;
+      return input;
+    }
     const c = this.#data.controls;
     let lookX = 0;
     let lookY = 0;
     let main = false;
+    let jump = false;
     for (const d of this.#devices) {
       const m = d.read(dt, this);
       this.#turnWheel(d.kind, m.wheel, dt);
@@ -245,6 +254,7 @@ export class Controls {
       lookX += m.lookX;
       lookY += m.lookY;
       main ||= m.main;
+      jump ||= m.jump;
       input.second ||= m.second;
       if (m.grab) this.#tap('grab', c.tapS);
       if (m.swap) this.#tap('swap', c.tapS);
@@ -270,6 +280,13 @@ export class Controls {
     input.yaw = this.#yaw;
     input.pitch = this.#pitch;
     for (const t of TAPS) input[t] = this.#pressed(t, dt);
+    if (!jump) this.#jumpDeaf = false;
+    jump &&= !this.#jumpDeaf;
+    if (jump && !this.#jump) this.#tap('jump', c.tapS);
+    this.#jump = jump;
+    // Let go of in between, or a second one before the first is over would only be one long one.
+    const gap = (this.#gaps.jump ?? 0) > 0;
+    input.jump = this.#pressed('jump', dt) || (jump && !gap);
     input.sign = this.#pressed('sign', dt);
     input.pick = this.#pressed('pick', dt) ? this.#picked : null;
     return input;

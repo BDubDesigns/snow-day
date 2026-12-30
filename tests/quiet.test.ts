@@ -174,6 +174,19 @@ describe('hints about one tool', () => {
     expect(now()).toBe(say('drive'));
   });
 
+  it('about the trampoline come up as they get on it, and what was up before waits its turn', () => {
+    const hints = new Hints(data.look.screen, [], () => undefined);
+    const now = () => hints.update(false, true, 0.1);
+    expect(now()).toBe(say('fill'));
+    hints.react({ type: 'onMat', clear: 0, springs: false });
+    expect(now()).toBe(say('mat'));
+    hints.react({ type: 'onMat', clear: 0.8, springs: true });
+    expect(now()).toBe(say('bounce'));
+    const at = { x: 0, y: 0, z: 0, speed: 4, volume: 0 };
+    hints.react({ type: 'bounce', ...at, times: 4, muffled: false });
+    expect(now()).toBe(say('fill'));
+  });
+
   it('says there is a wheel once they go through a lot of tools one at a time, and not to someone who found it', () => {
     const hear = (by: 'step' | 'wheel', of: number): string | null => {
       const hints = new Hints(data.look.screen, ['fill'], () => undefined);

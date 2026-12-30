@@ -21,6 +21,8 @@ export interface Input {
   moveX: number;
   moveZ: number;
   run: boolean;
+  /** Off the ground. Held, a trampoline goes on bouncing. */
+  jump: boolean;
   /** Where they look (radians). Yaw 0 faces north, and turning right is positive. */
   yaw: number;
   pitch: number;
@@ -61,6 +63,7 @@ export const IDLE: Input = {
   moveX: 0,
   moveZ: 0,
   run: false,
+  jump: false,
   yaw: 0,
   pitch: 0,
   main: false,
@@ -113,6 +116,9 @@ export interface Player {
   pitch: number;
   /** How far into the snow the feet are (m). */
   sunkM: number;
+  /** How far off that they are (m): up in the air, or a little below it as their knees or a trampoline give. */
+  up: number;
+  hop: Hop;
   strideM: number;
   leftFoot: boolean;
   stamina: number;
@@ -251,6 +257,28 @@ export interface Player {
   board: boolean;
   boardDue: boolean;
 }
+
+/** Getting off the ground (hop.ts). */
+export interface Hop {
+  /** Feet on the ground, up in the air, or down in the mat of a trampoline on the way to the next bounce. */
+  at: 'ground' | 'air' | 'mat';
+  /** How fast they're going up (m/s), how high their feet are over everything (m), and how stiffly the mat's pushing back. */
+  mps: number;
+  y: number;
+  stiff: number;
+  /** They'd the button down when the mat was lowest. */
+  asked: boolean;
+  /** How many bounces it's been without stopping. */
+  bounces: number;
+  /** They have to let go of the button before the next hop. */
+  spent: boolean;
+  /** How much of the mat under them was clear when they last looked (0 to 1). Null with no mat under them. */
+  clear: number | null;
+}
+
+export const newHop = (): Hop => ({
+  ...{ at: 'ground', mps: 0, y: 0, stiff: 0, asked: false, bounces: 0, spent: false, clear: null },
+});
 
 export interface Blow {
   /** The way it's pointing (radians), which takes a moment to follow the way they look. */
@@ -434,6 +462,8 @@ export function newGame(
       yaw,
       pitch,
       sunkM: 0,
+      up: 0,
+      hop: newHop(),
       strideM: 0,
       leftFoot: false,
       stamina: 1,

@@ -46,6 +46,8 @@ export interface Hint {
   without?: ToolId;
   /** It's about driving, so it's only for while they are. The rest are for on foot, but one that's for `both`. */
   at?: 'wheel' | 'both';
+  /** Something for them to come across, so it isn't in the list of hints, and it's said right away. */
+  quiet?: boolean;
 }
 
 const BRUSH = 'Hold {tool} and pick the snow brush';
@@ -264,6 +266,24 @@ export const HINTS: readonly Hint[] = [
     done: () => false,
     tool: 'brush',
   },
+  {
+    id: 'mat',
+    quiet: true,
+    say: 'There\u2019s something springy under here. Shovel it off',
+    when: (e) => e.type === 'onMat' && !e.springs,
+    done: (e) => e.type === 'onMat' && e.springs,
+  },
+  {
+    id: 'bounce',
+    quiet: true,
+    say: {
+      touch: 'Hold Jump to bounce higher and higher',
+      keys: 'Hold {jump} to bounce higher and higher',
+      pad: 'Hold {jump} to bounce higher and higher',
+    },
+    when: (e) => e.type === 'onMat' && e.springs,
+    done: (e) => e.type === 'bounce' && e.times >= 4 && !e.muffled,
+  },
 ];
 
 /** The hints that make sense with these tools along. */
@@ -324,8 +344,15 @@ export class Hints {
         !this.#seen.includes(h.id) &&
         this.#up !== h &&
         !this.#due.includes(h)
-      )
-        this.#due.push(h);
+      ) {
+        if (h.quiet && this.#up) {
+          // It's about what's under their feet, so whatever else was up can wait its turn.
+          this.#due.unshift(this.#up);
+          this.#up = null;
+        }
+        if (h.quiet) this.#due.unshift(h);
+        else this.#due.push(h);
+      }
     }
   }
 

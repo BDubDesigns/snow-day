@@ -184,7 +184,7 @@ export class StoreView {
     this.#time += dt;
     const speed = Math.hypot(s.vx, s.vz);
     const bob = Math.sin(this.#time * 10.5) * Math.min(1, speed / 4) * 0.012;
-    cam.position.set(s.x, player.eyeM + bob, s.z);
+    cam.position.set(s.x, player.eyeM + s.up + (s.up > 0 ? 0 : bob), s.z);
     cam.rotation.set(s.pitch, -s.yaw, 0, 'YXZ');
     cam.updateMatrixWorld();
     // The doors see them coming from in here too.

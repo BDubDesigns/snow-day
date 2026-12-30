@@ -16,6 +16,23 @@ export const player = {
   pitchMinDeg: -78,
   pitchMaxDeg: 62,
   step: { strideM: 0.46, runStrideM: 0.62, sideM: 0.12, radiusM: 0.15, pack: 0.8 },
+  // A foot and a bit up, and down again in half a second.
+  hop: { upMps: 2.9, gravity: 9.8, deepTakes: 0.2 },
+  // Four feet up at the very most, and a steady one and a bit seconds from one landing to the next.
+  bounce: {
+    thinM: 0.03,
+    clearShare: 0.75,
+    sagPerS: 13,
+    firstMps: 3,
+    gainMps: 0.55,
+    mostMps: 4.9,
+    keeps: 0.6,
+    muffled: 0.45,
+    restMps: 0.9,
+    standsM: 0.05,
+    shakes: 0.5,
+    walkShare: 0.6,
+  },
   stamina: { regenPerS: 0.26, regenDelayS: 0.95, runPerS: 0.15, throwSoft: 0.03, throwHard: 0.3 },
 } satisfies GameDataInput['player'];
 

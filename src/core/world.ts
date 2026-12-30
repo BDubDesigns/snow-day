@@ -130,7 +130,8 @@ export function pushOut(
   const { town } = state;
   if (town) {
     // Past the gate it's the town that's in their way, as far as the edge of it.
-    const past = town.solids.keepOut(...pair(toTown(town.place, { x: px, z: pz })), r, town.house);
+    const there = pair(toTown(town.place, { x: px, z: pz }));
+    const past = town.solids.keepOut(...there, r, town.house, false, true);
     let at = past;
     for (const m of state.motor ? [state.motor, ...state.others] : state.others)
       at = besideCar(m, data, at, r);

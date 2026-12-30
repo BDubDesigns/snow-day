@@ -171,6 +171,20 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
     ) {
       issue([...at, 'onRoad'], 'The player could push snow off the end of the road');
     }
+    const { trampoline: mat } = yard;
+    if (mat) {
+      const { hop, climbM } = data.player;
+      if (mat.matR >= mat.r) issue([...at, 'trampoline'], 'The mat is wider than its frame');
+      if (mat.h >= climbM + hop.upMps ** 2 / (2 * hop.gravity))
+        issue([...at, 'trampoline'], 'Nobody could hop up onto it');
+      const near = ({ x, z, w, d }: { x: number; z: number; w: number; d: number }): boolean =>
+        Math.hypot(
+          Math.max(0, Math.abs(x - mat.x) - w / 2),
+          Math.max(0, Math.abs(z - mat.z) - d / 2),
+        ) < mat.r;
+      if ([yard.path, ...yard.legs, yard.driveway, ...yard.blocks].some(near))
+        issue([...at, 'trampoline'], 'It stands on the walk, or in something');
+    }
     if (yard.steps && yard.steps.riseM >= data.player.climbM) {
       issue([...at, 'steps', 'riseM'], 'The steps are too tall to climb');
     }

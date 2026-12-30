@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { CarSnow } from '../core/carSnow';
 import { houseIn } from '../core/house';
 import type { SnowField } from '../core/snowField';
-import type { GameState } from '../core/state';
+import type { GameState, Player } from '../core/state';
 import { type Place, placeOf, turned } from '../core/town';
 import type { GameData, House, Look, Tier } from '../data';
 import { CarView } from './car/carView';
@@ -16,6 +16,7 @@ import { FarSnowman, SnowmanView } from './snowmanView';
 import { type Detail, SnowMesh } from './snowMesh';
 import { townFrame } from './townView';
 import { wireMaterial } from './wireFence';
+import { MatView } from './trampoline';
 import { buildYard } from './yardProps';
 
 /** What every yard is drawn with. */
@@ -44,6 +45,7 @@ export class YardView {
   /** The breeze as it blows across this yard. It's the same all over town, but every yard faces its own way. */
   readonly wind: Look['wind'];
   readonly #flags: Flags | null;
+  readonly #mat: MatView | null;
   readonly #kit: Kit;
   /** The house and what stands round it, and whatever goes with those. */
   readonly #props = new THREE.Group();
@@ -82,6 +84,9 @@ export class YardView {
     if (wire) this.#props.add(new THREE.Mesh(wire, wireMaterial(kit.noise)));
     this.#flags = flags.length ? new Flags(flags, this.wind) : null;
     if (this.#flags) this.#props.add(this.#flags.mesh);
+    const { trampoline } = data.yard;
+    this.#mat = trampoline ? new MatView(data, trampoline) : null;
+    if (this.#mat) this.#props.add(this.#mat.mesh);
     this.chimney = chimney;
     this.#snowman = new SnowmanView(data, kit.prop());
     this.#props.add(this.#snowman.group, ...this.#snowman.looseParts);
@@ -207,10 +212,11 @@ export class YardView {
   }
 
   /** What's changed since the last frame, in the yard they're in. Returns true if the shadows are due. */
-  update(state: GameState, dt: number): boolean {
+  update(state: GameState, friend: Player | null, dt: number): boolean {
     // A plow, or a blower that big, changes so much of it at once that every other frame has to do. At that speed, nobody can tell.
     this.#skip = !this.#skip && ((state.plow?.takes ?? 0) > 0 || (state.thrower?.flow ?? 0) > 0);
     const snow = (!this.#skip && this.snow?.update()) || false;
+    this.#mat?.update(friend ? [state.player, friend] : [state.player], dt);
     this.#man = state.snowman;
     const man = this.#snowman.update(state, dt);
     const car = this.car?.update(dt) ?? false;

@@ -21,6 +21,7 @@ import { barrel, besideBrick, birdhouse, brickPorch, maple } from './brickPorch'
 import { fountain, lantern, manor, topiary } from './grandHouse';
 import { singleWide } from './singleWide';
 import type { Hoist } from './flag';
+import { trampoline } from './trampoline';
 import { birch, bush, flagpole, hoistOn, marker, townHall } from './townHall';
 import { Wire, wireFence, wireGate } from './wireFence';
 import { bench, boardGate, hedge, henhouse, oldMaple, sideDoor, woodpile } from './yardThings';
@@ -830,6 +831,11 @@ export function buildYard(data: GameData, far = false): YardModels {
         bench(p, b.d, b.w, b.h);
       });
   }
+  const { trampoline: mat } = data.yard;
+  if (mat)
+    at(place(mat.x, 0, mat.z), () => {
+      trampoline(p, mat);
+    });
   const { fenceSouthWest: before, fenceSouth: after } = boxes;
   if (wired && before && after) {
     // The gate stands wide open, folded back along the inside of the fence.

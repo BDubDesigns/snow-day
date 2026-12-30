@@ -54,6 +54,12 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   `src/view/yardThings.ts` builds those, and the old maple. Snow can't be thrown over anything taller than
   `tools.toss.overM`, which is what makes a tall hedge or a narrow passage play differently (`openWay` in `src/core/world.ts`).
   No tool reaches through any of them either (`wayTo` in `src/core/aim.ts`)
+- `src/core/hop.ts` getting off the ground: a small hop, and the trampoline, with their numbers under `hop` and `bounce` in
+  `src/data/play.ts` (and sliders for them in live tuning). A hop only ever takes them up. What stops them and what they can
+  climb goes by the same rules as walking, so it gets nobody over anything, and their hands wait till they're down. The one thing
+  it gets them up on is a trampoline: `trampoline` in a yard's data, and the snow drifts in round it by itself (`drifted` in
+  `src/core/snowField.ts`). It springs once enough of it's been dug clear. `src/view/trampoline.ts` draws it. `/?bounce`
+  starts in Arcade right beside it, on the stone manor's front lawn
 - `src/core/pusher.ts` the wide pusher (`snowField.ts` packs what it pushes; `src/view/clods.ts` is the loose lumps on the
   pile and `src/view/ride.ts` keeps how far each bit of it has been pushed, so its clods stay put in it), `src/core/stuckPiles.ts` the piles it got stuck in,
   `src/core/ice.ts` chopping, prying and salting

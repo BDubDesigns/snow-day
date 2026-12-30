@@ -69,6 +69,16 @@ const done = z.discriminatedUnion('type', [
   z.object({ type: z.literal('stab'), ...spot, tool: z.string().max(10) }),
   z.object({ type: z.literal('scrape'), ...spot, tool: z.string().max(10) }),
   z.object({ type: z.literal('step'), ...spot, deep: amount, run: z.boolean() }),
+  z.object({ type: z.literal('hop'), ...spot }),
+  z.object({ type: z.literal('landed'), ...spot, speed: amount, deep: amount }),
+  z.object({
+    type: z.literal('bounce'),
+    ...spot,
+    speed: amount,
+    times: small,
+    muffled: z.boolean(),
+    volume: amount,
+  }),
   z.object({ type: z.literal('rim'), ...spot, volume: amount, dir: way }),
   z.object({
     type: z.literal('sweep'),

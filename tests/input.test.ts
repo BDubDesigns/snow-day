@@ -259,6 +259,36 @@ describe('a game controller', () => {
     expect(fillBinds({ shovel: [AT.zr], grab: [], swap: [AT.top] }).grab).toEqual([AT.left]);
   });
 
+  it('jumps with the bottom button for as long as it is held, and drifts with it at the wheel', () => {
+    const p = onPc().press(AT.bottom);
+    expect(p.frame()).toMatchObject({ jump: true, slide: true, main: false, grab: false });
+    expect(p.frame().jump).toBe(true);
+    expect(p.press(AT.bottom, 0).frame().jump).toBe(false);
+    // The one beside it only ever drifts.
+    expect(p.press(AT.right).frame()).toMatchObject({ jump: false, slide: true });
+    p.press(AT.right, 0).frame();
+    // Still down when everything's let go of for them, it has to come up first.
+    p.press(AT.bottom).frame();
+    p.pad.release();
+    expect(p.frame().jump).toBe(false);
+    p.press(AT.bottom, 0).frame();
+    expect(p.press(AT.bottom).frame().jump).toBe(true);
+  });
+
+  it('finds jumping a button on one somebody had already set up their own way', () => {
+    const old = { ...DEFAULT_BINDS, board: [AT.bottom] } as Partial<typeof DEFAULT_BINDS>;
+    delete old.jump;
+    expect(fillBinds(old).jump).toEqual([AT.right]);
+    // With both taken, they can still give it one.
+    expect(fillBinds({ ...old, source: [AT.right] }).jump).toEqual([]);
+    const p = onPc();
+    p.press(AT.left).frame();
+    p.press(AT.left, 0).frame();
+    p.pad.bind('jump', AT.stickL);
+    expect(p.press(AT.stickL).frame().jump).toBe(true);
+    expect(p.pad.slides()).toEqual([AT.bottom, AT.right, AT.stickL]);
+  });
+
   it('X goes back to the last tool and Y goes on to the next, and the button test says which is which', () => {
     for (const b of [AT.top, AT.left]) {
       const c = onPhone();

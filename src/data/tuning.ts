@@ -651,6 +651,47 @@ export const tuning = {
       ],
     },
     {
+      name: 'Jumping',
+      dials: [
+        {
+          id: 'player.hop.upMps',
+          name: 'Hop',
+          says: 'How hard they jump. High gets them further off the ground',
+          unit: '',
+          min: 2.2,
+          max: 4.5,
+          step: 0.1,
+        },
+        {
+          id: 'player.bounce.mostMps',
+          name: 'Highest bounce',
+          says: 'How high the trampoline ever throws them',
+          unit: '',
+          min: 3,
+          max: 7,
+          step: 0.1,
+        },
+        {
+          id: 'player.bounce.gainMps',
+          name: 'Builds up',
+          says: 'How much higher each bounce is than the last',
+          unit: '',
+          min: 0.1,
+          max: 2,
+          step: 0.05,
+        },
+        {
+          id: 'player.bounce.sagPerS',
+          name: 'Springiness',
+          says: 'Low sinks in deep and slow, high is tight and quick',
+          unit: '',
+          min: 8,
+          max: 22,
+          step: 0.5,
+        },
+      ],
+    },
+    {
       name: 'Home',
       dials: [
         {

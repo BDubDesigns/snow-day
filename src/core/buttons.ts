@@ -14,6 +14,7 @@ export type ButtonIcon =
   | 'chop'
   | 'salt'
   | 'dig'
+  | 'jump'
   | 'tipLeft'
   | 'tipRight'
   | 'toss'
