@@ -361,6 +361,10 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
       'A picture this big leaves no room for the log',
     );
   }
+  const round = Object.values(data.controls.toolWheel.at).sort((a, b) => a - b);
+  if (round.some((a, i) => ((round[(i + 1) % round.length] ?? 0) - a + 360) % 360 < 40)) {
+    issue(['controls', 'toolWheel', 'at'], 'Two tools are too close together to point at');
+  }
   if (report.stutter.badS > report.stutter.ofS) {
     issue(['logs', 'report', 'stutter', 'badS'], 'It can never be bad for that many');
   }

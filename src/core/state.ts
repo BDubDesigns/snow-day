@@ -28,11 +28,13 @@ export interface Input {
   second: boolean;
   /** Pick up or put down a shovel, or change tools while there's no putting them down. */
   grab: boolean;
-  /** Change tools. */
+  /** Back to the tool they had before this one. */
   swap: boolean;
+  /** Straight to this tool, picked off the wheel. */
+  pick: ToolId | null;
   /** Make snowballs from the snow near you, or from the ones you carry. */
   source: boolean;
-  /** Change tools too, and `toolBack` goes the other way round. */
+  /** On to the next tool, and `toolBack` goes the other way round. */
   tool: boolean;
   toolBack: boolean;
   /** With a load up on a shovel, roll it over and tip the snow out to that side. */
@@ -64,6 +66,7 @@ export const IDLE: Input = {
   second: false,
   grab: false,
   swap: false,
+  pick: null,
   source: false,
   tool: false,
   toolBack: false,
@@ -234,6 +237,11 @@ export interface Player {
   secondSpent: boolean;
   grabSpent: boolean;
   swapSpent: boolean;
+  pickSpent: boolean;
+  /** Picked off the wheel, and waiting for their hands to be free. */
+  pickDue: ToolId | null;
+  /** What they had in hand before this. */
+  hadTool: ToolId | null;
   sourceSpent: boolean;
   toolSpent: boolean;
   dumpSpent: boolean;
@@ -494,6 +502,9 @@ export function newGame(
       secondSpent: false,
       grabSpent: false,
       swapSpent: false,
+      pickSpent: false,
+      pickDue: null,
+      hadTool: null,
       sourceSpent: false,
       toolSpent: false,
       dumpSpent: false,

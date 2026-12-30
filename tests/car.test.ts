@@ -139,7 +139,7 @@ describe('changing tools', () => {
   it('swaps the shovel for the brush and back, with any of the buttons, and the shovel is never lost', () => {
     const s = new Script();
     const mine = s.state.player.shovel;
-    s.tap('swap').tap('grab').tap('swap');
+    s.tap('swap').tap('grab').tap('tool');
     expect(inHand(s.state)).toBe('hands');
     s.tap('tool');
     expect(s.state.player).toMatchObject({ brush: true, shovel: null });

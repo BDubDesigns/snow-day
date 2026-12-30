@@ -3,6 +3,7 @@ import { arcadeJob, arcadeRides, type Mode } from './core/recipe';
 import { behind, forSaleAt, type Motor, parkedOut, rideOf, takeOver } from './core/drive';
 import { goTo, reached, stopAt } from './core/places';
 import { jobOn } from './core/job';
+import { picks } from './core/picks';
 import { newPlow, wearsPlow } from './core/plow';
 import { plowStand } from './core/plowSale';
 import { cross, crossing, letOut, townOf } from './core/roam';
@@ -31,6 +32,7 @@ import { Playtest } from './view/playtest';
 import { Reports } from './view/report/reports';
 import { Sound } from './view/sound';
 import { Sharpness } from './view/sharpness';
+import { WheelView } from './view/wheelView';
 import { Tuning } from './view/tuning';
 import { WideScreen } from './view/wideScreen';
 import { Yards } from './yards';
@@ -407,6 +409,7 @@ function start(): void {
     pads: saved.pads,
   });
   hud.meet(controls.pad);
+  const wheel = new WheelView(element('hud'), data);
   // Escape frees the mouse before the page hears of it, and so does another window coming up. Either is a break.
   if (app)
     document.addEventListener('pointerlockchange', () => {
@@ -473,6 +476,8 @@ function start(): void {
     const { kind } = state.player.act;
     controls.aiming = state.player.load > 0 && kind !== 'dig';
     controls.busy = ['dig', 'wind', 'shove', 'chop', 'blow'].includes(kind);
+    // What they were holding a moment ago is as good as what they're holding now.
+    controls.picks = shopper ? [] : picks(state, data, state.last.main);
     // The controller is looked at even while a menu is up, since it can work the menu.
     const input = controls.read(dt);
     company.before();
@@ -538,6 +543,7 @@ function start(): void {
     wrote = signed;
     hud.react(events);
     hud.signAt(due && !done && state.player.board && !shopper ? view.signAt() : null, dt);
+    if (wheel.update(controls.wheel, state)) sound.tick();
     hud.update(state, controls.using, controls.kept, input, still ? 0 : dt);
     notes.frame(state, events, scene(), still ? 0 : dt, {
       ms: dt * 1000,

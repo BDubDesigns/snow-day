@@ -130,8 +130,8 @@ export type GameEvent =
   | { type: 'waved'; house: string; why: Why }
   | { type: 'thanked'; house: string; says: string }
   | { type: 'flinched'; house: string }
-  /** They changed what's in hand. */
-  | { type: 'tool'; to: ToolId }
+  /** They changed what's in hand: how they did it, and how many things they had to pick from. */
+  | { type: 'tool'; to: ToolId; by: 'step' | 'last' | 'wheel'; of: number }
   | { type: 'noCar' }
   /** They tried to dig out in the town, where nobody can yet. They asked for the clipboard in a yard that isn't the job. */
   | { type: 'noYard' }

@@ -1,4 +1,10 @@
-import type { GameData } from '../../data';
+import type { GameData, ToolId } from '../../data';
+
+/** A push on something, from the middle: right and down, up to 1 long. */
+export interface Point {
+  x: number;
+  y: number;
+}
 
 /** What a player wants this frame, whatever they're holding. Every device fills in one of these. */
 export interface Moves {
@@ -15,6 +21,8 @@ export interface Moves {
   /** Tapped since last frame. */
   grab: boolean;
   swap: boolean;
+  /** The button for tools is being held, and this is where they're pointing on the wheel. */
+  wheel: Point | null;
   /** Snowballs from near them, or from their pockets. */
   source: boolean;
   /** On to the next tool, or back to the one before. */
@@ -47,6 +55,7 @@ export const STILL: Moves = {
   second: false,
   grab: false,
   swap: false,
+  wheel: null,
   source: false,
   tool: false,
   toolBack: false,
@@ -68,6 +77,8 @@ export type DeviceKind = 'touch' | 'keys' | 'pad';
 export interface Feel {
   /** A load is up and ready to throw. */
   aiming: boolean;
+  /** What there is to pick from. Empty while the button for it has something else to do. */
+  picks: readonly ToolId[];
 }
 
 /** Anything a person can play with. Adding one means writing one of these and listing it in Controls. */

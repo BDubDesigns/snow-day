@@ -153,9 +153,22 @@ describe('hints about one tool', () => {
   it('wait until that tool is in hand', () => {
     const hints = new Hints(data.look.screen, [], () => undefined);
     expect(hints.update(false, true, 0.1)).toBe(say('fill'));
-    hints.react({ type: 'tool', to: 'pusher' });
+    hints.react({ type: 'tool', to: 'pusher', by: 'wheel', of: 5 });
     expect(hints.update(false, true, 0.1)).toBe(say('lane'));
-    hints.react({ type: 'tool', to: 'red' });
+    hints.react({ type: 'tool', to: 'red', by: 'wheel', of: 5 });
     expect(hints.update(false, true, 0.1)).toBe(say('fill'));
+  });
+
+  it('says there is a wheel once they go through a lot of tools one at a time, and not to someone who found it', () => {
+    const hear = (by: 'step' | 'wheel', of: number): string | null => {
+      const hints = new Hints(data.look.screen, ['fill'], () => undefined);
+      hints.react({ type: 'tool', to: 'hands', by, of });
+      hints.react({ type: 'tool', to: 'red', by: 'step', of });
+      const up = hints.update(false, true, 0.1);
+      return up && typeof up !== 'string' ? up.pad : up;
+    };
+    expect(hear('step', 7)).toBe('Hold {tool} to pick from all your tools');
+    expect(hear('step', 2)).toBeNull();
+    expect(hear('wheel', 7)).toBeNull();
   });
 });
