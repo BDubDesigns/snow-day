@@ -119,7 +119,7 @@ export class JobBoard {
     if (waiting.length && plowWanted(this.#data, career))
       set(
         '.news',
-        `${storm.name} last night. The old guy at the Plowed Inn is selling his plow for ${dollars(this.#data.plow.sale.price)}.`,
+        `${storm.name} last night${icyToday(this.#data, career) ? ', and it froze hard underneath' : ''}. The old guy at the Plowed Inn is selling his plow for ${dollars(this.#data.plow.sale.price)}.`,
       );
     const calls = this.#root.querySelector('.calls') as HTMLElement;
     calls.innerHTML = '';

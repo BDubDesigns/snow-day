@@ -5,8 +5,9 @@ import { cross, crossing, letOut, ready, townOf, yardsNear } from '../src/core/r
 import { SnowField } from '../src/core/snowField';
 import { type GameState, IDLE, type Input, newGame } from '../src/core/state';
 import { step } from '../src/core/step';
+import { stormOf } from '../src/core/storm';
 import { placeOf, toTown, toYard } from '../src/core/town';
-import type { GameData } from '../src/data';
+import type { GameData, StormId } from '../src/data';
 import { game as data } from './play';
 
 const town = townOf(data);
@@ -18,9 +19,9 @@ class Walker {
   /** Whose yards they've been in. */
   readonly been: string[] = [];
 
-  constructor(house: string) {
+  constructor(house: string, storm: StormId = 'fresh') {
     this.data = atHouse(data, house);
-    this.state = newGame(this.data, 'walk', new SnowField(this.data));
+    this.state = newGame(this.data, 'walk', new SnowField(this.data, stormOf(data, storm)));
     letOut(this.state, this.data, town);
   }
 
@@ -62,6 +63,16 @@ class Walker {
     return t;
   }
 }
+
+/** Looking east in the town, whichever yard they're in. */
+const east = (w: Walker): Partial<Input> => {
+  const place = placeOf(data, w.state.town?.house ?? '');
+  const [a, b] = [0, 1].map((x) => toYard(place, { x, z: 0 })) as [
+    { x: number; z: number },
+    { x: number; z: number },
+  ];
+  return { yaw: Math.atan2(b.x - a.x, a.z - b.z), pitch: -0.6 };
+};
 
 describe('walking through the town', () => {
   it('goes from the town hall over the road and in at the gate across from it', () => {
@@ -171,6 +182,30 @@ describe('walking through the town', () => {
     w.run(0.5, { main: true, pitch: -0.7 });
     expect(events.some((e) => e.type === 'noYard')).toBe(true);
     expect(w.state.player.load).toBe(0);
+  });
+
+  it('goes on pushing or blowing from one yard into the next, with the button held', () => {
+    for (const tool of ['pusher', 'blower'] as const) {
+      const w = new Walker('single', 'powder').ready('hens');
+      const place = placeOf(data, 'single');
+      Object.assign(w.state.player, { shovel: tool }, toYard(place, { x: 72, z: 84 }));
+      // Along the lawns, from this one over the line into that one.
+      w.run(0.3, { ...east(w) }).run(16, { ...east(w), main: true, moveZ: 1 });
+      expect(w.been, tool).toEqual(['hens']);
+      expect(w.state.player.act.kind, tool).toBe(tool === 'pusher' ? 'shove' : 'blow');
+      const spot = toYard(placeOf(data, 'hens'), { x: 78.6, z: 84 });
+      expect(w.state.snow.depthAt(spot.x, spot.z), tool).toBeLessThan(0.1);
+    }
+  });
+
+  it('brings the snowblower round with them into a yard that faces the other way', () => {
+    const w = new Walker('hall').ready('brick');
+    const { player: p } = w.state;
+    p.shovel = 'blower';
+    w.to(1.4, -21);
+    p.blow.yaw = p.yaw;
+    cross(w.state, 'brick');
+    expect(Math.cos(p.blow.yaw - p.yaw)).toBeCloseTo(1, 6);
   });
 
   it('has only one job to sign for in a career, wherever they dig', () => {

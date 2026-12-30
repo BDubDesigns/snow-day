@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { buttonsFor } from '../src/core/buttons';
 import type { SnowField } from '../src/core/snowField';
+import { atHouse } from '../src/core/house';
 import { restart } from '../src/core/state';
 import { stormOf } from '../src/core/storm';
 import type { StormId } from '../src/data';
-import { data, Script } from './play';
+import { data, game, Script } from './play';
 import { pushWalk } from './walker';
 
 const pushing = (id: StormId = 'fresh'): Script => {
@@ -549,6 +550,21 @@ describe('the wide pusher', () => {
     s.put(data.yard.path.x, data.yard.path.z - data.yard.path.d / 2 + 2);
     upTheWalk(s, 5);
     expect(all(snow)).toBeCloseTo(before, 1);
+  });
+
+  it('never stands snow up like a curtain in a corner', () => {
+    const at = atHouse(game, 'steps');
+    const s = new Script('corner', at);
+    restart(s.state, at, 'corner', stormOf(at, 'deep'));
+    const { snow } = s.give('pusher').state;
+    const yaw = Math.atan2(-1, 1);
+    s.put(-2.1, -5.7, yaw, -0.7);
+    let top = 0;
+    for (let i = 0; i < 120; i++) {
+      s.run(1 / 60, { main: true, moveZ: 1, yaw: yaw + 0.5 * Math.sin(i / 12) });
+      for (let k = 0; k < snow.amount.length; k++) top = Math.max(top, snow.depth(k));
+    }
+    expect(top).toBeLessThan(1.5);
   });
 
   it('stops against the house, the snowman and the car without going into any of them', () => {

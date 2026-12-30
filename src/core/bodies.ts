@@ -259,6 +259,15 @@ export function stepBodies(state: GameState, data: GameData, dt: number): void {
   state.bodies = state.bodies.filter((b) => !gone.has(b.id));
 }
 
+/** The furthest snow slides to get off something (m). Any further in, it's gone, as on a roof. */
+const SLIDES_M = 2.5;
+
+/** Nothing lies on a wooden porch or a wall, so what comes down on one slides off its nearest side. */
+function offTop({ snow }: GameState, x: number, z: number): { x: number; z: number } {
+  if (!snow.holds(x, z) || !snow.blocked(x, z)) return { x, z };
+  return snow.openNear(x, z, SLIDES_M) ?? { x, z };
+}
+
 /** Something arrives. Returns true if it's used up. */
 function land(state: GameState, data: GameData, p: Body, hit: Hit): boolean {
   const { nx, ny, nz, on, part, who } = hit;
@@ -326,6 +335,7 @@ function land(state: GameState, data: GameData, p: Body, hit: Hit): boolean {
     x = man.x + ox * k;
     z = man.z + oz * k;
   }
+  if (ny > 0.5) ({ x, z } = offTop(state, x, z));
   const { spreadM, heavySpread } = data.tools.clump;
   const { spread, lost } = state.snow.storm.toss;
   if (p.kind === 'clump' && p.wet > 0.3) {
@@ -356,8 +366,9 @@ function settleDown(state: GameState, data: GameData, p: Body, hit: Hit): boolea
     state.car.add(p.x - shape.x, p.z - shape.z, spreadM * 0.6, volume);
   else {
     // Off a wall or a tree it drops straight down, at the foot of it.
-    const x = p.x + hit.nx * 0.2;
-    const z = p.z + hit.nz * 0.2;
+    let x = p.x + hit.nx * 0.2;
+    let z = p.z + hit.nz * 0.2;
+    if (hit.ny > 0.5) ({ x, z } = offTop(state, x, z));
     if (p.wet > 0.3) state.snow.soak(x, z, spreadM, volume, p.wet);
     else state.snow.add(x, z, spreadM * Math.sqrt(spread), volume, p.broken, p.packed);
   }

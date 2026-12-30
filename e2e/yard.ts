@@ -12,6 +12,21 @@ export async function openMain(page: Page, url = '/'): Promise<void> {
   await expect(page.getByRole('region', { name: 'Main screen' })).toBeVisible();
 }
 
+/** Waits till the game's drawn again. Drawn in software, a key can be down and up before it's seen a menu close. */
+export async function nextFrame(page: Page): Promise<void> {
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        // The first is asked for in the middle of a frame, so only the second is sure to come after a whole one.
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            done();
+          }),
+        );
+      }),
+  );
+}
+
 /** Into Arcade's yard, by the first card: ordinary fresh snow. */
 export async function openYard(page: Page): Promise<void> {
   await openMain(page);

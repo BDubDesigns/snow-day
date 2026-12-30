@@ -54,6 +54,8 @@ export const store = {
   look: { reachM: 3.5, withinDeg: 18, outM: 0.12, easeS: 0.12 },
   /** How long something bought takes to come off its peg and into their hands. */
   takeS: 0.55,
+  /** For this long after buying something nothing else sells, so a second tap doesn't buy what's hanging next to it. */
+  againS: 0.8,
   /** How long the word on what they bought stays up. */
   newsS: 6,
   // Everything on the floor that's in the way, laid out the way the owner knows it. Walking in, the tills are

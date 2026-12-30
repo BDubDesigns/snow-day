@@ -1267,10 +1267,11 @@ export class GameView {
       eye.z + ahead.x * lean.x - ahead.z * lean.z,
     );
     cam.rotation.set(p.pitch + lean.pitch, -p.yaw, lean.roll, 'YXZ');
+    // First, since the wheels throw up this storm's snow, and a new hour of the day has only just put the old look away.
+    this.#dress(state.snow.storm);
     const drives = this.#drive(state, dt);
     cam.updateMatrixWorld();
 
-    this.#dress(state.snow.storm);
     const { pusher } = this.#data.tools.shovels;
     const at = this.#at;
     const went = at.ride?.update(state, pusher.bladeW) ?? 0;

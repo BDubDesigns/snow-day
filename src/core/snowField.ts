@@ -31,6 +31,9 @@ const STEP_UP_M = 0.05;
 /** The furthest a pile's front gets ahead of the blade that pushes it (m). */
 const TUMBLE_M = 2.5;
 
+/** A pile this many times as high as a blade can push one is jammed, and nothing more goes on it. */
+const JAMMED = 1.5;
+
 /** Snow looser than this has been dug, pushed or thrown there, and didn't just fall or drift. */
 const DUG = 0.1;
 
@@ -780,8 +783,10 @@ export class SnowField {
       const out = side + (side / (w / 2)) * roll * high * (1 - packed) * next();
       const to = { x: at.x + cos * out + sin * ahead, z: at.z + sin * out - cos * ahead };
       const by = { x: at.x + cos * side, z: at.z + sin * side };
+      // Jammed into a corner there's nowhere for it to spread to, and it doesn't go up the wall like a curtain.
+      const most = crest * JAMMED;
       const open = !thin || this.#clear(by.x, by.z, to.x, to.z);
-      if (open && this.#drop(to.x, to.z, has, byAdd, wet, broken, packed)) continue;
+      if (open && this.#drop(to.x, to.z, has, byAdd, wet, broken, packed, packed, most)) continue;
       // Nowhere for it to go, up against a wall: it stays where it was.
       this.amount[k] = (this.amount[k] as number) + has;
       this.pack[k] = packed;
@@ -801,6 +806,9 @@ export class SnowField {
       join(this.#patch(at.x, at.z, Math.max(by, thick)), this.#patch(tip.x, tip.z, by)),
       true,
     );
+    // It squeezes the pile a good way further on than that, a hair at a time, which only somebody else's copy of the
+    // yard needs to hear about.
+    if (went > 0 && this.heard) note(this.heard, this.#patch(at.x, at.z, TUMBLE_M + w), 1);
     return moved * this.cell * this.cell;
   }
 
@@ -1001,6 +1009,7 @@ export class SnowField {
     broken = 0,
     packed = 0,
     lumpy = packed,
+    most = Infinity,
   ): boolean {
     if (this.#off(x, z) && !this.#byRoad(z)) return true;
     const fi = Math.min(this.cols - 1.001, Math.max(0, x / this.cell + (this.cols - 1) / 2));
@@ -1019,7 +1028,7 @@ export class SnowField {
       [k + this.cols, (1 - u) * v],
       [k + this.cols + 1, u * v],
     ];
-    const open = into.filter(([n]) => !this.solid[n]);
+    const open = into.filter(([n]) => !this.solid[n] && this.depth(n) <= most);
     const all = open.reduce((sum, [, share]) => sum + share, 0);
     if (all < 1e-6) return false;
     for (const [n, share] of open) {
@@ -1504,6 +1513,27 @@ export class SnowField {
       }
     }
     this.#touch(p, true);
+  }
+
+  /** The nearest spot to this one where snow can lie, a little clear of the edge, or null if there's none within `far`. */
+  openNear(x: number, z: number, far: number): { x: number; z: number } | null {
+    const p = this.#patch(x, z, far);
+    let best: { x: number; z: number } | null = null;
+    let near = far;
+    for (let j = p.j0; j <= Math.min(p.j1, this.#end); j++)
+      for (let i = p.i0; i <= p.i1; i++) {
+        const k = j * this.cols + i;
+        if (this.solid[k] || this.roofed[k]) continue;
+        const at = { x: this.xOf(i), z: this.zOf(j) };
+        const d = Math.hypot(at.x - x, at.z - z);
+        if (d >= near) continue;
+        near = d;
+        best = at;
+      }
+    if (!best || near < 1e-6) return best;
+    const out = 0.15 / near;
+    const [ox, oz] = [best.x + (best.x - x) * out, best.z + (best.z - z) * out];
+    return this.blocked(ox, oz) ? best : { x: ox, z: oz };
   }
 
   /** The nearest bare ice to a spot, or null if there's none within `far`. */

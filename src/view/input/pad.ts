@@ -161,28 +161,35 @@ export class Pad implements Device {
     return fillBinds(this.changes[id]);
   }
 
-  /** Gives a job to a button on this controller, taking it off whatever else had it. */
+  /**
+   * Gives a job to a button on this controller, taking it off whatever else had it. If that was all the other one
+   * had, it gets the button this one did, so there's always a way to do everything.
+   */
   bind(action: PadAction, button: number): void {
     const id = this.#raw?.id;
     if (id === undefined) return;
     const next = this.binds(id);
-    for (const key of Object.keys(next) as PadAction[])
+    const had = next[action].filter((b) => b !== button);
+    for (const key of Object.keys(next) as PadAction[]) {
+      if (key === action || !next[key].includes(button)) continue;
       next[key] = next[key].filter((b) => b !== button);
+      if (!next[key].length) next[key] = had.splice(0, 1);
+    }
     next[action] = [button];
     this.changes[id] = next;
   }
 
   /**
-   * Every job and the buttons that do it, for showing. With no putting tools down, the button for it
-   * steps through them too, so it's listed there.
+   * Every job and the buttons that do it, for showing. With no putting tools down, the button for it still gets them
+   * in and out of what they drive, and steps through the tools as well.
    */
   jobs(): { id: PadAction; name: string; buttons: number[] }[] {
     const binds = this.binds();
     const { putsDown } = this.#data.tools;
-    return ACTIONS.filter((a) => putsDown || a.id !== 'grab').map(({ id, name }) => ({
+    return ACTIONS.map(({ id, name }) => ({
       id,
-      name,
-      buttons: id === 'tool' && !putsDown ? [...binds.tool, ...binds.grab] : binds[id],
+      name: id === 'grab' && !putsDown ? 'Get in or out, or next tool' : name,
+      buttons: binds[id],
     }));
   }
 

@@ -1,5 +1,5 @@
 import type { GameData, Tool } from '../data';
-import { bladeOf, landingAt } from './aim';
+import { bladeOf, landingAt, wayTo } from './aim';
 import { spawnBody } from './bodies';
 import { distToBox } from './snowField';
 import { fencesOf } from './ground';
@@ -48,15 +48,20 @@ function mouthAt(
   const { shape } = state.car;
   const at = (r: number): Spot => ({ x: p.x + sin * r, z: p.z - cos * r });
   const feet = snow.footing(p.x, p.z, yaw, bladeW * 0.5);
-  let blocked: Blow['blocked'] = null;
-  for (let r = most; ; r -= 0.03) {
+  // Past the edge of a yard there's more of the town, unless this yard's all there is.
+  const shut = (x: number, z: number): boolean =>
+    snow.blocked(x, z) && (snow.holds(x, z) || !state.town);
+  // The machine's too long to stand any nearer than this, whatever's there.
+  const way = Math.max(blow.closeM, wayTo(snow, p, yaw, most));
+  let blocked: Blow['blocked'] = way < most ? 'wall' : null;
+  for (let r = way; ; r -= 0.03) {
     const spot = at(r);
     const open = [0, bladeL].every((back) =>
       ACROSS.every((u) => {
         const x = spot.x - sin * back + (cos * bladeW * u) / 2;
         const z = spot.z + cos * back + (sin * bladeW * u) / 2;
         // It's too tall to go in under a bumper.
-        return !snow.blocked(x, z) && shape.outside(x - shape.x, z - shape.z) > CAR_M;
+        return !shut(x, z) && shape.outside(x - shape.x, z - shape.z) > CAR_M;
       }),
     );
     const step = Math.abs(snow.footing(spot.x, spot.z, yaw, bladeW) - feet) > blow.stepM;
@@ -181,7 +186,7 @@ export function blowOn(state: GameState, data: GameData, held: boolean, dt: numb
   const went = (at.x - from.x) * sin - (at.z - from.z) * cos;
   const moved = Math.hypot(at.x - from.x, at.z - from.z);
   let took = 0;
-  if (went > -0.001 && moved < 0.5) {
+  if (went > -0.001 && moved < 0.5 && wayTo(snow, p, b.yaw, b.reach) >= b.reach) {
     took = snow.shave(from, at, b.yaw, bladeW, y + blow.filmM, Infinity, false);
     b.wentM += Math.max(0, went);
   }

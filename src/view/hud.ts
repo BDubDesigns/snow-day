@@ -179,6 +179,8 @@ export interface MenuHooks {
   goOn: () => void;
   /** The clipboard's signed, without the big button. */
   sign: () => void;
+  /** The same for one particular job, wherever they are by now. */
+  signFor: (job: Job) => void;
   /** What a finger has drawn on it so far. */
   scrawl: (strokes: readonly Stroke[] | null) => void;
   /** Where they are, for the map. */
@@ -263,6 +265,8 @@ export class Hud {
   readonly #reports: Reports;
   /** What was up before the report's panel, to go back to. */
   #under: HTMLElement | null = null;
+  /** What a controller had picked in it. */
+  #underPick: HTMLElement | null = null;
   /** They're picking the snow for a yard that a friend can come to. */
   #sharing = false;
   /** Whose yard this is, while it's one for two. */
@@ -584,15 +588,19 @@ export class Hud {
           return;
         }
         this.#byThemself(mode, () => {
-          if (mode === 'arcade') this.#askStorm();
+          if (mode === 'arcade')
+            this.#sureOf('Leave this job?', 'Play Arcade', () => {
+              this.#askStorm();
+            });
           // A job they're out on carries on.
           else if (this.#desk.out) this.#stay();
           else this.#openBoard();
         });
       },
       friend: () => {
-        this.#show(this.#el.coop);
-        this.#pick(this.#coop.opened());
+        this.#sureOf('Leave this job?', 'Two players', () => {
+          this.friends();
+        });
       },
       stay: () => {
         this.#stay();
@@ -777,7 +785,7 @@ export class Hud {
     if (app && !this.#panel() && !this.#inStore) this.#show(this.#el.menu);
   }
 
-  /** Before the page goes away: they may be in the middle of a job, and only finished ones are saved. */
+  /** Before the page goes away, or the yard does: they may be in the middle of a job, and only finished ones are saved. */
   #sureOf(title: string, yes: string, does: () => void): void {
     const { out } = this.#desk;
     if (!out || this.#done || this.#percent() === 0) {
@@ -838,8 +846,7 @@ export class Hud {
       also: {
         says: 'Play it again',
         does: () => {
-          this.#desk.startOver();
-          this.#openBoard();
+          this.#overAgain();
         },
       },
       onYes: () => app?.store(),
@@ -932,6 +939,7 @@ export class Hud {
     if (panel === report || panel === test || panel === lost) this.#reports.forget();
     else if (this.#reports.press()) {
       this.#under = panel;
+      this.#underPick = this.#picked;
       this.#show(report);
       this.#pick(this.#reports.opened());
     }
@@ -991,7 +999,14 @@ export class Hud {
     this.#desk.drop();
     this.closeFinish();
     this.#atHome = false;
-    this.#show(null);
+    if (this.#inStore) {
+      this.#inStore = null;
+      this.#root.classList.remove('in-store');
+      this.#store.close();
+    }
+    // Halfway through reporting something, they get to finish.
+    if (this.#el.report.hidden) this.#show(null);
+    else this.#under = null;
   }
 
   /** Out of it again, with no yard of their own. `why`: they're to be told why on the way. */
@@ -1051,7 +1066,8 @@ export class Hud {
       const { tuner } = this.#el;
       this.#show(this.#under);
       if (this.#under === tuner) this.#pick(this.#tuning.opened());
-      this.#under = null;
+      else if (this.#under) this.#pick(this.#underPick);
+      this.#under = this.#underPick = null;
     } else if (!this.#el.ask.hidden) this.#ask.no();
     else if (this.#inStore) this.#show(null);
     else if (this.#atHome && this.#el.home.hidden) this.goHome();
@@ -1101,6 +1117,7 @@ export class Hud {
    */
   #openBoard(): void {
     this.#desk.drop();
+    this.#desk.catchUp();
     this.#saved.mode = 'career';
     this.#save();
     this.closeFinish();
@@ -1284,7 +1301,8 @@ export class Hud {
         onYes: () => {
           this.#atHome = false;
           this.#show(null);
-          this.#hooks.sign();
+          // The one they came for, even from behind the wheel or out of somebody else's yard.
+          if (this.#job) this.#hooks.signFor(this.#job);
         },
         onNo: () => {
           this.#atHome = false;
@@ -1352,9 +1370,9 @@ export class Hud {
     const { day, money } = this.#desk.career;
     this.#put({
       title: 'Start Career over?',
-      says: `You're on day ${String(day)} with ${dollars(money)} saved. Starting over goes back to the first morning with nothing.`,
+      says: `You're on day ${String(day)} with ${dollars(money)} saved. Starting over goes back to the first morning with nothing${this.#desk.over ? ', and the full game would pick up from there instead' : ''}.`,
       yes: 'Start over',
-      no: 'Keep going',
+      no: this.#desk.over ? 'Keep it' : 'Keep going',
       onYes: () => {
         this.#desk.startOver();
         this.#openBoard();
@@ -1403,7 +1421,8 @@ export class Hud {
         else if (this.#inStore) {
           if (step === 'yes') this.#store.buy();
           else if (step === 'no') this.leaveStore();
-        } else if (step === 'yes' && !this.#el.finish.hidden) this.#again();
+          // At the wheel that button slides the back out.
+        } else if (step === 'yes' && !this.#el.finish.hidden && !this.#hints.driving) this.#again();
         else if (step === 'no' && this.#hideWith()) this.#hints.dismiss();
         continue;
       }
@@ -1601,6 +1620,8 @@ export class Hud {
       this.#hints.react(e);
       if (e.type === 'progress' && Math.abs(e.share - 0.5) < 0.1) this.#toast('Halfway there!');
       if (e.type === 'lift' || e.type === 'shoved') this.closeFinish();
+      // Off somewhere else. The way back to the board stays on the screen.
+      if (e.type === 'gotIn' && !this.#el.finish.hidden) this.closeFinish();
       if (e.type === 'cleared') {
         this.#finishIn = this.#data.jobs[0].sweepS;
         this.#paid = this.#mode === 'career' ? this.#desk.paid(100, this.#job?.saltLb ?? 0) : null;
@@ -1917,7 +1938,7 @@ export class Hud {
     }
     this.#ring.el.classList.toggle('on', onCar ? car : walk);
     if (this.#finishIn > 0) {
-      this.#cleared ??= jobOn(state);
+      this.#cleared ??= going;
       this.#finishIn -= dt;
       if (this.#finishIn <= 0) this.#finish(this.#cleared, state.snow.storm);
     } else if (!this.#el.finish.hidden && (this.#openS += dt) > FINISH_S && !this.#paid)

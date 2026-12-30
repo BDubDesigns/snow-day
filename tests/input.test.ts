@@ -227,7 +227,8 @@ describe('a game controller', () => {
     c.press(AT.left);
     expect(c.frame().grab).toBe(false);
     expect(c.pad.binds().shovel).toEqual([AT.left]);
-    expect(c.pad.binds().grab).toEqual([]);
+    // The job that button had gets one of the old ones, so there's still a way into the car.
+    expect(c.pad.binds().grab).toEqual([AT.zr]);
     c.press(AT.left, 0).frame();
     expect(c.press(AT.left).frame().main).toBe(true);
     expect(Object.keys(c.changes)).toHaveLength(1);
@@ -254,6 +255,8 @@ describe('a game controller', () => {
     expect(binds.tool).toEqual([AT.dpadRight]);
     expect(binds.source).toEqual([AT.up, AT.down]);
     expect(fillBinds()).toEqual(DEFAULT_BINDS);
+    // A save from when a job could lose its last button.
+    expect(fillBinds({ shovel: [AT.zr], grab: [], swap: [AT.top] }).grab).toEqual([AT.left]);
   });
 
   it('X goes back to the last tool and Y goes on to the next, and the button test says which is which', () => {
@@ -273,8 +276,9 @@ describe('a game controller', () => {
     c.press(AT.zr).frame();
     const job = (id: string) => c.pad.jobs().find((j) => j.id === id);
     expect(job('swap')).toMatchObject({ buttons: [AT.top] });
-    expect(job('tool')).toMatchObject({ buttons: [AT.dpadLeft, AT.dpadRight, AT.left] });
-    expect(job('grab')).toBeUndefined();
+    expect(job('tool')).toMatchObject({ buttons: [AT.dpadLeft, AT.dpadRight] });
+    // It's what gets them in and out of the car, so it has to be there to change.
+    expect(job('grab')).toMatchObject({ buttons: [AT.left] });
     // Given another button, that one does it, and the old one doesn't. Y still gets them into the car.
     c.pad.bind('swap', AT.bottom);
     expect(job('swap')?.buttons).toEqual([AT.bottom]);

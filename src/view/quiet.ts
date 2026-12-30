@@ -44,6 +44,8 @@ export interface Hint {
   has?: ToolId;
   /** Not for someone who has this, since another one tells them more. */
   without?: ToolId;
+  /** It's about driving, so it's only for while they are. The rest are for on foot, but one that's for `both`. */
+  at?: 'wheel' | 'both';
 }
 
 const BRUSH = 'Hold {tool} and pick the snow brush';
@@ -114,6 +116,7 @@ export const HINTS: readonly Hint[] = [
   },
   {
     id: 'signWheel',
+    at: 'both',
     say: {
       touch: 'All checked! Tap the clipboard to sign',
       keys: SIGN_AT_WHEEL,
@@ -152,6 +155,7 @@ export const HINTS: readonly Hint[] = [
   },
   {
     id: 'drive',
+    at: 'wheel',
     say: {
       touch: 'Left thumb goes and steers, back is brake. Hold Drift in a turn to slide',
       keys: 'W goes, S brakes, A and D steer. Hold Space in a turn to slide',
@@ -162,6 +166,7 @@ export const HINTS: readonly Hint[] = [
   },
   {
     id: 'plow',
+    at: 'wheel',
     say: {
       touch: 'Tap Drop blade and drive. The arrows swing it round',
       keys: 'Q drops the blade and lifts it. Z and C swing it round',
@@ -172,12 +177,14 @@ export const HINTS: readonly Hint[] = [
   },
   {
     id: 'ram',
+    at: 'wheel',
     say: 'Drive into the pile to break it up. Then back off and hit it again',
     when: (e) => e.type === 'shutOff',
     done: (e) => e.type === 'checked' && e.line === 'gate',
   },
   {
     id: 'laps',
+    at: 'wheel',
     say: {
       touch: 'One lap each side clears it. The arrows swing the blade to throw it the other way',
       keys: 'One lap each side clears it. Z and C swing the blade to throw it the other way',
@@ -257,7 +264,7 @@ export class Hints {
   #up: Hint | null = null;
   #upS = 0;
   #tool: ToolId = 'red';
-  /** They're at the wheel, so nothing about what's in their hands is any use. */
+  /** They're at the wheel, so nothing about being on foot is any use, and the other way round. */
   driving = false;
   /** The shovel is only up because the button was let go for them. */
   #kept = false;
@@ -304,6 +311,11 @@ export class Hints {
       this.#keptS += dt;
       return KEPT;
     }
+    // They've got in or out since, however that came about.
+    if (this.#up && !this.#fits(this.#up)) {
+      this.#due.unshift(this.#up);
+      this.#up = null;
+    }
     if (!this.#up) {
       this.#up = this.#due.find((h) => this.#fits(h)) ?? null;
       this.#due = this.#due.filter((h) => h !== this.#up);
@@ -314,7 +326,8 @@ export class Hints {
   }
 
   #fits(h: Hint): boolean {
-    return !h.tool || (h.tool === this.#tool && !this.driving);
+    if (h.at !== 'both' && this.driving !== (h.at === 'wheel')) return false;
+    return !h.tool || h.tool === this.#tool;
   }
 
   dismiss(): void {

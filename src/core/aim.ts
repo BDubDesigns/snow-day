@@ -27,6 +27,24 @@ export function landingAt(state: GameState, x: number, z: number): number {
 }
 
 /**
+ * How far ahead of the feet a blade can go, up to `far` (m), before there's something solid in between. So it never
+ * goes in through a fence, a hedge or a tree they're standing right up against, to work on the far side of it.
+ */
+export function wayTo(
+  snow: GameState['snow'],
+  p: { x: number; z: number },
+  yaw: number,
+  far: number,
+): number {
+  const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
+  for (let r = 0; r < far; r += 0.03) {
+    const [x, z] = [p.x + sin * r, p.z - cos * r];
+    if (snow.holds(x, z) && snow.blocked(x, z)) return r;
+  }
+  return far;
+}
+
+/**
  * The spot of snow the player is looking at, kept between `near` and `far` metres from their feet.
  * Look at a spot in reach and that's the spot. Look past it, and it's as far that way as they can reach.
  */

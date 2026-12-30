@@ -159,6 +159,21 @@ describe('hints about one tool', () => {
     expect(hints.update(false, true, 0.1)).toBe(say('fill'));
   });
 
+  it('about driving are for the wheel, and the rest for on foot', () => {
+    const hints = new Hints(data.look.screen, ['fill'], () => undefined);
+    const now = () => hints.update(false, true, 0.1);
+    hints.react({ type: 'gotIn', is: 'car' });
+    hints.driving = true;
+    expect(now()).toBe(say('drive'));
+    // Off to the next job, without ever getting out.
+    hints.driving = false;
+    expect(now()).toBeNull();
+    hints.react({ type: 'toss' } as Parameters<Hints['react']>[0]);
+    expect(now()).toBe(say('dump'));
+    hints.driving = true;
+    expect(now()).toBe(say('drive'));
+  });
+
   it('says there is a wheel once they go through a lot of tools one at a time, and not to someone who found it', () => {
     const hear = (by: 'step' | 'wheel', of: number): string | null => {
       const hints = new Hints(data.look.screen, ['fill'], () => undefined);

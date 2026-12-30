@@ -8,6 +8,7 @@ import {
   lookDir,
   releasePoint,
   tossReach,
+  wayTo,
 } from './aim';
 import { belt, inHand, lastTool, nextTool, type ToolId } from './belt';
 import { blowerOf, blowOn, startBlow, steerBlower, takeHold, walkBehind } from './blower';
@@ -337,6 +338,9 @@ function startScoop(state: GameState, data: GameData): void {
     while (clear > least && !at(clear)) clear -= 0.03;
     if (clear < full || !at(full + blade.strokeM * 0.5))
       p.scoop.reach = clamp(clear - Math.max(0, blade.strokeM) * 0.45, least, full);
+    // Up against anything else, it goes in on this side of it.
+    const way = wayTo(state.snow, p, p.yaw, p.scoop.reach);
+    if (way < p.scoop.reach) p.scoop.reach = Math.max(BOOTS_M, way - 0.04);
   }
   // Looking at a step, it goes in at the front of that step, so there's all of it to push across.
   if (state.snow.stepped && blade.strokeM > 0) {
@@ -367,6 +371,9 @@ const RISER_M = 0.05;
 
 /** The nearest a blade ever goes in: just past the boots. */
 const SHORT_M = 0.62;
+
+/** As close to their boots as a blade ever goes in, with something solid right there (m). */
+const BOOTS_M = 0.2;
 
 const spotAhead = (p: Player, reach: number): { x: number; z: number } => ({
   x: p.x + Math.sin(p.yaw) * reach,

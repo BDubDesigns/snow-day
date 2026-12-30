@@ -28,6 +28,8 @@ export class MouseKeys implements Device {
   /** The page wouldn't lock the mouse, so it looks around as it moves, and a drag held at an edge keeps turning. */
   #loose = false;
   #at: { x: number; y: number } | null = null;
+  /** The button went down on a mouse that was still free, and hasn't come up yet. */
+  #catching = false;
 
   constructor(data: GameData, stage: HTMLElement, paused: () => boolean, used: () => void) {
     this.#data = data;
@@ -36,6 +38,7 @@ export class MouseKeys implements Device {
     stage.addEventListener('pointerdown', (e) => {
       if (e.pointerType !== 'mouse' || paused()) return;
       used();
+      if (e.button === 0) this.#catching = !this.locked && !this.#loose;
       if (!this.locked) void this.#lock();
       if (e.button === 0) this.#held.add('main');
       if (e.button === 2) this.#held.add('second');
@@ -58,7 +61,10 @@ export class MouseKeys implements Device {
     // A second button pressed while the first is down arrives as a move, so this reads them afresh.
     const buttons = (e: PointerEvent): void => {
       if (e.pointerType !== 'mouse') return;
-      if (!(e.buttons & 1)) this.#held.delete('main');
+      if (!(e.buttons & 1)) {
+        this.#held.delete('main');
+        this.#catching = false;
+      }
       if (!(e.buttons & 2)) this.#held.delete('second');
       if (e.type !== 'pointermove' || paused()) return;
       if (e.button === 0 && e.buttons & 1) this.#held.add('main');
@@ -87,9 +93,10 @@ export class MouseKeys implements Device {
       e.preventDefault();
     });
     window.addEventListener('keydown', (e) => {
-      if (e.repeat || e.ctrlKey || e.metaKey) return;
+      if (e.ctrlKey || e.metaKey) return;
+      // Held down it comes again and again, and every one of them would press a button that was clicked last.
       if (/^(Arrow|Space)/.test(e.code) && !paused()) e.preventDefault();
-      if (paused()) return;
+      if (e.repeat || paused()) return;
       used();
       this.#keys.add(e.code);
       // Either side of W, so with a load up they tip it out to that side.
@@ -103,6 +110,10 @@ export class MouseKeys implements Device {
     window.addEventListener('keyup', (e) => {
       this.#keys.delete(e.code);
     });
+  }
+
+  get catching(): boolean {
+    return this.#catching;
   }
 
   get locked(): boolean {

@@ -1,5 +1,5 @@
 import type { GameData, Tool } from '../data';
-import { bladeOf } from './aim';
+import { bladeOf, wayTo } from './aim';
 import { begin, fitBlade } from './player';
 import type { GameState } from './state';
 import { atStuck, freeLight, keepStuck } from './stuckPiles';
@@ -30,7 +30,7 @@ function edgeAt(
   const cos = Math.cos(p.yaw);
   const feet = lowAt(state, data, p);
   let up = false;
-  for (let r = reach; ; r -= 0.03) {
+  for (let r = wayTo(state.snow, p, p.yaw, reach); ; r -= 0.03) {
     const at = { x: p.x + sin * r, z: p.z - cos * r };
     const open = [-0.5, -0.25, 0, 0.25, 0.5].every(
       (u) => !state.snow.blocked(at.x + cos * bladeW * u, at.z + sin * bladeW * u),
@@ -322,7 +322,8 @@ export function shove(
       tool: 'pusher',
     });
   }
-  if (!held) {
+  // Over the line, that yard's snow is behind them.
+  if (!held || !state.snow.holds(p.x, p.z)) {
     begin(p, 'heave');
     return;
   }

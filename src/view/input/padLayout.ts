@@ -65,7 +65,8 @@ export function fillBinds(mine: Partial<PadBinds> = {}): PadBinds {
   const taken = new Set(Object.values(mine).flat());
   const out = { ...DEFAULT_BINDS };
   for (const key of Object.keys(out) as PadAction[])
-    out[key] = mine[key] ?? out[key].filter((b) => !taken.has(b));
+    // Older saves could leave a job with no button at all, so that one gets its usual ones back if they're free.
+    out[key] = mine[key]?.length ? mine[key] : out[key].filter((b) => !taken.has(b));
   return out;
 }
 

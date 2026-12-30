@@ -503,6 +503,15 @@
       .touch .hint.on {
         pointer-events: auto;
       }
+      /* On a short phone that's where the clipboard is, so it goes beside it. */
+      @media (max-height: 400px) {
+        .touch .hint {
+          left: calc(max(14px, env(safe-area-inset-left)) + 140px);
+        }
+        .touch .hint > span {
+          max-width: 220px;
+        }
+      }
       .touch .hint > small {
         position: relative;
       }
@@ -1959,8 +1968,8 @@
         display: flex;
         align-items: center;
         gap: 12px;
-        /* Past the settings button. */
-        padding-left: 52px;
+        /* Past the buttons for settings and for a report. */
+        padding-left: 110px;
       }
       .store .out {
         min-height: 44px;

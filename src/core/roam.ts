@@ -1,4 +1,5 @@
 import type { GameData } from '../data';
+import { bladeOf, isPushed } from './aim';
 import type { CarSnow } from './carSnow';
 import { atHouse, houseIn } from './house';
 import { Solids } from './solids';
@@ -215,7 +216,10 @@ export function cross(state: GameState, to: string): Crossed | null {
   ({ x: p.vx, z: p.vz } = way(p.vx, p.vz));
   p.yaw += turn;
   p.scoop.yaw += turn;
+  p.blow.yaw += turn;
   p.shove.refused = false;
+  // A pusher or a snowblower that was working stopped at the line. With the button still down, it goes on over here.
+  if (p.shovel && isPushed(bladeOf(state, data)) && p.load <= 0) p.mainSpent = false;
   state.last = { ...state.last, yaw: state.last.yaw + turn };
   for (const b of state.bodies) {
     spot(b);

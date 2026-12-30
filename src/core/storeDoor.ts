@@ -53,7 +53,10 @@ export function stepStoreDoor(state: GameState, data: GameData, input: Input, dt
     state.events.push({ type: 'storeDoor', open: there });
   }
   door.open = Math.min(1, Math.max(0, door.open + ((there ? 1 : -1) * dt) / slideS));
-  if (Math.hypot(input.moveX, input.moveZ) < 0.1 || !there) door.justOut = false;
+  // Turned round and walking up to them, they mean it.
+  const next = { x: p.x + Math.sin(p.yaw), z: p.z - Math.cos(p.yaw) };
+  const back = at.z - toYard(store.place, toTown(town.place, next)).z > 0.5 && input.moveZ > 0.1;
+  if (Math.hypot(input.moveX, input.moveZ) < 0.1 || !there || back) door.justOut = false;
   if (
     door.justOut ||
     !there ||

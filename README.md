@@ -47,7 +47,8 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   houses to pick from, and `src/data/ice.ts` the icy patch. Each can be taken out by itself
 - A yard's `blocks` are what else in it is solid, and `is` says what to draw there: a hedge, a gate, a bench.
   `src/view/yardThings.ts` builds those, and the old maple. Snow can't be thrown over anything taller than
-  `tools.toss.overM`, which is what makes a tall hedge or a narrow passage play differently (`openWay` in `src/core/world.ts`)
+  `tools.toss.overM`, which is what makes a tall hedge or a narrow passage play differently (`openWay` in `src/core/world.ts`).
+  No tool reaches through any of them either (`wayTo` in `src/core/aim.ts`)
 - `src/core/pusher.ts` the wide pusher (`snowField.ts` packs what it pushes; `src/view/clods.ts` is the loose lumps on the
   pile and `src/view/ride.ts` keeps how far each bit of it has been pushed, so its clods stay put in it), `src/core/stuckPiles.ts` the piles it got stuck in,
   `src/core/ice.ts` chopping, prying and salting

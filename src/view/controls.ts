@@ -10,6 +10,24 @@ export type { ControlParts } from './input/touch';
 
 const HALF_TURN = Math.PI / 2 - 0.05;
 
+/** Everything that's tapped and not held, as the rules know it. */
+const TAPS = [
+  'grab',
+  'swap',
+  'source',
+  'tool',
+  'toolBack',
+  'dumpLeft',
+  'dumpRight',
+  'chuteLeft',
+  'chuteRight',
+  'board',
+  'blade',
+  'bladeLeft',
+  'bladeRight',
+] as const;
+type Tap = (typeof TAPS)[number] | 'pick' | 'sign';
+
 /**
  * Everything a person can play with, added up into the one input the rules read. The rules never know
  * which device it came from, and any of them can be used at any moment.
@@ -18,6 +36,7 @@ export class Controls {
   readonly #data: GameData;
   readonly #devices: readonly Device[];
   readonly pad: Pad;
+  readonly #mouse: MouseKeys;
   #yaw: number;
   #pitch: number;
   /** How fast turning is, set by the player. */
@@ -26,6 +45,8 @@ export class Controls {
   busy = false;
   /** True with a load up, ready to throw. */
   aiming = false;
+  /** There's something in their hands to go on holding up if the button's let go for them. */
+  holdsUp = false;
   /** What they could pick off the wheel right now. */
   picks: readonly ToolId[] = [];
   /** The wheel of tools, and which device has it up. */
@@ -35,7 +56,11 @@ export class Controls {
   paused = false;
   /** What they used last, so the screen can talk about that. */
   using: DeviceKind;
-  /** Seconds a tap stays pressed, so one made mid-swing still counts when the hands are free. */
+  /**
+   * Seconds a tap stays pressed, so one made mid-swing still counts when the hands are free. A second one before the
+   * first is over has to be let go of in between, or it'd only be a longer press: `#gaps` is how long for.
+   */
+  readonly #gaps: Partial<Record<Tap, number>> = {};
   readonly #taps = {
     grab: 0,
     swap: 0,
@@ -56,7 +81,8 @@ export class Controls {
   };
   /**
    * Set when the button was let go for them: a menu opened, the page lost focus, or the controller
-   * dropped out. The shovel stays up until they press again, so nothing gets thrown by accident.
+   * dropped out. The shovel stays up until they press again, so nothing gets thrown by accident. With nothing up
+   * it's just let go: ice melt mustn't go on pouring, nor a pusher pushing, with nobody touching anything.
    */
   #kept = false;
   #main = false;
@@ -94,9 +120,15 @@ export class Controls {
       },
       getPads,
     );
+    this.#mouse = new MouseKeys(data, parts.stage, paused, used('keys'));
     this.#devices = [
-      new Touch(data, parts, paused, used('touch')),
-      new MouseKeys(data, parts.stage, paused, used('keys')),
+      new Touch(data, parts, paused, used('touch'), () => {
+        // The phone took the finger away, so they haven't picked anything.
+        if (this.#wheelOf !== 'touch') return;
+        this.#wheelOf = null;
+        this.wheel.shut();
+      }),
+      this.#mouse,
       this.pad,
     ];
     window.addEventListener('blur', () => {
@@ -127,9 +159,14 @@ export class Controls {
     return this.#kept;
   }
 
+  /** The button that's down is the click that caught the mouse, and wasn't meant for anything else. */
+  get catching(): boolean {
+    return this.#mouse.catching;
+  }
+
   /** Lets go of everything, for when the page loses focus or a menu opens. A load stays up. */
   release(): void {
-    if (this.#main) this.#kept = true;
+    if (this.#main && this.holdsUp) this.#kept = true;
     for (const d of this.#devices) d.release();
     this.#wheelOf = null;
     this.wheel.shut();
@@ -166,6 +203,25 @@ export class Controls {
     }
   }
 
+  /** Somebody's tapped something. */
+  #tap(which: Tap, forS: number): void {
+    // At least one tick of the rules has to see it up.
+    if (this.#taps[which] > 0) this.#gaps[which] = this.#data.timing.tickS;
+    this.#taps[which] = forS;
+  }
+
+  /** Whether a tap still counts as pressed this frame. */
+  #pressed(which: Tap, dt: number): boolean {
+    const gap = this.#gaps[which] ?? 0;
+    if (gap > 0) {
+      this.#gaps[which] = gap - dt;
+      return false;
+    }
+    const on = this.#taps[which] > 0;
+    this.#taps[which] -= dt;
+    return on;
+  }
+
   /** The input for this frame. */
   read(dt: number): Input {
     this.pad.poll(dt);
@@ -190,20 +246,20 @@ export class Controls {
       lookY += m.lookY;
       main ||= m.main;
       input.second ||= m.second;
-      if (m.grab) this.#taps.grab = c.tapS;
-      if (m.swap) this.#taps.swap = c.tapS;
-      if (m.source) this.#taps.source = c.tapS;
-      if (m.tool) this.#taps.tool = c.tapS;
-      if (m.toolBack) this.#taps.toolBack = c.tapS;
-      if (m.dumpLeft) this.#taps.dumpLeft = c.tapS;
-      if (m.dumpRight) this.#taps.dumpRight = c.tapS;
+      if (m.grab) this.#tap('grab', c.tapS);
+      if (m.swap) this.#tap('swap', c.tapS);
+      if (m.source) this.#tap('source', c.tapS);
+      if (m.tool) this.#tap('tool', c.tapS);
+      if (m.toolBack) this.#tap('toolBack', c.tapS);
+      if (m.dumpLeft) this.#tap('dumpLeft', c.tapS);
+      if (m.dumpRight) this.#tap('dumpRight', c.tapS);
       // A second press soon after is one more step round, so these are let go of quickly.
-      if (m.chuteLeft) this.#taps.chuteLeft = c.bladeTapS;
-      if (m.chuteRight) this.#taps.chuteRight = c.bladeTapS;
-      if (m.board) this.#taps.board = c.tapS;
-      if (m.blade) this.#taps.blade = c.bladeTapS;
-      if (m.bladeLeft) this.#taps.bladeLeft = c.bladeTapS;
-      if (m.bladeRight) this.#taps.bladeRight = c.bladeTapS;
+      if (m.chuteLeft) this.#tap('chuteLeft', c.bladeTapS);
+      if (m.chuteRight) this.#tap('chuteRight', c.bladeTapS);
+      if (m.board) this.#tap('board', c.tapS);
+      if (m.blade) this.#tap('blade', c.bladeTapS);
+      if (m.bladeLeft) this.#tap('bladeLeft', c.bladeTapS);
+      if (m.bladeRight) this.#tap('bladeRight', c.bladeTapS);
     }
     if (main) this.#kept = false;
     input.main = this.#main = main || this.#kept;
@@ -213,36 +269,9 @@ export class Controls {
     this.#pitch = Math.min(HALF_TURN, Math.max(-HALF_TURN, this.#pitch + lookY * rate));
     input.yaw = this.#yaw;
     input.pitch = this.#pitch;
-    input.grab = this.#taps.grab > 0;
-    input.swap = this.#taps.swap > 0;
-    input.pick = this.#taps.pick > 0 ? this.#picked : null;
-    input.source = this.#taps.source > 0;
-    input.tool = this.#taps.tool > 0;
-    input.toolBack = this.#taps.toolBack > 0;
-    input.dumpLeft = this.#taps.dumpLeft > 0;
-    input.dumpRight = this.#taps.dumpRight > 0;
-    input.chuteLeft = this.#taps.chuteLeft > 0;
-    input.chuteRight = this.#taps.chuteRight > 0;
-    this.#taps.chuteLeft -= dt;
-    this.#taps.chuteRight -= dt;
-    input.board = this.#taps.board > 0;
-    input.blade = this.#taps.blade > 0;
-    input.bladeLeft = this.#taps.bladeLeft > 0;
-    input.bladeRight = this.#taps.bladeRight > 0;
-    this.#taps.blade -= dt;
-    this.#taps.bladeLeft -= dt;
-    this.#taps.bladeRight -= dt;
-    input.sign = this.#taps.sign > 0;
-    this.#taps.sign -= dt;
-    this.#taps.board -= dt;
-    this.#taps.grab -= dt;
-    this.#taps.swap -= dt;
-    this.#taps.pick -= dt;
-    this.#taps.source -= dt;
-    this.#taps.tool -= dt;
-    this.#taps.toolBack -= dt;
-    this.#taps.dumpLeft -= dt;
-    this.#taps.dumpRight -= dt;
+    for (const t of TAPS) input[t] = this.#pressed(t, dt);
+    input.sign = this.#pressed('sign', dt);
+    input.pick = this.#pressed('pick', dt) ? this.#picked : null;
     return input;
   }
 }

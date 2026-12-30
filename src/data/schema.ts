@@ -875,6 +875,7 @@ export const storeSchema = z.object({
     easeS: positive,
   }),
   takeS: positive,
+  againS: positive,
   newsS: positive,
   solids: z.object({
     rack: solid,

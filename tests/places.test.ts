@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { parkedAt } from '../src/core/drive';
 import { atHouse } from '../src/core/house';
 import { goalsIn, goTo, reached, stopAt } from '../src/core/places';
 import { letOut, townOf } from '../src/core/roam';
@@ -33,6 +34,19 @@ describe('the map', () => {
       expect(reached(data, m)).toBe(id);
     }
     expect(reached(data, { ...stopAt(data, 'hall'), x: 60, z: -400 })).toBeNull();
+  });
+
+  it('parks along from whatever else of theirs is there already', () => {
+    const at = atHouse(data, 'hall');
+    const s = newGame(at, 'map', new SnowField(at));
+    letOut(s, at, town);
+    s.motor = parkedAt(data, 'hall');
+    s.others = [parkedAt(data, 'drive', 'truck')];
+    goTo(s, data, 'drive');
+    const [truck] = s.others;
+    if (!truck) throw new Error('No truck');
+    expect(Math.hypot(s.motor.x - truck.x, s.motor.z - truck.z)).toBeGreaterThan(5);
+    expect(reached(data, s.motor) ?? 'drive').toBe('drive');
   });
 
   it('takes them there in the car, with their hands free', () => {

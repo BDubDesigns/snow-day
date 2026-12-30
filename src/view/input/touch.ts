@@ -55,7 +55,14 @@ export class Touch implements Device {
   /** The finger on the button for tools, and how far it has slid from the middle (px). */
   #picker: Picker | null = null;
 
-  constructor(data: GameData, parts: ControlParts, paused: () => boolean, used: () => void) {
+  /** `cancelled`: the phone took away the finger that was picking a tool. */
+  constructor(
+    data: GameData,
+    parts: ControlParts,
+    paused: () => boolean,
+    used: () => void,
+    cancelled: () => void,
+  ) {
     this.#data = data;
     this.#parts = parts;
     this.#hold = new Hold(data);
@@ -115,6 +122,7 @@ export class Touch implements Device {
       if (this.#picker?.id !== e.pointerId) return;
       this.#letGo();
       this.#hold.drop();
+      cancelled();
     });
 
     stage.addEventListener('pointerdown', (e) => {

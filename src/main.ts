@@ -2,7 +2,7 @@ import { atHouse, houseOf } from './core/house';
 import { arcadeJob, arcadeRides, type Mode } from './core/recipe';
 import { behind, forSaleAt, type Motor, parkedOut, rideOf, takeOver } from './core/drive';
 import { goTo, reached, stopAt } from './core/places';
-import { jobOn } from './core/job';
+import { jobOn, sign as signJob } from './core/job';
 import { picks } from './core/picks';
 import { newPlow, wearsPlow } from './core/plow';
 import { plowStand } from './core/plowSale';
@@ -185,6 +185,12 @@ function start(): void {
       hud.share();
     },
     visit: (plan) => {
+      // Let in while they were off in the store: they're out of it now.
+      if (shopper) {
+        shopper = null;
+        view.visit(null, hud.forSale);
+        sound.indoors(false);
+      }
       play('arcade', arcadeJob(data, plan), true);
       const { player: p, snow } = state;
       p.x += data.coop.friend.besideM;
@@ -386,6 +392,9 @@ function start(): void {
     sign: () => {
       controls.sign();
     },
+    signFor: (job) => {
+      signJob(state, 1, job);
+    },
     scrawl: (strokes) => {
       view.scrawl(strokes);
     },
@@ -471,13 +480,18 @@ function start(): void {
   const sharpness = new Sharpness(data.look.sharp, coarse);
 
   function frame(now: number): void {
+    // Asked for first, so something going wrong costs one frame and not the whole game.
+    requestAnimationFrame(frame);
     const dt = Math.max(0, (now - last) / 1000);
     last = now;
     const { kind } = state.player.act;
     controls.aiming = state.player.load > 0 && kind !== 'dig';
     controls.busy = ['dig', 'wind', 'shove', 'chop', 'blow'].includes(kind);
+    controls.holdsUp = state.player.load > 0 || kind === 'dig' || kind === 'wind';
     // What they were holding a moment ago is as good as what they're holding now.
-    controls.picks = shopper ? [] : picks(state, data, state.last.main);
+    // On glass, tipping a load out has buttons of its own.
+    const tips = state.last.main && controls.using !== 'touch';
+    controls.picks = shopper ? [] : picks(state, data, tips);
     // The controller is looked at even while a menu is up, since it can work the menu.
     const input = controls.read(dt);
     company.before();
@@ -487,8 +501,8 @@ function start(): void {
       stepStore(shopper, input, dt, data, hud.forSale);
       view.visit(shopper, hud.forSale);
       if (shopper.trod) sound.tread(input.run ? 1.3 : 1);
-      // A press buys once, however long it's held.
-      const buy = input.grab || (input.main && controls.using !== 'touch');
+      // A press buys once, however long it's held, and the click that catches the mouse only does that.
+      const buy = input.grab || (input.main && controls.using !== 'touch' && !controls.catching);
       hud.shopping(shopper.at, buy && !buying, dt);
       buying = buy;
       if (shopper.out) hud.walkOut();
@@ -568,7 +582,6 @@ function start(): void {
       ready = true;
       document.body.dataset['view'] = 'ready';
     }
-    requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
 }

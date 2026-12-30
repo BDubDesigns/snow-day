@@ -96,7 +96,8 @@ oneOf(
 );
 add(
   'jump',
-  (p) => p.act.s,
+  // It goes on counting while they stand about, and past this it's all the same.
+  (p) => Math.min(99, p.act.s),
   (p, v) => {
     p.act.s = v;
   },

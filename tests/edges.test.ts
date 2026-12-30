@@ -271,3 +271,64 @@ describe.each(houses)('the snowman at %s', (id) => {
     expect(snow.total() - before).toBeCloseTo(0.04, 3);
   });
 });
+
+describe('standing right up against something', () => {
+  // The fence down the side of a yard, the tall hedge and the gate that's shut, each from a hand's breadth away.
+  const places = [
+    [
+      'the side fence',
+      'steps',
+      (at: GameData) => ({ x: at.yard.walk.maxX - 0.05, z: 2.5 }),
+      WAYS.east,
+    ],
+    ['the hedge', 'short', (at: GameData) => against(at, 'hedge', 'x'), WAYS.west],
+    ['the gate', 'side', (at: GameData) => against(at, 'gate', 'z'), WAYS.north],
+  ] as const;
+  /** Just this side of a block: to the east of it, or the south. */
+  const against = (at: GameData, is: string, axis: 'x' | 'z'): { x: number; z: number } => {
+    const b = at.yard.blocks.find((it) => it.is === is);
+    if (!b) throw new Error(`No ${is}`);
+    const r = data.player.radiusM + 0.02;
+    return axis === 'x' ? { x: b.x + b.w / 2 + r, z: b.z } : { x: b.x, z: b.z + b.d / 2 + r };
+  };
+
+  it.each(places)('takes nothing from the far side of %s, with any tool', (_, id, spot, way) => {
+    const at = atHouse(data, id);
+    const { x, z } = spot(at);
+    for (const tool of ['red', 'steel', 'pusher', 'blower'] as const) {
+      const s = new Script('against', at).give(tool).put(x, z, way.yaw, -0.6).run(0.3);
+      const { snow } = s.state;
+      const { player: p } = s.state;
+      /** All the snow further that way than they are, but for what's right by their boots. */
+      const beyond = (): number => {
+        let sum = 0;
+        snow.amount.forEach((m, k) => {
+          const px = snow.xOf(k % snow.cols) - p.x;
+          const pz = snow.zOf(Math.floor(k / snow.cols)) - p.z;
+          if (px * way.x + pz * way.z > 0.5 && Math.abs(px * way.z + pz * way.x) < 0.8) sum += m;
+        });
+        return sum * snow.cell ** 2;
+      };
+      const was = beyond();
+      s.run(1.5, { main: true }).run(1, { main: false });
+      expect(was - beyond(), tool).toBeLessThan(0.002);
+    }
+  });
+});
+
+describe('a wooden porch', () => {
+  it('sheds what gets thrown on it, and loses none', () => {
+    for (const id of ['single', 'ring', 'hens', 'drive']) {
+      const at = atHouse(data, id);
+      const { porch } = at.yard.boxes;
+      if (!porch) throw new Error(`No porch at ${id}`);
+      const s = new Script('porch', at).give('red').put(porch.x, porch.z + porch.d / 2 + 1.8);
+      s.face(porch.x, porch.h, porch.z + porch.d / 2 - 0.8);
+      const { snow, player } = s.state;
+      const was = snow.total();
+      player.load = 0.04;
+      s.run(0.05, { main: false }).run(2.5);
+      expect(snow.total() - was, id).toBeCloseTo(0.04, 3);
+    }
+  });
+});
