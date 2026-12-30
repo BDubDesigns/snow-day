@@ -1,5 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
-import { openMain } from './yard';
+import { garage as home } from '../src/data/garage';
+import { controls } from '../src/data/look';
+import { nextFrame, openMain } from './yard';
 
 const picture = async (page: Page, name: string): Promise<void> => {
   await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
@@ -111,3 +113,56 @@ test('a morning at home: up to the tools, out by the big door, and back in again
   await expect(boardOf(page)).toBeHidden();
   expect(errors).toEqual([]);
 });
+
+test("the room stays where it is, whoever's job they pick from in there", async ({ page }) => {
+  await openMain(page, '/?with=salt');
+  await page.getByRole('button', { name: 'Career' }).tap();
+  const [garage, board] = [garageOf(page), boardOf(page)];
+  await board.getByRole('button', { name: 'Garage' }).tap();
+  await expect(board).toBeHidden();
+  // A slide of the thumb turns them round to the big door.
+  const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
+  const { radPerPx, perShortSidePx } = controls.touch;
+  const turn = ((-180 - home.start.yawDeg) * Math.PI) / 180;
+  const turnPx = (turn * Math.max(280, height)) / (radPerPx * perShortSidePx);
+  const thumb = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove', x: number): Promise<unknown> =>
+    thumb.send('Input.dispatchTouchEvent', { type, touchPoints: [{ x, y: height / 2 }] });
+  await touch('touchStart', width * 0.75);
+  for (let i = 1; i <= 8; i++) await touch('touchMove', width * 0.75 + (turnPx * i) / 8);
+  await thumb.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await nextFrame(page);
+  const first = await floor(page);
+  const calls = board.locator('.call', { hasText: 'Bring:' });
+  const houses = new Set<string | null>();
+  for (let i = 0; i < 3; i++) {
+    await garage.getByRole('button', { name: 'Job board' }).tap();
+    await calls.nth(i).tap();
+    await expect(board).toBeHidden();
+    await nextFrame(page);
+    houses.add(await page.locator('body').getAttribute('data-yard'));
+    // The concrete's still there, with nothing of the town's come up through it.
+    const now = await floor(page);
+    const changed = now.filter((v, at) => Math.abs(v - (first[at] ?? 0)) > 30).length / now.length;
+    expect(changed).toBeLessThan(0.02);
+  }
+  expect(houses.size).toBe(3);
+});
+
+/** A piece of the garage's floor, just in from the big door, as it is on the screen: red, green, blue, and round again. */
+async function floor(page: Page): Promise<number[]> {
+  await page.waitForTimeout(500);
+  const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
+  const clip = { x: width * 0.3, y: height * 0.86, width: width * 0.25, height: height * 0.12 };
+  const shot = await page.screenshot({ clip });
+  await picture(page, 'to-the-door');
+  return page.evaluate(async (png) => {
+    const image = await createImageBitmap(
+      await (await fetch(`data:image/png;base64,${png}`)).blob(),
+    );
+    const flat = new OffscreenCanvas(image.width, image.height).getContext('2d');
+    if (!flat) throw new Error('No canvas');
+    flat.drawImage(image, 0, 0);
+    return [...flat.getImageData(0, 0, image.width, image.height).data].filter((_, i) => i % 4 < 3);
+  }, shot.toString('base64'));
+}

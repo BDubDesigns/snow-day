@@ -565,6 +565,8 @@ export class GameView {
     this.#farShade.afresh();
     const { place, id } = this.#at;
     this.#town.move(id);
+    // A job can be picked from in the garage, and that turns the town outside. The room has to stay where it stands in it.
+    if (this.#inside) this.#lookOut(this.#inside.in);
     TOWN_FRAME.value.copy(townFrame(place));
     const turn = -Math.atan2(place.faces.x, place.faces.z);
     this.#over.rotation.y = turn;
