@@ -7,14 +7,14 @@ import { newGame } from '../src/core/state';
 import { stormOf } from '../src/core/storm';
 import type { ToolId } from '../src/data';
 import { blowDrive } from './blowing';
-import { data, Script } from './play';
+import { data, game, Script } from './play';
 
 const { bladeW, blow } = data.tools.shovels.blower;
 if (!blow) throw new Error('no snowblower');
 const { clearM } = data.jobs[0];
 
 function at(house = 'drive', stormId = 'fresh', tools: ToolId[] = ['blower', 'red']): Script {
-  const here = atHouse(data, house);
+  const here = atHouse(house === 'drive' ? data : game, house);
   const s = new Script('blower', here);
   const storm = stormOf(here, stormId);
   const snow = new SnowField(here, storm);
@@ -93,6 +93,23 @@ describe('the snowblower', () => {
     s.run(9, { main: true }).run(2, { main: false });
     expect(s.state.player.blow.moved).toBeGreaterThan(0.6);
     expect(Math.abs(lying(s) - before)).toBeLessThan(0.01);
+  });
+
+  it('loses none against a house or over a hedge, either', () => {
+    // Straight at the front of the house, and then at the hedge beside the walk.
+    const house = at('side');
+    house.put(3.6, 5).run(0.1, { chuteLeft: true }).run(0.5, { chuteLeft: false });
+    const hedge = at('short', 'deep');
+    hedge.state.player.blow.way = -1;
+    hedge.put(-3, 7);
+    const behind = lying(hedge, (x) => x < -4.6);
+    for (const s of [house, hedge]) {
+      const before = lying(s);
+      s.run(9, { main: true }).run(2, { main: false });
+      expect(s.state.player.blow.moved).toBeGreaterThan(0.2);
+      expect(Math.abs(lying(s) - before)).toBeLessThan(0.01);
+    }
+    expect(lying(hedge, (x) => x < -4.6) - behind).toBeLessThan(0.05);
   });
 
   it('eats its way through a pile that no pusher would budge', () => {

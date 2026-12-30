@@ -42,7 +42,7 @@ test('buying the plow at the Plowed Inn, which puts the loop on the job board', 
   await page.getByRole('button', { name: 'Career' }).tap();
   const board = page.getByRole('region', { name: 'Job board' });
   await expect(board.locator('.news')).toContainText('The old guy at the Plowed Inn');
-  await expect(board.locator('.call')).toHaveCount(4);
+  await expect(board.locator('.call')).toHaveCount(5);
   await picture(page, 'word of a plow');
   await board.locator('.call').first().tap();
   await expect(board).toBeHidden();

@@ -63,7 +63,7 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   the cards, and Career from whichever neighbor they take. The yard plays the recipe and never knows
   which mode wrote it. `src/view/mainScreen.ts` picks the mode
 - `src/data/career.ts` who calls, what they pay and what falls each night. Neighbors with a `comes` take turns, so
-  a phone's job board never has more than five on it. `src/core/career.ts` Career's
+  a phone's job board never has more than six on it. `src/core/career.ts` Career's
   own rules (the day, pay, sleeping, the save's shape), with no drawing. `src/view/desk.ts` keeps it on the
   device, apart from Settings, and `src/view/jobBoard.ts` draws the board and the night. The shop is `shop` in the same
   data: one more thing to buy is one more line. A neighbor with `needs` only calls once that's been bought, and

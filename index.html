@@ -1731,8 +1731,7 @@
         display: grid;
         grid-template-columns: 1fr auto;
         column-gap: 8px;
-        /* All five of them fit side by side. */
-        flex: 1 1 148px;
+        flex: 1 1 160px;
         max-width: 270px;
         padding: 6px 6px 9px;
         text-align: left;
@@ -1775,7 +1774,7 @@
         font-weight: 500;
         line-height: 1.2;
       }
-      /* Five callers still go in one row across a phone: narrower, with the pay up on the picture. */
+      /* Five or six callers still go in one row across a phone: narrower, with the pay up on the picture. */
       .calls:has(.call:nth-child(5)) {
         gap: 9px;
       }
@@ -1807,6 +1806,16 @@
         .calls:has(.call:nth-child(5)) .call small {
           margin-left: 5px;
           font-size: 12px;
+        }
+      }
+      /* On a short one, their pictures give way first. */
+      @media (max-height: 420px) {
+        .board:has(.call:nth-child(5)) {
+          gap: 7px;
+          padding-block: 9px;
+        }
+        .calls:has(.call:nth-child(5)) .call img {
+          height: 18vh;
         }
       }
       .board footer {

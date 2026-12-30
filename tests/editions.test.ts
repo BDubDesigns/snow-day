@@ -73,7 +73,7 @@ describe('where the demo ends', () => {
     for (const [change, what] of [
       [{ ends: undefined }, /never ends/],
       [{ ends: { at: 'job', neighbor: 'nobody' } }, /no neighbor with this id/],
-      [{ ends: { at: 'afford', tool: 'salt' } }, /none of these/],
+      [{ ends: { at: 'afford', tool: 'hands' } }, /none of these/],
       [{ save: full.save }, /full game saves under this name/],
     ] as const) {
       expect(() => parseGameData(withDemo(change))).toThrow(GameDataError);
@@ -99,7 +99,9 @@ describe('achievements', () => {
 
   it('says what is next in the shop', () => {
     expect(nextUp(data, start)).toBe('pusher');
-    expect(nextUp(data, { ...start, tools: ['red', 'pusher', 'brush'] })).toBeUndefined();
+    expect(nextUp(data, { ...start, tools: ['red', 'pusher', 'brush'] })).toBe('steel');
+    const all = data.career.shop.map((w) => w.tool);
+    expect(nextUp(data, { ...start, tools: ['red', ...all] })).toBeUndefined();
   });
 });
 

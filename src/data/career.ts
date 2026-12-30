@@ -20,7 +20,8 @@ export const career = {
   // come to $45, and that's what the first upgrade is meant to cost. `firstCalls` is how many jobs into
   // the first day they ring: one at a time, shortest walk first. After that they've all called by morning.
   // Anybody who `needs` a tool waits to call until it's theirs. The ones with a `comes` take turns, so
-  // there's somebody different most days, and never more on the board than fit across a phone.
+  // there's somebody different most days, and never more on the board than fit across a phone. They come every fourth
+  // day and the ice every third, so each of them has ice some of the time.
   neighbors: [
     {
       id: 'alder',

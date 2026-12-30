@@ -183,3 +183,68 @@ test('up and down go between the rows on the setup screen, and left and right al
   await page.keyboard.press('Enter');
   await expect(storms).toBeHidden();
 });
+
+test('a full job board and every yard there is still fit on a small phone', async ({ page }) => {
+  // They own everything, it's an icy morning, and six people have called.
+  await page.addInitScript(
+    (text) => {
+      if (!localStorage.getItem('snow-day-career')) localStorage.setItem('snow-day-career', text);
+    },
+    JSON.stringify({
+      version: 1,
+      day: 12,
+      money: 1240,
+      tools: ['red', 'pusher', 'brush', 'steel', 'salt'],
+      rides: ['truck'],
+      plow: true,
+      worked: [],
+    }),
+  );
+  const sizes = [
+    [960, 432],
+    [844, 390],
+    [740, 360],
+    [667, 375],
+  ] as const;
+  await openMain(page);
+  await page.getByRole('button', { name: 'Career' }).tap();
+  const calls = page.getByRole('region', { name: 'Job board' }).locator('.call');
+  await expect(calls).toHaveCount(6);
+  for (const [width, height] of sizes) {
+    await page.setViewportSize({ width, height });
+    const size = `${String(width)} by ${String(height)}`;
+    const boxes = await calls.evaluateAll((all) =>
+      all.map((el) => {
+        const { top, bottom, left, right } = el.getBoundingClientRect();
+        const cut = [...el.children].some((c) => c.scrollWidth > c.clientWidth + 1);
+        return { top: Math.round(top), bottom, left, right, cut };
+      }),
+    );
+    await picture(page, `six callers, ${size}`);
+    expect.soft(new Set(boxes.map((b) => b.top)).size, `one row, ${size}`).toBe(1);
+    for (const b of boxes) {
+      expect.soft(b.cut, `words cut off, ${size}`).toBe(false);
+      expect.soft(b.bottom, `below the screen, ${size}`).toBeLessThanOrEqual(height);
+      expect.soft(b.left).toBeGreaterThanOrEqual(0);
+      expect.soft(b.right).toBeLessThanOrEqual(width);
+    }
+  }
+  await page.reload();
+  await expect(page.locator('body')).toHaveAttribute('data-view', 'ready');
+  await page.getByRole('button', { name: 'Arcade' }).tap();
+  const houses = page.getByRole('region', { name: 'Pick your storm' }).locator('.which button');
+  await expect(houses).toHaveCount(9);
+  for (const [width, height] of sizes) {
+    await page.setViewportSize({ width, height });
+    const size = `${String(width)} by ${String(height)}`;
+    await picture(page, `every yard, ${size}`);
+    const boxes = await houses.evaluateAll((all) =>
+      all.map((el) => el.getBoundingClientRect().toJSON() as DOMRect),
+    );
+    for (const b of boxes) {
+      expect.soft(b.bottom, `below the screen, ${size}`).toBeLessThanOrEqual(height);
+      expect.soft(b.left).toBeGreaterThanOrEqual(0);
+      expect.soft(b.right).toBeLessThanOrEqual(width);
+    }
+  }
+});
