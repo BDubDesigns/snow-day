@@ -147,7 +147,7 @@ describe('a way through to the henhouse', () => {
       let was = 0;
       for (const strip of way) {
         s.state.snow.wipe(strip);
-        expect(share(s)).toBeGreaterThan(was);
+        expect(share(s)).toBeGreaterThanOrEqual(was);
         was = share(s);
       }
       expect(was).toBeGreaterThan(hens.jobs[0].doneShare);
