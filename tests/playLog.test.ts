@@ -68,6 +68,14 @@ describe('the playtest log', () => {
     expect(along.at(-1)).toBeGreaterThan(along[0] ?? 100);
   });
 
+  it('says how far along they are once in a while, and not over and over after coming back to a job', () => {
+    const s = new Logged();
+    restart(s.state, data, 'test', stormOf(data));
+    s.state.job.workedS = data.logs.progressS * 10.5;
+    s.put(0, 5, 0, -0.9).run(1.5, { main: true });
+    expect(s.of('job.progress')).toEqual([]);
+  });
+
   it('writes down chops, slabs, salt, and running into solid ice', () => {
     const s = new Logged();
     restart(s.state, data, 'test', stormOf(data), true);
@@ -225,6 +233,19 @@ describe('a drive in the log', () => {
     log.frame(m, DT);
     return lines;
   };
+
+  it('has one line for a long time away from the page, not one for each it missed', () => {
+    const lines = new Map<string, number>();
+    const log = new DriveLog(
+      { log: (type) => lines.set(type, (lines.get(type) ?? 0) + 1) },
+      data.logs.drive,
+    );
+    const m = Object.assign(standing({ x: 0, z: 0 }, 0), { on: true });
+    log.frame(m, DT);
+    log.frame(m, data.logs.drive.everyS * 40);
+    for (let i = 0; i < 100; i++) log.frame(m, DT);
+    expect(lines.get('drive.progress')).toBe(1);
+  });
 
   it('says how fast, how far, where, and how many slides', () => {
     const lines = drive([

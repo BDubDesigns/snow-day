@@ -1,6 +1,6 @@
 import type { GameData } from '../data';
 import { inHand, nextTool, type ToolId } from './belt';
-import { atDoor } from './drive';
+import { atDoor, rideOf } from './drive';
 import { canChop } from './ice';
 import { dumps, shovelInReach } from './player';
 import type { GameState } from './state';
@@ -21,7 +21,11 @@ export type ButtonIcon =
   | 'sweep'
   | 'sign'
   | 'drift'
-  | 'away';
+  | 'away'
+  | 'bladeDown'
+  | 'bladeUp'
+  | 'throwLeft'
+  | 'throwRight';
 
 /** What each button does right now, from what's in hand. The one place that decides it. */
 export function buttonsFor(
@@ -38,19 +42,28 @@ export function buttonsFor(
   tip: boolean;
   /** They're in the car, so the buttons are its pedals. */
   drives?: boolean;
+  /** There's a plow on it, and these are the sides its blade can still go round to. */
+  sides?: { left: boolean; right: boolean };
 } {
   const p = state.player;
   const door = atDoor(state, data);
-  if (state.motor?.on)
+  if (state.motor?.on) {
+    const plow = state.plow?.on === state.motor.is ? state.plow : null;
     return {
       main: { icon: 'drift', label: 'Drift' },
       second: null,
       grab: door ? 'Get out' : null,
       source: null,
-      tool: null,
+      tool:
+        plow &&
+        (plow.down
+          ? { icon: 'bladeUp', label: 'Lift blade' }
+          : { icon: 'bladeDown', label: 'Drop blade' }),
       tip: false,
       drives: true,
+      ...(plow && { sides: { left: plow.way > -1, right: plow.way < 1 } }),
     };
+  }
   if (p.board) {
     const { ready, done } = state.job;
     return {
@@ -64,7 +77,9 @@ export function buttonsFor(
   }
   const near = shovelInReach(state, data);
   const grab = door
-    ? 'Get in'
+    ? door.way === 'ask'
+      ? `For sale: ${rideOf(data, door.motor.is).name.toLowerCase()}`
+      : 'Get in'
     : near
       ? `Grab ${data.tools.shovels[near.id].name.toLowerCase()}`
       : p.shovel && data.tools.putsDown

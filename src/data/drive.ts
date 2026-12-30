@@ -37,16 +37,19 @@ export const drive = {
   slideMps2: 1.6,
   // Snow deeper than this holds it back, by this much for each metre. However deep it is, it can creep.
   deep: { fromM: 0.07, perM: 29, creepMps2: 0.9, creepMps: 2.2 },
-  // How far into the snow it sinks, how quickly it rides over things, and what a knock leaves of its speed.
+  // How far into the snow it sinks, how quickly it rides over things, how far it leans out of a turn, and what
+  // a knock leaves of its speed.
   sinks: 0.62,
   ridePerS: 13,
+  leans: 0.09,
   bounce: 0.18,
   round: { r: 0.88, alongM: 1.32 },
+  sound: { pitch: 1, loud: 1 },
   // How near they have to be to get in, and how slow it has to be going to get out.
   reachM: 1.6,
   outMps: 1.6,
-  // It's left by the road in front of the yard, along from the gate.
-  parked: { x: -8.4, offM: 1.25 },
+  // It's left by the road in front of the yard, along from the gate, and anything else of theirs is this far on.
+  parked: { x: -8.4, offM: 1.25, nextM: 6.6 },
   // How near to a place counts as having driven there.
   thereM: 30,
   // Looking on from behind it.

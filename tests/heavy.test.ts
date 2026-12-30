@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { atHouse } from '../src/core/house';
 import { restart } from '../src/core/state';
 import { SnowField } from '../src/core/snowField';
 import { stormOf } from '../src/core/storm';
@@ -87,6 +88,43 @@ describe('packed snow and ice thrown onto fresh snow', () => {
     let high = 0;
     for (let z = 0; z < 4; z += 0.05) high = Math.max(high, snow.heightAt(1.5, z));
     expect(high).toBeGreaterThan(0.25);
+  });
+
+  it('tossed again and again on one spot it makes one wide heap, not a few tall columns', () => {
+    const hall = atHouse(data, 'hall');
+    const s = new Script('test', hall);
+    restart(s.state, hall, 'test', stormOf(data, 'fresh'));
+    s.give('red').put(4, 4, 0, -0.6);
+    const { snow } = s.state;
+    const was = Array.from(snow.amount, (_, k) => snow.surface(k));
+    const heap = (): { tops: number[]; m2: number; steep: number } => {
+      const rose = was.map((h, k) => snow.surface(k) - h);
+      const { cols, cell } = snow;
+      const near = (k: number, far: number): number[] => {
+        const all: number[] = [];
+        for (let a = -far; a <= far; a++)
+          for (let b = -far; b <= far; b++) all.push(rose[k + a + b * cols] ?? 0);
+        return all;
+      };
+      const up = rose.flatMap((d, k) => (d > 0.03 ? [k] : []));
+      return {
+        tops: up.filter((k) => rose[k] === Math.max(...near(k, 2))).map((k) => rose[k] as number),
+        m2: up.length * cell ** 2,
+        steep: Math.max(...up.map((k) => ((rose[k] ?? 0) - (rose[k + 1] ?? 0)) / cell)),
+      };
+    };
+    const tosses = [1, 2, 3, 4, 5, 6].map(() => {
+      toss(s, { packed: 0.9 });
+      return heap();
+    });
+    const [, , third, , , last] = tosses;
+    // It was four tops by the third one, each 20 cm or more and nearly straight up and down.
+    expect(third?.tops).toHaveLength(1);
+    expect(third?.tops[0]).toBeLessThan(0.18);
+    expect(last?.tops[0]).toBeLessThan(0.3);
+    for (const { steep } of tosses) expect(steep).toBeLessThan(1.5);
+    // More of it goes on making the heap wider.
+    expect(last?.m2).toBeGreaterThan((third?.m2 ?? 0) * 1.5);
   });
 
   it('loose snow on loose snow lands just as it always has', () => {

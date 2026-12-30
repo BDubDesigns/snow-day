@@ -1,13 +1,22 @@
 import * as THREE from 'three';
 import { HAZE } from './haze';
 
-const VERT = `attribute vec4 aLook; varying vec4 vLook; uniform float uScale;
+const VERT = `attribute vec4 aLook; varying vec4 vLook; uniform float uScale; uniform float uMost;
 void main() { vLook = aLook; vec4 mv = modelViewMatrix * vec4(position, 1.);
-  gl_PointSize = clamp(aLook.x * uScale / max(-mv.z, .05), 0., 160.); gl_Position = projectionMatrix * mv; }`;
-const FRAG = `varying vec4 vLook; uniform vec3 uTint;
+  gl_PointSize = clamp(aLook.x * uScale / max(-mv.z, .05), 0., aLook.w > 0. ? uMost : 160.); gl_Position = projectionMatrix * mv; }`;
+const FRAG = `varying vec4 vLook; uniform vec3 uTint; uniform sampler2D uNoise;
 void main() { vec2 q = gl_PointCoord * 2. - 1.; float d = dot(q, q); if (d > 1.) discard;
+  vec3 white = vec3(1., .97, .92);
+  float lit = .55 - q.y * .5 - q.x * .25;
   float soft = mix(smoothstep(1., .55, d), (1. - d) * (1. - d), vLook.z);
-  vec3 col = mix(uTint, vec3(1., .97, .92), clamp(.55 - q.y * .5 - q.x * .25, 0., 1.));
+  // A cloud of powder is ragged, and no two of them alike.
+  if (vLook.w > 0.) {
+    float n = texture2D(uNoise, q * .15 + vLook.w * vec2(3.7, 9.1)).a;
+    soft = smoothstep(.05, .8, 1. - d + (n - .5) * 1.4) * smoothstep(1., .45, d);
+    lit += (n - .5) * 1.1 - q.y * .35 - .12;
+    white = vec3(.985, .99, 1.);
+  }
+  vec3 col = mix(uTint, white, clamp(lit, 0., 1.));
   gl_FragColor = vec4(col, soft * vLook.y);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -28,6 +37,8 @@ interface Puff {
   mist: number;
   fall: number;
   drag: number;
+  /** Which bit of the noise it's ragged with. 0 leaves it round. */
+  ragged: number;
 }
 
 export interface Burst {
@@ -41,6 +52,8 @@ export interface Burst {
   /** 0 is crumbs that fall, 1 is powder that hangs. */
   mist?: number;
   alpha?: number;
+  /** A ragged cloud, that can be drawn bigger than the rest. */
+  fluffy?: boolean;
 }
 
 /** Crumbs and powder: everything the snow throws off. A fixed pool, so it never costs more than this. */
@@ -52,7 +65,8 @@ export class Particles {
   readonly #look: THREE.BufferAttribute;
   readonly #mat: THREE.ShaderMaterial;
 
-  constructor(max: number) {
+  /** `noise` is what the clouds are ragged with, and `most` how wide one of them can get (px). */
+  constructor(max: number, noise: THREE.Texture, most: number) {
     this.#max = max;
     const g = new THREE.BufferGeometry();
     this.#pos = new THREE.BufferAttribute(new Float32Array(max * 3), 3);
@@ -64,7 +78,12 @@ export class Particles {
       fragmentShader: FRAG,
       transparent: true,
       depthWrite: false,
-      uniforms: { uScale: { value: 500 }, uTint: { value: new THREE.Color(0xa9c4ec) } },
+      uniforms: {
+        uScale: { value: 500 },
+        uMost: { value: most },
+        uNoise: { value: noise },
+        uTint: { value: new THREE.Color(0xa9c4ec) },
+      },
     });
     this.points = new THREE.Points(g, this.#mat);
     this.points.frustumCulled = false;
@@ -97,6 +116,7 @@ export class Particles {
         mist,
         fall: 9.8 * (1 - mist * 0.94),
         drag: 0.6 + mist * 3.4,
+        ragged: b.fluffy ? 0.05 + Math.random() : 0,
       });
     }
   }
@@ -135,7 +155,7 @@ export class Particles {
         p.size * (1 + p.grow * t),
         p.alpha * Math.min(1, (1 - t) * 2.2),
         p.mist,
-        0,
+        p.ragged,
       );
       n++;
     }
@@ -144,6 +164,9 @@ export class Particles {
     this.#look.needsUpdate = true;
   }
 }
+
+/** For nowhere at all to be under a roof. */
+export const NO_ROOF = [-1e9, -1e9] as const;
 
 /** Snow still falling, a few slow flakes. They wrap round the camera, so a small number fill the sky. */
 export function fallingSnow(count: number): THREE.Points {
@@ -158,15 +181,21 @@ export function fallingSnow(count: number): THREE.Points {
       uEye: { value: new THREE.Vector3() },
       uScale: { value: 500 },
       uSize: { value: 1 },
+      // None falls under a roof: where that is, and how far out along x and z it goes.
+      uRoof: { value: new THREE.Matrix4() },
+      uRoofTo: { value: new THREE.Vector2(...NO_ROOF) },
     },
     vertexShader: `uniform float uTime; uniform vec3 uEye; uniform float uScale; uniform float uSize; varying float vA;
+      uniform mat4 uRoof; uniform vec2 uRoofTo;
       void main() { vec3 box = vec3(22., 13., 22.);
         vec3 drift = vec3(uTime * .35 + sin(uTime * .7 + position.y * 40.) * .35, -uTime * (.55 + position.x * .4), sin(uTime * .5 + position.x * 50.) * .4);
         vec3 p = mod(position * box + drift - uEye, box) - box * .5 + uEye;
         vec4 mv = viewMatrix * vec4(p, 1.); float d = -mv.z;
         vA = smoothstep(.3, 1.4, d) * smoothstep(11., 6., d);
         gl_PointSize = clamp((.016 + position.z * .014) * uSize * uScale / max(d, .1), 1., 14.);
-        gl_Position = projectionMatrix * mv; }`,
+        gl_Position = projectionMatrix * mv;
+        vec2 under = (uRoof * vec4(p, 1.)).xz;
+        if (under.x < uRoofTo.x && under.y < uRoofTo.y) gl_Position = vec4(0., 0., 2., 1.); }`,
     fragmentShader: `varying float vA; void main() { vec2 q = gl_PointCoord * 2. - 1.; float d = dot(q, q);
       if (d > 1.) discard; gl_FragColor = vec4(vec3(1.), (1. - d) * vA * .9); }`,
   });

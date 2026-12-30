@@ -331,6 +331,59 @@ describe('a game controller', () => {
     }
   });
 
+  it('asks for a report when the right stick is held in, and never on a knock', () => {
+    const { holdS } = data.logs.report;
+    for (const make of [onPc, onPhone]) {
+      const c = make();
+      c.press(AT.zr).frame();
+      c.press(AT.zr, 0).press(AT.stickR).frame();
+      expect(c.pad.asked()).toBe('down');
+      for (let s = 0; s < holdS / 2; s += DT) c.frame();
+      expect(c.pad.asked()).toBeNull();
+      c.press(AT.stickR, 0).frame();
+      expect(c.pad.asked()).toBe('dropped');
+      c.press(AT.stickR).frame();
+      expect(c.pad.asked()).toBe('down');
+      for (let s = 0; s < holdS + DT; s += DT) c.frame();
+      expect(c.pad.asked()).toBe('held');
+      // Once, however long it stays in.
+      for (let s = 0; s < holdS * 3; s += DT) c.frame();
+      expect(c.pad.asked()).toBeNull();
+    }
+  });
+
+  it('never takes both sticks for a report, whichever goes in first', () => {
+    for (const [first, then] of [
+      [AT.stickL, AT.stickR],
+      [AT.stickR, AT.stickL],
+    ] as const) {
+      const c = onPhone();
+      c.press(AT.zr).frame();
+      c.press(first).frame();
+      c.pad.asked();
+      c.press(then);
+      const heard = [];
+      for (let i = 0; i < 90; i++) {
+        c.frame();
+        heard.push(c.pad.asked());
+      }
+      expect(heard).not.toContain('held');
+      expect(c.pad.pinched()).toBe(true);
+    }
+  });
+
+  it('can have the report on another button, which then does nothing else', () => {
+    const c = onPhone();
+    c.press(AT.zr).frame();
+    c.pad.bind('report', AT.l);
+    expect(c.pad.jobs().find((j) => j.id === 'report')?.buttons).toEqual([AT.l]);
+    expect(c.pad.sides().left).not.toContain(AT.l);
+    c.press(AT.stickR).frame();
+    expect(c.pad.asked()).toBeNull();
+    c.press(AT.l).frame();
+    expect(c.pad.asked()).toBe('down');
+  });
+
   it('calls buttons what is printed on them', () => {
     expect(brandOf('Pro Controller (Vendor: 057e Product: 2009)')).toBe('nintendo');
     expect(brandOf('Xbox 360 Controller (XInput STANDARD GAMEPAD)')).toBe('xbox');

@@ -61,14 +61,22 @@ function ruler(storm: Storm, usualM: number): string {
 export interface Morning {
   storm: StormId;
   icy: boolean;
+  /** Nobody's plowed the roads, and the truck's out front with a blade on it. */
+  plow: boolean;
   house: string;
 }
 
 /** The cards for what fell overnight. One tap on a card and you're in it. */
 export class StormPicker {
   readonly #cards: { id: StormId; el: HTMLButtonElement }[];
+  /** The rows a controller steps up and down through: what fell, which house, the ice, and the way back. */
+  readonly #rows: () => HTMLElement[][];
+  readonly #plow: HTMLButtonElement;
+  /** The card they were last on, to come back to from the row below. */
+  #lastCard: HTMLElement | null = null;
   /** Whether there's to be ice under the snow. */
   icy: boolean;
+  plow: boolean;
   house: string;
 
   constructor(
@@ -76,10 +84,11 @@ export class StormPicker {
     storms: readonly Storm[],
     houses: readonly House[],
     usualM: number,
-    last: { icy: boolean; house: string },
+    last: Pick<Morning, 'icy' | 'plow' | 'house'>,
     pick: (morning: Morning) => void,
   ) {
     this.icy = last.icy;
+    this.plow = last.plow;
     this.house = (houses.find((h) => h.id === last.house) ?? houses[0])?.id ?? '';
     root.innerHTML = `<h2>It snowed all night. What fell?</h2><div class="cards">${storms
       .map(
@@ -90,16 +99,21 @@ export class StormPicker {
         '',
       )}</div><div class="extras"><div class="which" role="group" aria-label="Which house">${houses
       .map((h) => `<button>${h.name}</button>`)
-      .join('')}</div><button class="switch" role="switch">Icy patch<i></i></button></div>`;
+      .join(
+        '',
+      )}</div><button class="switch ice" role="switch">Icy patch<i></i></button><button class="switch plow" role="switch">Plow the roads<i></i></button></div>`;
     const cards = [...root.querySelectorAll<HTMLButtonElement>('.card')];
     this.#cards = storms.map((s, i) => ({ id: s.id, el: cards[i] as HTMLButtonElement }));
     for (const { id, el } of this.#cards)
       el.addEventListener('click', () => {
-        pick({ storm: id, icy: this.icy, house: this.house });
+        pick({ storm: id, icy: this.icy, plow: this.plow, house: this.house });
       });
-    const ice = root.querySelector('.switch') as HTMLButtonElement;
+    const ice = root.querySelector('.switch.ice') as HTMLButtonElement;
+    const plow = root.querySelector('.switch.plow') as HTMLButtonElement;
+    this.#plow = plow;
     const show = (): void => {
       ice.setAttribute('aria-checked', String(this.icy));
+      plow.setAttribute('aria-checked', String(this.plow));
       which.forEach((el, i) => {
         el.setAttribute('aria-pressed', String(houses[i]?.id === this.house));
       });
@@ -111,17 +125,63 @@ export class StormPicker {
         show();
       });
     });
+    this.#rows = () => {
+      const rest = [...root.querySelectorAll<HTMLElement>('button')].filter(
+        (el) =>
+          !el.hidden &&
+          !cards.includes(el as HTMLButtonElement) &&
+          !which.includes(el as HTMLButtonElement),
+      );
+      return [cards, which, ...rest.map((el) => [el])];
+    };
     ice.addEventListener('click', () => {
       this.icy = !this.icy;
       show();
     });
+    plow.addEventListener('click', () => {
+      this.plow = !this.plow;
+      show();
+    });
     show();
+  }
+
+  /** Two are to share the yard. The town's shut then, so there are no roads to plow. */
+  set together(v: boolean) {
+    this.#plow.hidden = v;
   }
 
   /** The card for the storm they had last, or the first one. */
   ready(id: string): HTMLButtonElement {
     const card = this.#cards.find((c) => c.id === id) ?? this.#cards[0];
     return (card as { el: HTMLButtonElement }).el;
+  }
+
+  /**
+   * A step with a controller or the arrow keys, and what that lands on. Up and down go from one row to the
+   * next, whatever they're on in it, and left and right only ever move along the row they're in.
+   */
+  step(from: HTMLElement | null, way: 'up' | 'down' | 'left' | 'right'): HTMLElement | null {
+    const rows = this.#rows();
+    const row = Math.max(
+      0,
+      rows.findIndex((r) => from !== null && r.includes(from)),
+    );
+    const here = rows[row] ?? [];
+    if (row === 0) this.#lastCard = from;
+    if (way === 'left' || way === 'right') {
+      // The switch goes the way it slides.
+      if (from?.role === 'switch' && (from.ariaChecked === 'true') !== (way === 'right'))
+        from.click();
+      const next = here[here.indexOf(from as HTMLElement) + (way === 'right' ? 1 : -1)];
+      // Only one house can be chosen, so moving onto it chooses it. A card starts the job, so that waits for a press.
+      if (next?.ariaPressed) next.click();
+      return next ?? from;
+    }
+    const to = rows[row + (way === 'down' ? 1 : -1)];
+    if (!to) return from;
+    // Into the row where they left off: the card they were on, or the house that's chosen.
+    const chosen = to.find((el) => el === this.#lastCard || el.ariaPressed === 'true');
+    return chosen ?? to[0] ?? from;
   }
 
   /** 1 to 4 choose a card straight off. */

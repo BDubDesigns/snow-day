@@ -127,6 +127,16 @@ function findHit(state: GameState, data: GameData, p: Body): Hit | null {
       return { nx: dx / Math.max(d, 1e-6), ny: 0, nz: dz / Math.max(d, 1e-6), on };
     }
   }
+  // A throw at the other player, in either game: it bursts on them, and drops at their feet.
+  const them = p.theirs ? state.player : state.friend;
+  if (them && (p.kind === 'ball' || p.kind === 'clump')) {
+    const { bodyM, tallM } = data.coop.friend;
+    const [dx, dz] = [p.x - them.x, p.z - them.z];
+    const d = Math.hypot(dx, dz);
+    const up = p.y - state.snow.heightAt(them.x, them.z, true);
+    if (up < tallM && d < bodyM + p.r)
+      return { nx: dx / Math.max(d, 1e-6), ny: 0, nz: dz / Math.max(d, 1e-6), on: 'snow' };
+  }
   const floor = state.snow.heightAt(p.x, p.z);
   if (p.y - p.r * 0.5 < floor) {
     return { nx: 0, ny: 1, nz: 0, on: floor > 0.03 ? 'snow' : 'ground' };
@@ -266,9 +276,19 @@ function land(state: GameState, data: GameData, p: Body, hit: Hit): boolean {
       power: p.power,
       ...(part ? { part } : {}),
     });
+    if (p.theirs) return true;
     if (on === 'car') stickToCar(state, p, hit);
     if (on === 'snowman' && part) hitSnowman(state, data, p, part);
     if (on === 'snow' || on === 'ground') state.snow.add(p.x, p.z, 0.09, p.volume);
+    return true;
+  }
+  if (p.theirs) {
+    const { volume, broken, packed } = p;
+    state.events.push(
+      p.wet > 0.3
+        ? { type: 'soak', ...at, volume }
+        : { type: 'land', ...at, volume, broken, packed },
+    );
     return true;
   }
   // A clump or a head: against a wall it slides down and lands at the foot of it.

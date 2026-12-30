@@ -3,6 +3,7 @@ import { WIDE_M } from '../core/snowField';
 import { NOWHERE, placeOf, toTown } from '../core/town';
 import { HEAP, TownSnow } from '../core/townSnow';
 import type { GameData, House, Look } from '../data';
+import { type Hole, RoadView } from './roadView';
 import { asLane, dressSnow, snowMaterial, snowUniforms, type Uniforms } from './snowMesh';
 
 /** The ground is drawn a square of the town at a time (m), so what's behind them costs nothing. */
@@ -13,6 +14,15 @@ const ALONG_M = 1.6;
 /** It lies this much lower than the snow in a yard, and runs this far in under the edge of it (m). */
 const UNDER_M = 0.03;
 const LAP_M = 0.15;
+/** This close in front of a blade, only the pile on it is drawn (m). */
+const BY_BLADE_M = 0.45;
+
+/** Some of the ground's pieces, all in one of the squares a blade's snow is kept in. */
+interface Cut {
+  index: THREE.BufferAttribute;
+  from: number;
+  was: Uint16Array | Uint32Array;
+}
 
 interface Rect {
   x0: number;
@@ -33,9 +43,24 @@ export class GroundView {
   readonly #patches = new Map<string, THREE.Object3D[]>();
   /** How deep the snow was when it was built (m). */
   readonly #builtM: number;
+  /** What a blade has been through, in place of the ground there. Null unless the roads are snowed in. */
+  readonly roads: RoadView | null = null;
+  /** The pieces that make way for it, by which square they're in, and which have. */
+  readonly #cuts = new Map<number, Cut[]>();
+  readonly #gone: Cut[] = [];
+  readonly #keyAt: ((x: number, z: number) => number) | null = null;
+  readonly #lying = new THREE.Group();
 
-  constructor(data: GameData, noise: THREE.Texture) {
-    const lies = new TownSnow(data);
+  /** With `clods` for the banks, it's snowed in: last night's snow is still on the roads, ready to be plowed. */
+  constructor(
+    data: GameData,
+    noise: THREE.Texture,
+    clods: THREE.Data3DTexture | null = null,
+    shade = false,
+  ) {
+    const snowedIn = clods !== null;
+    const lies = new TownSnow(data, snowedIn);
+    this.group.add(this.#lying);
     const { town, street, snow } = data;
     this.#builtM = snow.depthM;
     const legs = lies.swept.map((l) => new THREE.Vector4(l.x, l.z, l.w / 2, l.d / 2));
@@ -43,7 +68,9 @@ export class GroundView {
     this.#uniforms = {
       ...snowUniforms(data, noise),
       uPathAt: { value: legs },
-      uLanes: { value: roads },
+      // Under fresh snow, there's no telling what's road.
+      uLanes: { value: snowedIn ? roads.map(() => new THREE.Vector4(1e4, 0, 0, 0)) : roads },
+      uSnowedIn: { value: snowedIn ? 1 : 0 },
       // Nobody's driveway, and nobody's car.
       uDriveAt: { value: new THREE.Vector4(1e4, 0, 0, 0) },
       uCarAt: { value: new THREE.Vector4(1e4, 0, 0, 0) },
@@ -61,7 +88,40 @@ export class GroundView {
         hilly,
       );
     const [plain, hilly] = [made(false), made(true)];
-    const holes = town.homes.map(({ house }) => ({ house, ...yardIn(data, house) }));
+    const yards: Hole[] = town.homes.map(({ house }) => ({ house, ...yardIn(data, house) }));
+    const holes = [...yards, ...yards.flatMap((h) => yards.flatMap((o) => upTo(data, h, o)))];
+    const { roads: kept } = lies;
+    if (kept) {
+      this.#keyAt = (x, z) => kept.keyOf(Math.floor(x / kept.sizeM), Math.floor(z / kept.sizeM));
+      const own = { ...this.#uniforms, uLanes: { value: roads }, uClods: { value: clods } };
+      const { blade } = data.plow;
+      const at = new THREE.Vector4(1e4, 0, 0, 1);
+      const by = { uBlade: { value: at }, uBladeTo: { value: [blade.w / 2, BY_BLADE_M] } };
+      const made = (what: 'road' | 'pile'): THREE.Material =>
+        snowMaterial(
+          { ...own, ...by },
+          false,
+          legs.length,
+          roads.length,
+          false,
+          0,
+          0,
+          lies.tarred,
+          false,
+          what,
+        );
+      this.roads = new RoadView(
+        made('road'),
+        made('pile'),
+        at,
+        holes,
+        (key) => {
+          this.#makeWay(key);
+        },
+        shade,
+      );
+      this.group.add(this.roads.group);
+    }
     const profile = [0, street.shoulderM];
     for (const n of [-0.45, 0, 0.45, 1, 1.6]) profile.push(street.bank.offM + n);
 
@@ -117,6 +177,8 @@ export class GroundView {
           const edges = inIt.flatMap((h) => (alongX ? [h.z0, h.z1] : [h.x0, h.x1]));
           const every = busy ? ALONG_M : LAWN_M;
           for (let v = lo; v < hi; v += every) out.push(v);
+          // A blade's snow takes over a whole square at a time, so none of these runs over the edge of one.
+          if (kept) for (let v = lo; v < hi; v += kept.sizeM) edges.push(v);
           return between(lo, hi, out, edges);
         };
         const mat = town.hills.some((h) => meet(square, spread(h, 0))) ? hilly : plain;
@@ -143,18 +205,20 @@ export class GroundView {
     const w = xs.length;
     const open: number[] = [];
     const over = new Map<string, number[]>();
+    /** The pieces a yard's snow takes the place of are kept apart, and so is whatever hangs down from them. */
+    const at = (x: number, z: number): number[] => {
+      const hole = holes.find((h) => x > h.x0 && x < h.x1 && z > h.z0 && z < h.z1);
+      if (!hole) return open;
+      const index = over.get(hole.house) ?? [];
+      over.set(hole.house, index);
+      return index;
+    };
     for (let j = 0; j < zs.length - 1; j++)
       for (let i = 0; i < w - 1; i++) {
         const x = ((xs[i] as number) + (xs[i + 1] as number)) / 2;
         const z = ((zs[j] as number) + (zs[j + 1] as number)) / 2;
-        const hole = holes.find((h) => x > h.x0 && x < h.x1 && z > h.z0 && z < h.z1);
-        let index = open;
-        if (hole) {
-          index = over.get(hole.house) ?? [];
-          over.set(hole.house, index);
-        }
         const k = j * w + i;
-        index.push(k, k + w, k + 1, k + 1, k + w, k + w + 1);
+        at(x, z).push(k, k + w, k + 1, k + 1, k + w, k + w + 1);
       }
     const lying = new THREE.BufferGeometry();
     lying.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -162,7 +226,7 @@ export class GroundView {
     lying.computeVertexNormals();
     const ups = [...(lying.getAttribute('normal').array as Float32Array)];
     // The edges hang down a little, so there's no crack where the next square's corners are elsewhere.
-    const skirt = (row: number[]): void => {
+    const skirt = (row: number[], inX: number, inZ: number): void => {
       const base = pos.length / 3;
       row.forEach((k, i) => {
         pos.push(pos[k * 3] as number, (pos[k * 3 + 1] as number) - 0.4, pos[k * 3 + 2] as number);
@@ -171,27 +235,65 @@ export class GroundView {
         const next = row[i + 1];
         if (next === undefined) return;
         const n = base + i;
-        open.push(k, n, next, next, n, n + 1, k, next, n, next, n + 1, n);
+        const half = (axis: number): number =>
+          ((pos[k * 3 + axis] as number) + (pos[next * 3 + axis] as number)) / 2;
+        at(half(0) + inX, half(2) + inZ).push(
+          k,
+          n,
+          next,
+          next,
+          n,
+          n + 1,
+          k,
+          next,
+          n,
+          next,
+          n + 1,
+          n,
+        );
       });
     };
     const last = zs.length - 1;
-    skirt(xs.map((_, i) => i));
-    skirt(xs.map((_, i) => last * w + i));
-    skirt(zs.map((_, j) => j * w));
-    skirt(zs.map((_, j) => j * w + w - 1));
+    const just = 0.01;
+    skirt(
+      xs.map((_, i) => i),
+      0,
+      just,
+    );
+    skirt(
+      xs.map((_, i) => last * w + i),
+      0,
+      -just,
+    );
+    skirt(
+      zs.map((_, j) => j * w),
+      just,
+      0,
+    );
+    skirt(
+      zs.map((_, j) => j * w + w - 1),
+      -just,
+      0,
+    );
 
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('aDug', new THREE.Float32BufferAttribute(dug, 1));
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(ups, 3));
     const group = new THREE.Group();
-    this.group.add(group);
+    this.#lying.add(group);
     const mid = (all: number[]): number => ((all[0] as number) + (all.at(-1) as number)) / 2;
     this.#squares.push({ x: mid(xs), z: mid(zs), group });
-    const mesh = (index: number[]): THREE.Mesh => {
+    const mesh = (all: number[]): THREE.Mesh => {
       const own = new THREE.BufferGeometry();
       for (const [name, a] of Object.entries(geo.attributes)) own.setAttribute(name, a);
+      const { index, parts } = this.#sorted(all, pos);
       own.setIndex(index);
+      const made = own.getIndex() as THREE.BufferAttribute;
+      for (const { key, from, n } of parts) {
+        const was = (made.array as Uint16Array | Uint32Array).slice(from, from + n);
+        this.#cuts.set(key, [...(this.#cuts.get(key) ?? []), { index: made, from, was }]);
+      }
       own.computeBoundingSphere();
       const m = new THREE.Mesh(own, mat);
       m.receiveShadow = true;
@@ -203,16 +305,64 @@ export class GroundView {
       this.#patches.set(house, [...(this.#patches.get(house) ?? []), mesh(index)]);
   }
 
+  /** Puts pieces in the same square of a blade's snow next to each other, if there's going to be any. */
+  #sorted(
+    index: number[],
+    pos: readonly number[],
+  ): { index: number[]; parts: { key: number; from: number; n: number }[] } {
+    const keyAt = this.#keyAt;
+    if (!keyAt) return { index, parts: [] };
+    const by = new Map<number, number[]>();
+    for (let t = 0; t < index.length; t += 3) {
+      const three = [index[t], index[t + 1], index[t + 2]] as [number, number, number];
+      const mid = (axis: number): number =>
+        three.reduce((sum, k) => sum + (pos[k * 3 + axis] as number), 0) / 3;
+      const key = keyAt(mid(0), mid(2));
+      const list = by.get(key) ?? [];
+      by.set(key, list);
+      list.push(...three);
+    }
+    const parts: { key: number; from: number; n: number }[] = [];
+    const out: number[] = [];
+    for (const [key, list] of by) {
+      parts.push({ key, from: out.length, n: list.length });
+      for (const k of list) out.push(k);
+    }
+    return { index: out, parts };
+  }
+
+  /** Takes the ground away from a square that's drawn from a blade's snow instead. */
+  #makeWay(key: number): void {
+    for (const cut of this.#cuts.get(key) ?? []) {
+      cut.index.array.fill(0, cut.from, cut.from + cut.was.length);
+      cut.index.addUpdateRange(cut.from, cut.was.length);
+      cut.index.needsUpdate = true;
+      this.#gone.push(cut);
+    }
+  }
+
+  /** A new morning, with nothing plowed. */
+  dawn(): void {
+    this.roads?.clear();
+    for (const { index, from, was } of this.#gone) {
+      index.array.set(was, from);
+      index.addUpdateRange(from, was.length);
+      index.needsUpdate = true;
+    }
+    this.#gone.length = 0;
+  }
+
   /** Whether a yard has snow of its own to show, or wants the patch over it. */
   uncover(house: House['id'], on: boolean): void {
     for (const p of this.#patches.get(house) ?? []) p.visible = !on;
+    this.roads?.uncover(house, on);
   }
 
   /** Takes on the colours of a new storm, and comes up or down to its depth. */
   setLook(look: Look, { depthM, packSquash }: GameData['snow']): void {
     dressSnow(this.#uniforms, look, packSquash);
     const lift = depthM - this.#builtM;
-    this.group.position.y = lift;
+    this.#lying.position.y = lift;
     (this.#uniforms['uLift'] as THREE.IUniform<number>).value = lift;
   }
 
@@ -245,6 +395,29 @@ function yardIn(data: GameData, house: House['id']): Rect {
     z0: Math.min(a.z, b.z),
     z1: Math.max(a.z, b.z),
   };
+}
+
+/**
+ * Two yards across a wide road from each other meet in the middle of it. There's no more to overlap with there, so
+ * this one's hole goes on right up to the line, as far along as they both do.
+ */
+function upTo(data: GameData, yard: Hole, other: Hole): Hole[] {
+  const [one, two] = [placeOf(data, yard.house).faces, placeOf(data, other.house).faces];
+  if (one.x + two.x || one.z + two.z) return [];
+  const meets: Hole = { ...yard };
+  const near = (from: number, to: number): boolean => Math.abs(to - from - 2 * LAP_M) < 0.01;
+  if (one.x) {
+    if (one.x > 0 ? !near(yard.x1, other.x0) : !near(other.x1, yard.x0)) return [];
+    const line = one.x > 0 ? yard.x1 : yard.x0 - LAP_M;
+    Object.assign(meets, { x0: line, x1: line + LAP_M });
+    Object.assign(meets, { z0: Math.max(yard.z0, other.z0), z1: Math.min(yard.z1, other.z1) });
+  } else {
+    if (one.z > 0 ? !near(yard.z1, other.z0) : !near(other.z1, yard.z0)) return [];
+    const line = one.z > 0 ? yard.z1 : yard.z0 - LAP_M;
+    Object.assign(meets, { z0: line, z1: line + LAP_M });
+    Object.assign(meets, { x0: Math.max(yard.x0, other.x0), x1: Math.min(yard.x1, other.x1) });
+  }
+  return meets.x1 > meets.x0 && meets.z1 > meets.z0 ? [meets] : [];
 }
 
 /** All the ground a pile stands on, and this much more round it (m). */

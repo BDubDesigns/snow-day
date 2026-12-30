@@ -104,13 +104,21 @@ export class YardView {
 
   /** Makes what this snow and this car are drawn with, a little at a time, unless that's been done. */
   *raising({ snow, car }: Pick<Lies, 'snow' | 'car'>): Generator<void> {
-    const { noise, clods, tier, gear } = this.#kit;
+    const { noise, clods, tier, gear, renderer } = this.#kit;
     if (snow !== this.#field) {
       this.snow?.dispose();
       this.snow?.group.removeFromParent();
       this.#field = snow;
       this.ride = new Ride(snow);
-      this.snow = new SnowMesh(snow, this.data, noise, clods, this.ride.tex, tier.snowStep);
+      this.snow = new SnowMesh(
+        snow,
+        this.data,
+        noise,
+        clods,
+        this.ride.tex,
+        tier.snowStep,
+        renderer,
+      );
       this.group.add(this.snow.group);
       this.snow.group.visible = false;
       yield;
@@ -193,13 +201,17 @@ export class YardView {
     if (snow) this.snow.detail(snow);
   }
 
+  #skip = false;
+
   get shown(): { props: boolean; snow: boolean } {
     return { props: this.#props.visible, snow: this.snow?.group.visible ?? false };
   }
 
   /** What's changed since the last frame, in the yard they're in. Returns true if the shadows are due. */
   update(state: GameState, dt: number): boolean {
-    const snow = this.snow?.update() ?? false;
+    // A plow changes so much of it at once that every other frame has to do. At that speed, nobody can tell.
+    this.#skip = !this.#skip && (state.plow?.takes ?? 0) > 0;
+    const snow = (!this.#skip && this.snow?.update()) || false;
     this.#man = state.snowman;
     const man = this.#snowman.update(state, dt);
     const car = this.car?.update(dt) ?? false;

@@ -1,5 +1,5 @@
 import { IDLE, type Input } from '../core/state';
-import type { GameData } from '../data';
+import type { GameData, Goes } from '../data';
 import { MouseKeys } from './input/mouseKeys';
 import type { Device, DeviceKind } from './input/moves';
 import { Pad, type PadChanges } from './input/pad';
@@ -38,6 +38,9 @@ export class Controls {
     dumpLeft: 0,
     dumpRight: 0,
     board: 0,
+    blade: 0,
+    bladeLeft: 0,
+    bladeRight: 0,
     /** Signed some other way than with the big button. */
     sign: 0,
   };
@@ -95,9 +98,8 @@ export class Controls {
     this.#pitch = pitch;
   }
 
-  /** Eases the view round to look along with the car, unless they're looking about for themselves. */
-  follow(yaw: number, dt: number): void {
-    const { easePerS, idleS, pitchDeg } = this.#data.drive.camera;
+  /** Eases the view round to look along with what they're driving, unless they're looking about for themselves. */
+  follow(yaw: number, { easePerS, idleS, pitchDeg }: Goes['camera'], dt: number): void {
     if (this.#idleS < idleS) return;
     const ease = 1 - Math.exp(-easePerS * Math.min(1, (this.#idleS - idleS) * 2 + 0.1) * dt);
     this.#yaw += Math.atan2(Math.sin(yaw - this.#yaw), Math.cos(yaw - this.#yaw)) * ease;
@@ -128,6 +130,11 @@ export class Controls {
   /** Drops any press still being kept, for starting over. */
   clear(): void {
     this.release();
+    this.carryOn();
+  }
+
+  /** Drops a press that's being kept for them, and nothing they're really holding, for walking on through a door. */
+  carryOn(): void {
     this.#kept = this.#main = false;
   }
 
@@ -162,6 +169,9 @@ export class Controls {
       if (m.dumpLeft) this.#taps.dumpLeft = c.tapS;
       if (m.dumpRight) this.#taps.dumpRight = c.tapS;
       if (m.board) this.#taps.board = c.tapS;
+      if (m.blade) this.#taps.blade = c.bladeTapS;
+      if (m.bladeLeft) this.#taps.bladeLeft = c.bladeTapS;
+      if (m.bladeRight) this.#taps.bladeRight = c.bladeTapS;
     }
     if (main) this.#kept = false;
     input.main = this.#main = main || this.#kept;
@@ -179,6 +189,12 @@ export class Controls {
     input.dumpLeft = this.#taps.dumpLeft > 0;
     input.dumpRight = this.#taps.dumpRight > 0;
     input.board = this.#taps.board > 0;
+    input.blade = this.#taps.blade > 0;
+    input.bladeLeft = this.#taps.bladeLeft > 0;
+    input.bladeRight = this.#taps.bladeRight > 0;
+    this.#taps.blade -= dt;
+    this.#taps.bladeLeft -= dt;
+    this.#taps.bladeRight -= dt;
     input.sign = this.#taps.sign > 0;
     this.#taps.sign -= dt;
     this.#taps.board -= dt;

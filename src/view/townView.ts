@@ -8,7 +8,7 @@ import { risen } from './haze';
 import { alongTheRoad, landmark } from './mainStreet';
 import { glowPoints } from './particles';
 import { type Glow, Pieces, type Walls } from './propKit';
-import { StoreGlass } from './storeGlass';
+import { StoreShell } from './storeShell';
 import { TreesView } from './treesView';
 import { buildYard, house } from './yardProps';
 import { wireMaterial } from './wireFence';
@@ -55,7 +55,7 @@ export class TownView {
   readonly #trees: TreesView;
   /** Where the trees were last picked for. */
   #from: (Spot & { seenM: number }) | null = null;
-  #storeGlass: StoreGlass | null = null;
+  #storeShell: StoreShell | null = null;
   readonly #close = new Set<House['id']>();
 
   constructor(
@@ -113,8 +113,8 @@ export class TownView {
       landmark(solid, lit, glows, mark, data.store);
       const stood = this.#stand(place, solid.geometry(), lit.geometry(), glows, material());
       if (mark.id === 'store') {
-        this.#storeGlass = new StoreGlass(mark, data.store, material());
-        stood.group.add(this.#storeGlass.group);
+        this.#storeShell = new StoreShell(mark, data.store, material(), SHINE);
+        stood.group.add(this.#storeShell.group);
       }
       stood.group.applyMatrix4(townFrame(place));
     }
@@ -144,7 +144,8 @@ export class TownView {
 
   /** Every halo, which has to know the screen's size. */
   get glows(): THREE.Points[] {
-    return this.#all.map((s) => s.glows);
+    const shell = this.#storeShell ? [this.#storeShell.glows] : [];
+    return [...this.#all.map((s) => s.glows), ...shell];
   }
 
   /** Puts a yard at the middle of things, with the rest of the town round it. */
@@ -179,7 +180,12 @@ export class TownView {
 
   /** Slides the store's doors to where they are, 0 shut and 1 all the way open. */
   storeDoors(open: number): void {
-    this.#storeGlass?.slide(open);
+    this.#storeShell?.slide(open);
+  }
+
+  /** Takes the store's own walls away while they're inside, looking out from the real room. */
+  hollow(on: boolean): void {
+    if (this.#storeShell) this.#storeShell.group.visible = !on;
   }
 
   update(dt: number): void {

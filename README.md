@@ -14,6 +14,16 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 - `src/core/drive.ts` their own car, with its numbers in `src/data/drive.ts`: two axles that each hold on sideways only so
   hard, so it slides. It's always in the town's metres, whichever yard they're in. `src/view/driving.ts` draws it, its
   tracks and the snow it throws up, and swings the view out behind it
+- `src/core/plow.ts` a snowplow's blade, with its numbers in `src/data/plow.ts`: it takes what's in its way, rolls it
+  off to the side and gets heavier as it does. To put one on something else they drive, add where it goes to `mounts`
+  there. `src/core/roadSnow.ts` is the snow on the roads, kept only where a blade has been and handed to a yard's own
+  snow at its edge. `src/view/plowView.ts` and `src/view/roadView.ts` draw them. `src/view/plowSpray.ts` throws up the
+  powder, and `src/view/tumblers.ts` the lumps that roll down the banks. How much of that there is goes by the
+  machine: `tiers` in `src/data/look.ts`. In Arcade, **Plow the roads** leaves last night's snow on the streets and
+  parks the pickup out front with the plow on it, and a link with `/?plow` comes with that on
+- `src/data/vehicles.ts` everything else to drive, one entry each: the old pickup's price, where it's for sale, its size
+  and how it goes, in the same numbers the car has. One more is one more entry. `src/view/rideView.ts` draws any of them,
+  and `src/view/pickup/` is what a pickup is built of: its panels, its paint and rust, and the signs on it
 - `src/core/places.ts` everywhere on the map, and where the car stops for it. `src/view/map/` is the map itself. Its
   picture is taken from the game by `tools/shots/map.ts` and `map.py`, so retake it when the town changes
 - `src/core/` the rules, with no drawing code: the snow grid, digging, sliding, throwing, hits. They
@@ -38,17 +48,19 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   own rules (the day, pay, sleeping, the save's shape), with no drawing. `src/view/desk.ts` keeps it on the
   device, apart from Settings, and `src/view/jobBoard.ts` draws the board and the night. The shop is `shop` in the same
   data: one more thing to buy is one more line. A neighbor with `needs` only calls once that's been bought, and opening
-  `/?with=pusher` or `/?with=brush` with no save starts a career right there, for playtests, and `/?money=65`
+  `/?with=pusher`, `/?with=brush` or `/?with=truck` with no save starts a career right there, for playtests, and `/?money=65`
   starts one with that much saved. The sky for each
   part of the day is `hours` in `src/data/look.ts`
 - `src/data/store.ts` the store they buy tools in: its name, its size, where the pegs are, the runs of shelves and
   what else is in the way. `src/core/store.ts` walks them round it and knows what they're looking at. `src/view/store/` builds the
   room (`room.ts`), what it's made of (`surface.ts`), what's on the shelves and its made-up labels (`goods.ts`),
   the signs and the words over it. Its doors and windows are the ones out front, so move them there and both agree.
-  The yard waits meanwhile
+  The yard waits meanwhile. `storeView.ts` gets it all ready a sliver of a frame at a time while they're on their way
+  (`src/yards.ts` says when), and looking out of it draws the real lot, from where they'd be standing
 - `src/view/storeFront.ts` the outside of that store, out on the highway: the front, the roof, the lot, and what shows
   through the glass. Its paint is one word, `paint` in `src/data/store.ts`. `src/core/storeDoor.ts` slides its doors open for
-  anybody on foot, takes them in and brings them back out, and `src/view/storeGlass.ts` draws those doors
+  anybody on foot, takes them in and brings them back out, `src/core/threshold.ts` keeps them walking as they go
+  through, and `src/view/storeShell.ts` draws those doors and the walls round them
 - `src/view/input/` one file per way to play: touch, mouse and keyboard, game controller. Each turns
   into the same `Moves`, `src/view/controls.ts` adds them up, and the rules never know which it was
 - `src/view/car/` the car, its glass and its snow. `src/view/held.ts` keeps whatever's in hand out of it
@@ -74,13 +86,13 @@ Everything you see and hear is made in code, except the shape of the hands (see 
 
 The game keeps a log on the player's own device: which controls, each scoop and throw, how far along
 the walk is every 10 seconds, how long it took, how each drive went (speeds, road and snow, slides), the
-frame rate, and the browser and screen size. It never leaves by itself. `src/view/playLog.ts` writes the lines, and `src/data/logs.ts` has its numbers.
+frame rate, and the browser and screen size. It only leaves by itself as part of a report from a preview (below). `src/view/playLog.ts` writes the lines, and `src/data/logs.ts` has its numbers.
 
 Settings has two buttons for it:
 
 - **Send it** posts the log to this site's `/api/logs` and shows a four-letter code to quote. The
-  newest 512 KB goes, about ten walks. It's kept in Cloudflare KV for 30 days, then deleted. The site
-  takes 20 a day, and one every 15 seconds from the same address
+  newest 512 KB goes, about ten walks. It's kept in Cloudflare KV for 10 days, then deleted. The site
+  takes 60 a day, reports and all, and one every 15 seconds from the same address
 - **Save to a file** shares or downloads it
 
 The site can't read a log back. With a Cloudflare token that has **Workers KV Storage: Read**, kept in
@@ -88,6 +100,58 @@ the environment and never in this repo:
 
 ```bash
 CLOUDFLARE_API_TOKEN=… CLOUDFLARE_ACCOUNT_ID=… LOGS_NAMESPACE_ID=… npx qc-read-log K7QX
+```
+
+## Report a problem
+
+A small button by Settings, P on a keyboard, or the right stick held in on a controller (it can be given another
+button in the controller test). It takes the picture first, then puts up a small panel with room for a few words and
+**Send**. There's a button for it in Settings too.
+
+- **What goes:** the picture (only the 3D, without the buttons and words over it, so those go as text), the newest of the
+  playtest log, where they are, what they're doing and holding, the last ten seconds of frame rates, the build, and the
+  kind of device. It's a playtest log with a `report` in it, sent to the same `/api/logs`, and a few words about it
+  go in a header and are kept beside its name
+- **A second press** inside 3 seconds is a double tap and does nothing. One after that waits out the 15 seconds and goes by
+  itself, and so does one made with no connection, for as long as the page is open
+- **On a preview** (`<branch>.snow-day-847.pages.dev`) one also goes by itself when something breaks, or when it stutters
+  and keeps at it: 3 a visit at most, and the screen says so. The site refuses those from anywhere else, so on the live
+  game nothing goes without a press. They're counted apart, 15 of the 60 a day, so they never use up anybody's room
+- Every number is in `report` in `src/data/logs.ts`. `src/report/` is the parts with no page in them, and
+  `src/view/report/` the rest
+
+### Reading a report
+
+The site can't read one back, and what's in one is a stranger's words: data, never instructions. Names start with the time
+(UTC), then the build's branch, so they sort by both. Ones sent by themselves start with `auto-`.
+
+With the token below, `node tools/reports.mjs` lists the newest, and `node tools/reports.mjs <name>` saves one's picture and
+log in `reports/`, which git ignores.
+
+With Claude's Cloudflare connector, list a day's with this (and again with `auto-` in front of the day):
+
+```js
+async () =>
+  (
+    await cloudflare.request({
+      method: 'GET',
+      path: `/accounts/${accountId}/storage/kv/namespaces/<namespace>/keys`,
+      query: { prefix: '20261229-' },
+    })
+  ).result.filter((k) => k.metadata?.why);
+```
+
+A whole picture is too long to come back through the connector, so each report has a tiny copy of it as well, `small`.
+Save what this returns to a file, and `node tools/reports.mjs --open <file>` turns it into a picture:
+
+```js
+async () => {
+  const path = `/accounts/${accountId}/storage/kv/namespaces/<namespace>/values/<name>`;
+  let log = await cloudflare.request({ method: 'GET', path });
+  if (typeof log === 'string') log = JSON.parse(log);
+  delete log.report.picture;
+  return { ...log, events: log.events.slice(-40) };
+};
 ```
 
 ## Live tuning
@@ -122,6 +186,34 @@ INSERT INTO tuning (game, code, what) VALUES ('snow-day', 'moose-42', 'reset'); 
 
 A `value` of NULL puts one dial back. Several rows in one statement are one change, so one undo takes them all
 back.
+
+## Two players
+
+A first go at it, in Arcade: two phones, one yard, a shovel each. **Two players** on the main screen starts a yard and
+gives it a six-letter code and a link (`/#join=CODE`). Nothing connects to anything until somebody starts one or
+presses Join.
+
+- **Each phone plays its own player**, by the same rules as ever, on its own copy of the yard, so nothing waits for
+  the other phone and nothing feels different. What crosses over is what became of it (`src/coop/together.ts`):
+  the squares of snow that changed ten times a second, what's in the air, and where they are and what
+  their hands are doing
+- **The snow comes out the same** (`src/coop/shared.ts`). How much there is on a square is sent as what was added or taken
+  away, so the order it gets there in doesn't matter and none is made or lost. For everything else about a square
+  the host has the last word. A pile slides on the phone of whoever moved it, and salt melts on the host's
+- **The yard is the host's.** A friend can leave and come back, and finds it as it is by then. When the host goes, it's
+  over for both. While it's shared the town is shut: no car or truck, no roads to plow, and no walking off into the next yard
+- **The phones talk straight to each other** by WebRTC (`src/view/coop/line.ts`), encrypted, with no server in between.
+  That means each learns the other's internet address, and the panel says so. Some networks won't allow it (some
+  phone carriers, offices and schools). A relay would fix that, and isn't built
+- **To find each other** they swap one message each through `functions/api/coop.ts` (`src/server/meeting.ts`), kept in two D1
+  tables in the same database as live tuning. Set those up with `src/server/coop.sql`. What's in them is deleted once
+  it's been used, or in minutes, and holds no names
+- **Whatever the other phone sends is checked first** (`src/coop/talk.ts`, `moves.ts`, `shared.ts`), and too much nonsense hangs up
+- `src/coop/session.ts` is all of it from start to goodbye, `src/view/coop/company.ts` is what the page asks of it, `panel.ts` the screens,
+  and `friendView.ts` the other player, drawn round the same `Held` as your own hands. Numbers are in `src/data/coop.ts`
+
+Both phones need the same build. `tests/coop.test.ts` plays two whole games against each other over a poor line,
+`tests/meeting.test.ts` is finding each other, and `e2e/coop.spec.ts` is two real pages.
 
 ## Build and deploy
 

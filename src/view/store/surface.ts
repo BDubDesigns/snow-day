@@ -37,7 +37,7 @@ export function storeMaterial(noise: THREE.Texture, data: GameData): THREE.MeshS
   const checked = new THREE.Vector4(
     -room.w / 2,
     (first?.z ?? 0) + (first?.d ?? 0) / 2,
-    kept.counter.x + kept.counter.w / 2,
+    kept.coffee.x - kept.coffee.w / 2,
     room.d / 2,
   );
   const solids = onTheFloor(data).map((b) => new THREE.Vector4(b.x, b.z, b.w / 2, b.d / 2));

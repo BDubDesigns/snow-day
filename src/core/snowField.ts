@@ -1,5 +1,6 @@
 import type { GameData } from '../data';
 import type { Box, Storm } from '../data/schema';
+import { Blocks } from './blocks';
 import { CarShape } from './carShape';
 import { Bumps, fallenDepth, fencesOf, ragged, roadside, stepAt } from './ground';
 import { houseIn } from './house';
@@ -35,9 +36,14 @@ const DUG = 0.1;
 
 /** Where enough packed snow has landed that what's there holds together (0 to 1). */
 const PACKED = 0.4;
+/** What `#pressed` says of packed snow that was thrown there. A blade pressing it together says 1. */
+export const TOSSED = 2;
+
+/** Snow that slides less than this, square to square, isn't worth drawing again until it has gone further or stopped (m). */
+const SEEN_M = 0.001;
 
 /** How far past a change the picture of the snow has to be redrawn, in squares. */
-export const REDRAW = 9;
+export const REDRAW = 8;
 
 /** How far out the snow beside a cleared sidewalk takes to reach its full depth (m). */
 const SWEPT_EDGE_M = 0.2;
@@ -129,10 +135,19 @@ export class SnowField {
   readonly broken: Float32Array;
   /** There's an icy patch this morning. Without one, none of the four above are ever touched. */
   icy = false;
+  /** Nobody has plowed the road since it snowed. It counts from the next time it falls. */
+  snowedIn = false;
   /** How high the snow is past the edge of the grid, if anybody can go there. Without it, the edge just carries on. */
   beyond: ((x: number, z: number, packed: boolean) => number) | null = null;
   /** Where the grid's own snow stops, to the south: the middle of a wide road, since the far side is somebody else's (m). */
   readonly endZ: number;
+  /** The last row of squares before there, and whether the ones past it show another yard's snow (seam.ts). */
+  readonly lastRow: number;
+  meets = false;
+  /** A plow's blade has been through here since it snowed. */
+  plowed = false;
+  /** How many times it has snowed here. */
+  mornings = 0;
   /** How far ahead of its blade the last push set any snow down (m). */
   shovedM = 0;
   /**
@@ -183,9 +198,18 @@ export class SnowField {
   readonly #inPile: Uint8Array;
   /** Which stuck pile each square belongs to, or 0. */
   readonly #claim: Uint16Array;
-  /** Where the snow has changed, and where it may still slide. Places far apart are kept apart. */
-  #changed: Patch[] = [];
-  #sliding: Patch[] = [];
+  /** Where the snow has changed for a second player's game to hear about, once there is one (src/coop). */
+  heard: Patch[] | null = null;
+  /** Whether salt works here. In a yard two games share, it only does in one of them. */
+  melts = true;
+  /** Where the snow has changed, and where it may still slide. The other two are for working out the second. */
+  readonly #changed: Blocks;
+  #sliding: Blocks;
+  #after: Blocks;
+  readonly #spare: Blocks;
+  /** The most that has slid from square to square in each block this tick, and in all since anybody was told (m). */
+  readonly #slides: Float32Array;
+  readonly #slid: Float32Array;
 
   /** With `later`, there's nothing on it until `falling` has been through. */
   constructor(data: GameData, storm = stormOf(data), later = false) {
@@ -199,6 +223,8 @@ export class SnowField {
     this.midZ = midZM;
     const { street } = data;
     this.endZ = Math.min(this.zOf(rows - 1), street.halfM > WIDE_M ? street.z : Infinity);
+    const last = Math.floor((this.endZ - midZM) / cellM + (rows - 1) / 2 + 1e-6);
+    this.lastRow = Math.min(rows - 1, last);
     this.#fell = new Float32Array(cols * rows);
     this.amount = new Float32Array(cols * rows);
     this.pack = new Float32Array(cols * rows);
@@ -217,6 +243,12 @@ export class SnowField {
     this.roofed = new Uint8Array(cols * rows);
     this.ground = new Float32Array(cols * rows);
     this.#held = new Uint8Array(cols * rows);
+    this.#changed = new Blocks(cols, rows);
+    this.#sliding = new Blocks(cols, rows);
+    this.#after = new Blocks(cols, rows);
+    this.#spare = new Blocks(cols, rows);
+    this.#slides = new Float32Array(this.#changed.on.length);
+    this.#slid = new Float32Array(this.#changed.on.length);
     this.#claim = new Uint16Array(cols * rows);
     this.#inPile = new Uint8Array(cols * rows);
     this.#pressed = new Uint8Array(cols * rows);
@@ -396,7 +428,7 @@ export class SnowField {
         const bank = plowBank ? inside(plowBank, x, z) : 0;
         if (plowBank) depth += plowBank.extraM * bank * (0.85 + 0.3 * bumps.at(x * 1.9, z * 1.9));
         const side = roadside(this.#data, bumps, x, z);
-        const { road } = side;
+        const road = this.snowedIn ? 0 : side.road;
         let thrown = side.bank * (0.9 + 0.2 * bumps.at(x * 2.1, z * 2.1));
         if (at) {
           const there = (side.bank / ragged(bumps, x, z)) * ragged(this.#swells, at.x, at.z);
@@ -433,8 +465,11 @@ export class SnowField {
     }
     yield;
     this.#freeze();
-    this.#sliding = [];
-    this.#changed = [{ i0: 0, i1: this.cols - 1, j0: 0, j1: this.rows - 1 }];
+    this.#sliding.clear();
+    this.#slid.fill(0);
+    this.meets = this.plowed = false;
+    this.mornings++;
+    this.#changed.mark({ i0: 0, i1: this.cols - 1, j0: 0, j1: this.rows - 1 });
   }
 
   /** Lays the ice down, or takes it all away. */
@@ -609,8 +644,9 @@ export class SnowField {
   }
 
   #touch(p: Patch, slides: boolean): void {
-    note(this.#changed, p, REDRAW);
-    if (slides) note(this.#sliding, p, 1);
+    this.#changed.mark(p);
+    if (this.heard) note(this.heard, p, 1);
+    if (slides) this.#sliding.mark(p, 1);
   }
 
   /** Takes up to `depth` off the snow under a blade, and no more than `most`. Returns the snow taken (m³). */
@@ -856,7 +892,7 @@ export class SnowField {
     const packed = (this.pack[from] as number) - (this.pack[to] as number);
     if (this.#pressed[from] && packed > 0 && move > 0) {
       this.pack[to] = (this.pack[to] as number) + (packed * move) / (before + move);
-      this.#pressed[to] = 1;
+      this.#pressed[to] = this.#pressed[to] || this.#pressed[from];
     }
     if (this.icy && move > 0)
       this.#stirIn(to, before, move, this.wet[from] as number, this.broken[from] as number);
@@ -866,6 +902,28 @@ export class SnowField {
   #mixIn(k: number, before: number, add: number, lumpy: number): void {
     const was = this.#lumpy[k] as number;
     if (was !== lumpy) this.#lumpy[k] = was + ((lumpy - was) * add) / (before + add);
+  }
+
+  /** How much of its hold packed snow has: all of it in a pile that was pushed together, and less in a heap of lumps. */
+  #stands(pressed: number): number {
+    return pressed === TOSSED ? this.#snow.sinks.holds : pressed;
+  }
+
+  /** How high the snow lies over an area, on the whole and at the most (m). */
+  #lie({ i0, i1, j0, j1 }: Patch): { level: number; high: number } {
+    let sum = 0;
+    let high = 0;
+    let n = 0;
+    for (let j = j0; j <= j1; j++)
+      for (let i = i0; i <= i1; i++) {
+        const k = j * this.cols + i;
+        if (this.solid[k]) continue;
+        const top = this.#top(k);
+        sum += top;
+        high = Math.max(high, top);
+        n++;
+      }
+    return { level: n ? sum / n : 0, high };
   }
 
   #hold(k: number, where: number): void {
@@ -1232,6 +1290,7 @@ export class SnowField {
   /**
    * A blade's edge slides from one spot to the next, `w` wide, and takes everything above `floor`.
    * Going over the same spot twice takes nothing more. Returns the snow taken (m³), `most` at the most.
+   * With `breaks`, snow that's packed solid comes away in lumps.
    */
   shave(
     from: { x: number; z: number },
@@ -1240,6 +1299,7 @@ export class SnowField {
     w: number,
     floor: number,
     most: number,
+    breaks = true,
   ): number {
     const { packSquash, churn } = this.#snow;
     const edge = this.#data.tools.edgeM;
@@ -1249,6 +1309,7 @@ export class SnowField {
     const mz = (from.z + to.z) / 2;
     const half = Math.abs((to.x - from.x) * sin - (to.z - from.z) * cos) / 2 + this.cell * 0.55;
     const p = this.#patch(mx, mz, Math.hypot(half, w / 2 + edge));
+    p.j1 = Math.min(p.j1, this.#end);
     const area = this.cell * this.cell;
     const take = (k: number, i: number, j: number): number => {
       // Snow lying on the next step up is out of its way.
@@ -1300,7 +1361,7 @@ export class SnowField {
       packed: packed * each,
     };
     this.#touch(p, true);
-    if (firm > 0) this.#loosen(p, { x: to.x, z: to.z }, floor);
+    if (firm > 0 && breaks) this.#loosen(p, { x: to.x, z: to.z }, floor);
     return want * share;
   }
 
@@ -1387,11 +1448,18 @@ export class SnowField {
     const { sinks } = this.#snow;
     const heavy = Math.min(1, broken + packed);
     const weighs = packed + sinks.iceTimes * broken;
-    const lumps = Math.max(this.#storm.toss.lumps, sinks.lumps * heavy);
     const p = this.#patch(x, z, spread * 2);
+    p.j1 = Math.min(p.j1, this.#end);
     if (this.#off(x, z)) return;
     const within = this.solid[this.#at(x, z)] === BURIED;
     const thin = !within && this.#byThin(p);
+    // Lumps don't stay on top of the ones already there. They roll off into the low spots between, so
+    // tossing more on the same place makes one wide heap.
+    const rolls = packed * sinks.rolls;
+    const { level, high } = rolls ? this.#lie(p) : { level: 0, high: 0 };
+    // The more it stands up already, the less of a lump of its own each one makes.
+    const own = 1 - packed * Math.min(1, (high - level) * sinks.rolls * 0.5);
+    const lumps = Math.max(this.#storm.toss.lumps, sinks.lumps * heavy) * own;
     const weight = (i: number, j: number): number => {
       const k = j * this.cols + i;
       if (this.solid[k] || this.roofed[k]) return 0;
@@ -1400,16 +1468,25 @@ export class SnowField {
       if (thin && !this.#clear(x, z, px, pz)) return 0;
       const d2 = (px - x) ** 2 + (pz - z) ** 2;
       const lump = lumps > 0 ? Math.max(0, 1 + lumps * this.#bumps.at(px * 8.5, pz * 8.5)) : 1;
-      return Math.exp(-d2 / (spread * spread)) * lump;
+      const up = rolls ? Math.max(0, this.#top(k) - level) : 0;
+      return Math.exp(-d2 / (spread * spread) - up * rolls) * lump;
     };
+    // Each square's share of it.
     let sum = 0;
-    for (let j = p.j0; j <= p.j1; j++) for (let i = p.i0; i <= p.i1; i++) sum += weight(i, j);
+    const shares: number[] = [];
+    for (let j = p.j0; j <= p.j1; j++)
+      for (let i = p.i0; i <= p.i1; i++) {
+        const share = weight(i, j);
+        shares.push(share);
+        sum += share;
+      }
     if (sum <= 1e-6) return;
     const each = volume / (this.cell * this.cell) / sum;
     const { byAdd } = this.#snow.churn;
+    let n = 0;
     for (let j = p.j0; j <= p.j1; j++) {
       for (let i = p.i0; i <= p.i1; i++) {
-        const add = weight(i, j) * each;
+        const add = (shares[n++] as number) * each;
         if (add <= 0) continue;
         const k = j * this.cols + i;
         const before = this.amount[k] as number;
@@ -1420,7 +1497,7 @@ export class SnowField {
         this.pack[k] = pack + Math.max(0, sinks.most - pack) * down;
         this.#mixIn(k, before, add, packed);
         // It goes on holding together, as it did in the pile it came from.
-        if (packed > 0 && this.pack[k] > PACKED) this.#pressed[k] = 1;
+        if (packed > 0 && this.pack[k] > PACKED) this.#pressed[k] = this.#pressed[k] || TOSSED;
         this.churn[k] = Math.max(this.churn[k] as number, byAdd * Math.min(1, add * 50));
         if (this.icy) this.#stirIn(k, before, add, 0, broken);
       }
@@ -1730,8 +1807,9 @@ export class SnowField {
   melt(dt: number): { left: number; shown: number; slush: number } {
     const { melt, slush, salt } = this.#data.ice;
     // Slush lies flat, but a wall of snow that's going soft can slide.
-    this.#show(this.#salted, true);
+    if (this.melts) this.#show(this.#salted, true);
     this.#salted = this.#salted.filter((k) => {
+      if (!this.melts) return true;
       const on = this.salt[k] as number;
       const ice = this.ice[k] as number;
       const lies = this.amount[k] as number;
@@ -1851,76 +1929,183 @@ export class SnowField {
   }
 
   #slump(): void {
-    if (!this.#sliding.length) return;
-    const areas = this.#sliding;
-    this.#sliding = [];
+    if (!this.#sliding.any) return;
+    const { cols, rows, cell, solid, icy, amount, pack, ground, churn } = this;
+    const [slides, grip, pressed] = [this.#slides, this.#grip, this.#pressed];
+    let [now, next] = [this.#sliding, this.#spare];
+    // Wherever any of it goes on sliding.
+    const after = this.#after;
+    after.clear();
     const held = this.#holding.length ? this.#held : null;
+    const end = this.#end;
     const { settle, slopeFresh, slopeLoose, slopeCrag, slopePacked, packSquash } = this.#snow;
     const { slush } = this.#data.ice;
-    let moved: Patch = { i0: Infinity, i1: -1, j0: Infinity, j1: -1 };
-    const slide = (k: number, n: number, i: number, j: number): void => {
-      if (this.solid[k] || this.solid[n]) return;
+    // Nothing gentler than this ever slides, so most squares need no more than a look.
+    const least = icy ? 0 : Math.min(slopeFresh, slopeLoose * (1 - slopeCrag)) * cell;
+    const top = (k: number): number =>
+      (ground[k] as number) + (amount[k] as number) * (1 - packSquash * (pack[k] as number));
+    const moved = (i: number, j: number, by: number): void => {
+      const b = now.of(i, j);
+      if (by > (slides[b] as number)) slides[b] = by;
+    };
+    const slide = (k: number, n: number, i: number, j: number, diff: number): void => {
       // The blade is in the way, and the pile leans on it until it moves off.
       if (held && (held[k] as number) + (held[n] as number) === BEHIND + IN_FRONT) return;
-      const diff = this.#top(k) - this.#top(n);
       const high = diff > 0 ? k : n;
       const low = diff > 0 ? n : k;
-      const loose = this.churn[high] as number;
+      const loose = churn[high] as number;
       // Slush won't stand up. It runs out flat.
-      const stands = this.icy ? 1 - slush.runs * (this.wet[high] as number) : 1;
+      const stands = icy ? 1 - slush.runs * (this.wet[high] as number) : 1;
       const hold =
         stands *
         (slopeFresh +
-          (slopeLoose * (1 + slopeCrag * (this.#grip[high] as number)) - slopeFresh) * loose +
+          (slopeLoose * (1 + slopeCrag * (grip[high] as number)) - slopeFresh) * loose +
           // Packed together, it stands steeper.
-          (this.#pressed[high] ? slopePacked * (this.pack[high] as number) * loose : 0)) *
-        this.cell;
+          slopePacked * this.#stands(pressed[high] as number) * (pack[high] as number) * loose) *
+        cell;
       const over = Math.abs(diff) - hold;
       if (over < settle.minM) return;
       const move = Math.min(
-        this.amount[high] as number,
-        (over * settle.share) / (1 - packSquash * (this.pack[high] as number)),
+        amount[high] as number,
+        (over * settle.share) / (1 - packSquash * (pack[high] as number)),
       );
       if (move < settle.minM * 0.1) return;
       this.#shift(high, low, move);
-      this.churn[low] = Math.max(this.churn[low] as number, loose * 0.96);
-      if (i < moved.i0) moved.i0 = i;
-      if (i + 1 > moved.i1) moved.i1 = i + 1;
-      if (j < moved.j0) moved.j0 = j;
-      if (j + 1 > moved.j1) moved.j1 = j + 1;
+      churn[low] = Math.max(churn[low] as number, loose * 0.96);
+      next.round(i, j);
+      moved(i, j, move);
+      if (n === k + 1) moved(i + 1, j, move);
+      else moved(i, j + 1, move);
     };
     // The snow goes on past the edge of the grid as it fell, so a pile there runs down onto it.
     const spill = (k: number, i: number, j: number): void => {
-      if (this.solid[k] || this.#byRoad(this.zOf(j))) return;
-      const over = (this.amount[k] as number) - (this.#fell[k] as number) - slopeLoose * this.cell;
+      if (solid[k] || this.#byRoad(this.zOf(j))) return;
+      const over = (amount[k] as number) - (this.#fell[k] as number) - slopeLoose * cell;
       if (over < settle.minM) return;
-      this.amount[k] = (this.amount[k] as number) - over * settle.share;
-      moved.i0 = Math.min(moved.i0, i);
-      moved.i1 = Math.max(moved.i1, i);
-      moved.j0 = Math.min(moved.j0, j);
-      moved.j1 = Math.max(moved.j1, j);
+      amount[k] = (amount[k] as number) - over * settle.share;
+      next.round(i, j);
+      moved(i, j, over * settle.share);
     };
-    for (const area of areas) {
-      moved = { i0: Infinity, i1: -1, j0: Infinity, j1: -1 };
-      const { i0, i1, j0, j1 } = clampPatch(wider(area, 1), this.cols, this.rows);
-      for (let pass = 0; pass < settle.passes; pass++) {
-        for (let j = j0; j <= j1; j++) {
+    for (let pass = 0; pass < settle.passes && now.any; pass++) {
+      for (const { i0, i1, j0, j1 } of now.patches())
+        for (let j = j0; j <= Math.min(j1, end); j++)
           for (let i = i0; i <= i1; i++) {
-            const k = j * this.cols + i;
-            if (i < this.cols - 1) slide(k, k + 1, i, j);
-            if (j < this.rows - 1) slide(k, k + this.cols, i, j);
-            if (i === 0 || j === 0 || i === this.cols - 1 || j === this.rows - 1) spill(k, i, j);
+            const k = j * cols + i;
+            if (!solid[k]) {
+              const [right, down] = [k + 1, k + cols];
+              if (i < cols - 1 && !solid[right]) {
+                const diff = top(k) - top(right);
+                if (diff > least || diff < -least) slide(k, right, i, j, diff);
+              }
+              if (j < rows - 1 && !solid[down]) {
+                const diff = top(k) - top(down);
+                if (diff > least || diff < -least) slide(k, down, i, j, diff);
+              }
+            }
+            if (i === 0 || j === 0 || i === cols - 1 || j === rows - 1) spill(k, i, j);
           }
-        }
-      }
-      if (moved.i1 >= 0) this.#touch(clampPatch(moved, this.cols, this.rows), true);
+      // Where nothing slid this time, nothing can next time.
+      after.add(next);
+      now.clear();
+      [now, next] = [next, now];
     }
+    now.clear();
+    this.#tellSlid(after);
+    this.#after = this.#sliding;
+    this.#sliding = after;
+  }
+
+  /** Says where it slid, once that's enough to see, or it has come to rest there. */
+  #tellSlid(still: Blocks): void {
+    const [slides, slid, told] = [this.#slides, this.#slid, this.#spare];
+    for (let b = 0; b < slid.length; b++) {
+      const by = (slid[b] as number) + (slides[b] as number);
+      if (by <= 0) continue;
+      slides[b] = 0;
+      const tell = by > SEEN_M || !still.on[b];
+      slid[b] = tell ? 0 : by;
+      if (tell) told.set(b);
+    }
+    for (const p of told.patches()) {
+      this.#changed.mark(p);
+      if (this.heard) note(this.heard, p, 1);
+    }
+    told.clear();
+  }
+
+  /** Everything about each square that two games sharing a yard have to agree on. */
+  get squares(): Record<
+    'amount' | 'pack' | 'churn' | 'lumpy' | 'pressed' | 'wet' | 'broken' | 'ice' | 'salt',
+    Float32Array | Uint8Array
+  > {
+    const { amount, pack, churn, wet, broken, ice, salt } = this;
+    const [lumpy, pressed] = [this.#lumpy, this.#pressed];
+    return { amount, pack, churn, lumpy, pressed, wet, broken, ice, salt };
+  }
+
+  /**
+   * Snow slides in over the edge from a road, or out onto one: this much of it (m³ as it lies there, less than
+   * nothing to take some away), on a small square of the yard's.
+   */
+  pour(x: number, z: number, sizeM: number, volume: number): void {
+    const p = this.#patch(x, z, sizeM / 2);
+    p.j1 = Math.min(p.j1, this.#end);
+    let there = 0;
+    let n = 0;
+    const each = (of: (k: number) => void): void => {
+      for (let j = p.j0; j <= p.j1; j++)
+        for (let i = p.i0; i <= p.i1; i++) {
+          const k = j * this.cols + i;
+          if (!this.solid[k]) of(k);
+        }
+    };
+    each((k) => {
+      there += this.depth(k);
+      n++;
+    });
+    if (!n) return;
+    const more = volume / (this.cell * this.cell);
+    const left = Math.max(0, 1 + more / Math.max(1e-6, there));
+    // It comes in packed, so it stands lower than there is of it.
+    const { most } = this.#snow.sinks;
+    const add = more / n / (1 - this.#snow.packSquash * most);
+    each((k) => {
+      const before = this.amount[k] as number;
+      if (more <= 0) this.amount[k] = before * left;
+      else {
+        this.amount[k] = before + add;
+        const pack = this.pack[k] as number;
+        this.pack[k] = pack + ((most - pack) * add) / (before + add);
+        this.#mixIn(k, before, add, 1);
+        if (this.pack[k] > PACKED) this.#pressed[k] ||= TOSSED;
+      }
+      this.churn[k] = Math.max(this.churn[k] as number, this.#snow.churn.byAdd);
+    });
+    this.#touch(p, true);
+  }
+
+  /** The last row that's worked on: all of them, unless the far ones only show what's in another yard. */
+  get #end(): number {
+    return this.meets ? this.lastRow : this.rows - 1;
+  }
+
+  /** Something else changed this, like another player's game. It's drawn again, and any sliding was done there. */
+  retouch(p: Patch, slides = false): void {
+    this.#changed.mark(p);
+    if (slides) this.#sliding.mark(p, 1);
+  }
+
+  /** Another player's salt is on this square now, and it has work to do. */
+  resalt(k: number): void {
+    if (this.#isSalted[k] || (this.salt[k] as number) <= 0) return;
+    this.#isSalted[k] = 1;
+    this.#salted.push(k);
   }
 
   /** What has changed since the last call, for the view to redraw. */
   takeChanged(): Patch[] {
-    const all = this.#changed;
-    this.#changed = [];
+    const all = this.#changed.patches();
+    this.#changed.clear();
     return all;
   }
 }

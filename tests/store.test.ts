@@ -72,6 +72,36 @@ describe('the store', () => {
     expect(go(s, 0.1).at).toBeNull();
   });
 
+  it('is laid out like its owner knows it: tills all down the right, coffee by itself on the left', () => {
+    const { coffee, counter, freezer, dry, produce } = store.solids;
+    // Both tills are along the one bar, on the right as they walk in, and the coffee's on the left.
+    expect(counter.x).toBeGreaterThan(store.door.x + 1);
+    expect(coffee.x).toBeLessThan(store.door.x - 1);
+    for (const z of store.tills) expect(Math.abs(z - counter.z)).toBeLessThan(counter.d / 2);
+    // The ice cream's in front of the bar, at the end furthest from the doors.
+    expect(freezer.x).toBeLessThan(counter.x);
+    expect(freezer.z).toBeLessThan(Math.min(...store.tills));
+    // What doesn't need to be cold is between the coffee and the cooler for what does.
+    expect(dry.x).toBeLessThan(coffee.x);
+    expect(dry.x).toBeGreaterThan(produce.x);
+    // Room to walk all the way round the coffee.
+    const around = player.radiusM * 2 + 0.1;
+    const s = go(enterStore(data), 0.1);
+    const [w, d] = [coffee.w / 2 + around / 2, coffee.d / 2 + around / 2];
+    for (const [x, z] of [
+      [w, d],
+      [-w, d],
+      [-w, -d],
+      [w, -d],
+      [w, d],
+    ] as const) {
+      const to = { x: coffee.x + x, z: coffee.z + z };
+      for (let i = 0; i < 600 && Math.hypot(to.x - s.x, to.z - s.z) > 0.1; i++)
+        go(s, 1 / 60, { moveZ: 1, yaw: Math.atan2(to.x - s.x, s.z - to.z) });
+      expect(Math.hypot(to.x - s.x, to.z - s.z), `${String(x)} ${String(z)}`).toBeLessThan(0.1);
+    }
+  });
+
   it('puts a boot down every stride', () => {
     const s = enterStore(data);
     let steps = 0;

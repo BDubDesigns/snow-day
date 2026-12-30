@@ -64,6 +64,7 @@ export class PlayLog {
       });
     }
     for (const e of events) this.#react(e);
+    if (events.some((e) => e.type === 'blade')) this.#plowing(state);
     this.#drive.frame(state.motor, dt);
     this.#brushing(state, scene, dt);
     if (!job.started) return;
@@ -85,6 +86,16 @@ export class PlayLog {
       icy,
       ...(house !== undefined && { house }),
     };
+  }
+
+  /** The blade went down or came up: which way it throws, and how much it's moved since they started. */
+  #plowing({ plow }: GameState): void {
+    if (!plow) return;
+    this.#log.log(plow.down ? 'plow.down' : 'plow.up', {
+      throws: plow.way < 0 ? 'left' : plow.way > 0 ? 'right' : 'ahead',
+      metres: Math.round(plow.went),
+      m3: tenth(plow.moved),
+    });
   }
 
   /** How the car's coming along, every so often while they brush. */
@@ -122,10 +133,12 @@ export class PlayLog {
       this.#log.log('job.left', this.#sums(this.#job));
     this.#job = job;
     this.#started = false;
-    this.#nextS = this.#data.logs.progressS;
+    // They may have come back to one they'd put some time in on already.
+    const { progressS } = this.#data.logs;
+    this.#nextS = (Math.floor(job.workedS / progressS) + 1) * progressS;
     this.#count = { scoops: 0, throws: 0, snowballs: 0, chops: 0, slabs: 0 };
     this.#with = {};
-    this.#brush = { s: 0, nextS: this.#data.logs.progressS, shedM3: 0 };
+    this.#brush = { s: 0, nextS: progressS, shedM3: 0 };
     this.#sprinkled = { s: 0, lb: 0 };
   }
 
@@ -241,6 +254,9 @@ export class PlayLog {
         break;
       case 'bump':
         log.log('tool.bump');
+        break;
+      case 'plowStuck':
+        log.log('plow.stuck', { kg: Math.round(e.kg) });
         break;
       case 'stuck':
         log.log('cant.push');

@@ -7,8 +7,19 @@ export const store = {
   name: 'Landing Mercantile',
   // The sliding doors out front. `x` is from the middle of the building, and `w` is both of them together. They
   // open by themselves for anybody on foot within `senseM`, and take `slideS` to. Once they're this far open
-  // (`passAt`), walking up to within `inM` of them is walking in. Coming out leaves them `outM` in front.
-  way: { x: 9.5, w: 1.9, h: 2.3, senseM: 3.4, slideS: 0.75, passAt: 0.6, inM: 0.75, outM: 1.6 },
+  // (`passAt`), walking up to within `inM` of them is walking in. Walking back
+  // out leaves them `throughM` in front and still walking, and leaving any other way stands them `outM` in front.
+  way: {
+    x: 9.5,
+    w: 1.9,
+    h: 2.3,
+    senseM: 3.4,
+    slideS: 0.75,
+    passAt: 0.6,
+    inM: 0.75,
+    throughM: 0.9,
+    outM: 1.6,
+  },
   // The boards along the top of the front, and the block walls, posts and roof edge that go with them. The wall
   // round the side never gets the sun, so `shaded` is its own colour, light enough to still read there.
   paint: 'maroon',
@@ -29,13 +40,14 @@ export const store = {
   start: { x: 4.74, z: 5.3, yawDeg: 0, pitchDeg: -2 },
   // Walking up to the doors is leaving by them.
   door: { x: 4.74, w: 1.9, leaveM: 0.42 },
-  // The board the tools hang on, square on to the doors: how far back it is. Its front faces the doors.
+  // The board the tools hang on, square on to the doors and a little to the left of them, so the way down past
+  // the tills is clear: how far back it is. Its front faces the doors.
   rack: { z: 0.75 },
-  // Where tools hang, in the order the shop lists them, the first one straight ahead. `y` is the peg.
+  // Where tools hang, in the order the shop lists them, the first one nearest straight ahead. `y` is the peg.
   slots: [
-    { x: 4.74, y: 1.98 },
-    { x: 6.04, y: 1.62 },
-    { x: 3.44, y: 1.8 },
+    { x: 4.5, y: 1.98 },
+    { x: 3.45, y: 1.62 },
+    { x: 2.35, y: 1.8 },
   ],
   // What's being looked at: near enough, and near enough to the middle of the view.
   look: { reachM: 3.5, withinDeg: 18, outM: 0.12, easeS: 0.12 },
@@ -43,26 +55,35 @@ export const store = {
   takeS: 0.55,
   /** How long the word on what they bought stays up. */
   newsS: 6,
-  // Everything on the floor that's in the way. The rack has a low deck out in front of it, so a blade never
-  // ends up in their face. The aisles run along the front of the building, off to the left of the doors.
+  // Everything on the floor that's in the way, laid out the way the owner knows it. Walking in, the tills are
+  // down the right-hand wall: a long bar with two places behind it to stand, and the wall of shelves behind
+  // them. The ice cream's in front of the bar, at the end furthest from the doors. The coffee bar stands by itself on
+  // the left, with room to walk all the way round. What grows and doesn't need to be cold is along the
+  // front past that, next to the cooler for what does.
+  // The rack has a low deck out in front of it, so a blade never ends up in their face.
   solids: {
-    rack: { x: 4.74, z: 0.9, w: 3.9, d: 1.5 },
-    counter: { x: 2.1, z: 4.7, w: 1.9, d: 0.7 },
-    behind: { x: 2.1, z: 5.78, w: 1.9, d: 1.46 },
-    coffee: { x: -0.4, z: 6.17, w: 2.1, d: 0.66 },
-    salt: { x: 6.75, z: 5.95, w: 1.05, d: 0.8 },
-    freezer: { x: 7.55, z: 3.5, w: 0.9, d: 2.8 },
+    rack: { x: 3.4, z: 0.9, w: 3.4, d: 1.5 },
+    counter: { x: 6.475, z: 2.075, w: 0.65, d: 7.35 },
+    backBar: { x: 7.825, z: 2.075, w: 0.35, d: 7.35 },
+    gate: { x: 7.225, z: 5.7, w: 0.85, d: 0.1 },
+    farGate: { x: 7.225, z: -1.55, w: 0.85, d: 0.1 },
+    coffee: { x: 2.1, z: 4.05, w: 1, d: 1.9 },
+    salt: { x: 3.12, z: 6.1, w: 1.05, d: 0.8 },
+    freezer: { x: 5.84, z: -1.07, w: 0.6, d: 0.96 },
+    dry: { x: -0.4, z: 6.04, w: 2.1, d: 0.92 },
     produce: { x: -2.9, z: 6.02, w: 2, d: 0.96 },
     dairy: { x: -5.95, z: 6.02, w: 4.1, d: 0.96 },
     drinks: { x: 0.4, z: -6.07, w: 13.2, d: 0.86 },
     endWall: { x: -7.8, z: -0.05, w: 0.4, d: 10.5 },
-    sideWall: { x: 7.8, z: -1.9, w: 0.4, d: 6.6 },
+    sideWall: { x: 7.8, z: -3.45, w: 0.4, d: 3.6 },
   },
-  /** Shelves to walk between, from the front of the store to the back. */
+  /** Where along the bar each till is, the one by the doors first. */
+  tills: [4.3, 0.95],
+  /** Shelves to walk between, from the front of the store to the back. They run along the front of the building. */
   runs: [
-    { x: -2.7, z: 3.15, w: 7.4, d: 1 },
-    { x: -2.7, z: 0.25, w: 7.4, d: 1 },
-    { x: -2.7, z: -2.65, w: 7.4, d: 1 },
-    { x: 4.74, z: -2.65, w: 3.4, d: 1 },
+    { x: -2.95, z: 3.15, w: 6.9, d: 1 },
+    { x: -2.95, z: 0.25, w: 6.9, d: 1 },
+    { x: -2.95, z: -2.65, w: 6.9, d: 1 },
+    { x: 4.2, z: -2.85, w: 3, d: 1 },
   ],
 } satisfies GameDataInput['store'];

@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { lookDir } from '../core/aim';
-import type { Motor } from '../core/drive';
+import { type Motor, rideOf, WHEEL_IN_M } from '../core/drive';
 import type { GameState } from '../core/state';
 import { toTown, toYard } from '../core/town';
-import type { GameData, Look } from '../data';
-import { OwnCar, seen } from './ownCar';
+import type { GameData, Look, RideId } from '../data';
+import { surroundings } from './car/paint';
+import { RideView, seen } from './rideView';
 import type { Burst } from './particles';
 import { Ruts } from './ruts';
+import { makeSky } from './sky';
 import type { Kit } from './yardView';
 
 /** How long it takes the view to swing out of their eyes and round behind the car (s). */
@@ -18,11 +20,16 @@ const FEEL = { everyM: 0.6, roomM: 0.3 };
 
 const smooth = (t: number): number => t * t * (3 - 2 * t);
 
-/** The car they drive, everything it throws up, and the view from behind it. */
+/** Whatever they drive and what else is standing about, everything it throws up, and the view from behind it. */
 export class Driving {
   /** All in the town's own metres. */
   readonly group = new THREE.Group();
-  readonly car: OwnCar;
+  /** Each is built as soon as there's one in the town, however far off, so nobody waits for it on the road. */
+  readonly #rides = new Map<RideId, RideView>();
+  readonly #kit: Kit;
+  #look: Look | null = null;
+  /** What's in the paint and the glass: the sky, and the snow and roofs round about. */
+  #around: THREE.WebGLRenderTarget | null = null;
   readonly #ruts: Ruts;
   readonly #data: GameData;
   /** 0 is their own eyes, and 1 is all the way out behind the car. */
@@ -34,14 +41,58 @@ export class Driving {
 
   constructor(data: GameData, kit: Kit) {
     this.#data = data;
-    this.car = new OwnCar(data, kit);
+    this.#kit = kit;
     this.#ruts = new Ruts(kit.noise);
     this.#backM = data.drive.camera.backM;
-    this.group.add(this.car.group, this.#ruts.mesh);
+    this.group.add(this.#ruts.mesh);
   }
 
+  /** Takes on a new light. `look` has the sun where it is over the town. */
   setLook(look: Look): void {
-    this.car.setLook(look);
+    this.#look = look;
+    const sky = makeSky(look, this.#kit.noise);
+    this.#around?.dispose();
+    this.#around = this.#kit.taker.fromScene(surroundings(sky), 0.004, 0.1, 500);
+    sky.geometry.dispose();
+    (sky.material as THREE.Material).dispose();
+    for (const ride of this.#rides.values()) ride.setLook(look, this.#around.texture);
+  }
+
+  /** How far the town is turned from the way things are drawn (radians), so what's in the paint turns with it. */
+  turn(by: number): void {
+    this.#turned = by;
+    for (const ride of this.#rides.values()) ride.turn(by);
+  }
+  #turned = 0;
+  /** There's something new here that hasn't been drawn yet. */
+  fresh = false;
+
+  #ride(is: RideId): RideView {
+    let ride = this.#rides.get(is);
+    if (!ride) {
+      ride = new RideView(this.#data, is, this.#kit.noise);
+      if (this.#look && this.#around) ride.setLook(this.#look, this.#around.texture);
+      ride.turn(this.#turned);
+      this.#rides.set(is, ride);
+      this.group.add(ride.group);
+      this.fresh = true;
+    }
+    return ride;
+  }
+
+  /** Puts everything where it is. One that's further off than this isn't drawn. */
+  stand(state: GameState, seenM: number, dt: number): void {
+    const { motor, others, town, player } = state;
+    const all = motor ? [motor, ...others] : others;
+    const eye = town ? toTown(town.place, player) : null;
+    for (const [is, ride] of this.#rides) ride.group.visible = all.some((m) => m.is === is);
+    for (const m of all) {
+      const ride = this.#ride(m.is);
+      ride.group.visible = !eye || Math.hypot(m.x - eye.x, m.z - eye.z) < seenM;
+      if (!ride.group.visible) continue;
+      ride.forSale(m.sign !== null);
+      ride.update(m, m === motor ? state.spareS : 0, dt);
+    }
   }
 
   /** A new morning, with nobody's tracks in it. */
@@ -58,12 +109,12 @@ export class Driving {
   /** Moves it on by one frame, with whatever it throws up handed to `puff`. */
   update(state: GameState, m: Motor, dt: number, puff: (b: Burst) => void): void {
     this.#out = Math.min(1, Math.max(0, this.#out + ((m.on ? 1 : -1) * dt) / SWING_S));
-    this.car.update(m, state.spareS, dt);
     if (!m.on || !state.town) return;
     const { place } = state.town;
     const speed = Math.hypot(m.vx, m.vz);
-    const { frontM, rearM } = this.#data.drive;
-    const half = this.#data.yard.boxes.car.w / 2 - 0.12;
+    const { goes, w } = rideOf(this.#data, m.is);
+    const { frontM, rearM } = goes;
+    const half = w / 2 - WHEEL_IN_M;
     const [fx, fz] = [Math.sin(m.yaw), -Math.cos(m.yaw)];
     const at = (along: number, across: number): { x: number; z: number } => ({
       x: m.x + fx * along - fz * across,
@@ -79,9 +130,10 @@ export class Driving {
       const spot = at(along as number, across as number);
       const there = toYard(place, spot);
       // A yard's own snow is really pressed down, so it needs no picture of it.
-      const lies = state.snow.holds(there.x, there.z)
-        ? null
-        : state.snow.heightAt(there.x, there.z);
+      const high = state.snow.heightAt(there.x, there.z);
+      // Nor does a road that's been scraped down to the asphalt.
+      const lies =
+        state.snow.holds(there.x, there.z) || (state.snow.snowedIn && high < 0.03) ? null : high;
       this.#ruts.roll(i, spot.x, spot.z, lies, dark);
     });
 
@@ -143,7 +195,7 @@ export class Driving {
     if (!m.on || !state.town || this.#exhaustS > 0 || Math.hypot(m.vx, m.vz) > 7) return;
     this.#exhaustS = 0.16;
     const [fx, fz] = [Math.sin(m.yaw), -Math.cos(m.yaw)];
-    const tail = this.#data.yard.boxes.car.d / 2 + 0.05;
+    const tail = rideOf(this.#data, m.is).d / 2 + 0.05;
     const spot = { x: m.x - fx * tail - fz * -0.5, z: m.z - fz * tail + fx * -0.5 };
     puff({
       at: { ...toYard(state.town.place, spot), y: m.y + 0.24 },
@@ -170,7 +222,7 @@ export class Driving {
       }
       return;
     }
-    const c = this.#data.drive.camera;
+    const { camera: c, topMps } = rideOf(this.#data, m.is).goes;
     const speed = Math.hypot(m.vx, m.vz);
     const now = seen(m, state.spareS);
     const mid = toYard(town.place, now);
@@ -195,7 +247,7 @@ export class Driving {
       .addScaledVector(new THREE.Vector3(look.x, look.y, look.z), -this.#backM);
     at.y = Math.max(at.y, state.snow.heightAt(at.x, at.z) + 0.55);
     cam.position.lerp(at, this.out);
-    const wide = fov + c.fovMore * this.out * Math.min(1, speed / this.#data.drive.topMps) ** 1.4;
+    const wide = fov + c.fovMore * this.out * Math.min(1, speed / topMps) ** 1.4;
     if (Math.abs(cam.fov - wide) > 0.01) {
       cam.fov = wide;
       cam.updateProjectionMatrix();

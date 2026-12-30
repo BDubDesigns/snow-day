@@ -55,7 +55,8 @@ jobs:
   e2e:
     name: e2e ${{ matrix.part }}/6
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Room for a slow machine: the longest part takes 14 to 16.
+    timeout-minutes: 20
     strategy:
       # Let every part finish, so one run shows everything that's wrong.
       fail-fast: false

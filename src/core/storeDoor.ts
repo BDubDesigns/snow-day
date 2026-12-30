@@ -24,9 +24,17 @@ export const shutDoor = (): StoreDoor => ({
 });
 
 /** Where the store stands, and how far out in front of its middle the doors are. */
-function storeIn({ town }: GameData): { place: Place; frontM: number } | null {
+export function storeIn({ town }: GameData): { place: Place; frontM: number } | null {
   const mark = town.landmarks.find((m) => m.id === 'store');
   return mark ? { place: lotAt(town, mark), frontM: mark.d / 2 } : null;
+}
+
+/** How far it is to the store from wherever they are (m). */
+export function storeAway(state: GameState, data: GameData): number {
+  const store = storeIn(data);
+  if (!store || !state.town) return Infinity;
+  const at = toTown(state.town.place, state.player);
+  return Math.hypot(store.place.x - at.x, store.place.z - at.z);
 }
 
 /** One tick of the doors: opening for whoever's there, and letting them in. */
@@ -61,9 +69,14 @@ export function stepStoreDoor(state: GameState, data: GameData, input: Input, dt
 
 /** Back out through the doors, facing the lot, with everything out there as they left it. */
 export function leaveStore(state: GameState, data: GameData): void {
+  if (state.town?.door.inside) comeOut(state, data);
+}
+
+/** Puts them out in front of the store's doors, wherever they were. */
+export function comeOut(state: GameState, data: GameData): void {
   const { town, player: p } = state;
   const store = storeIn(data);
-  if (!town?.door.inside || !store) return;
+  if (!town || !store) return;
   const { x, outM } = data.store.way;
   const [at, on] = [outM, outM + 1].map((out) =>
     toYard(town.place, toTown(store.place, { x, z: store.frontM + out })),

@@ -3,6 +3,7 @@
 
 import { car } from './car';
 import { career } from './career';
+import { coop } from './coop';
 import { drive } from './drive';
 import { houses } from './houses';
 import { ice } from './ice';
@@ -10,12 +11,14 @@ import { jobs } from './jobs';
 import { logs } from './logs';
 import { controls, look } from './look';
 import { player, snowman, throwing, timing, tools } from './play';
+import { plow } from './plow';
 import type { GameData, GameDataInput } from './schema';
 import { snow } from './snow';
 import { store } from './store';
 import { storms } from './storms';
 import { town } from './town';
 import { tuning } from './tuning';
+import { vehicles } from './vehicles';
 import { parseGameData } from './validate';
 import { street, yard } from './yard';
 
@@ -39,11 +42,14 @@ export const rawGameData: GameDataInput = {
   career,
   store,
   drive,
+  plow,
+  vehicles,
   tuning,
   timing,
   look,
   controls,
   logs,
+  coop,
 };
 
 /** The validated game data. Throws a GameDataError if anything in src/data is wrong. */

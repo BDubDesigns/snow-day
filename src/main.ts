@@ -1,23 +1,29 @@
 import { atHouse, houseOf } from './core/house';
-import { arcadeJob, type Mode } from './core/recipe';
-import { behind, parkedAt } from './core/drive';
-import { goTo, reached } from './core/places';
+import { arcadeJob, arcadeRides, type Mode } from './core/recipe';
+import { behind, forSaleAt, type Motor, parkedOut, rideOf, takeOver } from './core/drive';
+import { goTo, reached, stopAt } from './core/places';
+import { newPlow, wearsPlow } from './core/plow';
 import { cross, crossing, letOut, townOf } from './core/roam';
 import { newGame, restart, type GameState } from './core/state';
 import { SnowField } from './core/snowField';
+import { walkedIn, walkedOut, walkIn, walkOut } from './core/threshold';
 import { step } from './core/step';
 import { enterStore, type Shopper, stepStore } from './core/store';
-import { leaveStore } from './core/storeDoor';
+import { comeOut, leaveStore } from './core/storeDoor';
 import { stormOf } from './core/storm';
 import { toTown } from './core/town';
-import { loadGameData, type Recipe } from './data';
+import { loadGameData, type Recipe, type RideId, type VehicleId } from './data';
+import { where } from './report/where';
 import { Controls } from './view/controls';
+import { Company } from './view/coop/company';
 import { Desk } from './view/desk';
 import { ACTIONS } from './view/input/padLayout';
 import { GameView } from './view/gameView';
 import { Hud, type Saved } from './view/hud';
 import { Install, keepOffline } from './view/install';
+import type { Scene } from './view/playLog';
 import { Playtest } from './view/playtest';
+import { Reports } from './view/report/reports';
 import { Sound } from './view/sound';
 import { Sharpness } from './view/sharpness';
 import { Tuning } from './view/tuning';
@@ -35,7 +41,7 @@ const element = (id: string): HTMLElement => {
   return el;
 };
 
-function settings(start: number, coarse: boolean): Saved {
+function settings(start: number, coarse: boolean, rides: readonly string[]): Saved {
   const saved: Saved = {
     sensitivity: start,
     muted: false,
@@ -49,8 +55,10 @@ function settings(start: number, coarse: boolean): Saved {
     mode: 'arcade',
     storm: '',
     icy: true,
+    plow: false,
     house: '',
     been: [],
+    driven: [],
   };
   try {
     const old = JSON.parse(localStorage.getItem('snow-day-settings') ?? '{}') as Partial<Saved>;
@@ -62,8 +70,10 @@ function settings(start: number, coarse: boolean): Saved {
     if (old.mode === 'career') saved.mode = old.mode;
     if (typeof old.storm === 'string') saved.storm = old.storm;
     saved.icy = old.icy !== false;
+    saved.plow = old.plow === true;
     if (typeof old.house === 'string') saved.house = old.house;
     if (Array.isArray(old.been)) saved.been = old.been.filter((b) => typeof b === 'string');
+    if (Array.isArray(old.driven)) saved.driven = old.driven.filter((r) => rides.includes(r));
     if (typeof old.full === 'boolean') saved.full = old.full;
     if (Array.isArray(old.hints)) saved.hints = old.hints.filter((h) => typeof h === 'string');
     for (const [id, l] of Object.entries(old.labels ?? {}))
@@ -75,6 +85,8 @@ function settings(start: number, coarse: boolean): Saved {
   } catch {
     // No storage here, or it's garbled. The defaults will do.
   }
+  // A link can come with the plow already on.
+  if (new URLSearchParams(location.search).has('plow')) saved.plow = true;
   return saved;
 }
 
@@ -86,7 +98,8 @@ function start(): void {
   host.appendChild(canvas);
   const coarse = window.matchMedia('(pointer: coarse)').matches;
   const tier = data.look.tiers[coarse ? 'phone' : 'pc'];
-  const saved = settings(data.controls.sensitivity.start, coarse);
+  const forSale = Object.keys(data.vehicles) as VehicleId[];
+  const saved = settings(data.controls.sensitivity.start, coarse, ['car', ...forSale]);
 
   // The data as it stands at the house they're at. Only the yard's own numbers differ.
   let here = atHouse(data, saved.house);
@@ -95,14 +108,19 @@ function start(): void {
     'snow-day',
     new SnowField(here, stormOf(data, saved.storm)),
   );
+  const { sensitivity, muted, full } = saved;
+  const notes = new Playtest(data, { sensitivity, muted, full, phone: coarse });
+  playtest = notes;
+  // Before anything's drawn, so it hears about it if that goes wrong.
+  const reports = new Reports(data, notes);
+  canvas.addEventListener('webglcontextlost', () => {
+    reports.broke(new Error('The 3D view was lost'));
+  });
   const view = new GameView(canvas, here, state, tier);
   const sound = new Sound();
   sound.muted = saved.muted;
   sound.snow = state.snow.storm.sound;
 
-  const { sensitivity, muted, full } = saved;
-  const notes = new Playtest(data, { sensitivity, muted, full, phone: coarse });
-  playtest = notes;
   const tuning = new Tuning(data, notes);
 
   // The yard waits while a menu is up, or a phone is upright.
@@ -121,6 +139,8 @@ function start(): void {
   let house = houseOf(data, saved.house).id;
   const yards = new Yards(data, view, { data: here, snow: state.snow, car: state.car }, house);
   const town = townOf(data);
+  /** The same with last night's snow still on its roads, made the first time somebody's to plow them. */
+  let snowedIn: typeof town | null = null;
   /** Whose job it is, for the clipboard. */
   const heading = (): void => {
     // Test hook, like the one for the view.
@@ -131,17 +151,66 @@ function start(): void {
       what: `Overnight: ${state.snow.storm.name.toLowerCase()}`,
     });
   };
-  /** Lays out a job in the yard, whichever way of playing it came from. */
-  const play = (from: Mode, job: Recipe): void => {
+  /** Whoever's shoveling with them, if anybody. Nothing's connected to until they ask for it. */
+  const company = new Company(data, notes, {
+    pick: () => {
+      hud.share();
+    },
+    visit: (plan) => {
+      play('arcade', arcadeJob(data, plan), true);
+      const { player: p, snow } = state;
+      p.x += data.coop.friend.besideM;
+      p.y = snow.heightAt(p.x, p.z, true);
+      hud.visit();
+      return { state, data: here };
+    },
+    alone: (was, trouble) => {
+      if (was === 'host') {
+        hud.company(null);
+        // The way out of the yard opens again, for one.
+        letOut(state, here, town);
+        bring('arcade', arcadeRides(data, saved.driven));
+      } else hud.home(trouble);
+    },
+    say: (text) => {
+      hud.say(text);
+    },
+  });
+
+  /**
+   * What they came in is by the road out front, and behind it anything else of theirs. What isn't theirs yet is
+   * where it's for sale. In Arcade there's nothing to pay, so they can hop in.
+   */
+  const bring = (from: Mode, rides: readonly RideId[], plow = false): void => {
+    const [motor = null, ...rest] = parkedOut(data, house, rides, plow);
+    state.motor = motor;
+    const sign: Motor['sign'] = from === 'arcade' ? 'try' : 'sale';
+    state.others = [
+      ...rest,
+      ...forSale.filter((v) => !rides.includes(v)).map((v) => forSaleAt(data, v, sign)),
+    ];
+    // With the roads still to plow, one of them has the blade on it.
+    const wears = rides.find((r) => data.plow.mounts[r]);
+    state.plow = plow && wears ? newPlow(data, wears) : null;
+    if (motor) hud.reached(house, false);
+  };
+
+  /**
+   * Lays out a job in the yard, whichever way of playing it came from. One that's `shared` with a friend is
+   * the whole of the world: there's no way out of it, nothing to drive, and no road to plow.
+   */
+  const play = (from: Mode, job: Recipe, shared = false): void => {
     mode = from;
     house = job.house;
-    const { icy, tools, hour } = job;
+    const { icy, tools, hour, rides = [] } = job;
+    const plow = !shared && job.plow === true;
     view.setHour(hour);
     const storm = stormOf(data, job.storm);
     const next = atHouse(data, house);
     if (next.yard !== here.yard) {
       const { snow, car, data: at } = yards.take(house, storm);
       here = at;
+      snow.snowedIn = plow;
       snow.fall(storm, icy);
       car.fall(storm);
       Object.assign(state, newGame(here, 'snow-day', snow, car, tools));
@@ -149,13 +218,21 @@ function start(): void {
     }
     // Nothing to lay down again if they haven't touched the one that's there.
     const same =
-      storm === state.snow.storm && icy === state.snow.icy && tools.join() === state.tools.join();
+      storm === state.snow.storm &&
+      icy === state.snow.icy &&
+      plow === state.snow.snowedIn &&
+      tools.join() === state.tools.join();
+    state.snow.snowedIn = plow;
     if (!same || state.ticks > 0) restart(state, here, 'snow-day', storm, icy, tools);
-    letOut(state, here, town);
-    // Their own car's by the road out front. In a career they haven't bought one yet.
-    state.motor = from === 'arcade' ? parkedAt(data, house) : null;
-    if (state.motor) hud.reached(house, false);
-    yards.begin(house, { storm, icy, everyYard: from === 'arcade' });
+    if (shared) {
+      state.town = state.snow.beyond = state.motor = state.plow = null;
+      state.others = [];
+    } else {
+      if (plow) snowedIn ??= townOf(data, true, town.solids);
+      letOut(state, here, plow && snowedIn ? snowedIn : town);
+      bring(from, rides, plow);
+    }
+    yards.begin(house, { storm, icy, snowedIn: plow, everyYard: from === 'arcade' });
     sound.snow = storm.sound;
     controls.clear();
     controls.face(state.player.yaw, state.player.pitch);
@@ -176,7 +253,8 @@ function start(): void {
     if (mode === 'arcade') heading();
   };
 
-  const hud = new Hud(element('hud'), data, saved, new Desk(data, notes), tuning, {
+  const desk = new Desk(data, notes);
+  const hud = new Hud(element('hud'), data, saved, desk, tuning, company.panel, reports, {
     sensitivity: (v) => {
       controls.sensitivity = v;
     },
@@ -184,7 +262,20 @@ function start(): void {
       sound.setMuted(v);
     },
     arcade: (morning) => {
-      play('arcade', arcadeJob(data, morning));
+      const job = arcadeJob(data, morning, saved.driven);
+      const shared = company.role === 'host';
+      play('arcade', job, shared);
+      if (shared) company.next(state, here, job);
+    },
+    share: (morning) => {
+      const job = arcadeJob(data, morning);
+      play('arcade', job, true);
+      company.open(state, here, job);
+      hud.company('host');
+      hud.friends();
+    },
+    part: () => {
+      company.leave();
     },
     career: (job) => {
       play('career', job);
@@ -193,18 +284,39 @@ function start(): void {
       view.setHour(hour);
     },
     store: (inside) => {
-      // Their feet and eyes start fresh on either side of the door.
+      // Their feet and eyes start fresh on either side of the door, unless they walked through it.
+      const walked = inside ? walkedIn(state, data) : walkedOut(state, data, shopper);
       shopper = inside ? enterStore(data) : null;
       // If it's the one out on the highway they walked into, they come out in front of it.
       if (!inside) leaveStore(state, data);
+      if (walked && shopper) walkIn(shopper, data, walked);
+      else if (walked) walkOut(state, data, walked);
       view.visit(shopper, hud.forSale);
       const { yaw, pitch } = shopper ?? state.player;
-      controls.clear();
+      if (walked) controls.carryOn();
+      else controls.clear();
       controls.face(yaw, pitch);
       sound.indoors(inside);
     },
+    toLot: (morning) => {
+      shopper = null;
+      play('career', morning);
+      // Nobody's waiting on them out here.
+      state.job.off = true;
+      // They drove, if they've anything to drive.
+      if (state.motor) state.motor = stopAt(data, 'store', state.motor.is);
+      comeOut(state, data);
+      view.visit(null, hud.forSale);
+      controls.clear();
+      controls.face(state.player.yaw, state.player.pitch);
+      sound.indoors(false);
+    },
     bought: () => {
       sound.till();
+    },
+    boughtRide: (ride) => {
+      const theirs = state.others.find((m) => m.is === ride);
+      if (theirs) takeOver(state, theirs);
     },
     opened: (open) => {
       menu = open;
@@ -260,11 +372,36 @@ function start(): void {
   };
   install.onChange();
   hud.goHome();
+  // Last, since a friend's link opens a panel of its own.
+  company.watch();
+  company.tellTests(() => state);
   for (const type of ['pointerdown', 'pointerup', 'keydown'] as const) {
     window.addEventListener(type, () => {
       sound.wake();
     });
   }
+
+  /** What they're playing with, and what's up, for the log. */
+  const scene = (): Scene => ({
+    using: controls.using,
+    ...(controls.using === 'pad' && { brand: controls.pad.brand }),
+    screen: menu ? 'menu' : screen.upright ? 'upright' : shopper ? 'store' : 'yard',
+    house,
+    ...(mode && { mode }),
+  });
+  reports.meet({
+    look: (drawn) => {
+      if (!drawn) view.render(state, 0);
+      return view.copy(data.logs.report.picture.longPx);
+    },
+    at: () =>
+      where(state, {
+        ...scene(),
+        ...(company.role && { company: company.role, together: company.together }),
+        shopper,
+        words: hud.words(),
+      }),
+  });
 
   const fit = (): void => {
     view.resize(host.clientWidth, host.clientHeight, window.devicePixelRatio);
@@ -287,6 +424,7 @@ function start(): void {
     controls.busy = kind === 'dig' || kind === 'wind' || kind === 'shove' || kind === 'chop';
     // The controller is looked at even while a menu is up, since it can work the menu.
     const input = controls.read(dt);
+    company.before();
     hud.nav(controls.pad.navs());
     if (controls.pad.pinched()) hud.loadTuning();
     if (shopper && !controls.paused) {
@@ -297,22 +435,29 @@ function start(): void {
       const buy = input.grab || (input.main && controls.using !== 'touch');
       hud.shopping(shopper.at, buy && !buying, dt);
       buying = buy;
-      if (shopper.out) hud.leaveStore();
-    } else if (!shopper && !controls.paused) step(state, input, dt, here);
+      if (shopper.out) hud.walkOut();
+    } else if (!shopper && (!controls.paused || company.together))
+      // With somebody else in it the yard goes on behind a menu, and they only stand there.
+      step(state, input, dt, here);
     // The view turns as smoothly as the screen does, however often the rules tick.
     if (state.motor?.on && !controls.paused) state.player.yaw = input.yaw;
     const still = controls.paused || shopper !== null;
     const events = state.events.splice(0);
-    if (events.some((e) => e.type === 'gotIn')) {
-      controls.settle();
-      tuning.drove();
-    }
+    for (const e of events)
+      if (e.type === 'gotIn') {
+        controls.settle();
+        tuning.drove();
+        hud.drove(e.is);
+      }
     view.react(events);
+    const theirs = company.after(events);
+    view.friend(company.friend, theirs, state, Math.min(dt, data.timing.maxStepS));
     if (events.some((e) => e.type === 'wentIn')) hud.walkIn();
     if (!shopper && !controls.paused) {
       walkOn();
       if (state.motor?.on && state.town) {
-        controls.follow(behind(state.motor, state.town.place), dt);
+        const { camera } = rideOf(data, state.motor.is).goes;
+        controls.follow(behind(state.motor, state.town.place), camera, dt);
         const there = reached(data, state.motor);
         if (there) hud.reached(there, true);
       }
@@ -323,27 +468,26 @@ function start(): void {
       Math.max(controls.paused || shopper ? waiting : playing, share * Math.min(dt, 0.1) * 1000),
     );
     view.render(state, Math.min(dt, data.timing.maxStepS));
+    const asked = controls.pad.asked();
+    if (asked === 'down') reports.look(true);
+    else if (asked === 'held') hud.report();
+    else if (asked === 'dropped') reports.forget();
+    reports.frame(dt * 1000, !controls.paused && mode !== undefined, view.pixelRatio);
     sound.react(events, dt);
-    sound.drive(still ? null : state.motor);
+    if (theirs.length) sound.friend(theirs, company.loudness(state));
+    const { motor } = state;
+    sound.drive(still ? null : motor, motor ? rideOf(data, motor.is).goes.sound : undefined);
+    sound.plow(still || wearsPlow(state) !== motor ? null : state.plow, motor);
     const { ready: due, done, signed } = state.job;
     sound.write(signed > wrote && signed < 1 && !controls.paused ? signed : null);
     wrote = signed;
     hud.react(events);
     hud.signAt(due && !done && state.player.board && !shopper ? view.signAt() : null, dt);
     hud.update(state, controls.using, controls.kept, input, still ? 0 : dt);
-    notes.frame(
-      state,
-      events,
-      {
-        using: controls.using,
-        ...(controls.using === 'pad' && { brand: controls.pad.brand }),
-        screen: menu ? 'menu' : screen.upright ? 'upright' : shopper ? 'store' : 'yard',
-        house,
-        ...(mode && { mode }),
-      },
-      still ? 0 : dt,
-      { ms: dt * 1000, pixelRatio: view.pixelRatio },
-    );
+    notes.frame(state, events, scene(), still ? 0 : dt, {
+      ms: dt * 1000,
+      pixelRatio: view.pixelRatio,
+    });
 
     rate.frames++;
     rate.s += dt;

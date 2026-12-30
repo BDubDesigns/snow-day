@@ -294,3 +294,45 @@ export function exitSign(ink: Ink, w: number, h: number): void {
   ink.fillStyle = '#c0261d';
   words(ink, 'EXIT', [w / 2, h * 0.54], h * 0.78, w * 0.86, SANS);
 }
+
+/** A till's number, dark red on a box with a light in it. */
+export const lit =
+  (text: string) =>
+  (ink: Ink, w: number, h: number): void => {
+    ink.fillStyle = '#f7f3e6';
+    ink.fillRect(0, 0, w, h);
+    ink.fillStyle = '#64292c';
+    words(ink, text, [w / 2, h * 0.55], h * 0.8, w * 0.9);
+  };
+
+/** A strip of slate in a wooden edge, with the word chalked on it. */
+export const slate =
+  (text: string) =>
+  (ink: Ink, w: number, h: number): void => {
+    ink.fillStyle = '#8a6846';
+    ink.fillRect(0, 0, w, h);
+    ink.fillStyle = '#23282a';
+    ink.fillRect(h * 0.09, h * 0.09, w - h * 0.18, h * 0.82);
+    ink.fillStyle = '#eef0ea';
+    words(ink, text, [w / 2, h * 0.54], h * 0.6, w - h * 0.5, SANS);
+  };
+
+/** The front of the ice cream chest: pale blue, with a cone at each end. */
+export function iceCreamSign(ink: Ink, w: number, h: number): void {
+  ink.fillStyle = '#2f6ea8';
+  ink.fillRect(0, 0, w, h);
+  ink.fillStyle = '#eaf4fb';
+  words(ink, 'ICE CREAM', [w / 2, h * 0.54], h * 0.5, w * 0.62, SANS);
+  for (const x of [w * 0.1, w * 0.9]) {
+    ink.fillStyle = '#d9a35c';
+    ink.beginPath();
+    ink.moveTo(x - h * 0.15, h * 0.45);
+    ink.lineTo(x + h * 0.15, h * 0.45);
+    ink.lineTo(x, h * 0.9);
+    ink.fill();
+    ink.fillStyle = x < w / 2 ? '#f4c3cf' : '#f6ecd2';
+    ink.beginPath();
+    ink.arc(x, h * 0.34, h * 0.2, 0, Math.PI * 2);
+    ink.fill();
+  }
+}

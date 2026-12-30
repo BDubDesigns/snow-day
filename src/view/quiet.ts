@@ -127,6 +127,16 @@ export const HINTS: readonly Hint[] = [
     done: (e) => e.type === 'gotOut',
   },
   {
+    id: 'plow',
+    say: {
+      touch: 'Tap Drop blade and drive. The arrows swing it round',
+      keys: 'Q drops the blade and lifts it. Z and C swing it round',
+      pad: '{tool} drops the blade and lifts it. The left and right arrows swing it round',
+    },
+    when: (e) => e.type === 'plowReady',
+    done: (e) => e.type === 'blade',
+  },
+  {
     id: 'ice',
     has: 'salt',
     say: 'Ice! Chop it, or shake salt on it',

@@ -1,5 +1,6 @@
 import type { GameData } from '../data';
 import { Bumps, crossroads, fallenDepth } from './ground';
+import { RoadSnow } from './roadSnow';
 import { hillAt, type Lane, lanesRound, NOWHERE, padsRound, sidewalksRound } from './town';
 
 /** What's left on ground somebody has cleared (m). */
@@ -8,6 +9,11 @@ const SWEPT_M = 0.01;
 const SIDE_M = 1.6;
 /** How far past the edge of a pad the top of what came off it is, and how wide that is (m). */
 export const HEAP = { offM: 1, wideM: 0.8 };
+
+/** With less than this on it, a road drives as if it's been plowed (m). */
+const CLEAR_M = 0.05;
+/** Nothing further off than this changes how the snow lies at a spot (m). */
+const FAR_M = 6;
 
 const smooth = (t: number): number => t * t * (3 - 2 * t);
 
@@ -26,8 +32,16 @@ export class TownSnow {
   readonly #pads: GameData['town']['pads'];
   readonly #street: GameData['street'];
   readonly #swells: Bumps;
+  /** The roads, if last night's snow is still lying on them for somebody to plow. */
+  readonly roads: RoadSnow | null;
+  /** How deep it lies where a yard has snow of its own, or null anywhere else. */
+  yards: (x: number, z: number) => number | null = () => null;
+  /** Last night's snow, for what's kept of it. */
+  #snow: GameData['snow'];
 
-  constructor({ town, street }: GameData) {
+  /** With `snowedIn`, the plow hasn't been round since it snowed. The banks are still there from the last time. */
+  constructor({ town, street, snow, plow }: GameData, snowedIn = false) {
+    this.#snow = snow;
     this.#street = street;
     this.#town = town;
     this.#closed = town.closed;
@@ -37,18 +51,67 @@ export class TownSnow {
     const walks = sidewalksRound(town, NOWHERE);
     this.swept = [...walks, ...padsRound(town, NOWHERE)];
     this.tarred = [walks.length, walks.length + town.pads.filter((p) => p.tar).length];
+    this.roads = snowedIn
+      ? new RoadSnow(
+          plow,
+          (x, z) => this.#lies(this.#snow, x, z).deep,
+          (x, z, sizeM) => {
+            const lanes = this.lanes.filter((l) => {
+              const [along, off] = l.alongX ? [x, z - l.at] : [z, x - l.at];
+              const reach = l.halfM + FAR_M;
+              return (
+                along + sizeM > l.from - reach &&
+                along < l.to + reach &&
+                off + sizeM > -reach &&
+                off < reach
+              );
+            });
+            const swept = this.swept.filter(
+              (w) =>
+                x + sizeM > w.x - w.w / 2 - 1 &&
+                x < w.x + w.w / 2 + 1 &&
+                z + sizeM > w.z - w.d / 2 - 1 &&
+                z < w.z + w.d / 2 + 1,
+            );
+            return (px, pz) => this.#lies(this.#snow, px, pz, lanes, swept).deep;
+          },
+        )
+      : null;
+  }
+
+  /** It's morning again after this storm, and nobody has plowed. */
+  dawn(snow: GameData['snow']): void {
+    this.#snow = snow;
+    this.roads?.clear();
   }
 
   /** How deep it lies at a spot, after a storm that left this much (m), and how much of a road that is (0 to 1). */
   at(snow: GameData['snow'], x: number, z: number): { deep: number; road: number; swept: boolean } {
-    const swept = this.swept.some(
+    const lies = this.#lies(snow, x, z);
+    if (!this.roads) return lies;
+    const deep = this.roads.heightAt(x, z) ?? lies.deep;
+    // A road's only any use once it's been cleared, in somebody's yard or out of it.
+    const clear = 1 - Math.min(1, (this.yards(x, z) ?? deep) / CLEAR_M);
+    return { deep, road: lies.road * clear, swept: lies.swept && deep < CLEAR_M };
+  }
+
+  /** The same as it fell, before anybody's plow. */
+  #lies(
+    snow: GameData['snow'],
+    x: number,
+    z: number,
+    lanes = this.lanes,
+    pads = this.swept,
+  ): { deep: number; road: number; swept: boolean } {
+    const swept = pads.some(
       (w) => Math.abs(x - w.x) < w.w / 2 + 0.01 && Math.abs(z - w.z) < w.d / 2 + 0.01,
     );
-    const { road, bank } = crossroads(this.#street, this.lanes, this.#swells, x, z);
+    const { road, bank } = crossroads(this.#street, lanes, this.#swells, x, z);
     if (swept) return { deep: SWEPT_M, road, swept };
     const lies = fallenDepth(snow, this.#swells, x, z) + Math.max(bank, this.#heap(x, z));
     const flat = this.#street.leftM * (1 - snow.packSquash);
-    const open = lies + (flat - lies) * road;
+    // With nobody round to plow it, what's on the road is as deep as it is anywhere else.
+    const open = this.roads ? lies : lies + (flat - lies) * road;
     const pile = this.#pile(x, z) + hillAt(this.#town, x, z);
     return { deep: open + pile, road: pile > 0.05 ? 0 : road, swept };
   }

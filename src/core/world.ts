@@ -1,5 +1,6 @@
 import type { GameData } from '../data';
 import { besideCar } from './drive';
+import { besideBlade } from './plow';
 import type { Surface } from './events';
 import { deepOf, fencesOf } from './ground';
 import type { GameState } from './state';
@@ -81,6 +82,7 @@ export function pushOut(
   const rounds = [
     ...data.yard.posts.map((p) => ({ x: p.x, z: p.z, r: p.r })),
     { x: man.x, z: man.z, r: data.snowman.base.r * 0.85 },
+    ...(state.friend ? [{ ...state.friend, r: data.coop.friend.radiusM }] : []),
   ];
   for (const c of rounds) {
     const dx = px - c.x;
@@ -96,7 +98,10 @@ export function pushOut(
   if (town) {
     // Past the gate it's the town that's in their way, as far as the edge of it.
     const past = town.solids.keepOut(...pair(toTown(town.place, { x: px, z: pz })), r, town.house);
-    const at = state.motor ? besideCar(state.motor, data, past, r) : past;
+    let at = past;
+    for (const m of state.motor ? [state.motor, ...state.others] : state.others)
+      at = besideCar(m, data, at, r);
+    at = besideBlade(state, data, at, r);
     const { minX, maxX, minZ, maxZ } = data.town.walk;
     return toYard(town.place, {
       x: Math.min(maxX, Math.max(minX, at.x)),

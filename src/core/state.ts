@@ -5,6 +5,7 @@ import { newJob, type Job } from './job';
 import { allTools } from './recipe';
 import { Rng } from './rng';
 import type { Motor } from './drive';
+import type { Plow } from './plow';
 import type { Around } from './roam';
 import type { StuckPile } from './stuckPiles';
 import { newSnowman, type Snowman } from './snowman';
@@ -41,6 +42,10 @@ export interface Input {
   /** In the car: go, or stop and back up (-1 to 1), and let the back of it slide. */
   gas: number;
   slide: boolean;
+  /** With a plow on it: the blade up or down, and round to throw to that side. */
+  blade: boolean;
+  bladeLeft: boolean;
+  bladeRight: boolean;
 }
 
 export const IDLE: Input = {
@@ -62,6 +67,9 @@ export const IDLE: Input = {
   sign: false,
   gas: 0,
   slide: false,
+  blade: false,
+  bladeLeft: false,
+  bladeRight: false,
 };
 
 export type ActKind =
@@ -257,6 +265,8 @@ export interface Body {
   resting: boolean;
   fromX: number;
   fromZ: number;
+  /** Another player threw it. It only flies here: what it does where it lands is done in their game. */
+  theirs?: boolean;
 }
 
 export interface GameState {
@@ -287,8 +297,14 @@ export interface GameState {
   job: Job;
   /** The town round this yard, or null if the yard's all there is and they can't leave it. */
   town: Around | null;
-  /** Their own car, somewhere in the town, if they've brought it. */
+  /** What they're driving, or came in, wherever in the town that is. Null if they've only got their feet. */
   motor: Motor | null;
+  /** The blade on the front of it, if it has one. */
+  plow: Plow | null;
+  /** Anything else to drive that's standing about: another of theirs, or something for sale. */
+  others: Motor[];
+  /** Where the other player is, while two share the yard. */
+  friend: { x: number; z: number } | null;
   /** Everything since the view last looked. */
   events: GameEvent[];
   last: Input;
@@ -434,6 +450,9 @@ export function newGame(
     job: newJob(data, tools),
     town: null,
     motor: null,
+    plow: null,
+    others: [],
+    friend: null,
     events: [],
     last: { ...IDLE, yaw, pitch },
   };
@@ -450,6 +469,11 @@ export function restart(
 ): void {
   state.snow.fall(storm, icy);
   state.car.fall(storm);
-  const { town, motor } = state;
-  Object.assign(state, newGame(data, seed, state.snow, state.car, tools), { town, motor });
+  const { town, motor, plow, others } = state;
+  Object.assign(state, newGame(data, seed, state.snow, state.car, tools), {
+    town,
+    motor,
+    plow,
+    others,
+  });
 }

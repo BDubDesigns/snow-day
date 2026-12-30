@@ -42,6 +42,8 @@ export interface Job {
   liftedM3: number;
   /** All the salt shaken out (lb). */
   saltLb: number;
+  /** What the other player lifted, when two shared the yard (m³). */
+  helpedM3: number;
   /** How far the wind has got with the last scraps (s), once it's done. */
   sweptS: number;
   /** Nobody's asked for this yard. They can dig here all the same. */
@@ -76,6 +78,7 @@ export function newJob(data: GameData, tools: readonly ToolId[], index = 0): Job
     done: false,
     liftedM3: 0,
     saltLb: 0,
+    helpedM3: 0,
     sweptS: 0,
     off: false,
     quarters: 0,
@@ -182,6 +185,14 @@ export function sign(state: GameState, more: number): void {
   job.done = true;
   job.sinceS = 0;
   state.events.push({ type: 'cleared', seconds: job.workedS });
+}
+
+/** The other player signed for it, so it's finished here too. */
+export function signedToo(state: GameState): void {
+  const { job } = state;
+  if (job.done) return;
+  job.ready = true;
+  sign(state, 1);
 }
 
 /** One tick: measure what's clear, mark the clipboard, and once it's signed let the wind take what's left. */

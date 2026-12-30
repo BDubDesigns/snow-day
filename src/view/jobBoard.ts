@@ -1,4 +1,4 @@
-import { affordable, hourOf, lastNight, madeToday, type Offer } from '../core/career';
+import { affordable, rideInReach, hourOf, lastNight, madeToday, type Offer } from '../core/career';
 import type { GameData, Hour, WareId } from '../data';
 import { cardPicture } from './cardPictures';
 import type { Desk } from './desk';
@@ -117,7 +117,7 @@ export class JobBoard {
     });
     // The store is open from the first morning, to look round and save up for, and its door lights up once
     // they can buy something.
-    const can = affordable(this.#data, career);
+    const can = affordable(this.#data, career) ?? rideInReach(this.#data, career);
     const door = this.#root.querySelector('.door') as HTMLElement;
     door.classList.toggle('can', can !== undefined);
     const bed = this.#root.querySelector('.bed') as HTMLButtonElement;

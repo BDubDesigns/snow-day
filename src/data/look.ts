@@ -79,6 +79,7 @@ export const look = {
       flakes: 500,
       farPines: 46,
       antialias: true,
+      plow: { puffs: 620, powder: 1.35, puffPx: 240, lumps: 0, banksShade: false },
     },
     pc: {
       maxPixelRatio: 2,
@@ -88,6 +89,7 @@ export const look = {
       flakes: 1400,
       farPines: 110,
       antialias: true,
+      plow: { puffs: 1100, powder: 2.2, puffPx: 520, lumps: 420, banksShade: true },
     },
   },
   // The picture softens a step after two slow seconds, and tries a step sharper after 20 easy ones. It keeps
@@ -136,6 +138,8 @@ export const controls = {
     letGoAt: 0.25,
   },
   tapS: 0.25,
+  // A plow's buttons do something every time, so two quick presses have to be two.
+  bladeTapS: 0.09,
   // The shortest a press on a big button can be. A quick one could otherwise fall between two frames.
   pressS: 0.04,
   sensitivity: { min: 0.4, max: 2, start: 1 },

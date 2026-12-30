@@ -1,4 +1,5 @@
-import type { GameData, Recipe, ToolId } from '../data';
+import type { GameData, Recipe, RideId, ToolId } from '../data';
+import { plowRides } from './plow';
 
 /** The two ways to play. */
 export type Mode = 'arcade' | 'career';
@@ -9,7 +10,20 @@ export function allTools(data: GameData, icy: boolean): ToolId[] {
   return [shovel, ...also, ...(icy ? [...onIce, 'salt' as const] : []), 'hands', 'brush'];
 }
 
-/** Arcade's job: whatever they picked, with every tool. */
-export function arcadeJob(data: GameData, picked: Omit<Recipe, 'tools'>): Recipe {
-  return { ...picked, tools: allTools(data, picked.icy) };
+/** What's theirs in Arcade: whatever they drove last, then everything else they've driven. The car's there from the start. */
+export const arcadeRides = (data: GameData, driven: readonly RideId[], plow = false): RideId[] => [
+  ...new Set<RideId>([...(plow ? plowRides(data) : []), ...driven, 'car']),
+];
+
+/**
+ * Arcade's job: whatever they picked, with every tool, and what's theirs parked out front. With roads to plow, what
+ * wears the blade comes first of all.
+ */
+export function arcadeJob(
+  data: GameData,
+  picked: Omit<Recipe, 'tools' | 'rides'>,
+  driven: readonly RideId[] = [],
+): Recipe {
+  const rides = arcadeRides(data, driven, picked.plow);
+  return { ...picked, tools: allTools(data, picked.icy), rides };
 }

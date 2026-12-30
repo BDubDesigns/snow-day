@@ -109,11 +109,15 @@ test('two jobs buy the wide pusher, and it is still theirs after closing the pag
   // Its peg's empty, so there's nothing there to look at any more.
   await expect(store).toHaveAttribute('data-at', '');
   await picture(page, 'store-bought');
-  // Out by the door, which is behind them.
+  // Out by the door, which is behind them, and into the lot. The next job's a press away.
   await page.keyboard.down('KeyS');
-  await expect(board).toBeVisible();
+  await expect(store).toBeHidden();
   await page.keyboard.up('KeyS');
-  await expect(board).toContainText('The wide pusher is yours');
+  await expect(page.locator('.toast')).toContainText('The wide pusher is yours');
+  await expect(board).toBeHidden();
+  await picture(page, 'lot');
+  await page.getByRole('button', { name: 'Job board' }).tap();
+  await expect(board).toBeVisible();
   // And somebody with a driveway has heard about it.
   await expect(board.locator('.call')).toHaveCount(2);
   await expect(board.locator('.purse')).toContainText('$0');
@@ -159,10 +163,14 @@ test('the store says how much more to save', async ({ page }) => {
   await expect(store.getByRole('button', { name: '$45 more to go' })).toBeDisabled();
   // Pressing the key for it anyway changes nothing.
   await page.keyboard.press('KeyE');
-  // The brush hangs to the right of it. It says what it's for, and that it opens up better paid jobs.
-  await page.keyboard.down('ArrowRight');
+  // From as far off as the pusher can be looked at, the brush is still out of reach. So on up to the rack.
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(3000);
+  await page.keyboard.up('KeyW');
+  // The brush hangs to the left of it. It says what it's for, and that it opens up better paid jobs.
+  await page.keyboard.down('ArrowLeft');
   await expect(store).toHaveAttribute('data-at', 'brush');
-  await page.keyboard.up('ArrowRight');
+  await page.keyboard.up('ArrowLeft');
   await expect(store).toContainText('Jobs with a car pay $15 more');
   await expect(store.locator('.purse')).toContainText('$0');
   await picture(page, 'store-brush');

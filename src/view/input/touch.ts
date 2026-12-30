@@ -219,6 +219,10 @@ export class Touch implements Device {
       toolBack: false,
       dumpLeft: left,
       dumpRight: right,
+      // The same three buttons work a plow, when there's one to work.
+      blade: tool,
+      bladeLeft: left,
+      bladeRight: right,
       board,
     };
   }

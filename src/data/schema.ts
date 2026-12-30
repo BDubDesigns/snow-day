@@ -51,6 +51,8 @@ export const snowSchema = z.object({
     iceTimes: positive,
     most: share,
     lumps: z.number().min(0),
+    rolls: z.number().min(0),
+    holds: share,
   }),
   /** How "dug up" snow looks and behaves after each thing that touches it (0 fresh, 1 loose). */
   churn: z.object({ byCut: share, byShave: share, byAdd: share }),
@@ -601,6 +603,9 @@ export const jobSchema = z.object({
   stakes: z.object({ everyM: positive, outM: z.number().min(0), highM: positive }),
 });
 
+/** Everything they can drive that isn't the little car. */
+const vehicleId = z.enum(['truck']);
+
 /** The time of day, as far as the sky goes. */
 const hour = z.enum(['morning', 'midday', 'afternoon', 'evening']);
 
@@ -613,8 +618,12 @@ export const recipeSchema = z.object({
   storm: stormId,
   icy: z.boolean(),
   tools: z.array(toolId).min(1),
+  /** Nobody has plowed the roads yet, and there's something with a blade on it out front. */
+  plow: z.boolean().optional(),
   /** What the sky's like. Without one it's the look's own, a winter afternoon. */
   hour: hour.optional(),
+  /** What they've come in, and anything else of theirs, left out front in this order. */
+  rides: z.array(z.enum(['car', ...vehicleId.options])).optional(),
 });
 
 /** Career: who calls, what they pay, and what falls each night. career.ts says what each one does. */
@@ -666,6 +675,7 @@ export const storeSchema = z.object({
     slideS: positive,
     passAt: share,
     inM: positive,
+    throughM: positive,
     outM: positive,
   }),
   /** What the front of it is painted, out of the looks it can have. */
@@ -690,16 +700,20 @@ export const storeSchema = z.object({
   solids: z.object({
     rack: solid,
     counter: solid,
-    behind: solid,
+    backBar: solid,
+    gate: solid,
+    farGate: solid,
     coffee: solid,
     salt: solid,
     freezer: solid,
+    dry: solid,
     produce: solid,
     dairy: solid,
     drinks: solid,
     endWall: solid,
     sideWall: solid,
   }),
+  tills: z.array(z.number()).min(1),
   runs: z.array(solid),
 });
 
@@ -843,9 +857,8 @@ export const carSchema = z.object({
   }),
 });
 
-/** Their own car. drive.ts says what each number does. */
-export const driveSchema = z.object({
-  paint: colour,
+/** How something with an engine goes. drive.ts says what each number does. */
+const goesSchema = z.object({
   frontM: positive,
   rearM: positive,
   twist: positive,
@@ -881,13 +894,12 @@ export const driveSchema = z.object({
   }),
   sinks: share,
   ridePerS: positive,
+  leans: positive,
   bounce: share,
   /** It bumps into things as three circles in a row. */
   round: z.object({ r: positive, alongM: positive }),
-  reachM: positive,
-  outMps: positive,
-  parked: z.object({ x: z.number(), offM: positive }),
-  thereM: positive,
+  /** Its engine next to the little car's: how high it sounds, and how loud. */
+  sound: z.object({ pitch: positive, loud: positive }),
   camera: z.object({
     backM: positive,
     lookUpM: positive,
@@ -896,6 +908,91 @@ export const driveSchema = z.object({
     fovMore: positive,
     pitchDeg: z.number(),
   }),
+});
+
+/**
+ * Where a blade goes on something they drive: how far ahead of its middle, how high up the front the post that lifts it
+ * stands, and how heavy the whole thing is to stop next to the car.
+ */
+const plowMount = z.object({ aheadM: positive, postM: positive, heavy: positive });
+
+/** A snowplow's blade, and the road snow it pushes. plow.ts says what each number does. */
+export const plowSchema = z.object({
+  cellM: positive,
+  chunk: count,
+  blade: z.object({
+    w: positive,
+    h: positive,
+    angleDeg: z.number().min(5).max(60),
+    swingDegPerS: positive,
+    liftS: positive,
+    liftsM: positive,
+    pieces: z.number().int().min(3).max(41),
+    leavesM: z.number().min(0),
+  }),
+  packs: share,
+  rolls: positive,
+  slope: positive,
+  spillsAt: positive,
+  spillPerS: positive,
+  off: z.object({
+    pastM: z.number().min(0),
+    perMps: z.number().min(0),
+    wideM: positive,
+    bankM: positive,
+    overM: z.number().min(0),
+    leanM: positive,
+    cut: positive,
+    stands: positive,
+  }),
+  drag: z.object({
+    per100kg: z.number().min(0),
+    throwing: z.number().min(0),
+    fullKg: positive,
+    angledEases: z.number().min(0).max(1),
+    scrape: z.number().min(0),
+  }),
+  stuck: z.object({ mps: positive, s: positive }),
+  mounts: z.partialRecord(z.enum(['car', ...vehicleId.options]), plowMount),
+});
+
+/** Their little car, and what's the same for whatever they're driving. */
+export const driveSchema = goesSchema.extend({
+  paint: colour,
+  reachM: positive,
+  outMps: positive,
+  parked: z.object({ x: z.number(), offM: positive, nextM: positive }),
+  thereM: positive,
+});
+
+/** A pickup's bodywork, in metres. vehicles.ts says what each number is. */
+const pickupSchema = z.object({
+  is: z.literal('pickup'),
+  paint: colour,
+  band: colour,
+  odd: colour,
+  tyre: z.object({ r: positive, w: positive, inM: z.number().min(0) }),
+  archM: positive,
+  sillM: positive,
+  waistM: positive,
+  beltM: positive,
+  roofM: positive,
+  noseM: positive,
+  cowlZ: z.number(),
+  cabZ: z.number(),
+  bed: z.object({ from: z.number(), to: z.number(), w: positive, floorM: positive }),
+});
+
+/** Something to buy and drive. vehicles.ts says what each part is. */
+export const vehicleSchema = z.object({
+  name: z.string().min(1),
+  says: z.string().min(1),
+  price: count,
+  /** Where it's for sale: by one of the town's landmarks, from the middle of that. */
+  stands: z.object({ at: z.string().min(1), x: z.number(), z: z.number(), noseDeg: z.number() }),
+  size: z.object({ w: positive, d: positive }),
+  body: pickupSchema,
+  drive: goesSchema,
 });
 
 /** Live tuning (src/tuning): what can be turned while the game runs, and how a change gets here. */
@@ -948,6 +1045,12 @@ export const timingSchema = z.object({
   readyMs: z.object({ playing: positive, waiting: positive, share }),
 });
 
+const reportPicture = z.object({
+  longPx: count,
+  qualities: z.array(share).min(1),
+  maxBytes: count,
+});
+
 /** The playtest log, kept on the player's device (src/view/playtest.ts). */
 export const logsSchema = z.object({
   /** The device's database for it, and how many lines it keeps (the oldest go first). */
@@ -964,7 +1067,32 @@ export const logsSchema = z.object({
     codeLength: z.number().int().min(4),
     branchChars: count,
     perDay: count.max(1000),
+    byItselfPerDay: count,
     waitS: count,
+  }),
+  /** Report a problem (src/report). What each number does is beside it in logs.ts. */
+  report: z.object({
+    picture: reportPicture,
+    small: reportPicture,
+    noteChars: count,
+    holdS: positive,
+    againS: positive,
+    waiting: count,
+    retryS: positive,
+    saysS: positive,
+    site: z.string().min(1),
+    byItself: z.object({ most: count, everyS: positive }),
+    stutter: z.object({
+      lateMs: positive,
+      lateBy: z.number().min(1),
+      lateFrames: count,
+      leastFps: positive,
+      badS: count,
+      ofS: count,
+      calmS: count,
+      settleS: count,
+      usualS: count,
+    }),
   }),
   /** Driving: how often a drive gets a line, and how far round, how fast and how long makes a slide. */
   drive: z.object({
@@ -987,6 +1115,17 @@ const tier = z.object({
   flakes: count,
   farPines: count,
   antialias: z.boolean(),
+  /**
+   * How a plow throws snow: the most crumbs and puffs of powder there ever are, how thick that is, the widest a puff
+   * is drawn (px), how many lumps tumble down the banks and lie there, and whether the banks throw a shadow.
+   */
+  plow: z.object({
+    puffs: count,
+    powder: positive,
+    puffPx: positive,
+    lumps: z.number().int().min(0),
+    banksShade: z.boolean(),
+  }),
 });
 
 const thrown = z.object({
@@ -1145,6 +1284,8 @@ export const controlsSchema = z.object({
   }),
   /** How long a tap on a small button stays pressed (s). */
   tapS: positive,
+  /** The same for the buttons that work a plow (s). */
+  bladeTapS: positive,
   /** The shortest a press on a big button counts for (s). */
   pressS: positive,
   sensitivity: z.object({ min: positive, max: positive, start: positive }),
@@ -1220,7 +1361,49 @@ export const stormSchema = z.object({
   }),
 });
 
+/** Two players sharing a yard (src/coop). */
+const coopSchema = z.object({
+  /** Where a page asks to meet another, and how long one waits there (s): the host, asking who's come, and a friend, asking if they're in. */
+  url: z.string().min(1),
+  look: z.object({ hostS: positive, busyS: positive, friendS: positive, waitS: positive }),
+  /** Finding a way straight to each other: who tells each phone its own address, and how long to try (s). */
+  stun: z.array(z.string()).min(1),
+  gatherS: positive,
+  connectS: positive,
+  /** How many times a second changes to the snow and the players' moves go across. */
+  snowHz: positive,
+  movesHz: positive,
+  jobS: positive,
+  /** The finest change to the snow worth sending (m). */
+  stepM: positive,
+  /** Bytes in one message, and how many may be waiting to go before snow holds off. */
+  messageB: count,
+  waitingB: count,
+  /** How far behind the other player is drawn, so they move smoothly (s). */
+  behindS: positive,
+  /** Nothing heard for this long and it says so, and then for this long and they've gone (s). `awayS` is for one who's looking at something else on their phone. */
+  quietS: positive,
+  goneS: positive,
+  awayS: positive,
+  /** How long a friend who dropped out keeps trying to get back in by themselves (s). */
+  retryS: positive,
+  /** How loud the other player's work is, right beside them, and how far off it's half that (m). */
+  loud: z.object({ near: positive.max(1), halfM: positive }),
+  /** The other player: as wide as a throw at them needs, as tall, and how much room they take up to walk past. */
+  friend: z.object({ bodyM: positive, tallM: positive, radiusM: positive, besideM: positive }),
+  /** The meeting place: letters in a code, how long a code lasts (s), and how much it holds. */
+  rooms: z.object({
+    codeLength: count.min(6),
+    lastsS: count,
+    knockS: count,
+    knocks: count,
+    open: count,
+    maxBytes: count,
+  }),
+});
+
 export const gameDataShape = z.object({
+  coop: coopSchema,
   snow: snowSchema,
   storms: z.tuple([stormSchema]).rest(stormSchema),
   yard: yardSchema,
@@ -1230,6 +1413,8 @@ export const gameDataShape = z.object({
   ice: iceSchema,
   car: carSchema,
   drive: driveSchema,
+  plow: plowSchema,
+  vehicles: z.record(vehicleId, vehicleSchema),
   tuning: tuningSchema,
   player: playerSchema,
   tools: toolsSchema,
@@ -1263,8 +1448,16 @@ export type Home = Town['homes'][number];
 export type Yard = z.output<typeof yardSchema>;
 export type Steps = NonNullable<Yard['steps']>;
 export type Look = z.output<typeof lookSchema>;
+export type Vehicle = z.output<typeof vehicleSchema>;
+export type VehicleId = z.output<typeof vehicleId>;
+/** Anything they can be at the wheel of. */
+export type RideId = 'car' | VehicleId;
+/** How one of them goes. */
+export type Goes = Vehicle['drive'];
+export type Pickup = Vehicle['body'];
 export type ShovelId = keyof GameData['tools']['shovels'];
 export type ToolId = z.output<typeof toolId>;
 /** What a line on the clipboard is about. */
 export type LineId = keyof GameData['jobs'][number]['lines'];
 export type Tier = z.output<typeof tier>;
+export type PlowMount = z.output<typeof plowMount>;

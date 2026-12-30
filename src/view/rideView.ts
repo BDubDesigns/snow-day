@@ -1,69 +1,116 @@
 import * as THREE from 'three';
 import { CarShape } from '../core/carShape';
 import type { Motor } from '../core/drive';
-import type { GameData, Look } from '../data';
+import type { GameData, Look, RideId } from '../data';
 import { Shell } from './car/body';
 import { modelled } from './car/carView';
-import { carMaterial, glassMaterial, surroundings } from './car/paint';
+import { carMaterial, glassMaterial } from './car/paint';
 import { hubs, wheel } from './car/parts';
-import { makeSky } from './sky';
-import type { Kit } from './yardView';
+import { pickupModel } from './pickup/model';
 
-/** How much snow still clings to it, of 255. They've brushed it off, but not well. */
+/** What something to drive looks like: its body, its windows, and wheels that turn. It faces +z. */
+export interface Model {
+  solid: THREE.BufferGeometry;
+  glass: THREE.BufferGeometry;
+  skin: THREE.MeshStandardMaterial;
+  panes: THREE.MeshStandardMaterial;
+  /** The front two come first, and they're the ones that steer. */
+  wheels: { geo: THREE.BufferGeometry; at: readonly [number, number, number] }[];
+  tyreM: number;
+  halfW: number;
+  halfD: number;
+  /** What says it's for sale, for something that ever is. */
+  sign: THREE.BufferGeometry | null;
+}
+
+/** How much snow still clings to the little car, of 255. They've brushed it off, but not well. */
 const CLINGS = 46;
 
+/** The little car, in the same bodywork as the ones parked in the yards. */
+function carModel(data: GameData, noise: THREE.Texture, brake: THREE.IUniform<number>): Model {
+  const shape = new CarShape(data);
+  const cling = new THREE.DataTexture(new Uint8Array([CLINGS]), 1, 1, THREE.RedFormat);
+  cling.needsUpdate = true;
+  const uniforms = {
+    uNoise: { value: noise },
+    uCling: { value: cling },
+    uClingCell: { value: 1 },
+    uClingSize: { value: new THREE.Vector2(1, 1) },
+    uGlow: { value: 0 },
+    uGlowCol: { value: new THREE.Color() },
+    uBrake: brake,
+  };
+  const { paint } = data.drive;
+  const { geo, pane } = modelled(shape, paint, false);
+  const { r, w } = shape.data.tyre;
+  return {
+    solid: geo,
+    glass: pane,
+    skin: carMaterial(shape, uniforms, paint),
+    panes: glassMaterial(shape, uniforms),
+    wheels: hubs(shape).map(({ at, side }) => {
+      const shell = new Shell();
+      wheel(shell, r, w, at, side);
+      return { geo: shell.geometry(), at };
+    }),
+    tyreM: r,
+    halfW: shape.halfW,
+    halfD: shape.halfD,
+    sign: null,
+  };
+}
+
+function modelOf(
+  data: GameData,
+  is: RideId,
+  noise: THREE.Texture,
+  brake: THREE.IUniform<number>,
+): Model {
+  return is === 'car' ? carModel(data, noise, brake) : pickupModel(data.vehicles[is], noise, brake);
+}
+
 /**
- * Their own car, in the town's own metres. The same bodywork as the ones parked in the yards, on wheels
- * that steer and roll, with a soft shadow of its own, so nothing else's has to be drawn again as it goes.
+ * Something of theirs to drive, in the town's own metres, on wheels that steer and roll. It has a soft shadow
+ * of its own, so nothing else's has to be drawn again as it goes.
  */
-export class OwnCar {
+export class RideView {
   readonly group = new THREE.Group();
   readonly #body = new THREE.Group();
   readonly #wheels: { mesh: THREE.Mesh; hub: THREE.Vector3; steers: boolean }[];
   readonly #shiny: readonly THREE.MeshStandardMaterial[];
   readonly #brake = { value: 0 };
   readonly #r: number;
-  readonly #kit: Kit;
-  #env: THREE.WebGLRenderTarget | null = null;
+  readonly #sign: THREE.Mesh | null;
 
-  constructor(data: GameData, kit: Kit) {
-    this.#kit = kit;
-    const shape = new CarShape(data);
-    this.#r = shape.data.tyre.r;
-    const cling = new THREE.DataTexture(new Uint8Array([CLINGS]), 1, 1, THREE.RedFormat);
-    cling.needsUpdate = true;
-    const uniforms = {
-      uNoise: { value: kit.noise },
-      uCling: { value: cling },
-      uClingCell: { value: 1 },
-      uClingSize: { value: new THREE.Vector2(1, 1) },
-      uGlow: { value: 0 },
-      uGlowCol: { value: new THREE.Color() },
-      uBrake: this.#brake,
-    };
-    const { paint } = data.drive;
-    const { geo, pane } = modelled(shape, paint, false);
-    const skin = carMaterial(shape, uniforms, paint);
-    const panes = glassMaterial(shape, uniforms);
-    const glass = new THREE.Mesh(pane, panes);
+  constructor(data: GameData, is: RideId, noise: THREE.Texture) {
+    const model = modelOf(data, is, noise, this.#brake);
+    const { skin, panes } = model;
+    this.#r = model.tyreM;
+    const glass = new THREE.Mesh(model.glass, panes);
     glass.renderOrder = 1;
     this.#shiny = [skin, panes];
-    this.#body.add(new THREE.Mesh(geo, skin), glass);
-    this.#wheels = hubs(shape).map(({ at, side }, i) => {
-      const shell = new Shell();
-      wheel(shell, shape.data.tyre.r, shape.data.tyre.w, at, side);
-      const mesh = new THREE.Mesh(shell.geometry(), skin);
+    this.#body.add(new THREE.Mesh(model.solid, skin), glass);
+    this.#wheels = model.wheels.map(({ geo, at }, i) => {
+      const mesh = new THREE.Mesh(geo, skin);
       mesh.matrixAutoUpdate = false;
       this.#body.add(mesh);
       return { mesh, hub: new THREE.Vector3(...at), steers: i < 2 };
     });
+    this.#sign = model.sign && new THREE.Mesh(model.sign, skin);
+    if (this.#sign) this.#body.add(this.#sign);
     this.#body.rotation.order = 'YXZ';
-    this.group.add(this.#body, this.#shadow(shape));
+    this.group.add(this.#body, this.#shadow(model));
+    this.forSale(false);
+  }
+
+  /** Whether it has its sign up. */
+  forSale(on: boolean): void {
+    if (this.#sign) this.#sign.visible = on;
   }
 
   /** What it throws on the snow: dark close in under it, and softer off to the side away from the sun. */
   readonly #under = new THREE.Group();
-  #shadow({ halfW, halfD }: CarShape): THREE.Group {
+  #shadow({ halfW, halfD }: Model): THREE.Group {
     const mat = (soft: number, dark: number): THREE.MeshBasicMaterial => {
       const m = new THREE.MeshBasicMaterial({
         color: 0x1c2a48,
@@ -100,14 +147,9 @@ export class OwnCar {
     return this.#under;
   }
 
-  /** Takes on a new light. `look` has the sun where it is over the town. */
-  setLook(look: Look): void {
-    const sky = makeSky(look, this.#kit.noise);
-    this.#env?.dispose();
-    this.#env = this.#kit.taker.fromScene(surroundings(sky), 0.004, 0.1, 500);
-    sky.geometry.dispose();
-    (sky.material as THREE.Material).dispose();
-    for (const m of this.#shiny) m.envMap = this.#env.texture;
+  /** Takes on a new light: what's in the paint, and where the sun is over the town. */
+  setLook(look: Look, around: THREE.Texture): void {
+    for (const m of this.#shiny) m.envMap = around;
     // The long side of the shadow falls away from the sun, about as far as the roof is high.
     const { x, y, z } = look.sun;
     const far = Math.min(1.1, 0.8 * (Math.hypot(x, z) / Math.max(0.2, y)));

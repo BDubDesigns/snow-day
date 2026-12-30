@@ -11,16 +11,22 @@ export class MainScreen {
   readonly #modes: { id: Mode; el: HTMLButtonElement }[];
   readonly #stay: HTMLButtonElement;
 
-  constructor(root: HTMLElement, hooks: { pick: (mode: Mode) => void; stay: () => void }) {
+  constructor(
+    root: HTMLElement,
+    hooks: { pick: (mode: Mode) => void; friend: () => void; stay: () => void },
+  ) {
     root.innerHTML = `<h1>Snow Day</h1>${MODES.map(
       (m) => `<button class="mode"><b>${m.name}</b><small>${m.says}</small></button>`,
-    ).join('')}<button class="stay" hidden>Keep shoveling</button>`;
+    ).join(
+      '',
+    )}<div class="more"><button class="friend">Two players</button><button class="stay" hidden>Keep shoveling</button></div>`;
     const all = [...root.querySelectorAll<HTMLButtonElement>('.mode')];
     this.#modes = MODES.map(({ id }, i) => ({ id, el: all[i] as HTMLButtonElement }));
     for (const { id, el } of this.#modes)
       el.addEventListener('click', () => {
         hooks.pick(id);
       });
+    root.querySelector('.friend')?.addEventListener('click', hooks.friend);
     this.#stay = root.querySelector('.stay') as HTMLButtonElement;
     this.#stay.addEventListener('click', hooks.stay);
   }
