@@ -58,6 +58,8 @@ interface Drawn {
   up: THREE.BufferAttribute;
   /** How much lies there (m), and whether it's been moved. */
   lies: THREE.BufferAttribute;
+  /** The whole of it has changed since it was last on the screen, so it all has to go to the graphics card. */
+  all: boolean;
   holes: readonly Hole[];
   /** For one with a yard in it, which of its pieces are drawn, for each way that can be. */
   cuts: Map<string, THREE.BufferAttribute>;
@@ -190,16 +192,23 @@ export class RoadView {
         h.z0 < z0 + size + snow.cell &&
         h.z1 > z0 - snow.cell,
     );
-    return { chunk, mesh, pos, up, lies, holes, cuts: new Map(), how: '' };
+    const made: Drawn = {
+      ...{ chunk, mesh, pos, up, lies, holes },
+      ...{ all: true, cuts: new Map(), how: '' },
+    };
+    // That only happens once it's in sight, and it can change plenty more before then.
+    lies.onUpload(() => (made.all = false));
+    return made;
   }
 
   /** Works out every corner in part of a square again, and one more all round, since they're lit by each other. */
   #draw(
     snow: RoadSnow,
-    { chunk, pos, up, lies, holes }: Drawn,
+    d: Drawn,
     yards: (x: number, z: number) => number | null,
     part: { i0: number; i1: number; j0: number; j1: number },
   ): void {
+    const { chunk, pos, up, lies, holes } = d;
     const { n, cell } = snow;
     const across = n + 1;
     const [i0, i1] = [Math.max(0, part.i0 - 2), Math.min(n, part.i1 + 2)];
@@ -268,10 +277,10 @@ export class RoadView {
         if (i === n) put(side + 3 * across + j, SKIRT_M);
       }
     }
-    const whole = (i1 - i0 + 1) * (j1 - j0 + 1) > (across * across) / 3;
+    d.all ||= (i1 - i0 + 1) * (j1 - j0 + 1) > (across * across) / 3;
     const edge = i0 === 0 || j0 === 0 || i1 === n || j1 === n;
     for (const a of [pos, up, lies]) {
-      if (!whole) {
+      if (!d.all) {
         for (let j = j0; j <= j1; j++)
           a.addUpdateRange((j * across + i0) * a.itemSize, (i1 - i0 + 1) * a.itemSize);
         if (edge) a.addUpdateRange(across * across * a.itemSize, 4 * across * a.itemSize);
