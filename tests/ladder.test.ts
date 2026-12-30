@@ -20,6 +20,7 @@ class Device {
   /** Every level that was ever to be seen, and not only tried behind their back. */
   readonly seen: number[] = [];
   px = 1e6;
+  day = 0;
 
   constructor(kind: Kind, kept: unknown = null) {
     this.#kind = kind;
@@ -29,12 +30,13 @@ class Device {
   #made(kept: unknown): Ladder {
     const { touch } = this.#kind;
     const [start, top] = touch ? [MEDIUM, HIGH] : [HIGH, ULTRA];
-    return new Ladder(rules, { start, top, touch, px: this.px }, kept);
+    return new Ladder(rules, { start, top, touch, px: this.px }, kept, this.day * 86_400_000);
   }
 
   /** Closes the game, and opens it again. */
-  again(px = this.px): this {
+  again(px = this.px, days = 0): this {
     this.px = px;
+    this.day += days;
     this.ladder = this.#made(JSON.parse(JSON.stringify(this.ladder.kept)));
     return this;
   }
@@ -51,11 +53,15 @@ class Device {
     return this;
   }
 
-  /** `strained` says how the seconds go: whether each one's the end of a slow spell. */
-  play(seconds: number, strained: (level: number, s: number) => boolean = () => false): this {
+  /** `strained` says how the seconds go: whether each one's the end of a slow spell. `softest` is whether it's as soft as it goes. */
+  play(
+    seconds: number,
+    strained: (level: number, s: number) => boolean = () => false,
+    softest = false,
+  ): this {
     this.ladder.frame(false, 8);
     for (let s = 0; s < seconds; s++) {
-      this.ladder.second(strained(this.ladder.level, s), false);
+      this.ladder.second(strained(this.ladder.level, s), softest);
       this.ladder.frame(false, 8);
       this.#look();
     }
@@ -122,6 +128,74 @@ describe('picking how much to draw', () => {
     expect(d.seen).toEqual([HIGH, ULTRA, HIGH, ULTRA, HIGH]);
   });
 
+  it('gives one that was too much another try days later, and longer after each time', () => {
+    const slow = (level: number, s: number): boolean => level === ULTRA && s === 30;
+    const d = new Device({ touch: false, ms: [1, 1, 2, 4] });
+    for (let i = 0; i < 6; i++) d.menu(10).play(400, slow);
+    expect(d.seen).toEqual([HIGH, ULTRA, HIGH, ULTRA, HIGH]);
+    const tried: number[] = [];
+    for (let day = 1; day <= 40; day++) {
+      const { length } = d.seen;
+      d.again(d.px, 1);
+      for (let i = 0; i < 4; i++) d.menu(10).play(400, slow);
+      // Once in a visit at the most.
+      expect(d.seen.length - length).toBeLessThanOrEqual(2);
+      if (d.seen.length > length) tried.push(day);
+    }
+    expect(tried).toEqual([1, 3, 7, 15, 31]);
+  });
+
+  it('gets back up once whatever held it down has gone, whenever that was', () => {
+    // It was saving power, and too slow for anything but Low.
+    const weak = new Device({ touch: false, ms: [12, 40, 70, 99] });
+    for (let i = 0; i < 6; i++) weak.menu(10).play(400);
+    expect(weak.ladder.level).toBe(LOW);
+    const { kept } = weak.ladder;
+    const strong = new Device({ touch: false, ms: [1, 1, 2, 4] }, kept);
+    expect(strong.again(strong.px, 1).menu(20).ladder.level).toBe(ULTRA);
+    // From before it kept count of the days, too.
+    const old = { ...kept, most: LOW, strikes: [0, 2], out: undefined };
+    expect(new Device({ touch: false, ms: [1, 1, 2, 4] }, old).menu(20).ladder.level).toBe(ULTRA);
+  });
+
+  it('gets straight back up on the next visit, or a few seconds into a menu', () => {
+    // What a computer kept that was held to 30 a second by its power saver, and then sat on Low at 120 a second.
+    const kept = { version: rules.version, level: LOW, most: ULTRA, strikes: [0, 1, 1], px: 1e6 };
+    const ms = [0.8, 1, 2, 4];
+    const d = new Device({ touch: false, ms }, kept).menu(8);
+    expect(d.ladder.level).toBe(ULTRA);
+    // Or the whole of it in one visit.
+    const e = new Device({ touch: false, ms }).menu(10);
+    e.play(20, (_, s) => s % 4 === 3, true);
+    expect(e.ladder.level).toBe(LOW);
+    expect(e.menu(12).ladder.level).toBe(ULTRA);
+  });
+
+  it('tries again if it has got quicker, but only once in a visit', () => {
+    const kind = { touch: false, ms: [4, 8, 14, 30] };
+    const slow = (level: number, s: number): boolean => level > LOW && s % 30 === 29;
+    const d = new Device(kind);
+    for (let i = 0; i < 8; i++) d.menu(20).play(300, slow, true);
+    const { length } = d.seen;
+    d.menu(100);
+    expect(d.seen).toHaveLength(length);
+    // They've plugged it in.
+    kind.ms = [0.8, 1, 2, 4];
+    expect(d.menu(60).ladder.level).toBe(ULTRA);
+    // And if it goes on like that, it's had its try.
+    for (let i = 0; i < 20; i++) {
+      kind.ms = i % 2 ? [0.8, 1, 2, 4] : [4, 8, 14, 30];
+      d.menu(60).play(300, slow, true);
+    }
+    const now = d.seen.length;
+    expect(now - length).toBeLessThan(12);
+    for (let i = 0; i < 20; i++) {
+      kind.ms = i % 2 ? [0.8, 1, 2, 4] : [4, 8, 14, 30];
+      d.menu(60).play(300, slow, true);
+    }
+    expect(d.seen).toHaveLength(now);
+  });
+
   it('only ever goes down while they play', () => {
     const d = new Device({ touch: false, ms: [1, 1, 2, 4] }).menu(20);
     const { length } = d.moves;
@@ -147,6 +221,10 @@ describe('picking how much to draw', () => {
       { ...kept, version: 0 },
       { ...kept, level: 9 },
       { ...kept, strikes: 1 },
+      { ...kept, out: null },
+      { ...kept, took: ['x'] },
+      { ...kept, took: 3 },
+      { ...kept, out: { at: 1 } },
       'x',
       7,
     ])

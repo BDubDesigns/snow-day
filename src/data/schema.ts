@@ -1528,7 +1528,10 @@ const graphicsSchema = z.object({
     poorFps: positive,
     aimFps: z.object({ touch: positive, desk: positive }),
     againS: positive,
+    idleS: positive,
+    quicker: share,
     strikes: z.number().int().positive(),
+    again: z.object({ days: count, most: count }),
     otherScreen: z.number().min(1),
   }),
   /** What's extra in a level comes and goes over this long (s). */
@@ -1626,6 +1629,13 @@ export const lookSchema = z.object({
     easyFps: positive,
     /** What counts as a fast screen, and the shares of what it can show that are late and easy there. */
     fast: z.object({ fps: positive, late: share, easy: share, least: positive }),
+    /** A second's even if this `share` of its frames are `within` this much of the middle one, and the page was `busy` no more. */
+    pace: z.object({ within: share, share, busy: share }),
+    /**
+     * A slow pace that's `same`, give or take, however sharp it is (over `lookS` seconds) is all this device is let
+     * show, and that's so for as long as it `holds` this much of it.
+     */
+    cap: z.object({ same: share, holds: share, lookS: z.number().int().positive() }),
     afterS: positive,
     trialS: z.number().int().min(2),
     /** The share of the frame rate that has to be left for it to stay, and the longest wait between tries. */

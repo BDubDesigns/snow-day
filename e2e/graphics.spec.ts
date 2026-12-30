@@ -55,6 +55,8 @@ test('left to itself, a machine with no graphics chip finds out what it can do',
   const level = ['low', 'medium', 'high'][(await kept(page)).found?.level ?? -1];
   await expect(page.locator('body')).toHaveAttribute('data-graphics', level ?? '');
   await page.getByRole('button', { name: 'Settings' }).tap();
-  await expect(page.locator('.drawn')).toContainText('for now');
+  // And says so, right on the button.
+  const auto = page.getByRole('group', { name: 'Graphics' }).getByRole('button').first();
+  await expect(auto).toHaveText(new RegExp(`^Auto \\(${level ?? ''}\\)$`, 'i'));
   expect(wrong).toEqual([]);
 });

@@ -1,3 +1,5 @@
+const DAY_MS = 86_400_000;
+
 /** What a ladder goes by. All of it's in the game's data. */
 export interface LadderRules {
   /** Goes up whenever the levels change so much that what a device found out before means nothing. */
@@ -14,8 +16,14 @@ export interface LadderRules {
   aimFps: { touch: number; desk: number };
   /** This many good seconds of play in a row, and a level that was too much once may be tried again. */
   againS: number;
-  /** Too much this often, and it's never tried again. */
+  /** Below the top, it has a look once nobody's played for this long (s), and then after twice as long, and so on. */
+  idleS: number;
+  /** A level that takes this share of the time it took before, or less, means the device has got quicker. */
+  quicker: number;
+  /** Too much this often, and it isn't tried again on this visit. */
   strikes: number;
+  /** One that's had all its strikes gets one more try after this many days, then twice as many, and so on up to `most`. */
+  again: { days: number; most: number };
   /** A screen with this many times the pixels, or this many times fewer, is another screen. */
   otherScreen: number;
 }
@@ -30,6 +38,12 @@ export interface Kept {
   strikes: number[];
   /** How many pixels its screen had. */
   px: number;
+  /** When a level last had all its strikes (ms), and how many days till it gets another try. */
+  out?: { at: number; days: number } | undefined;
+  /** It's come down in the middle of play since it last had a look. */
+  fell?: boolean;
+  /** How long each level took, at its slowest (ms). 0 is one that's never been timed. */
+  took?: number[];
 }
 
 interface Try {
@@ -37,6 +51,8 @@ interface Try {
   from: number | null;
   /** It's only just come down to this one, so there's no use in trying the one above. */
   fell: boolean;
+  /** Only to see if the device has got quicker. If not, it's all left as it is. */
+  peek?: boolean;
   frames: number;
   waitedMs: number;
   took: number[];
@@ -45,8 +61,9 @@ interface Try {
 /**
  * Picks how much is drawn, by timing real frames on the device it's on. It goes up only while nobody's playing: it
  * draws the next level where it won't be noticed, times that, and keeps it if there's room to spare. While somebody's
- * playing it can only come down, and a level that's been too much `strikes` times is never tried again, so it can't go
- * back and forth.
+ * playing it can only come down, and a level that's been too much `strikes` times isn't tried again on that visit, so it
+ * can't go back and forth. It gets one more try if the device turns out to have got quicker, once in a visit, or else
+ * days later: it may have been saving power, or too hot.
  */
 export class Ladder {
   readonly #r: LadderRules;
@@ -54,9 +71,20 @@ export class Ladder {
   readonly #start: number;
   readonly #aimFps: number;
   readonly #px: number;
+  /** When this visit began (ms). */
+  readonly #now: number;
+  #out: Kept['out'];
+  readonly #top: number;
+  readonly #tookMs: number[];
+  #fell: boolean;
+  /** How long nobody's played (ms), and how long it takes till it has a look. */
+  #idleMs = 0;
+  #lookMs: number;
+  /** It's already had another try for having got quicker. */
+  #spared = false;
   #level: number;
   #most: number;
-  readonly #strikes: number[];
+  #strikes: number[];
   /** There's something to find out, the next time nobody's playing. */
   #due: boolean;
   #try: Try | null = null;
@@ -70,6 +98,7 @@ export class Ladder {
     rules: LadderRules,
     { start, top, touch, px }: { start: number; top: number; touch: boolean; px: number },
     kept: unknown,
+    now: number,
   ) {
     this.#r = rules;
     this.#start = start;
@@ -79,7 +108,22 @@ export class Ladder {
     this.#level = Math.min(top, old?.level ?? start);
     this.#most = Math.min(top, old?.most ?? top);
     this.#strikes = old?.strikes ?? [];
-    this.#due = !old;
+    // One that came down while they played gets a look first thing. Before `fell` was kept, that's one below its most.
+    this.#fell = old?.fell ?? (old !== null && old.level < Math.min(old.most, top));
+    this.#due = !old || this.#fell;
+    this.#top = top;
+    this.#tookMs = old?.took ?? [];
+    this.#lookMs = rules.idleS * 1000;
+    this.#now = now;
+    this.#out = old?.out;
+    if (old && this.#most < top && this.#rested) this.#oneMore();
+  }
+
+  /** Whether it's been long enough since a level had all its strikes. A clock that's been put back doesn't count. */
+  get #rested(): boolean {
+    if (!this.#out) return true;
+    const { at, days } = this.#out;
+    return this.#now < at || this.#now - at >= days * DAY_MS;
   }
 
   /** The level to draw. */
@@ -99,6 +143,9 @@ export class Ladder {
       most: this.#most,
       strikes: [...this.#strikes],
       px: this.#px,
+      ...(this.#out && { out: this.#out }),
+      fell: this.#fell,
+      took: [...this.#tookMs],
     };
   }
 
@@ -110,10 +157,22 @@ export class Ladder {
     if (!idle) {
       if (this.#try?.from != null) this.#level = this.#try.from;
       this.#try = null;
+      this.#idleMs = 0;
+      this.#lookMs = this.#r.idleS * 1000;
       return false;
     }
-    if (!this.#due) return false;
-    this.#try ??= { from: null, fell: false, frames: 0, waitedMs: 0, took: [] };
+    if (!this.#due && !this.#try) {
+      if (this.#level >= this.#top || (this.#spared && !this.#fell)) return false;
+      this.#idleMs += Math.min(gapMs, 250);
+      if (this.#idleMs < this.#lookMs) return false;
+      this.#idleMs = 0;
+      this.#lookMs *= 2;
+      if (this.#fell) this.#due = true;
+    }
+    this.#try ??= {
+      ...{ from: null, fell: false, peek: !this.#due },
+      ...{ frames: 0, waitedMs: 0, took: [] },
+    };
     const t = this.#try;
     this.#screen(gapMs);
     t.frames++;
@@ -147,6 +206,7 @@ export class Ladder {
     if (!strained || this.#level === 0 || (!softest && this.#level <= this.#start)) return false;
     this.#tooMuch(this.#level--);
     this.#due = false;
+    this.#fell = true;
     return true;
   }
 
@@ -168,6 +228,14 @@ export class Ladder {
       this.#try = { from, fell, frames: 0, waitedMs: 0, took: [] };
     };
     const good = tookMs <= this.#frameMs * this.#r.room;
+    const quicker = this.#quicker(tookMs);
+    if (quicker && t.from === null && !this.#spared) {
+      this.#spared = true;
+      this.#oneMore();
+    } else if (t.peek) {
+      this.#try = null;
+      return;
+    }
     if (t.from === null) {
       if (tookMs > this.#poorMs && this.#level > 0) {
         // It can't even do this one. Down, and look again.
@@ -180,17 +248,37 @@ export class Ladder {
       next(this.#level++);
       return;
     }
-    if (!good && !t.fell) this.#tooMuch(this.#level + 1);
+    if (!good && !t.fell && this.#level < this.#most) this.#tooMuch(this.#level + 1);
     this.#try = null;
-    this.#due = false;
+    this.#due = this.#fell = false;
     this.#goodS = 0;
+  }
+
+  /** Whether the level that's been timed took far less than it used to. It remembers how long that was. */
+  #quicker(tookMs: number): boolean {
+    for (let i = 0; i <= this.#level; i++) this.#tookMs[i] ??= 0;
+    const before = this.#tookMs[this.#level] as number;
+    const quicker = before > 0 && tookMs <= before * this.#r.quicker;
+    this.#tookMs[this.#level] = quicker ? tookMs : Math.max(before, tookMs);
+    return quicker;
+  }
+
+  /** Every level that's had all its strikes gets one more try. */
+  #oneMore(): void {
+    this.#most = this.#top;
+    this.#strikes = this.#strikes.map((n) => Math.min(n, this.#r.strikes - 1));
+    this.#due = true;
   }
 
   #tooMuch(level: number): void {
     for (let i = 0; i < level; i++) this.#strikes[i] ??= 0;
     const n = (this.#strikes[level] ?? 0) + 1;
     this.#strikes[level] = n;
-    if (n >= this.#r.strikes) this.#most = Math.min(this.#most, level - 1);
+    if (n < this.#r.strikes) return;
+    this.#most = Math.min(this.#most, level - 1);
+    if (this.#out?.at === this.#now) return;
+    const { days, most } = this.#r.again;
+    this.#out = { at: this.#now, days: Math.min(most, this.#out ? this.#out.days * 2 : days) };
   }
 }
 
@@ -206,6 +294,12 @@ function known(kept: unknown, rules: LadderRules, px: number): Kept | null {
   if (k.version !== rules.version || !whole(k.level) || !whole(k.most) || k.level > k.most)
     return null;
   if (!Array.isArray(k.strikes) || !k.strikes.every(whole) || typeof k.px !== 'number') return null;
+  if (k.out !== undefined) {
+    const { at, days } = (kept as { out: { at?: unknown; days?: unknown } | null }).out ?? {};
+    if (!whole(at) || !whole(days)) return null;
+  }
+  if (k.took !== undefined && !(Array.isArray(k.took) && k.took.every((ms) => ms >= 0)))
+    return null;
   const times = Math.max(px / k.px, k.px / px);
   return times < rules.otherScreen ? (k as Kept) : null;
 }

@@ -271,7 +271,15 @@ that visit only.
   right to when the graphics chip has finished. If the middle one takes no more than half of a frame's time (`room`), it
   keeps the level and what's new fades in
 - **It can't go back and forth.** While somebody's playing it only ever goes down: sharpness first
-  (`src/quality/sharpness.ts`), then a level. A level that's been too much twice is never tried again on that device
+  (`src/quality/sharpness.ts`), then a level. A level that's been too much twice isn't tried again on that visit
+- **It does get another chance.** After coming down in the middle of play it looks again a few seconds into the next
+  menu, or first thing on the next visit. A level that's had both its tries gets one more, once a visit, if the device
+  turns out to draw the one it's on in 0.6 of the time it used to (it's been plugged in, or it's cooled off). Failing
+  that it gets one a day later, then after two days, four, and so on up to 32
+- **A steady 30 isn't slow.** A power saver, or a browser's, can hold a fast computer to 30 frames a second.
+  `src/quality/pace.ts` hears that they come like a clock with time to spare, and `sharpness.ts` tries a softer picture
+  for three seconds. If that's no faster it goes back to sharp, and it costs no level either
+- **Settings says what Auto has picked**, right on its button
 - **Ultra's extras** are `src/quality/farShade.ts` (shadows a lot further off, in a second map) and
   `src/quality/finish.ts` (edges smoothed off the screen, then the light taken off corners and cracks), both off for
   every other level, plus finer snow (`src/view/snowDetail.ts`), more pines, flakes, powder and lumps

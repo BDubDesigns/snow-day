@@ -409,7 +409,7 @@ export class Hud {
           <label>Look speed<input type="range" id="speed" min="${min}" max="${max}" step="0.05" value="${saved.sensitivity}" /></label>
           <label class="row"><input type="checkbox" id="sound" ${saved.muted ? '' : 'checked'} /> Sound</label>
           <label class="row full-row"><input type="checkbox" id="full" ${saved.full ? 'checked' : ''} /> Full screen</label>
-          <div class="graphics"><span>Graphics</span><div class="levels" role="group" aria-label="Graphics">${[{ id: AUTO, name: 'Auto' }, ...data.graphics.levels].map((l) => `<button data-level="${l.id}">${l.name}</button>`).join('')}</div><p class="drawn"></p></div>
+          <div class="graphics"><span>Graphics</span><div class="levels" role="group" aria-label="Graphics">${[{ id: AUTO, name: 'Auto' }, ...data.graphics.levels].map((l) => `<button data-level="${l.id}">${l.name}${l.id === AUTO ? '<span></span>' : ''}</button>`).join('')}</div></div>
           <label class="row"><input type="checkbox" id="mini" ${saved.mini ? 'checked' : ''} /> Little clipboard</label>
           <label class="row"><input type="checkbox" id="rate" ${saved.fps ? 'checked' : ''} /> Show frame rate</label>
           <label class="row"${desk.edition.workshop ? '' : ' hidden'}><input type="checkbox" id="tuning" ${saved.tuning ? 'checked' : ''} /> Live tuning</label>
@@ -804,8 +804,8 @@ export class Hud {
       const { pick, name } = graphics;
       for (const el of levels)
         el.setAttribute('aria-pressed', String(el.dataset['level'] === pick));
-      get('.drawn').textContent =
-        pick === AUTO ? `Going by how fast this device draws: ${name} for now.` : '';
+      // What it's picked, right there on the button.
+      get(`[data-level='${AUTO}'] span`).textContent = pick === AUTO ? ` (${name})` : '';
     };
     level();
     graphics.onChange = level;

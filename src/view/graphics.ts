@@ -1,6 +1,7 @@
 import type { Log } from '@qcfailed/kit/logs';
 import type { GameData, Tier } from '../data';
 import { Ladder } from '../quality/ladder';
+import type { Second } from '../quality/pace';
 import { Sharpness } from '../quality/sharpness';
 import type { storage } from './app';
 import type { GameView } from './gameView';
@@ -43,7 +44,7 @@ export class Graphics {
       // No storage here, or it's garbled. It finds out again.
     }
     const from = { start: this.#index(start[by]), top: this.#index(top[by]), touch, px };
-    this.#ladder = new Ladder(ladder, from, old.found);
+    this.#ladder = new Ladder(ladder, from, old.found, Date.now());
     if (typeof old.pick === 'string' && this.#index(old.pick) >= 0) this.#pick = old.pick;
     const link = new URLSearchParams(location.search).get('graphics');
     if (link && (link === AUTO || this.#index(link) >= 0)) {
@@ -71,9 +72,17 @@ export class Graphics {
     this.#keep();
   }
 
-  /** What's being drawn, in words. */
+  /** The level they have, in words. One that's only being tried out behind their back isn't it yet. */
   get name(): string {
-    return this.#level.name;
+    const at = this.#pick === AUTO ? this.#ladder.kept.level : this.#at;
+    return (this.#data.levels[at] as GameData['graphics']['levels'][number]).name;
+  }
+  #told = '';
+
+  #tell(): void {
+    if (this.name === this.#told) return;
+    this.#told = this.name;
+    this.onChange();
   }
 
   meet(view: GameView): void {
@@ -107,17 +116,18 @@ export class Graphics {
     this.#go('timed', view.tookMs);
     view.hidden = this.#ladder.trying;
     if (!this.#ladder.trying) this.#keep();
+    this.#tell();
   }
 
   /** Once a second. */
-  second(fps: number, idle: boolean): void {
+  second(how: Second, idle: boolean): void {
     const view = this.#view;
     // One that's being tried out has its own way of looking at it.
     if (!view || this.#ladder.trying) return;
     const { softest } = this.tier;
     const full = view.fullRatio;
     const ratio = view.pixelRatio;
-    const next = this.#sharpness.next(fps, ratio, full, Math.min(full, softest));
+    const next = this.#sharpness.next(how, ratio, full, Math.min(full, softest));
     if (this.#pick === AUTO && !idle) {
       if (this.#ladder.second(this.#sharpness.strained, next >= ratio)) {
         this.#go('slow');
@@ -147,7 +157,7 @@ export class Graphics {
     if (this.#view) this.#view.tier = this.tier;
     this.#tellTests();
     this.#note(why, tookMs);
-    this.onChange();
+    this.#tell();
   }
 
   #note(why: string, tookMs?: number): void {

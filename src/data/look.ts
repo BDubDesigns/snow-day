@@ -105,6 +105,8 @@ export const look = {
   // The picture softens a step after two slow seconds, and tries a step sharper after 20 easy ones. It keeps
   // that if it cost no more than a frame in twenty. A screen that has shown 100 or more is a fast one, and frames
   // that keep missing it look like a stutter long before 42, so on a phone it goes down a step for that too, but no further.
+  // Slow frames that come like a clock, 30 a second when a laptop's saving power, may have nothing to do with the
+  // picture: if softer is no faster, it stays sharp.
   sharp: {
     slowFps: 42,
     slowS: 2,
@@ -112,6 +114,8 @@ export const look = {
     step: 0.85,
     easyFps: 55,
     fast: { fps: 100, late: 0.68, easy: 0.85, least: 1.4 },
+    pace: { within: 0.12, share: 0.9, busy: 0.5 },
+    cap: { same: 0.05, holds: 0.9, lookS: 2 },
     afterS: 20,
     trialS: 6,
     keeps: 0.95,

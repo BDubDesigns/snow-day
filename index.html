@@ -1090,28 +1090,29 @@
         padding: 6px 0;
       }
       .levels {
-        display: flex;
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
         gap: 6px;
         margin-top: 6px;
       }
       .levels button {
-        flex: 1 1 auto;
         min-height: 40px;
         border-radius: 12px;
         background: rgb(23 51 92 / 9%);
         font-size: 15px;
         font-weight: 600;
       }
+      /* Auto has a row to itself, with room for what it's picked, so nothing moves when it changes its mind. */
+      .levels button:first-child {
+        grid-column: 1 / -1;
+      }
+      .levels span {
+        font-weight: 500;
+        opacity: 0.8;
+      }
       .levels [aria-pressed='true'] {
         background: var(--ink);
         color: #fff;
-      }
-      .drawn {
-        margin: 6px 0 0;
-        font-size: 13px;
-      }
-      .drawn:empty {
-        display: none;
       }
       .settings {
         display: grid;

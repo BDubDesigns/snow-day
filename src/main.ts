@@ -21,6 +21,7 @@ import { stormOf } from './core/storm';
 import { pastDrift, toTown } from './core/town';
 import { type Unplowed, unplowedFor } from './core/townSnow';
 import { type Fitted, loadGameData, type Recipe, type RideId, type VehicleId } from './data';
+import { Pace } from './quality/pace';
 import { where } from './report/where';
 import { app, storage } from './view/app';
 import { Controls } from './view/controls';
@@ -581,11 +582,13 @@ function start(): void {
   let ready = false;
   /** How much of the name was written last frame. */
   let wrote = 0;
-  const rate = { frames: 0, s: 0, settled: 0 };
+  const pace = new Pace(data.look.sharp.pace);
+  let settled = 0;
 
   function frame(now: number): void {
     // Asked for first, so something going wrong costs one frame and not the whole game.
     requestAnimationFrame(frame);
+    const began = performance.now();
     const dt = Math.max(0, (now - last) / 1000);
     last = now;
     const { kind } = state.player.act;
@@ -698,14 +701,11 @@ function start(): void {
       pixelRatio: view.pixelRatio,
     });
 
-    rate.frames++;
-    rate.s += dt;
-    if (rate.s >= 1) {
-      const fps = rate.frames / rate.s;
-      hud.frameRate(fps, view.pixelRatio);
+    const second = pace.frame(dt * 1000, performance.now() - began);
+    if (second) {
+      hud.frameRate(second.fps, view.pixelRatio);
       // The first few seconds are shaders compiling, not how it plays.
-      if (++rate.settled > 4) graphics.second(fps, idle);
-      rate.frames = rate.s = 0;
+      if (++settled > 4) graphics.second(second, idle);
     }
     // Test hook: where they are in the yard, to the nearest metre.
     const at = `${String(Math.round(state.player.x))} ${String(Math.round(state.player.z))}`;
