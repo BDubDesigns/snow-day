@@ -1094,10 +1094,15 @@
         background: none;
         opacity: 0.6;
       }
-      /* On a phone held sideways the list goes two by two, so it's all there with nothing to scroll. */
+      /* On a phone held sideways the list goes two by two, and Close goes up beside the name, so it's all there with
+         nothing to scroll. */
       @media (max-height: 520px) {
+        .goals {
+          position: relative;
+        }
         .goals h2 {
-          margin-bottom: 2px;
+          margin: 0 92px 2px 0;
+          white-space: nowrap;
         }
         .goals p {
           max-width: none;
@@ -1111,7 +1116,27 @@
           min-height: 31px;
         }
         .goals .acts {
-          margin-top: 4px;
+          position: absolute;
+          top: -5px;
+          right: 0;
+          margin: 0;
+        }
+        .goals .acts button {
+          min-height: 34px;
+          padding: 0 18px;
+        }
+      }
+      @media (max-height: 520px) and (max-width: 720px) {
+        .goals h2 {
+          font-size: 17px;
+        }
+        .goals p {
+          margin-top: 6px;
+          font-size: 12px;
+        }
+        .goals li button {
+          padding-right: 4px;
+          font-size: 14px;
         }
       }
       @media (max-width: 620px) {
