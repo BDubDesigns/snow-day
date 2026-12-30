@@ -358,11 +358,11 @@ function welcome(p: Pieces, _lit: Pieces, _glows: Glow[], { w, h }: Landmark): v
 /** How far apart the markers are along a road nobody has plowed, and how far off the edge of it (m). */
 const MARKS = { everyM: 9, offM: 0.6 };
 
-/** Both sides of every road that's under the snow, so there's telling where it goes. None stands in another road. */
+/** Both sides of every road that somebody has to plow, so there's telling where it goes under the snow. None stands in another road. */
 export function markersAlong(town: Town): { x: number; z: number }[] {
   const out: { x: number; z: number }[] = [];
-  for (const { runs, at, from, to, halfM, snowed } of town.streets) {
-    if (!snowed) continue;
+  for (const { runs, at, from, to, halfM, snowed, hired } of town.streets) {
+    if (!snowed && !hired) continue;
     const n = Math.round((to - from) / MARKS.everyM);
     for (let i = 0; i <= n; i++)
       for (const side of [-1, 1]) {

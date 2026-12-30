@@ -85,17 +85,21 @@ test('plowing the road out front, with the plow on the truck', async ({ page }) 
   expect(errors).toEqual([]);
 });
 
-test('plowing the snowed-in loop, picked with a link', async ({ page }) => {
+test('the truck blower in the drift, picked with a link', async ({ page }) => {
   const picture = async (name: string): Promise<void> => {
     await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
   };
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await openMain(page, '/?route=loop');
+  await openMain(page, '/?route=drift');
   await page.getByRole('button', { name: 'Arcade' }).tap();
   const storms = page.getByRole('region', { name: 'Pick your storm' });
-  const loop = storms.getByRole('switch', { name: 'Plow the loop' });
-  await expect(loop).toHaveAttribute('aria-checked', 'true');
+  const roads = storms.getByRole('group', { name: 'Or a road job' });
+  const [none, drift] = [
+    roads.getByRole('button', { name: 'None' }),
+    roads.getByRole('button', { name: 'The drift' }),
+  ];
+  await expect(drift).toHaveAttribute('aria-pressed', 'true');
   // There's no yard to pick or walk to be icy, and the town has plowed everything else.
   const extras = [
     storms.getByRole('button', { name: 'Town hall' }),
@@ -103,33 +107,41 @@ test('plowing the snowed-in loop, picked with a link', async ({ page }) => {
     storms.getByRole('switch', { name: 'Plow the roads' }),
   ];
   for (const el of extras) await expect(el).toBeHidden();
-  await picture('the loop picked');
-  await loop.tap();
-  await expect(loop).toHaveAttribute('aria-checked', 'false');
+  await picture('the drift picked');
+  await none.tap();
+  await expect(none).toHaveAttribute('aria-pressed', 'true');
   for (const el of extras) await expect(el).toBeVisible();
-  // The three of them fit in one row, and the whole panel's on the screen.
-  const rows = await storms
-    .getByRole('switch')
-    .evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().top)));
-  expect(new Set(rows).size).toBe(1);
+  // The switches and the roads fit in one row, and the whole panel's on the screen.
+  const middle = (el: Element): number => {
+    const { top, bottom } = el.getBoundingClientRect();
+    return Math.round((top + bottom) / 2);
+  };
+  const heights = await Promise.all([...extras.slice(1), roads].map((el) => el.evaluate(middle)));
+  expect(Math.max(...heights) - Math.min(...heights)).toBeLessThan(3);
   const all = await storms.boundingBox();
   expect(all && all.y + all.height).toBeLessThanOrEqual(page.viewportSize()?.height ?? 0);
-  await loop.tap();
+  await drift.tap();
   await storms.locator('.card').first().tap();
   await expect(storms).toBeHidden();
 
-  // Straight to the wheel, with the blade down and the pile ahead.
+  // Straight to the wheel, with the blower down and the drift ahead.
   await expect(page.locator('body')).toHaveAttribute('data-main', 'Drift');
   await page.touchscreen.tap(500, 120);
-  await expect(page.locator('#hud .tool')).toHaveText('Lift blade');
-  const clipboard = page.getByRole('button', { name: /^Clipboard: Blockade/ });
+  await expect(page.locator('#hud .tool')).toHaveText('Lift blower');
+  const clipboard = page.getByRole('button', { name: /^Clipboard: The drift/ });
   await expect(clipboard).toBeVisible();
-  // How to steer comes first, and may be gone by now. This one's words stay put.
-  await expect(page.locator('#hud .hint span').first()).toContainText('Drive into the pile');
-  await picture('at the pile');
+  await picture('at the drift');
   await page.keyboard.down('KeyW');
-  await expect(clipboard).toHaveAttribute('aria-label', /Blockade [1-9]\d*%/, { timeout: 150_000 });
+  await expect(clipboard).toHaveAttribute('aria-label', /The drift [1-9]\d*%/, {
+    timeout: 200_000,
+  });
+  await picture('eating it');
   await page.keyboard.up('KeyW');
-  await picture('the first hit');
+  // The chute goes over to the other side.
+  const keys = page.locator('#hud .tips');
+  await expect(keys).toContainText('Swing left');
+  await expect(keys).not.toContainText('Swing right');
+  await page.keyboard.press('KeyZ');
+  await expect(keys).toContainText('Swing right');
   expect(errors).toEqual([]);
 });

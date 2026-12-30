@@ -1,6 +1,6 @@
 import type { GameData } from '../data';
 import { atHouse } from './house';
-import { lotAt, parkedIn, type Place, rowOf, toTown } from './town';
+import { hedgesOf, lotAt, parkedIn, type Place, rowOf, toTown } from './town';
 import { plant } from './woods';
 import { rails, solidBoxes } from './world';
 
@@ -66,6 +66,20 @@ export class Solids {
     for (const at of parkedIn(town))
       for (const x of [-1.25, 1.25]) this.#add({ ...toTown(at, { x, z: 0 }), r: STUCK_M });
     for (const { gives, ...pile } of town.closed) this.#add({ ...pile, snow: gives });
+    for (const g of town.grounds) {
+      const { runs, posts } = hedgesOf(town, g);
+      // The fence is on the far side of the hedge from the houses, and there's no room to stand in between.
+      for (const { out, ...run } of runs) {
+        const more = g.fence.outM - run[out.x ? 'w' : 'd'] / 2;
+        this.#add({
+          x: run.x + (out.x * more) / 2,
+          z: run.z + (out.z * more) / 2,
+          w: run.w + Math.abs(out.x) * more,
+          d: run.d + Math.abs(out.z) * more,
+        });
+      }
+      for (const post of posts) this.#add(post);
+    }
     for (const row of [town.poles, town.lamps, ...town.lines])
       for (const { x, z } of rowOf(town, row)) this.#add({ x, z, r: 0.17 });
     for (const { x, z, h } of plant(town)) this.#add({ x, z, r: h * TRUNK });
@@ -84,7 +98,7 @@ export class Solids {
   }
 
   /**
-   * How high the snow is anywhere, if there's somebody about who can plow. The piles that `give` are only snow
+   * How high the snow is anywhere, if there's somebody about who can clear it. The piles that `give` are only snow
    * then, and stand in the way for as long as they're too tall to go over. Null, and they're as solid as a wall.
    */
   gives: ((x: number, z: number) => number) | null = null;
@@ -103,7 +117,7 @@ export class Solids {
   }
 
   /**
-   * Pushes a round body out of whatever it's in. What's in the yard called `but` has been seen to already. A blade
+   * Pushes a round body out of whatever it's in. What's in the yard called `but` has been seen to already. A blower
    * that `digs` goes into the piles that give.
    */
   keepOut(x: number, z: number, r: number, but?: string, digs = false): { x: number; z: number } {

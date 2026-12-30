@@ -161,19 +161,43 @@ export const HINTS: readonly Hint[] = [
     done: (e) => e.type === 'blade',
   },
   {
-    id: 'ram',
-    say: 'Drive into the pile to break it up. Then back off and hit it again',
+    id: 'thrower',
+    say: {
+      touch: 'Tap Drop blower and creep in. The arrows swing the chute',
+      keys: 'Q drops the blower and lifts it. Z and C swing the chute',
+      pad: '{tool} drops the blower and lifts it. The left and right arrows swing the chute',
+    },
+    when: (e) => e.type === 'throwerReady' && !e.down,
+    done: (e) => e.type === 'intake',
+  },
+  {
+    id: 'dig',
+    say: {
+      touch: 'Drive straight in and let it eat. The arrows swing the chute',
+      keys: 'Drive straight in and let it eat. Z and C swing the chute',
+      pad: 'Drive straight in and let it eat. The left and right arrows swing the chute',
+    },
     when: (e) => e.type === 'shutOff',
-    done: (e) => e.type === 'checked' && e.line === 'gate',
+    done: (e) => e.type === 'progress' || e.type === 'spout',
+  },
+  {
+    id: 'other',
+    say: {
+      touch: 'Tap Lift blower, back out, and take the other side',
+      keys: 'Q lifts the blower. Back out, and take the other side',
+      pad: '{tool} lifts the blower. Back out, and take the other side',
+    },
+    when: (e) => e.type === 'through',
+    done: (e) => e.type === 'intake',
   },
   {
     id: 'laps',
     say: {
-      touch: 'One lap each side clears it. The arrows swing the blade to throw it the other way',
-      keys: 'One lap each side clears it. Z and C swing the blade to throw it the other way',
-      pad: 'One lap each side clears it. The left and right arrows swing the blade',
+      touch: 'One run each side clears it. The arrows swing the blade to throw it the other way',
+      keys: 'One run each side clears it. Z and C swing the blade to throw it the other way',
+      pad: 'One run each side clears it. The left and right arrows swing the blade',
     },
-    when: (e) => e.type === 'checked' && e.line === 'gate',
+    when: (e) => e.type === 'toPlow',
     done: (e) => e.type === 'angle',
   },
   {

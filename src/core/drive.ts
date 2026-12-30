@@ -1,5 +1,5 @@
 import type { GameData, Goes, RideId, VehicleId } from '../data';
-import { besidePlow } from './plowSale';
+import { besideGear } from './gearSale';
 import type { GameState, Input } from './state';
 import { lotAt, type Place, placeOf, type Spot, toTown, toYard } from './town';
 
@@ -392,7 +392,7 @@ function knock(state: GameState, data: GameData, m: Motor): void {
     const { minX, maxX, minZ, maxZ } = data.town.walk;
     let kept = solids.keepOut(x, z, round.r);
     for (const o of state.others) kept = besideCar(o, data, kept, round.r);
-    kept = besidePlow(state, data, kept, round.r);
+    kept = besideGear(state, data, kept, round.r);
     const to = { x: clamp(kept.x, minX, maxX), z: clamp(kept.z, minZ, maxZ) };
     const [dx, dz] = [to.x - x, to.z - z];
     const by = Math.hypot(dx, dz);

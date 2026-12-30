@@ -1,7 +1,7 @@
 import type { GameData } from '../data';
 import { inHand, nextTool, type ToolId } from './belt';
 import { atDoor, rideOf } from './drive';
-import { atPlow } from './plowSale';
+import { atGear } from './gearSale';
 import { canChop } from './ice';
 import { dumps, shovelInReach } from './player';
 import { isPushed } from './aim';
@@ -52,20 +52,24 @@ export function buttonsFor(
   const p = state.player;
   const door = atDoor(state, data);
   if (state.motor?.on) {
-    const plow = state.plow?.on === state.motor.is ? state.plow : null;
+    const { is } = state.motor;
+    const plow = state.plow?.on === is ? state.plow : null;
+    const thrower = state.thrower?.on === is ? state.thrower : null;
+    const gear = plow ?? thrower;
+    const what = plow ? 'blade' : 'blower';
     return {
       main: { icon: 'drift', label: 'Drift' },
       second: null,
       grab: door ? 'Get out' : null,
       source: null,
       tool:
-        plow &&
-        (plow.down
-          ? { icon: 'bladeUp', label: 'Lift blade' }
-          : { icon: 'bladeDown', label: 'Drop blade' }),
+        gear &&
+        (gear.down
+          ? { icon: 'bladeUp', label: `Lift ${what}` }
+          : { icon: 'bladeDown', label: `Drop ${what}` }),
       tip: false,
       drives: true,
-      ...(plow && { sides: { left: plow.way > -1, right: plow.way < 1 } }),
+      ...(gear && { sides: { left: gear.way > -1, right: gear.way < 1 } }),
     };
   }
   if (p.board) {
@@ -80,13 +84,13 @@ export function buttonsFor(
     };
   }
   const near = shovelInReach(state, data);
-  const selling = atPlow(state, data);
+  const selling = atGear(state, data);
   const grab = door
     ? door.way === 'ask'
       ? `For sale: ${rideOf(data, door.motor.is).name.toLowerCase()}`
       : 'Get in'
     : selling
-      ? `For sale: ${data.plow.sale.name.toLowerCase()}`
+      ? `For sale: ${data[selling].sale.name.toLowerCase()}`
       : near
         ? `Grab ${data.tools.shovels[near.id].name.toLowerCase()}`
         : p.shovel && data.tools.putsDown

@@ -4,7 +4,7 @@ import { CarSnow } from '../src/core/carSnow';
 import { carOff, parkedOut, standing, takeOver } from '../src/core/drive';
 import type { GameEvent } from '../src/core/events';
 import { atHouse } from '../src/core/house';
-import { besideBlade, bladeAt, newPlow, type Plow, wearsPlow } from '../src/core/plow';
+import { besideFront, bladeAt, newPlow, type Plow, wearsPlow } from '../src/core/plow';
 import { arcadeJob } from '../src/core/recipe';
 import { RoadSnow } from '../src/core/roadSnow';
 import { cross, crossing, letOut, ready, townOf } from '../src/core/roam';
@@ -131,6 +131,28 @@ describe('plowing a road', () => {
     const gone = before - roads.total() - load;
     expect(gone).toBeGreaterThan(0);
     expect(gone).toBeLessThan(plow.moved * (1 / data.plow.packs - 1) * 1.05);
+  });
+
+  it('stays plowed where a yard along it is only ready after they have been by', () => {
+    const lane = -2.6;
+    const s = new Shift({ ...MAIN, x: lane });
+    s.tap({ blade: true }).drive(7, lane);
+    const z = -60;
+    while (s.car.z > z - 12) s.drive(0.5, lane);
+    const across = (): number[] =>
+      Array.from({ length: 40 }, (_, i) => s.deep(lane - 2 + i * 0.1, -53.5));
+    const before = across();
+    expect(Math.min(...before)).toBeLessThan(0.03);
+    const at = atHouse(data, 'short');
+    const field = new SnowField(at, stormOf(at, 'fresh'));
+    field.snowedIn = true;
+    field.fall(stormOf(at, 'fresh'));
+    ready(s.state, at, field, new CarSnow(at, stormOf(at, 'fresh')), false);
+    across().forEach((high, i) => {
+      expect(Math.abs(high - (before[i] ?? 0))).toBeLessThan(0.09);
+    });
+    // The lane itself is as clean as it was.
+    expect(s.most(lane - 0.7, lane + 0.7, -53.5)).toBeLessThan(0.05);
   });
 
   it('stays plowed while they drive off and come back, until the next morning', () => {
@@ -479,10 +501,10 @@ describe('what the blade is on', () => {
     const s = new Shift(LINK);
     s.car.on = false;
     const at = bladeAt(s.car, s.plow);
-    const kept = besideBlade(s.state, data, { x: at.x, z: at.z - 0.1 }, 0.3);
+    const kept = besideFront(s.state, data, { x: at.x, z: at.z - 0.1 }, 0.3);
     expect(Math.hypot(kept.x - at.x, kept.z - at.z)).toBeGreaterThan(0.4);
     const clear = { x: at.x, z: at.z - 1.5 };
-    expect(besideBlade(s.state, data, clear, 0.3)).toEqual(clear);
+    expect(besideFront(s.state, data, clear, 0.3)).toEqual(clear);
   });
 });
 

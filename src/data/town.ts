@@ -6,6 +6,7 @@ import type { GameDataInput } from './schema';
 // street out to the highway, one either side of the main street, round an open field. The store is out on
 // the highway past the west one: from the brick porch it's left, right, left, and there on the right.
 const plain = { w: 11, d: 7, h: 5.2 };
+const grand = { grand: true, w: 21, d: 11, h: 11.4, frontM: 23.5 };
 
 type Posts = NonNullable<GameDataInput['town']['landmarks'][number]['posts']>;
 
@@ -21,9 +22,9 @@ export const town = {
   map: { minX: -354, minZ: -640, sideM: 790 },
   streets: [
     { id: 'main', runs: 'south', at: 0, from: -210, to: 88, halfM: 5, walks: ['east', 'west'] },
-    { id: 'back', runs: 'south', at: 126, from: -124, to: 88, halfM: 2.6 },
+    { id: 'back', runs: 'south', at: 126, from: -124, to: 88, halfM: 2.6, hired: true },
     { id: 'top', runs: 'east', at: -210, from: -340, to: 422, halfM: 3.6 },
-    { id: 'upper', runs: 'east', at: -124, from: -70, to: 126, halfM: 2.6 },
+    { id: 'upper', runs: 'east', at: -124, from: -70, to: 126, halfM: 2.6, hired: true },
     { id: 'middle', runs: 'east', at: 0, from: -70, to: 126, halfM: 2.6, walks: ['north'] },
     { id: 'lower', runs: 'east', at: 88, from: -70, to: 126, halfM: 2.6, walks: ['north'] },
     { id: 'highway', runs: 'east', at: -535, from: -340, to: 422, halfM: 5 },
@@ -38,9 +39,10 @@ export const town = {
     { id: 'loopWest', runs: 'south', at: 306, from: -128, to: -52, halfM: 2.6, snowed: true },
     { id: 'loopEast', runs: 'south', at: 374, from: -128, to: -52, halfM: 2.6, snowed: true },
   ],
-  // Where the plough turned round. The snow it left there is too much for a car, or a person.
+  // Where the plough turned round. The snow it left there is too much for a car, or a person. On the way in to the loop
+  // it's blown into one long drift behind that, right through the gate.
   closed: [
-    { x: 340, z: -203.6, w: 13, d: 3.4, h: 1.75, faces: 'north', gives: true },
+    { x: 340, z: -182.6, w: 9, d: 46, h: 1.9, faces: 'north', gives: true },
     { x: -342, z: -210, w: 4, d: 14, h: 1.7, faces: 'east' },
     { x: 424, z: -210, w: 4, d: 14, h: 1.7, faces: 'west' },
     { x: -342, z: -535, w: 4, d: 17, h: 1.7, faces: 'east' },
@@ -64,6 +66,8 @@ export const town = {
     { house: 'drive', street: 'middle', side: 'north', at: 98, frontM: 14.5 },
     // The first job is out at the edge of town, on the last street before the river.
     { house: 'single', street: 'lower', side: 'north', at: 64, frontM: 14.5 },
+    // The biggest of them all, in the middle of the loop. The road in from the gate runs straight at its front door.
+    { house: 'manor', street: 'loopTop', side: 'south', at: 340, frontM: 24 },
   ],
   others: [
     // The main street, west side, from the north.
@@ -108,13 +112,61 @@ export const town = {
     { street: 'farLink', side: 'east', at: -392, wall: 0xb0453a, door: 0xe7e2d5, roof: 0x555a66 },
     { street: 'highway', side: 'south', at: -174, wall: 0x9aa0a6, door: 0x2f5d50, roof: 0x54505c },
     { street: 'highway', side: 'north', at: 352, wall: 0xb9a98c, door: 0x37506e, roof: 0x4c4540 },
-    // Round the loop, still snowed in.
-    { street: 'loopWest', side: 'west', at: -108, wall: 0x7f9aa8, door: 0x6d2f2f, roof: 0x4b4a55 },
-    { street: 'loopWest', side: 'west', at: -74, wall: 0xcbb68e, door: 0x37506e, roof: 0x4f4a48 },
-    { street: 'loopEast', side: 'east', at: -108, wall: 0x8fa583, door: 0xe7e2d5, roof: 0x54505c },
-    { street: 'loopEast', side: 'east', at: -74, wall: 0xa9584a, door: 0x2f5d50, roof: 0x4c4540 },
-    { street: 'loopEnd', side: 'south', at: 324, wall: 0xb8bfc9, door: 0x3a5570, roof: 0x555a66 },
-    { street: 'loopEnd', side: 'south', at: 358, wall: 0x5f7a62, door: 0xe7e2d5, roof: 0x4b4a55 },
+    // The big ones, behind the hedge. The first two are the nearest to the gate, with their backs to the town.
+    {
+      ...grand,
+      street: 'loopTop',
+      side: 'north',
+      at: 303,
+      wall: 0xb9ab95,
+      door: 0x2f3f38,
+      roof: 0x3d4149,
+    },
+    {
+      ...grand,
+      street: 'loopTop',
+      side: 'north',
+      at: 377,
+      wall: 0xa7a59f,
+      door: 0x6d2f2f,
+      roof: 0x443f45,
+    },
+    {
+      ...grand,
+      street: 'loopWest',
+      side: 'west',
+      at: -84,
+      wall: 0xcdc6b6,
+      door: 0x37506e,
+      roof: 0x39424a,
+    },
+    {
+      ...grand,
+      street: 'loopEast',
+      side: 'east',
+      at: -84,
+      wall: 0xb3a28a,
+      door: 0x2f5d50,
+      roof: 0x3f3b41,
+    },
+    {
+      ...grand,
+      street: 'loopEnd',
+      side: 'south',
+      at: 318,
+      wall: 0xaaa49a,
+      door: 0x3a2f2a,
+      roof: 0x3d4149,
+    },
+    {
+      ...grand,
+      street: 'loopEnd',
+      side: 'south',
+      at: 362,
+      wall: 0xc6b79c,
+      door: 0x37506e,
+      roof: 0x433d3a,
+    },
   ].map((o) => ({ ...plain, frontM: o.street === 'main' ? 21.9 : 19.5, ...o })) as NonNullable<
     GameDataInput['town']
   >['others'],
@@ -190,6 +242,20 @@ export const town = {
     { x: -258.75, z: -570.25, w: 28.5, d: 22.5 },
     // The lot beside the bar, cleared right to the edges, and nobody in it.
     { x: -14.5, z: -169.8, w: 19, d: 11.6, heapM: 0.55 },
+    // The end of the drive to the big house, from the road to where its yard begins.
+    { x: 340, z: -124.55, w: 3.6, d: 3.5, snowed: true },
+  ],
+  // Rosewater Ln, fenced off from the rest of town. The gate's in the middle of the drift.
+  grounds: [
+    {
+      name: 'Rosewater Ln',
+      ...{ x: 340, z: -93, w: 156, d: 166 },
+      street: 'spur',
+      gapM: 8.4,
+      hedge: { highM: 4.3, wideM: 1.5, everyM: 1.15 },
+      fence: { highM: 1.75, outM: 1.5 },
+      posts: { sideM: 1.3, highM: 3.5 },
+    },
   ],
   // They all left their cars out front instead, and then the plough came by.
   parked: [
@@ -247,6 +313,12 @@ export const town = {
       // Beside and behind the town hall.
       { x: 38, z: -66, w: 56, d: 66 },
       { x: 38, z: -20, w: 56, d: 26 },
+      // Along the hedge round Rosewater Ln, both sides of it, and up the road in from the gate.
+      { x: 340, z: -176, w: 168, d: 12 },
+      { x: 340, z: -10, w: 168, d: 12 },
+      { x: 262, z: -93, w: 12, d: 178 },
+      { x: 418, z: -93, w: 12, d: 178 },
+      { x: 340, z: -150, w: 40, d: 60 },
     ],
   },
   seenM: 215,

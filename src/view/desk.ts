@@ -1,7 +1,7 @@
 import type { Log } from '@qcfailed/kit/logs';
 import {
   buy,
-  buyPlow,
+  buyGear,
   buyRide,
   type Career,
   careerJob,
@@ -18,7 +18,7 @@ import {
   type Worked,
 } from '../core/career';
 import { earned, isOver } from '../core/editions';
-import type { Edition, GameData, Recipe, ToolId, VehicleId, Ware } from '../data';
+import type { Edition, Fitted, GameData, Recipe, ToolId, VehicleId, Ware } from '../data';
 import { app, storage } from './app';
 
 /**
@@ -122,14 +122,14 @@ export class Desk {
     return true;
   }
 
-  /** Buys the plow, if they can. */
-  buyPlow(): boolean {
-    const next = buyPlow(this.#data, this.#career);
+  /** Buys something for the front of the truck, if they can. */
+  buyGear(what: Fitted): boolean {
+    const next = buyGear(this.#data, this.#career, what);
     if (!next) return false;
     this.#career = next;
     this.#save();
-    const { price } = this.#data.plow.sale;
-    this.#log.log('career.bought', { plow: true, price, day: next.day, money: next.money });
+    const { price } = this.#data[what].sale;
+    this.#log.log('career.bought', { [what]: true, price, day: next.day, money: next.money });
     return true;
   }
 
@@ -195,7 +195,7 @@ export class Desk {
     }
     const tool = ask.get('with');
     if (!tool) return null;
-    const career = justBought(this.#data, tool as ToolId | VehicleId | 'plow');
+    const career = justBought(this.#data, tool as ToolId | VehicleId | Fitted | 'loop');
     if (career) this.#log.log('career.ahead', { tool, jobs: career.worked.length });
     return career;
   }

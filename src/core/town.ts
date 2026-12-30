@@ -84,10 +84,16 @@ function patchFrom(place: Place, p: Patch): Patch {
   return { ...toYard(place, p), w: sideways ? p.d : p.w, d: sideways ? p.w : p.d };
 }
 
-/** Every street that's been ploughed, as they lie round a yard. */
-export function lanesRound(town: Town, place: Place, snowed = false): Lane[] {
+/** Every street that's been ploughed, as they lie round a yard, or the ones that haven't. */
+export function lanesRound(
+  town: Town,
+  place: Place,
+  snowed = false,
+  /** Whether nobody's been along this one. */
+  under: (s: Town['streets'][number]) => boolean = (s) => s.snowed,
+): Lane[] {
   return town.streets
-    .filter((s) => s.snowed === snowed)
+    .filter((s) => under(s) === snowed)
     .map(({ id, runs, at, from, to, halfM }) => {
       const [a, b] = [from, to].map((t) =>
         toYard(place, runs === 'east' ? { x: t, z: at } : { x: at, z: t }),
@@ -118,10 +124,56 @@ export function parkedIn(town: Town): Place[] {
 }
 
 /** Every pad that's kept clear, as they lie round a yard, with the tarred ones first. */
-export function padsRound({ pads }: Town, place: Place): Patch[] {
-  return [...pads.filter((p) => p.tar), ...pads.filter((p) => !p.tar)].map((p) =>
+export function padsRound({ pads }: Town, place: Place, snowed = true): Patch[] {
+  const there = pads.filter((p) => snowed || !p.snowed);
+  return [...there.filter((p) => p.tar), ...there.filter((p) => !p.tar)].map((p) =>
     patchFrom(place, p),
   );
+}
+
+/** Whether a house is out past the drift, where nobody gets to till that's gone. */
+export function pastDrift({ homes, streets }: Town, house: string): boolean {
+  const { street } = homes.find((h) => h.house === house) ?? {};
+  return streets.some((s) => s.id === street && s.snowed);
+}
+
+/** One straight run of the hedge round some grounds, and which way is out from there. */
+export interface Run extends Patch {
+  out: { x: number; z: number };
+}
+
+/** The hedge round some grounds, a side at a time, broken for the gate, and the two posts of that. */
+export function hedgesOf(
+  town: Town,
+  { x, z, w, d, street, gapM, hedge, posts }: Town['grounds'][number],
+): { runs: Run[]; posts: Patch[] } {
+  const [hw, hd] = [w / 2, d / 2];
+  const way = town.streets.find((s) => s.id === street);
+  const thick = hedge.wideM;
+  const sides: Run[] = [
+    { x, z: z - hd, w: w + thick, d: thick, out: { x: 0, z: -1 } },
+    { x, z: z + hd, w: w + thick, d: thick, out: { x: 0, z: 1 } },
+    { x: x - hw, z, w: thick, d: d - thick, out: { x: -1, z: 0 } },
+    { x: x + hw, z, w: thick, d: d - thick, out: { x: 1, z: 0 } },
+  ];
+  const stands: Patch[] = [];
+  const runs = sides.flatMap((s) => {
+    const along = s.out.x === 0;
+    if (!way || along !== (way.runs === 'south')) return [s];
+    // Only the side that street goes in through.
+    const at = along ? s.z : s.x;
+    if (at < way.from || at > way.to) return [s];
+    const [mid, long] = along ? [s.x, s.w] : [s.z, s.d];
+    const { sideM } = posts;
+    return [-1, 1].map((n) => {
+      const post = way.at + n * (gapM / 2 + sideM / 2);
+      stands.push({ x: along ? post : at, z: along ? at : post, w: sideM, d: sideM });
+      const [from, to] = [way.at + n * (gapM / 2 + sideM), mid + (n * long) / 2];
+      const bit = { mid: (from + to) / 2, long: Math.abs(to - from) };
+      return along ? { ...s, x: bit.mid, w: bit.long } : { ...s, z: bit.mid, d: bit.long };
+    });
+  });
+  return { runs, posts: stands };
 }
 
 /** How high the ground itself is at a spot in the town (m). It's flat but for the hills. */

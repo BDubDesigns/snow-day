@@ -64,7 +64,7 @@ export class PlayLog {
       });
     }
     for (const e of events) this.#react(e);
-    if (events.some((e) => e.type === 'blade')) this.#plowing(state);
+    if (events.some((e) => e.type === 'blade' || e.type === 'intake')) this.#plowing(state);
     this.#drive.frame(state.motor, dt);
     this.#brushing(state, scene, dt);
     if (!job.started) return;
@@ -88,8 +88,14 @@ export class PlayLog {
     };
   }
 
-  /** The blade went down or came up: which way it throws, and how much it's moved since they started. */
-  #plowing({ plow }: GameState): void {
+  /** The blade or the blower went down or came up: which way it throws, and how much it's moved since they started. */
+  #plowing({ plow, thrower }: GameState): void {
+    if (thrower)
+      this.#log.log(thrower.down ? 'thrower.down' : 'thrower.up', {
+        throws: thrower.way < 0 ? 'left' : 'right',
+        metres: Math.round(thrower.went),
+        m3: tenth(thrower.moved),
+      });
     if (!plow) return;
     this.#log.log(plow.down ? 'plow.down' : 'plow.up', {
       throws: plow.way < 0 ? 'left' : plow.way > 0 ? 'right' : 'ahead',
@@ -278,11 +284,11 @@ export class PlayLog {
       case 'plowStuck':
         log.log('plow.stuck', { kg: Math.round(e.kg) });
         break;
-      case 'rammed':
-        log.log('plow.rammed', { mps: tenth(e.speed), m3: tenth(e.volume) });
+      case 'through':
+        log.log('drift.through');
         break;
-      case 'needsRun':
-        log.log('cant.ram');
+      case 'tooDeep':
+        log.log('cant.getThrough', { plow: e.plow });
         break;
       case 'stuck':
         log.log('cant.push');

@@ -203,8 +203,8 @@ export class YardView {
 
   /** What's changed since the last frame, in the yard they're in. Returns true if the shadows are due. */
   update(state: GameState, dt: number): boolean {
-    // A plow changes so much of it at once that every other frame has to do. At that speed, nobody can tell.
-    this.#skip = !this.#skip && (state.plow?.takes ?? 0) > 0;
+    // A plow, or a blower that big, changes so much of it at once that every other frame has to do. At that speed, nobody can tell.
+    this.#skip = !this.#skip && ((state.plow?.takes ?? 0) > 0 || (state.thrower?.flow ?? 0) > 0);
     const snow = (!this.#skip && this.snow?.update()) || false;
     this.#man = state.snowman;
     const man = this.#snowman.update(state, dt);

@@ -1,4 +1,4 @@
-import type { LineId, RideId, ShovelId, VehicleId } from '../data';
+import type { Fitted, LineId, RideId, ShovelId, VehicleId } from '../data';
 import type { ToolId } from './belt';
 import type { Face } from './carSnow';
 import type { Why } from './neighbors';
@@ -24,17 +24,23 @@ export type GameEvent =
   | { type: 'blade'; down: boolean }
   | { type: 'angle'; way: -1 | 0 | 1 }
   | { type: 'plowStuck'; kg: number }
-  | ({ type: 'rammed'; speed: number; volume: number } & At)
-  /** They're leaning on a pile that has to be rammed. */
-  | { type: 'needsRun' }
-  /** They've come to plow a road that's shut off, and they're at the wheel. */
+  /** The same for the big blower on the front of a truck. */
+  | { type: 'throwerReady'; down: boolean }
+  | { type: 'intake'; down: boolean }
+  | { type: 'spout'; way: -1 | 1 }
+  /** They're up against a drift that what they've got can't shift, with a plow or without. */
+  | { type: 'tooDeep'; plow: boolean }
+  /** They've come to dig out a road that's shut off, or to plow one, and they're at the wheel. */
   | { type: 'shutOff' }
-  /** There's a way through the pile that shut a road off, whether or not that's the job they're on. */
+  | { type: 'toPlow' }
+  /** There's a way through the drift for one car, and then for everybody, whether or not that's the job they're on. */
+  | { type: 'through' }
   | { type: 'opened' }
   | { type: 'gotIn'; is: RideId }
   /** They want to know about something with a sign on it. */
   | { type: 'forSale'; is: VehicleId }
-  | { type: 'plowForSale' }
+  /** Or about something for the front of the truck. */
+  | { type: 'gearForSale'; what: Fitted }
   | { type: 'gotOut' }
   /** The store's doors have started to slide open, or shut again, and they've walked in through them. */
   | { type: 'storeDoor'; open: boolean }

@@ -139,11 +139,8 @@ test('up and down go between the rows on the setup screen, and left and right al
   const storms = page.getByRole('region', { name: 'Pick your storm' });
   const cards = storms.locator('.card');
   const houses = storms.locator('.which button');
-  const [ice, plow, loop] = [0, 1, 2].map((i) => storms.getByRole('switch').nth(i)) as [
-    Locator,
-    Locator,
-    Locator,
-  ];
+  const [ice, plow] = [0, 1].map((i) => storms.getByRole('switch').nth(i)) as [Locator, Locator];
+  const noRoad = storms.getByRole('button', { name: 'None' });
   await expect(cards.nth(0)).toHaveClass(/picked/);
   // The arrow keys take the same steps the D-pad does.
   await page.keyboard.press('ArrowRight');
@@ -169,7 +166,7 @@ test('up and down go between the rows on the setup screen, and left and right al
   await expect(plow).toHaveAttribute('aria-checked', 'false');
   await expect(ice).toHaveAttribute('aria-checked', 'true');
   await page.keyboard.press('ArrowDown');
-  await expect(loop).toHaveClass(/picked/);
+  await expect(noRoad).toHaveClass(/picked/);
   await page.keyboard.press('ArrowDown');
   await expect(storms.getByRole('button', { name: 'Back' })).toHaveClass(/picked/);
   // All the way back up, to the house that's chosen and the card they were on.
@@ -197,6 +194,7 @@ test('a full job board and every yard there is still fit on a small phone', asyn
       tools: ['red', 'pusher', 'brush', 'steel', 'salt'],
       rides: ['truck'],
       plow: true,
+      thrower: true,
       opened: true,
       worked: [],
     }),
@@ -234,7 +232,7 @@ test('a full job board and every yard there is still fit on a small phone', asyn
   await expect(page.locator('body')).toHaveAttribute('data-view', 'ready');
   await page.getByRole('button', { name: 'Arcade' }).tap();
   const houses = page.getByRole('region', { name: 'Pick your storm' }).locator('.which button');
-  await expect(houses).toHaveCount(9);
+  await expect(houses).toHaveCount(14);
   for (const [width, height] of sizes) {
     await page.setViewportSize({ width, height });
     const size = `${String(width)} by ${String(height)}`;

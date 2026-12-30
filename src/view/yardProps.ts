@@ -18,6 +18,7 @@ import {
   WHITE,
 } from './propKit';
 import { barrel, besideBrick, birdhouse, brickPorch, maple } from './brickPorch';
+import { fountain, lantern, manor, topiary } from './grandHouse';
 import { singleWide } from './singleWide';
 import type { Hoist } from './flag';
 import { birch, bush, flagpole, hoistOn, marker, townHall } from './townHall';
@@ -90,7 +91,7 @@ function gable(p: Pieces, w: number, d: number, eave: number, rise: number, colo
   p.add(tri, { colour: TRIM, pattern: SIDING, at: [-w / 2, eave, 0], scale: [-1, 1, 1] });
 }
 
-function windowAt(
+export function windowAt(
   p: Pieces,
   lit: Pieces,
   x: number,
@@ -592,7 +593,7 @@ function stakes(
 
 /** How each style of house looks from the front: its colours, its windows, and the bushes under them. */
 const FRONTS: Record<
-  Exclude<Yard['style'], 'single' | 'hall' | 'brick'>,
+  Exclude<Yard['style'], 'single' | keyof typeof WHOLE>,
   {
     look: HouseLook;
     windows: [x: number, y: number, w: number, h: number][];
@@ -687,7 +688,7 @@ const FRONTS: Record<
 };
 
 /** The ones built whole from the yard's own numbers, steps, porch posts and all. */
-const WHOLE = { hall: townHall, brick: brickPorch };
+const WHOLE = { hall: townHall, brick: brickPorch, manor };
 
 const SINGLE_SHRUBS = [-9.3, -7.4, -6.6, -5.1];
 
@@ -698,8 +699,9 @@ const SINGLE_SHRUBS = [-9.3, -7.4, -6.6, -5.1];
 export function buildYard(data: GameData, far = false): YardModels {
   const { boxes, posts, steps } = data.yard;
   const { style } = data.yard;
-  const whole = style === 'hall' || style === 'brick' ? WHOLE[style] : null;
-  const front = style === 'single' || style === 'hall' || style === 'brick' ? null : FRONTS[style];
+  const isWhole = (s: Yard['style']): s is keyof typeof WHOLE => s in WHOLE;
+  const whole = isWhole(style) ? WHOLE[style] : null;
+  const front = style === 'single' || isWhole(style) ? null : FRONTS[style];
   const p = new Pieces(far);
   const lit = new Pieces(far);
   const glows: Glow[] = [];
@@ -806,8 +808,9 @@ export function buildYard(data: GameData, far = false): YardModels {
   }
   for (const b of data.yard.blocks) {
     if (b.is === 'hedge')
-      at(place(b.x, 0, b.z), () => {
-        hedge(p, b);
+      // They're built along z, so one that runs along the street gets turned.
+      at(place(b.x, 0, b.z, b.w > b.d ? Math.PI / 2 : 0), () => {
+        hedge(p, b.w > b.d ? { ...b, w: b.d, d: b.w } : b);
       });
     else if (b.is === 'gate')
       at(place(b.x, 0, b.z), () => {
@@ -838,7 +841,7 @@ export function buildYard(data: GameData, far = false): YardModels {
   posts.forEach((t, i) => {
     // Trees stand any way round. A mailbox faces the street.
     const tree = ['pine', 'bare', 'birch', 'maple'].includes(t.kind);
-    at(place(t.x, 0, t.z, tree ? i * 1.7 : 0), () => {
+    at(place(t.x, 0, t.z, tree ? i * 1.7 : 0), (own) => {
       const deep = fallenDepth(data.snow, bumps, t.x, t.z);
       if (t.kind === 'pine') pine(p, t.h, `pine${i}`, 8, 11, far ? 'plain' : 'fine');
       else if (t.kind === 'bare') bareTree(p, t.h, `bare${i}`);
@@ -846,6 +849,9 @@ export function buildYard(data: GameData, far = false): YardModels {
       else if (t.kind === 'bush') bush(p, t.h, t.r);
       else if (t.kind === 'maple') maple(p, t.h, t.r);
       else if (t.kind === 'oldMaple') oldMaple(p, t.h, t.r);
+      else if (t.kind === 'fountain') fountain(p, t.h, t.r);
+      else if (t.kind === 'lantern') lantern(p, lit, t.h, t.r, own);
+      else if (t.kind === 'topiary') topiary(p, t.h, t.r, `clipped${i}`, far ? undefined : lit);
       else if (t.kind === 'barrel') barrel(p, t.h, t.r);
       else if (t.kind === 'birdhouse') birdhouse(p, t.h);
       else if (t.kind === 'flagpole') {
@@ -873,7 +879,7 @@ export function buildYard(data: GameData, far = false): YardModels {
     p.soft(r * 1.7, r * 0.7, r * 1.4, r * 0.34, { colour: WHITE, at: [x, 0.45 + r * 0.72, by] });
   }
 
-  const walls = style === 'single' ? 'vinyl' : whole ? 'boards' : undefined;
+  const walls = style === 'single' ? 'vinyl' : whole && style !== 'manor' ? 'boards' : undefined;
   const mesh = wire.geometry();
   return {
     solid: p.geometry(),

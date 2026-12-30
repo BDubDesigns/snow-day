@@ -789,9 +789,12 @@ export class SnowMesh {
     const flight = decks.length && steps ? walks.splice(-1) : [];
     const edging = 0.16;
     const laid = [...flight, ...decks.map((d) => ({ ...d, w: d.w + edging, d: d.d + edging }))];
-    const others = [...laid, ...(sidewalk ? [sidewalk] : [])];
+    // The drive up to a court is laid the same as that is.
+    const drive = data.jobs[0].area === 'path' ? apron : undefined;
+    const beside = [sidewalk, drive].filter((l) => l !== undefined);
+    const others = [...laid, ...beside];
     const worn = paving === 'worn' ? walks.map((l) => runInto(l, [...walks, ...others])) : [];
-    const legs = [...laid, ...(worn.length ? worn : walks), ...(sidewalk ? [sidewalk] : [])];
+    const legs = [...laid, ...(worn.length ? worn : walks), ...beside];
     this.#legs = legs.length;
     this.#lit = leftUniforms(look.left.colour);
     this.#tarmac = data.jobs[0].area === 'driveway';
@@ -801,7 +804,7 @@ export class SnowMesh {
     // The driveway, and the end of it past the sidewalk if that's been opened up.
     const north = driveway.z - driveway.d / 2;
     const { z: road, halfM } = data.street;
-    const south = apron ? road - halfM : driveway.z + driveway.d / 2;
+    const south = apron && !drive ? road - halfM : driveway.z + driveway.d / 2;
     this.#uniforms = {
       ...snowUniforms(data, noise),
       uField: { value: this.#tex },

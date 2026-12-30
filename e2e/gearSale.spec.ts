@@ -21,9 +21,7 @@ async function goes(page: Page, key: string, metres: number): Promise<void> {
   await page.keyboard.up(key);
 }
 
-test('buying the plow at the Plowed Inn, which puts the loop on the job board', async ({
-  page,
-}) => {
+test('buying the plow at the Plowed Inn, off the lot beside it', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   // The truck's theirs, and they've driven by the bar before.
@@ -78,7 +76,43 @@ test('buying the plow at the Plowed Inn, which puts the loop on the job board', 
   expect(errors).toEqual([]);
 });
 
-test('once they have been through the blockade, the loop is a contract with only the road to plow', async ({
+test('the truck blower brings in the drift, and once that is dug out, the road and the big house', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await openMain(page, '/?with=thrower');
+  await page.getByRole('button', { name: 'Career' }).tap();
+  const board = page.getByRole('region', { name: 'Job board' });
+  const calls = board.locator('.call');
+  const lane = calls.filter({ hasText: 'Rosewater Ln' });
+  await expect(lane).toHaveCount(1);
+  await expect(lane).toContainText('Bring the truck blower');
+  await expect(calls.filter({ hasText: 'Mrs. Whitlock' })).toHaveCount(0);
+  await expect
+    .poll(() => lane.locator('img').evaluate((el: HTMLImageElement) => el.naturalWidth))
+    .toBeGreaterThan(0);
+  // However many have called, they're side by side.
+  const tops = await calls.evaluateAll((all) =>
+    all.map((el) => Math.round(el.getBoundingClientRect().top)),
+  );
+  expect(new Set(tops).size).toBe(1);
+  await picture(page, 'who wants digging out');
+  await lane.tap();
+  await expect(board).toBeHidden();
+  // Straight to the wheel, at the drift, with the blower on and down.
+  await expect(page.locator('body')).toHaveAttribute('data-main', 'Drift');
+  await expect(page.locator('#hud .tool')).toHaveText('Lift blower');
+  await expect(page.getByRole('button', { name: /^Clipboard: The drift/ })).toBeVisible();
+  await picture(page, 'at the drift');
+  // Walking off without having done a thing costs nothing, and they're still waiting.
+  await page.getByRole('button', { name: 'Settings' }).tap();
+  await page.getByRole('button', { name: 'Job board' }).last().tap();
+  await expect(lane).toHaveCount(1);
+  expect(errors).toEqual([]);
+});
+
+test('past the drift there is the road to plow, and a court to shovel at the big house', async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -86,7 +120,7 @@ test('once they have been through the blockade, the loop is a contract with only
     localStorage.setItem(
       'snow-day-career',
       JSON.stringify({
-        ...{ version: 1, day: 8, money: 40, worked: [], plow: true, opened: true },
+        ...{ version: 1, day: 8, money: 40, worked: [], plow: true, thrower: true, opened: true },
         ...{ tools: ['red', 'pusher', 'brush', 'steel', 'salt'], rides: ['truck'] },
       }),
     );
@@ -94,44 +128,10 @@ test('once they have been through the blockade, the loop is a contract with only
   await openMain(page);
   await page.getByRole('button', { name: 'Career' }).tap();
   const board = page.getByRole('region', { name: 'Job board' });
-  const loop = board.locator('.call').filter({ hasText: 'Contract' });
-  await expect(loop).toHaveCount(1);
-  await expect(loop).toContainText('Folks on the loop');
-  await loop.tap();
-  await expect(board).toBeHidden();
-  await expect(page.locator('body')).toHaveAttribute('data-main', 'Drift');
-  await expect(page.getByRole('button', { name: /^Clipboard: The loop/ })).toBeVisible();
-  await picture(page, 'the way in is open');
-});
-
-test('the loop is a job on the board once the plow is theirs', async ({ page }) => {
-  const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(error.message));
-  await openMain(page, '/?with=plow');
-  await page.getByRole('button', { name: 'Career' }).tap();
-  const board = page.getByRole('region', { name: 'Job board' });
   const calls = board.locator('.call');
-  const loop = calls.filter({ hasText: 'Folks on the loop' });
-  await expect(loop).toHaveCount(1);
-  await expect
-    .poll(() => loop.locator('img').evaluate((el: HTMLImageElement) => el.naturalWidth))
-    .toBeGreaterThan(0);
-  // However many have called, they're side by side.
-  const tops = await calls.evaluateAll((all) =>
-    all.map((el) => Math.round(el.getBoundingClientRect().top)),
-  );
-  expect(new Set(tops).size).toBe(1);
-  await picture(page, 'who wants plowing out');
-  await loop.tap();
+  await expect(calls.filter({ hasText: 'Rosewater Ln' })).toContainText('Bring the plow');
+  await calls.filter({ hasText: 'Mrs. Whitlock' }).tap();
   await expect(board).toBeHidden();
-  // Straight to the wheel, at the pile, with the blade down.
-  await expect(page.locator('body')).toHaveAttribute('data-main', 'Drift');
-  await expect(page.locator('#hud .tool')).toHaveText('Lift blade');
-  await expect(page.getByRole('button', { name: /^Clipboard: Blockade/ })).toBeVisible();
-  await picture(page, 'at the pile');
-  // Walking off without having done a thing costs nothing, and they're still waiting.
-  await page.getByRole('button', { name: 'Settings' }).tap();
-  await page.getByRole('button', { name: 'Job board' }).last().tap();
-  await expect(loop).toHaveCount(1);
-  expect(errors).toEqual([]);
+  await expect(page.getByRole('button', { name: /^Clipboard: Front court/ })).toBeVisible();
+  await picture(page, 'the front court');
 });
