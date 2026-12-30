@@ -3,6 +3,7 @@ import { inHand, lastTool } from '../core/belt';
 import { buttonsFor, type ButtonIcon, faceOf } from '../core/buttons';
 import {
   affordable,
+  gearCall,
   gearWanted,
   hourOf,
   type Offer,
@@ -1332,9 +1333,10 @@ export class Hud {
       if (!this.#desk.buyGear(what)) return;
       this.#hooks.bought();
       this.#hooks.boughtGear(what);
-      const called = this.#data.career.neighbors.find((n) => n.needs === what)?.name;
+      const call = gearCall(this.#data, this.#desk.career, what);
+      const work = call ? ` ${call.who} ${call.today ? 'called' : 'wants you in the morning'}` : '';
       const where = what === 'plow' ? "It's on your truck!" : "It's yours! He'll bring it round.";
-      this.#toast(`${where}${called ? ` ${called} called` : ''}`, 2.4);
+      this.#toast(`${where}${work}`, 2.4);
     });
   }
 

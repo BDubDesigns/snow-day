@@ -15,10 +15,12 @@ import {
   openLoop,
   paysFor,
   sleep,
+  stillWaits,
   toSave,
   type Worked,
 } from '../core/career';
 import { earned, isOver } from '../core/editions';
+import { packs } from '../core/garage';
 import type { Edition, Fitted, GameData, Recipe, ToolId, VehicleId, Ware } from '../data';
 import { app, storage } from './app';
 
@@ -64,6 +66,9 @@ export class Desk {
 
   /** Changes what's in the back of the car. That's kept, so it's still in there tomorrow. */
   load(load: readonly ToolId[]): void {
+    this.catchUp();
+    // Played on somewhere else, and there's a bigger or a smaller back to put it in, or it isn't all theirs.
+    if (!packs(this.#data, this.#career, load)) return;
     this.#career = { ...this.#career, load };
     this.#save();
     this.#log.log('career.loaded', { load: load.join(), day: this.#career.day });
@@ -120,7 +125,7 @@ export class Desk {
     this.#out = null;
     this.catchUp();
     // Paid for already, or that day's over, somewhere else.
-    if (!this.offers().some((o) => o.neighbor.id === offer.neighbor.id)) return null;
+    if (!stillWaits(this.#data, this.#career, offer)) return null;
     const hour = hourOf(this.#data, this.#career);
     this.#career = getPaid(this.#data, this.#career, offer, percent, meltLb);
     this.#save();

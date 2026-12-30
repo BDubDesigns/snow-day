@@ -8,6 +8,7 @@ import {
   type Career,
   careerJob,
   fromSave,
+  gearCall,
   gearFor,
   gearWanted,
   getPaid,
@@ -515,6 +516,26 @@ describe('what goes on the front of the truck', () => {
   it('has a way in for nobody who only ever rammed it, in an old save', () => {
     const old = JSON.stringify({ ...(JSON.parse(toSave(plower)) as object), opened: true });
     expect(fromSave(data, old)).toEqual(plower);
+  });
+
+  it('says who has work for it, and never that somebody called who has not', () => {
+    const on = (day: number, jobs: number): ReturnType<typeof gearCall> =>
+      gearCall(
+        data,
+        {
+          ...{ ...plower, day },
+          worked: early.slice(0, jobs).map((n) => ({ neighbor: n.id, percent: 100, paid: 1 })),
+        },
+        'plow',
+      );
+    // The town office takes turns, so it's today or tomorrow, and by the evening it's always tomorrow.
+    expect(on(7, 0)).toEqual({ who: 'The town office', today: true });
+    expect(on(8, 0)).toEqual({ who: 'The town office', today: false });
+    expect(on(6, 3)).toEqual({ who: 'The town office', today: false });
+    expect(gearCall(data, { ...digger, day: 8 }, 'thrower')).toEqual({
+      who: 'Rosewater Ln',
+      today: true,
+    });
   });
 });
 

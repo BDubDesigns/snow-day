@@ -128,6 +128,15 @@ export function offers(data: GameData, career: Career): Offer[] {
     });
 }
 
+/**
+ * Whether a job they went out on is still there to be paid for. It isn't if it's been paid already, or that day's over.
+ * The drift's gone once they're through it, and that's the very thing they're paid for.
+ */
+export function stillWaits(data: GameData, career: Career, { neighbor }: Offer): boolean {
+  const then = neighbor.loop === 'shut' ? { ...career, opened: false } : career;
+  return offers(data, then).some((o) => o.neighbor.id === neighbor.id);
+}
+
 /** Whether they have something already: a tool, or what goes on the front of the truck. */
 const owns = (career: Career, what: ToolId | Fitted): boolean =>
   what === 'plow' || what === 'thrower' ? career[what] : career.tools.includes(what);
@@ -262,6 +271,25 @@ export function buyGear(data: GameData, career: Career, what: Fitted): Career | 
   const { price } = data[what].sale;
   if (gearWanted(data, career) !== what || price > career.money) return null;
   return { ...career, money: career.money - price, [what]: true };
+}
+
+/**
+ * Who has work for something on the front of the truck: today if they've called, or else first thing tomorrow. The town
+ * has its roads plowed before anybody's up, so on the day it's bought there may be nothing left for a plow.
+ */
+export function gearCall(
+  data: GameData,
+  career: Career,
+  what: Fitted,
+): { who: string; today: boolean } | null {
+  for (const [day, today] of [
+    [career, true],
+    [sleep(career), false],
+  ] as const) {
+    const who = offers(data, day).find((o) => o.neighbor.needs === what)?.neighbor.name;
+    if (who) return { who, today };
+  }
+  return null;
 }
 
 /**
