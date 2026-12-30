@@ -42,7 +42,16 @@ export const ice = {
   // The hand spreader. `perS` is how quickly a spot fills up with salt, `needs` the most snow on top
   // it can still get through to ice (m). `lbPerS` is what it shakes out, and they're told how much it
   // comes to every `tellLb`.
-  salt: { nearM: 0.7, farM: 1.9, r: 0.5, perS: 2.1, needs: 0.045, lbPerS: 0.2, tellLb: 10 },
+  salt: {
+    name: 'Ice melt shaker',
+    nearM: 0.7,
+    farM: 1.9,
+    r: 0.5,
+    perS: 2.1,
+    needs: 0.045,
+    lbPerS: 0.2,
+    tellLb: 10,
+  },
   // Fully salted, ice this thick melts in a second (m). `perM` is the salt used up by a metre of it.
   melt: { mPerS: 0.00062, perM: 9, everyTicks: 6 },
   // Salt on plain snow. A kilo of snow uses up `perKg` of what a spot holds, which is `most` at the most,

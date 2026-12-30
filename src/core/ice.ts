@@ -1,5 +1,5 @@
 import type { GameData } from '../data';
-import { aimAtSnow, bladeOf } from './aim';
+import { aimAtSnow, bladeOf, isPushed } from './aim';
 import type { GameState, Player } from './state';
 
 /** Where a chop or a shake of salt goes, from where they're looking. */
@@ -11,7 +11,7 @@ export function iceSpot(state: GameState, data: GameData): { x: number; y: numbe
 /** There's bare ice close enough to where they're looking to be worth a chop. */
 export function canChop(state: GameState, data: GameData): boolean {
   const { shovel } = state.player;
-  if (!state.snow.icy || !shovel || data.tools.shovels[shovel].push) return false;
+  if (!state.snow.icy || !shovel || isPushed(data.tools.shovels[shovel])) return false;
   const at = iceSpot(state, data);
   return state.snow.iceNear(at.x, at.z, data.ice.chop.missM) !== null;
 }

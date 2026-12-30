@@ -207,7 +207,15 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
   if (!career.tools.some((t) => t === 'red' || t === 'steel')) {
     issue(['career', 'tools'], 'Career starts without a shovel that lifts');
   }
-  career.shop.forEach(({ tool }, i) => {
+  // Whatever they have to own first has to be there to buy, or be theirs already, or they'd wait for ever.
+  const gets: readonly string[] = [...career.tools, ...career.shop.map((w) => w.tool)];
+  if (!gets.includes(career.ice.needs)) {
+    issue(['career', 'ice', 'needs'], 'Icy jobs wait for something the shop never sells');
+  }
+  career.shop.forEach(({ tool, needs }, i) => {
+    if (needs && (needs === tool || !gets.includes(needs))) {
+      issue(['career', 'shop', i, 'needs'], 'This waits for something the shop never sells');
+    }
     if (career.tools.includes(tool)) {
       issue(['career', 'shop', i, 'tool'], 'The shop sells something they start with');
     }

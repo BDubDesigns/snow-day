@@ -4,7 +4,7 @@ import { leftAreas } from '../core/job';
 import type { Friend } from '../coop/friend';
 import type { Done } from '../coop/talk';
 import type { GameEvent } from '../core/events';
-import type { GameState } from '../core/state';
+import type { GameState, Player } from '../core/state';
 import type { Motor } from '../core/drive';
 import type { Plow } from '../core/plow';
 import type { Shopper } from '../core/store';
@@ -20,18 +20,22 @@ import { heapColour } from './gear/heap';
 import { Lit } from './leftover';
 import { shovelGeometry } from './gear/shovel';
 import { Driving } from './driving';
+import type { Title } from './clipboard/board';
 import { Held } from './held';
 import { wearsPlow } from '../core/plow';
 import { PlowView } from './plowView';
+import { Mirror } from './mirror';
 import { clodBlock, noiseTexture } from './noise';
 import { Clods } from './clods';
 import { FriendView } from './coop/friendView';
 import { Thrown } from './thrown';
 import { type Burst, fallingSnow, NO_ROOF, Particles } from './particles';
 import { PlowSpray } from './plowSpray';
+import { BlowerPlume } from './blowerPlume';
+import { spoutOf } from '../core/blower';
 import { Tumblers } from './tumblers';
 import { propMaterial, TOWN_FRAME, type Walls } from './propKit';
-import { makeSky } from './sky';
+import { dressSky, makeSky, type Sky } from './sky';
 import { lumpyBall } from './snowmanView';
 import { StoreView } from './store/storeView';
 import { THICK } from './storeFront';
@@ -112,6 +116,8 @@ export class GameView {
   #friend: FriendView | null = null;
   readonly #particles: Particles;
   readonly #spray: PlowSpray;
+  /** What comes out of their snowblower, and the other player's. */
+  readonly #plumes: readonly [mine: BlowerPlume, theirs: BlowerPlume];
   /** Lumps off a plow, where the machine's good for them. */
   readonly #tumblers: Tumblers | null = null;
   readonly #flakes: THREE.Points;
@@ -155,7 +161,7 @@ export class GameView {
   readonly #fog: THREE.Fog;
   readonly #hills: Hills;
   readonly #gear: readonly [glove: THREE.MeshStandardMaterial, cloth: THREE.MeshStandardMaterial];
-  #dome: THREE.Mesh | null = null;
+  readonly #dome: Sky;
   #env: THREE.WebGLRenderTarget | null = null;
   #storm: Storm | null = null;
   /** How it looks under that, with the sun where it is over the town. */
@@ -199,6 +205,7 @@ export class GameView {
     const { puffs, powder, puffPx, lumps } = tier.plow;
     this.#particles = new Particles(puffs, noise, puffPx);
     this.#spray = new PlowSpray(data, powder);
+    this.#plumes = [new BlowerPlume(data, powder), new BlowerPlume(data, powder)];
     if (lumps) this.#tumblers = new Tumblers(lumpyBall(1, 1, 0.42, 9), lumps);
     const prop = propMaterial(noise);
     const scene = this.#scene;
@@ -235,14 +242,15 @@ export class GameView {
     this.#ground = new GroundView(data, noise);
     this.#grounds = { plowed: this.#ground, snowedIn: null };
     this.#hills = new Hills(noise);
-    this.#over.add(this.#hills.mesh);
+    this.#dome = makeSky(noise);
+    this.#over.add(this.#hills.mesh, this.#dome);
     scene.add(this.#town.group, this.#over);
     this.#town.group.add(this.#ground.group, this.#tracks.mesh);
     if (this.#tumblers) this.#town.group.add(this.#tumblers.mesh);
     this.#flakes = fallingSnow(tier.flakes);
     const kit: Kit = {
       renderer: r,
-      taker: new THREE.PMREMGenerator(r),
+      mirror: new Mirror(r, noise),
       noise,
       clods: this.#clods,
       gear,
@@ -253,11 +261,13 @@ export class GameView {
     this.#at = this.#yardOf(data);
     this.#settle();
 
-    this.#shovels = state.shovels.map(({ id }) => {
+    this.#shovels = state.shovels.flatMap(({ id }) => {
+      // That one's never put down.
+      if (id === 'blower') return [];
       const mesh = new THREE.Mesh(shovelGeometry(id, data), gear);
       mesh.castShadow = true;
       scene.add(mesh);
-      return { id, mesh };
+      return [{ id, mesh }];
     });
 
     const lump = (rad: number, detail: number, bump: number, seed: number): THREE.BufferGeometry =>
@@ -279,8 +289,9 @@ export class GameView {
     this.#held = new Held(data, gear, cloth);
     scene.add(this.#held.group);
     scene.add(this.#particles.points, this.#flakes);
-    this.#dress(state.snow.storm);
     this.#lay(state);
+    this.#dress(state.snow.storm);
+    void this.#warm(scene);
   }
 
   /** A yard close up, drawn the first time it's wanted. */
@@ -299,8 +310,7 @@ export class GameView {
 
   /** Puts down the snow in the yard they're in. */
   #lay(state: GameState): void {
-    const { packSquash } = snowUnder(this.#data, state.snow.storm);
-    this.#at.lay(state, this.#look, packSquash);
+    this.#at.lay(state);
     this.#shadowDue = true;
   }
 
@@ -334,11 +344,35 @@ export class GameView {
     if (this.#compiled.has(yard.id)) return;
     // Whatever draws it is made ready now, or the first sight of it would hold everything up.
     const drawn = { ready: false };
-    void this.#renderer.compileAsync(yard.group, this.#camera, this.#scene).then(() => {
+    void this.#warm(yard.group).then(() => {
       drawn.ready = true;
     });
     while (!drawn.ready) yield 'wait';
     this.#compiled.add(yard.id);
+  }
+
+  /**
+   * Makes ready whatever draws all this, and the shadows it throws, seen or not. Left till it's first wanted, each
+   * holds a frame up: the first pile they make, say, right in the middle of the work.
+   */
+  async #warm(group: THREE.Object3D): Promise<void> {
+    const r = this.#renderer;
+    const shadows = new THREE.Group();
+    group.traverse((o) => {
+      const shade = o instanceof THREE.Mesh ? o.customDepthMaterial : undefined;
+      if (!shade || !(o instanceof THREE.Mesh)) return;
+      // As three.js has it when the time comes, or it would be made all over again.
+      const { side } = o.material as THREE.Material;
+      shade.side = side === THREE.FrontSide ? THREE.BackSide : side;
+      shadows.add(new THREE.Mesh(o.geometry as THREE.BufferGeometry, shade));
+    });
+    const seen = r.compileAsync(group, this.#camera, this.#scene);
+    const [was, map] = [r.getRenderTarget(), new THREE.WebGLRenderTarget(1, 1)];
+    r.setRenderTarget(map);
+    const thrown = r.compileAsync(shadows, this.#camera, new THREE.Scene());
+    r.setRenderTarget(was);
+    map.dispose();
+    await Promise.all([seen, thrown]);
   }
 
   /** The same, for what's been laid on it since. From then on it's there to be seen. */
@@ -433,10 +467,14 @@ export class GameView {
   move(state: GameState, data: GameData): void {
     this.#at = this.#yardOf(data);
     this.#settle();
+    this.#lay(state);
     // Its colours come with the storm, so put them on again.
     this.#storm = null;
     this.#dress(state.snow.storm);
-    this.#lay(state);
+    const { id, group } = this.#at;
+    if (this.#compiled.has(id)) return;
+    this.#compiled.add(id);
+    void this.#warm(group);
   }
 
   /** They've walked into another yard. Nothing moves but what everything's measured from. */
@@ -473,7 +511,7 @@ export class GameView {
   #storeView(): StoreView {
     this.#store ??= new StoreView(this.#data, {
       renderer: this.#renderer,
-      taker: this.#kit.taker,
+      taker: this.#kit.mirror.taker,
       noise: this.#noise,
       tier: this.#tier,
       shovel: (id) => this.#shovels.find((s) => s.id === id)?.mesh.geometry,
@@ -614,7 +652,7 @@ export class GameView {
   }
 
   /** What's written on the clipboard: who the job's for, and the line at the foot of it. */
-  title(title: { who: string; what: string }): void {
+  title(title: Title): void {
     this.#held.board.title = title;
   }
 
@@ -645,26 +683,17 @@ export class GameView {
     const usual = new THREE.Color(this.#data.look.fog.colour);
     const { r, g, b } = this.#fog.color;
     this.#hills.dress(this.#fog, new THREE.Color(r / usual.r, g / usual.g, b / usual.b));
-    const clear = (dome: THREE.Mesh): void => {
-      dome.removeFromParent();
-      dome.geometry.dispose();
-      (dome.material as THREE.Material).dispose();
-    };
-    if (this.#dome) clear(this.#dome);
-    this.#dome = makeSky(look, this.#noise);
-    this.#over.add(this.#dome);
+    dressSky(this.#dome, look);
     // Close-up things reflect the sky: a tiny picture of it, taken once.
-    const around = new THREE.Scene();
-    const inside = makeSky(look, this.#noise);
-    around.add(inside);
     this.#env?.dispose();
-    this.#env = this.#kit.taker.fromScene(around, 0, 0.1, 500);
-    clear(inside);
+    this.#env = this.#kit.mirror.sky(look);
     for (const m of this.#gear) m.envMap = this.#env.texture;
     this.#driving?.setLook(look);
     const snow = snowUnder(this.#data, storm);
     this.#ground.setLook(look, snow);
-    for (const yard of this.#yards.values()) yard.dress(look, snow.packSquash);
+    // One that's yet to be laid is dressed then.
+    for (const yard of this.#yards.values())
+      if (yard === this.#at || this.#laid.has(yard.id)) yard.dress(look, snow.packSquash);
     this.#chunky = look.snow.chunky;
     this.#loose.setLook(look.snow);
     this.#tumblers?.setLook(look.snow);
@@ -767,6 +796,7 @@ export class GameView {
       this.#scene.add(this.#friend.group);
     }
     if (this.#friend?.update(friend, state, dt)) this.#shadowDue = true;
+    if (friend) this.#blows(this.#plumes[1], friend.player, state, dt);
     if (friend && this.#friend && did.length)
       this.react(did, this.#friend.held, FriendView.look(friend.player));
   }
@@ -1208,6 +1238,7 @@ export class GameView {
     this.#lit.update(p.board, job.done, dt);
     const { on } = this.#lit;
     at.snow?.light(on > 0 ? leftAreas(state, at.data) : [], on);
+    this.#held.after(on > 0);
     at.car?.light(job.lines.some((l) => l.id === 'car') ? on : 0);
 
     this.#placeShovels(state);
@@ -1215,6 +1246,7 @@ export class GameView {
     this.#air(dt, drives ? null : cam);
     for (const yard of this.#yards.values()) yard.blow(dt);
     this.#plows(state, dt);
+    this.#blows(this.#plumes[0], p, state, dt);
     this.#town.storeDoors(state.town?.door.open ?? 0);
     this.#town.update(dt);
     this.#particles.update(dt);
@@ -1223,9 +1255,15 @@ export class GameView {
     this.#frame++;
     // Once they've stopped work, all that's left is snow melting under salt, far too slowly to see.
     const { kind } = p.act;
-    const calm = (kind === 'none' || kind === 'salt') && !state.bodies.length && !drives;
+    const rolled = this.#held.rolled && !drives;
+    if (rolled) this.#shadowDue = true;
+    const calm = (kind === 'none' || kind === 'salt') && !state.bodies.length && !drives && !rolled;
     this.#calmS = calm ? this.#calmS + dt : 0;
-    this.#castShadows(dt, this.#calmS > 1 ? MELT_HZ : this.#tier.shadowHz);
+    const { shadowHz, blowHz } = this.#tier;
+    this.#castShadows(
+      dt,
+      this.#calmS > 1 ? MELT_HZ : rolled || kind === 'blow' ? blowHz : shadowHz,
+    );
     if (draw) this.#renderer.render(this.#scene, cam);
   }
 
@@ -1268,6 +1306,17 @@ export class GameView {
     this.#held.group.visible = this.#driving.out < 0.02;
     if (!motor.on) return null;
     return { x: p.x + Math.sin(p.yaw) * 5, z: p.z - Math.cos(p.yaw) * 5 };
+  }
+
+  /** The snow flying out of somebody's snowblower. */
+  #blows(plume: BlowerPlume, player: Player, state: GameState, dt: number): void {
+    const spout = spoutOf({ snow: state.snow, player }, this.#data);
+    if (!spout) return;
+    const lies = (x: number, z: number): number => state.snow.heightAt(x, z);
+    const puff = (b: Burst): void => {
+      this.#puff(b);
+    };
+    plume.update(player, spout, lies, puff, dt);
   }
 
   /** The blade on the front of it, the snow it throws up, and what it's done to the road and to the yards along it. */

@@ -5,6 +5,7 @@ import {
   affordable,
   hourOf,
   type Offer,
+  meltCost,
   payFor,
   rideInReach,
   ridesFor,
@@ -53,6 +54,9 @@ const ICONS: Record<ButtonIcon, string> = {
   ),
   push: line(
     '<path d="M38 6L24 22"/><path d="M10 19c9-3 19 3 26 14l-4 4C25 28 16 24 8 25z" fill="currentColor" fill-opacity=".22"/><path d="M5 33l7 8M5 41h7v-7"/>',
+  ),
+  blow: line(
+    '<path d="M8 31h17v10H8z" fill="currentColor" fill-opacity=".22"/><path d="M20 31V20l7-6M25 36h7l7-13h4"/><circle cx="33" cy="39" r="3.5"/><path d="M31 10c4-4 9-3 13 3M31 5h.1M37 4h.1M42 8h.1"/>',
   ),
   dig: line(
     '<path d="M31 6l8 8M35 10L22 23"/><path d="M14 21l13 13-5 6c-6 3-12 1-14-1s-4-8-1-14z" fill="currentColor" fill-opacity=".22"/>',
@@ -601,7 +605,11 @@ export class Hud {
         const called = desk.offers().find((o) => o.neighbor.needs === ware.tool);
         const next = called
           ? `, and word got round: ${called.neighbor.name} just called.`
-          : '. Try it out on the next job!';
+          : ware.tool === 'salt'
+            ? '. It comes along whenever a job is icy.'
+            : ware.tool === data.career.ice.needs
+              ? '. When it freezes hard, icy jobs will call.'
+              : '. Try it out on the next job!';
         this.#bought = `The ${toolName(data, ware.tool)} is yours${next}`;
         this.#store.tell(this.#bought);
       },
@@ -951,6 +959,13 @@ export class Hud {
     this.#stay();
   }
 
+  /** What so much ice melt (lb) puts on the clipboard. It only costs anything on a job in Career. */
+  readonly bill = (lb: number): string => {
+    const pays = this.#desk.out?.pays;
+    const cost = pays === undefined ? 0 : meltCost(this.#data, lb, pays);
+    return cost ? `Ice melt -${dollars(cost)}` : '';
+  };
+
   /** How much of the job they're out on is done, as they'd be paid for it (whole percent). */
   #percent(): number {
     return Math.round(shareToSay(this.#share, this.#data) * 100);
@@ -1101,11 +1116,14 @@ export class Hud {
       return;
     }
     const { quitPays } = this.#data.career;
-    const pay = dollars(payFor(this.#data, out.pays, percent));
+    const meltLb = this.#job?.saltLb ?? 0;
+    const earned = payFor(this.#data, out.pays, percent);
+    const melt = meltCost(this.#data, meltLb, earned);
+    const pay = dollars(earned - melt);
     if (this.#ready) {
       this.#put({
         title: 'Sign for it first?',
-        says: `Everything's checked off. Sign the clipboard and ${out.neighbor.name} pays the full ${dollars(out.pays)}.`,
+        says: `Everything's checked off. Sign the clipboard and ${out.neighbor.name} pays the full ${dollars(out.pays)}${meltLb > 0 ? ', less your ice melt' : ''}.`,
         yes: 'Sign it',
         no: 'Not yet',
         onYes: () => {
@@ -1122,11 +1140,11 @@ export class Hud {
     }
     this.#put({
       title: 'Quit this job?',
-      says: `You've done ${String(percent)}% of a ${dollars(out.pays)} job. Leaving early pays ${String(quitPays * 100)}% of that share, so ${pay}. ${out.neighbor.name} won't need you again today.`,
+      says: `You've done ${String(percent)}% of a ${dollars(out.pays)} job. Leaving early pays ${String(quitPays * 100)}% of that share${melt ? `, less ${dollars(melt)} of ice melt` : ''}, so ${pay}. ${out.neighbor.name} won't need you again today.`,
       yes: `Quit for ${pay}`,
       no: 'Keep shoveling',
       onYes: () => {
-        this.#desk.paid(percent);
+        this.#desk.paid(percent, meltLb);
         this.#openBoard();
       },
       onNo: () => {
@@ -1338,6 +1356,7 @@ export class Hud {
         }),
         ['Tip a load left', this.#side('left')],
         ['Tip a load right', this.#side('right')],
+        ['Swing the chute, still holding', 'The same two'],
         ...(this.#tuning.on
           ? ([['Load the latest tuning', 'Both sticks, pressed in']] as [string, string][])
           : []),
@@ -1351,6 +1370,7 @@ export class Hud {
         ['Look', 'Mouse'],
         ['Use what you hold', 'Hold the left button'],
         ['Tip a load left or right', 'Q or E, still holding'],
+        ['Swing the chute or the plow', 'Z or C'],
         ...(putsDown ? ([['Put down or pick up', 'E']] as [string, string][]) : []),
         ['Scoop by hand, or chop ice', 'F'],
         ['Switch tools', putsDown ? 'Q, B or the wheel' : 'Q, E, B or the wheel'],
@@ -1375,6 +1395,7 @@ export class Hud {
       ['Look', 'Right thumb'],
       ['Use what you hold', 'Hold the big button'],
       ['Tip a load left or right', 'Two buttons on the left'],
+      ['Swing the chute or the plow', 'The same two'],
       ['Switch tools', 'Small button'],
       ['Scoop by hand, or chop ice', 'Small button'],
       ['Clipboard', 'Tap the little one'],
@@ -1419,7 +1440,7 @@ export class Hud {
       if (e.type === 'lift' || e.type === 'shoved') this.closeFinish();
       if (e.type === 'cleared') {
         this.#finishIn = this.#data.jobs[0].sweepS;
-        this.#paid = this.#mode === 'career' ? this.#desk.paid(100) : null;
+        this.#paid = this.#mode === 'career' ? this.#desk.paid(100, this.#job?.saltLb ?? 0) : null;
       }
       if (e.type === 'forSale') this.#forSale(e.is);
       if (e.type === 'headOff') this.#toast('Knocked his block off!');
@@ -1435,6 +1456,8 @@ export class Hud {
       else if (e.type === 'notMine') this.#toast("This yard's not your job");
       else if (e.type === 'plowStuck') this.#toast('Too much snow! Lift the blade and back up');
       else if (e.type === 'stuck') this.#toast('Stuck! Take it down with a shovel');
+      else if (e.type === 'blowerStops' && e.why === 'step')
+        this.#toast("It's too heavy for steps. A shovel can do those");
       else if (e.type === 'refused') this.#toast('Still too heavy. A shovel can take it down');
       else if (e.type === 'clunk') this.#toast('Solid ice. Chop a hole to start from');
       else if (e.type === 'unstuck') this.#toast('Light enough to push again');
@@ -1474,7 +1497,7 @@ export class Hud {
         : ' saved.';
     (box.querySelector('.more') as HTMLElement).textContent =
       paid && who
-        ? `${who} paid you ${dollars(paid.paid)}. That's ${dollars(career.money)}${enough}`
+        ? `${who} paid you ${dollars(paid.paid)}${paid.melt ? ` after ${dollars(paid.melt)} of ice melt` : ''}. That's ${dollars(career.money)}${enough}`
         : '';
     const m = Math.floor(job.workedS / 60);
     const s = String(Math.floor(job.workedS % 60)).padStart(2, '0');
@@ -1491,8 +1514,15 @@ export class Hud {
     this.#openS = 0;
   }
 
-  /** Every so often, how much salt they've got through. */
+  /** Every so often, how much salt they've got through. In Career the clipboard says, so only once it's all gone. */
   #salted(before: number, now: number): void {
+    const pays = this.#desk.out?.pays;
+    if (pays !== undefined) {
+      const cost = (lb: number): number => meltCost(this.#data, lb, pays);
+      if (cost(now) >= pays && cost(before) < pays)
+        this.#toast(`That's all ${dollars(pays)} of your pay in ice melt!`);
+      return;
+    }
     const { tellLb } = this.#data.ice.salt;
     const n = Math.floor(now / tellLb);
     if (n > Math.floor(before / tellLb)) this.#toast(`${String(n * tellLb)} pounds of salt so far`);
@@ -1530,7 +1560,7 @@ export class Hud {
     this.#hints.holding(inHand(state));
     this.#done = job?.done ?? false;
     this.#ready = !!job && job.ready && !job.done;
-    if (job) this.#mini.update(job, p.board);
+    if (job) this.#mini.update(job, p.board, this.bill(job.saltLb));
     this.#root.classList.toggle('reading', p.board);
     this.#share = job?.share ?? 0;
     if (using !== this.#using) {
@@ -1550,9 +1580,21 @@ export class Hud {
               : (['shovel', 'second', 'grab', 'source', 'swap'] as const).map((a) =>
                   this.#name(a),
                 )),
-            ...(b.drives ? [] : [this.#side('left'), this.#side('right')]),
+            ...(b.drives
+              ? []
+              : b.sides && using === 'keys'
+                ? ['Z', 'C']
+                : [this.#side('left'), this.#side('right')]),
           ];
-    const key = JSON.stringify([b, p.pocket, p.shovel, using, names, this.#pad?.binds()]);
+    const key = JSON.stringify([
+      b,
+      p.act.kind === 'blow',
+      p.pocket,
+      p.shovel,
+      using,
+      names,
+      this.#pad?.binds(),
+    ]);
     if (key !== this.#shown) {
       this.#shown = key;
       const face = (el: HTMLElement, f: { icon: ButtonIcon; label: string } | null): void => {
@@ -1568,7 +1610,7 @@ export class Hud {
         b.tip
           ? { icon: 'tipLeft', label: 'Tip left' }
           : sides?.left
-            ? { icon: 'throwLeft', label: 'Swing left' }
+            ? { icon: 'throwLeft', label: b.drives ? 'Swing left' : 'Throw left' }
             : null,
       );
       face(
@@ -1576,7 +1618,7 @@ export class Hud {
         b.tip
           ? { icon: 'tipRight', label: 'Tip right' }
           : sides?.right
-            ? { icon: 'throwRight', label: 'Swing right' }
+            ? { icon: 'throwRight', label: b.drives ? 'Swing right' : 'Throw right' }
             : null,
       );
       // With a tool in hand there's no second button, so this takes its place.
@@ -1594,6 +1636,9 @@ export class Hud {
       const label = (i: number, does: string | undefined): Label | null =>
         does ? { press: press[i] ?? '', does } : null;
       this.#root.classList.toggle('driving', !!b.drives);
+      // On a controller, the ones for a chute only do that while the snowblower's going.
+      const going = b.drives || using !== 'pad' || p.act.kind === 'blow';
+      const swings = going && (b.drives ? 'Swing' : 'Throw');
       this.#now = [
         label(0, b.main.label),
         label(1, b.drives && using !== 'touch' ? 'Gas' : b.second?.label),
@@ -1610,8 +1655,8 @@ export class Hud {
               : undefined,
         ),
         label(4, b.tip && using !== 'touch' ? undefined : b.tool?.label),
-        label(5, b.tip ? 'Tip left' : sides?.left ? 'Swing left' : undefined),
-        label(6, b.tip ? 'Tip right' : sides?.right ? 'Swing right' : undefined),
+        label(5, b.tip ? 'Tip left' : sides?.left && swings ? `${swings} left` : undefined),
+        label(6, b.tip ? 'Tip right' : sides?.right && swings ? `${swings} right` : undefined),
       ];
       this.#el.tips.replaceChildren(
         ...this.#now.map((l) => {
@@ -1637,8 +1682,8 @@ export class Hud {
         b.drives
           ? input.blade
           : input.tool || input.swap || (!this.#data.tools.putsDown && input.grab),
-        b.drives ? input.bladeLeft : input.dumpLeft,
-        b.drives ? input.bladeRight : input.dumpRight,
+        b.drives ? input.bladeLeft : b.sides ? input.chuteLeft : input.dumpLeft,
+        b.drives ? input.bladeRight : b.sides ? input.chuteRight : input.dumpRight,
       ],
       dt,
     );
@@ -1658,7 +1703,9 @@ export class Hud {
         ? p.load / holding.liftM3
         : kind === 'shove'
           ? Math.min(1, p.shove.strain)
-          : 0;
+          : kind === 'blow'
+            ? p.blow.strain
+            : 0;
     const digButton = p.act.kind === 'dig' && !p.shovel ? second : main;
     for (const el of [main, second])
       el.style.setProperty('--fill', String(el === digButton ? fill : 0));

@@ -31,11 +31,17 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 - `src/core/carShape.ts` the parked car as one shape, which both the drawing and the bumping use.
   `carSnow.ts` is the snow on it, and `brush.ts` what the snow brush does to that
 - `src/view/` three.js: draws the state, plus touch, mouse and keyboard, buttons and sound
+- `src/view/order.ts` what's painted before what: hands first, then the snow by their feet, and the sky last, so nothing
+  dear is painted where something else ends up hiding it. `src/view/sharpness.ts` softens the picture a step when frames
+  come late, and `src/view/mirror.ts` takes the pictures that shiny things reflect
 - `src/data/storms.ts` what can fall overnight, as what each storm changes. `src/data/houses.ts` the
   houses to pick from, and `src/data/ice.ts` the icy patch. Each can be taken out by itself
 - `src/core/pusher.ts` the wide pusher (`snowField.ts` packs what it pushes; `src/view/clods.ts` is the loose lumps on the
   pile and `src/view/ride.ts` keeps how far each bit of it has been pushed, so its clods stay put in it), `src/core/stuckPiles.ts` the piles it got stuck in,
   `src/core/ice.ts` chopping, prying and salting
+- `src/core/blower.ts` the snowblower, with its numbers under `blow` in `src/data/play.ts`: it pulls itself along at a pace
+  the snow sets, and throws what it eats left, right or straight on, no further than a fence. Arcade only so far.
+  `src/view/gear/blower.ts` is the machine and `src/view/blowerPlume.ts` the snow coming out of it
 - `src/data/jobs.ts` the job, and `src/core/job.ts` how one is measured, checked off and signed for. Each part
   of it is a line on the clipboard, with its check at 95% clear and gone again under 93%. `src/core/wayOut.ts` is
   the rule that a car has to be able to get out of a finished driveway
@@ -47,8 +53,10 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 - `src/data/career.ts` who calls, what they pay and what falls each night. `src/core/career.ts` Career's
   own rules (the day, pay, sleeping, the save's shape), with no drawing. `src/view/desk.ts` keeps it on the
   device, apart from Settings, and `src/view/jobBoard.ts` draws the board and the night. The shop is `shop` in the same
-  data: one more thing to buy is one more line. A neighbor with `needs` only calls once that's been bought, and opening
-  `/?with=pusher`, `/?with=brush` or `/?with=truck` with no save starts a career right there, for playtests, and `/?money=65`
+  data: one more thing to buy is one more line. A neighbor with `needs` only calls once that's been bought, and
+  something in the shop with `needs` can't be bought before it. `ice` there says who gets icy jobs, how often, what they
+  add and what ice melt costs a pound, which comes off the job's pay and never out of savings. Opening
+  `/?with=pusher`, `/?with=brush`, `/?with=steel`, `/?with=salt` or `/?with=truck` with no save starts a career right there, for playtests, and `/?money=65`
   starts one with that much saved. The sky for each
   part of the day is `hours` in `src/data/look.ts`
 - `src/data/store.ts` the store they buy tools in: its name, its size, where the pegs are, the runs of shelves and
@@ -76,7 +84,7 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 - `tests/` Vitest rules tests. `tests/walker.ts` clears the walk and the car like a person would, to time it,
   and `tests/driver.ts` does the driveway
 - `tools/shots/` draws the game with no browser (needs the `gl` package, not installed by default). `town.ts` looks all
-  round from a yard, and `cards.ts` retakes the job cards' pictures where there's no Chromium
+  round from a yard, `blower.ts` watches the snowblower work, and `cards.ts` retakes the job cards' pictures where there's no Chromium
 - `e2e/` Playwright tests on a phone-sized screen: the main screen and both modes, a Career day, the yard loads, the big
   button scoops and throws, and Settings saves the playtest log
 

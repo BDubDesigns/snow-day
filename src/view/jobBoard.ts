@@ -1,4 +1,12 @@
-import { affordable, rideInReach, hourOf, lastNight, madeToday, type Offer } from '../core/career';
+import {
+  affordable,
+  hourOf,
+  icyToday,
+  lastNight,
+  madeToday,
+  type Offer,
+  rideInReach,
+} from '../core/career';
 import type { GameData, Hour, WareId } from '../data';
 import { cardPicture } from './cardPictures';
 import type { Desk } from './desk';
@@ -27,7 +35,11 @@ const icon = (d: string): string =>
 
 /** What something from the shop is called. */
 export const wareName = (data: GameData, id: WareId): string =>
-  id === 'brush' ? data.tools.brush.name : data.tools.shovels[id].name;
+  id === 'brush'
+    ? data.tools.brush.name
+    : id === 'salt'
+      ? data.ice.salt.name
+      : data.tools.shovels[id].name;
 
 /** The same in the middle of a sentence. */
 export const toolName = (data: GameData, id: WareId): string => wareName(data, id).toLowerCase();
@@ -99,16 +111,16 @@ export class JobBoard {
     set(
       '.news',
       waiting.length
-        ? `${storm.name} last night. ${waiting.length > 1 ? 'Who gets cleared next?' : 'One neighbor called.'}`
+        ? `${storm.name} last night${icyToday(this.#data, career) ? ', and it froze hard underneath' : ''}. ${waiting.length > 1 ? 'Who gets cleared next?' : 'One neighbor called.'}`
         : `That's ${String(parts.length)} jobs and ${dollars(madeToday(career))} today. Get some rest, there's more snow coming.`,
     );
     const calls = this.#root.querySelector('.calls') as HTMLElement;
     calls.innerHTML = '';
     this.#calls = waiting.map((offer) => {
-      const { neighbor, pays, car } = offer;
+      const { neighbor, pays, car, icy } = offer;
       const el = document.createElement('button');
       el.className = 'call';
-      el.innerHTML = `<img src="${cardPicture(neighbor.house, storm.id, hour) ?? ''}" alt=""><b>${plain(neighbor.name)}</b><i>${dollars(pays)}</i><small>${plain(neighbor.says)}${car ? '. Clear the car too' : ''}</small>`;
+      el.innerHTML = `<img src="${cardPicture(neighbor.house, storm.id, hour) ?? ''}" alt=""><b>${plain(neighbor.name)}</b><i>${dollars(pays)}</i><small>${plain(neighbor.says)}${car ? '. Clear the car too' : ''}${icy ? '. Icy' : ''}</small>`;
       el.addEventListener('click', () => {
         this.#hooks.take(offer);
       });
@@ -161,11 +173,11 @@ export class NightScreen {
     const line = (what: string, how: string, sum: string): string =>
       `<li><span>${what}</span><small>${how}</small><b>${sum}</b></li>`;
     (this.#root.querySelector('ul') as HTMLElement).innerHTML = [
-      ...worked.map(({ neighbor, percent, paid }) => {
+      ...worked.map(({ neighbor, percent, paid, melt }) => {
         const name = this.#data.career.neighbors.find((n) => n.id === neighbor)?.name ?? '';
         return line(
           plain(name),
-          percent >= 100 ? 'All clear' : `${String(percent)}% done`,
+          `${percent >= 100 ? 'All clear' : `${String(percent)}% done`}${melt ? `, less ${dollars(melt)} of ice melt` : ''}`,
           dollars(paid),
         );
       }),

@@ -7,7 +7,7 @@ import { loadGameData } from '../../src/data';
 import { surroundings } from '../../src/view/car/paint';
 import { noiseTexture } from '../../src/view/noise';
 import { RideView } from '../../src/view/rideView';
-import { makeSky } from '../../src/view/sky';
+import { dressSky, makeSky } from '../../src/view/sky';
 
 const data = atHouse(loadGameData(), 'hall');
 const [w, h] = [1100, 640];
@@ -21,9 +21,10 @@ const noise = noiseTexture();
 const taker = new THREE.PMREMGenerator(r);
 const scene = new THREE.Scene();
 const { look } = data;
-const sky = makeSky(look, noise);
+const [sky, dome] = [makeSky(noise), makeSky(noise)];
+for (const s of [sky, dome]) dressSky(s, look);
 const env = taker.fromScene(surroundings(sky), 0.004, 0.1, 500).texture;
-scene.add(makeSky(look, noise));
+scene.add(dome);
 const sun = new THREE.DirectionalLight(look.sun.colour, look.sun.strength);
 sun.position.set(look.sun.x, look.sun.y, look.sun.z).multiplyScalar(30);
 scene.add(

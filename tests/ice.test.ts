@@ -45,10 +45,10 @@ const chopAway = (s: Script, stepM: number, maxS = 400): number => {
 describe('the icy patch', () => {
   it('is only there when they ask for it, and brings its own tools', () => {
     expect(sum(new Script().state.snow.ice)).toBe(0);
-    expect(belt(new Script().state)).toEqual(['red', 'pusher', 'hands', 'brush']);
+    expect(belt(new Script().state)).toEqual(['red', 'pusher', 'blower', 'hands', 'brush']);
     const s = icy(false);
     expect(sum(s.state.snow.ice)).toBeGreaterThan(10);
-    expect(belt(s.state)).toEqual(['red', 'pusher', 'steel', 'salt', 'hands', 'brush']);
+    expect(belt(s.state)).toEqual(['red', 'pusher', 'blower', 'steel', 'salt', 'hands', 'brush']);
     restart(s.state, data, 'test', s.state.snow.storm, false);
     expect(sum(s.state.snow.ice)).toBe(0);
   });

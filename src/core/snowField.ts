@@ -71,7 +71,8 @@ const smooth = (t: number): number => {
 export function distToBox(box: Omit<Box, 'h'>, x: number, z: number): number {
   const dx = Math.max(0, Math.abs(x - box.x) - box.w / 2);
   const dz = Math.max(0, Math.abs(z - box.z) - box.d / 2);
-  return Math.hypot(dx, dz);
+  // Asked a few million times a morning, and `Math.hypot` takes several times as long.
+  return Math.sqrt(dx * dx + dz * dz);
 }
 
 /** A road ploughed further than this to each side is wide enough to have a side each (m). */

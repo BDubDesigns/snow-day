@@ -412,6 +412,8 @@ export class Pad implements Device {
       toolBack,
       dumpLeft: left,
       dumpRight: right,
+      chuteLeft: left,
+      chuteRight: right,
       blade: swap,
       bladeLeft: toolBack,
       bladeRight: tool,

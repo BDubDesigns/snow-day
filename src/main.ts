@@ -149,6 +149,7 @@ function start(): void {
     view.title({
       who: who ?? houseOf(data, house).name,
       what: `Overnight: ${state.snow.storm.name.toLowerCase()}`,
+      bill: hud.bill,
     });
   };
   /** Whoever's shoveling with them, if anybody. Nothing's connected to until they ask for it. */
@@ -414,14 +415,14 @@ function start(): void {
   /** How much of the name was written last frame. */
   let wrote = 0;
   const rate = { frames: 0, s: 0, settled: 0 };
-  const sharpness = new Sharpness(data.look.sharp);
+  const sharpness = new Sharpness(data.look.sharp, coarse);
 
   function frame(now: number): void {
     const dt = Math.max(0, (now - last) / 1000);
     last = now;
     const { kind } = state.player.act;
     controls.aiming = state.player.load > 0 && kind !== 'dig';
-    controls.busy = kind === 'dig' || kind === 'wind' || kind === 'shove' || kind === 'chop';
+    controls.busy = ['dig', 'wind', 'shove', 'chop', 'blow'].includes(kind);
     // The controller is looked at even while a menu is up, since it can work the menu.
     const input = controls.read(dt);
     company.before();
@@ -478,6 +479,7 @@ function start(): void {
     const { motor } = state;
     sound.drive(still ? null : motor, motor ? rideOf(data, motor.is).goes.sound : undefined);
     sound.plow(still || wearsPlow(state) !== motor ? null : state.plow, motor);
+    sound.blower(still || state.player.shovel !== 'blower' ? null : state.player);
     const { ready: due, done, signed } = state.job;
     sound.write(signed > wrote && signed < 1 && !controls.paused ? signed : null);
     wrote = signed;

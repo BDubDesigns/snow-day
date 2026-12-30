@@ -87,6 +87,12 @@ function pageGeometry(): THREE.BufferGeometry {
   return g;
 }
 
+export interface Title {
+  who: string;
+  what: string;
+  bill: (saltLb: number) => string;
+}
+
 /** What the pencil is doing to one line. */
 interface Mark {
   /** What the rules say, and what's on the paper so far. */
@@ -102,8 +108,8 @@ interface Mark {
 export class Board {
   readonly group = new THREE.Group();
   readonly pencil: THREE.Mesh;
-  /** Who the job's for, and what's written at the foot of the page. */
-  title = { who: '', what: '' };
+  /** Who the job's for, what's written at the foot of the page, and what so much ice melt (lb) puts on the bill. */
+  title: Title = { who: '', what: '', bill: () => '' };
   /** What they've signed with a finger, as strokes on the paper. */
   scrawl: readonly Stroke[] | null = null;
   readonly #ink: CanvasRenderingContext2D | null;
@@ -250,8 +256,11 @@ export class Board {
       const { mark, rub } = this.#marks[i] as Mark;
       return { id: line.id, label: line.label, note: noteFor(line), mark, rub };
     });
+    const { who, what, bill } = this.title;
     const sheet: Sheet = {
-      ...this.title,
+      who,
+      what,
+      bill: bill(job.saltLb),
       rows,
       signed: this.#signed,
       scrawl: this.scrawl,

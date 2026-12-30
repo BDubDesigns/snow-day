@@ -25,11 +25,12 @@ describe('game data', () => {
     says({ neighbors: [{ ...first, house: 'gone' }, ...rest] }, /no house with this id/);
     says({ neighbors: [first, first, ...rest] }, /share this id/);
     says({ neighbors: [first] }, /Nobody would have a job/);
-    says({ neighbors: [{ ...first, needs: 'steel' }, ...rest] }, /needs/i);
+    says({ neighbors: [{ ...first, needs: 'hands' }, ...rest] }, /no way to get this tool/i);
     says({ tools: ['pusher'] }, /a shovel that lifts/);
     const [ware] = career.shop;
     says({ shop: [ware, ware] }, /sells this twice/);
     says({ shop: [{ ...ware, tool: 'red' }] }, /something they start with/);
+    says({ shop: [{ ...ware, needs: 'steel' }] }, /waits for something/);
   });
 
   it('fails loudly when numbers disagree across files', () => {

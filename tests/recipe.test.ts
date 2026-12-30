@@ -21,9 +21,9 @@ describe('Arcade', () => {
   it('has every tool, and what goes with ice only when there is some', () => {
     const picked = { house: 'short', storm: 'wet' } as const;
     const dry = at(arcadeJob(data, { ...picked, icy: false })).state;
-    expect(belt(dry)).toEqual(['red', 'pusher', 'hands', 'brush']);
+    expect(belt(dry)).toEqual(['red', 'pusher', 'blower', 'hands', 'brush']);
     const icy = at(arcadeJob(data, { ...picked, icy: true })).state;
-    expect(belt(icy)).toEqual(['red', 'pusher', 'steel', 'salt', 'hands', 'brush']);
+    expect(belt(icy)).toEqual(['red', 'pusher', 'blower', 'steel', 'salt', 'hands', 'brush']);
     expect(icy.snow.storm.id).toBe('wet');
   });
 

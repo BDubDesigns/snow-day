@@ -77,7 +77,9 @@ export function workSpot(state: GameState, data: GameData): (Vec & { r: number }
   }
   if (p.act.kind === 'shove' || p.act.kind === 'heave') return null;
   if (p.shovel) {
-    const { push, bladeW } = t.shovels[p.shovel];
+    const { push, blow, bladeW } = t.shovels[p.shovel];
+    // The snowblower's right there in front of them.
+    if (blow) return null;
     // The pusher always goes down at the same distance, wherever they're looking.
     if (push) {
       const x = p.x + Math.sin(p.yaw) * push.nearM;
@@ -105,6 +107,9 @@ export function releasePoint(state: GameState, data: GameData): Vec {
     z: eye.z + Math.sin(p.yaw) * right + u.z * up + d.z * ahead,
   };
 }
+
+/** Whether a tool goes along the ground in front of them, and never lifts a load. */
+export const isPushed = (tool: Tool): boolean => !!tool.push || !!tool.blow;
 
 /** The tool doing the digging, in this snow: the shovel in hand, or the hands themselves. */
 export function bladeOf(state: GameState, data: GameData): Tool {

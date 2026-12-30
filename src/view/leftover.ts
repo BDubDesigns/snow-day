@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Left } from '../core/job';
+import { ORDER } from './order';
 
 /** The most places it'll light at once: the legs of a walk, or a driveway and the way out of it. */
 const MOST = 8;
@@ -57,7 +58,7 @@ export function setLeft(uniforms: LeftUniforms, left: readonly Left[]): void {
 /**
  * The same glow where something's in front of it: the house, the snowman, a bank of snow. It's a sheet
  * over each place, drawn only where it's hidden, and fainter. It goes on after everything in the yard and
- * before what's in their hands (see `HANDS_LAST`), or it would shine through those too.
+ * before what's in their hands (`ORDER.handsAfter`), or it would shine through those too.
  */
 export function throughSheet(
   left: readonly Left[],
@@ -113,12 +114,9 @@ export function throughSheet(
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
-  mesh.renderOrder = HANDS_LAST - 1;
+  mesh.renderOrder = ORDER.through;
   return mesh;
 }
-
-/** Whatever's in their hands is drawn after everything else that's solid. */
-export const HANDS_LAST = 3;
 
 /** How brightly the leftovers are lit: up with the clipboard, and a few seconds longer than it. */
 export class Lit {

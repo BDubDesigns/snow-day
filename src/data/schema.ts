@@ -59,7 +59,7 @@ export const snowSchema = z.object({
 });
 
 /** Everything with a blade and a handle. */
-const shovelId = z.enum(['red', 'steel', 'pusher']);
+const shovelId = z.enum(['red', 'steel', 'pusher', 'blower']);
 /** Anything they can have in hand. */
 const toolId = z.enum([...shovelId.options, 'salt', 'hands', 'brush']);
 
@@ -416,13 +416,77 @@ export const toolSchema = z.object({
       patChurn: share,
     })
     .optional(),
+  /** A machine on wheels that eats its way along, and throws what it eats out of a chute. */
+  blow: z
+    .object({
+      /** How far ahead of their feet its mouth is, and how close it gets when there's something in the way (m). */
+      nearM: positive,
+      closeM: positive,
+      /** Up against something, it pulls this much closer before it stops them (m), and eases back out this fast. */
+      givesM: positive,
+      easeMps: positive,
+      /** How fast it pulls itself along with nothing in front of it, and how fast it can be dragged back (m/s). */
+      paceMps: positive,
+      backMps: positive,
+      /**
+       * The snow in a metre of its way that brings it down to half pace (kg), how suddenly that comes on, and
+       * the least it ever goes, so it's never stuck.
+       */
+      halfKg: positive,
+      hardness: positive,
+      creepMps: positive,
+      /** How long it takes to get up to speed, and to come to rest (s). */
+      startS: positive,
+      stopS: positive,
+      /** The thin film it can't get down to (m). */
+      filmM: positive,
+      /** How quickly it can be swung round while it's working, and while it's only being wheeled about. */
+      turnDegPerS: positive,
+      wheelDegPerS: positive,
+      /** The share of walking speed they keep, wheeling it about, and of that going sideways behind it. */
+      walkShare: share,
+      asideShare: share,
+      /** The biggest step its wheels will take (m). */
+      stepM: positive,
+      /** The chute: how far behind the mouth and how high it is (m), how far round it goes and how quickly. */
+      chute: z.object({
+        backM: positive,
+        upM: positive,
+        aroundDeg: positive,
+        swingDegPerS: positive,
+        /** Which way it points to begin with: left (-1), straight on or right (1). */
+        starts: z.number().int().min(-1).max(1),
+      }),
+      /**
+       * What comes out of it: how far it goes (m), and how heavy a cubic metre has to be to go only half as
+       * far (kg). It comes in a lump every `everyS`, that lands up to `scatterM` out and `spreadM` wide.
+       */
+      out: z.object({
+        farM: positive,
+        halfKgPerM3: positive,
+        everyS: positive,
+        scatterM: positive,
+        spreadM: positive,
+        flightS: positive,
+        flightPerM: positive,
+        pieceM: positive,
+        /** How far short of a fence it's kept, so it piles up on this side of it (m). */
+        fenceM: positive,
+      }),
+    })
+    .optional(),
 });
 
 export const toolsSchema = z.object({
   minReachM: positive,
   reachM: positive,
   hands: toolSchema,
-  shovels: z.object({ red: toolSchema, steel: toolSchema, pusher: toolSchema }),
+  shovels: z.object({
+    red: toolSchema,
+    steel: toolSchema,
+    pusher: toolSchema,
+    blower: toolSchema,
+  }),
   /** The car brush. Its head follows where you look while the button's held. */
   brush: z.object({
     name: z.string().min(1),
@@ -633,6 +697,7 @@ export const careerSchema = z.object({
   quitPays: share,
   roundTo: count,
   carPays: count,
+  ice: z.object({ needs: toolId, everyDays: count, pays: count, meltPerLb: positive }),
   neighbors: z
     .array(
       z.object({
@@ -652,9 +717,11 @@ export const careerSchema = z.object({
     .rest(z.object({ storm: stormId, pays: positive })),
   shop: z.array(
     z.object({
-      tool: z.enum([...shovelId.options, 'brush']),
+      tool: z.enum([...shovelId.options, 'salt', 'brush']),
       says: z.string().min(1),
       price: count,
+      /** It's no use to them before they own this. */
+      needs: toolId.optional(),
     }),
   ),
 });
@@ -748,6 +815,8 @@ export const iceSchema = z.object({
     bulk: positive,
   }),
   salt: z.object({
+    /** What the shop calls it. */
+    name: z.string().min(1),
     nearM: positive,
     farM: positive,
     r: positive,
@@ -1110,6 +1179,8 @@ const tier = z.object({
   shadowPx: count,
   /** Shadows are redrawn at most this many times a second while something moves. */
   shadowHz: positive,
+  /** The same behind a snowblower, which something moves with the whole time, but slowly. */
+  blowHz: positive,
   /** Snow away from the player is drawn at every 2nd or 3rd grid square. */
   snowStep: z.union([z.literal(2), z.literal(3)]),
   flakes: count,
@@ -1226,6 +1297,8 @@ export const lookSchema = z.object({
     step: z.number().min(0.5).max(0.95),
     /** Faster than this for `afterS` seconds and it goes back up a step, to try for `trialS`. */
     easyFps: positive,
+    /** What counts as a fast screen, and the shares of what it can show that are late and easy there. */
+    fast: z.object({ fps: positive, late: share, easy: share, least: positive }),
     afterS: positive,
     trialS: z.number().int().min(2),
     /** The share of the frame rate that has to be left for it to stay, and the longest wait between tries. */

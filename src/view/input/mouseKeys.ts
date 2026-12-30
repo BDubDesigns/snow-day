@@ -152,6 +152,9 @@ export class MouseKeys implements Device {
       toolBack,
       dumpLeft: left,
       dumpRight: right,
+      // The keys that swing a plow swing a chute too.
+      chuteLeft: bladeLeft,
+      chuteRight: bladeRight,
       blade: swap,
       bladeLeft,
       bladeRight,

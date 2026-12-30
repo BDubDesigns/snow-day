@@ -42,6 +42,8 @@ export interface Hint {
   tool?: ToolId;
   /** No use to someone who hasn't got this with them. */
   has?: ToolId;
+  /** Not for someone who has this, since another one tells them more. */
+  without?: ToolId;
 }
 
 const BRUSH = 'Press {tool} for the snow brush';
@@ -117,6 +119,17 @@ export const HINTS: readonly Hint[] = [
     tool: 'pusher',
   },
   {
+    id: 'blower',
+    say: {
+      touch: 'Hold Blow and steer by looking. The arrows swing the chute',
+      keys: 'Hold {main} and steer by looking. Z and C swing the chute',
+      pad: 'Hold {main} and steer by looking. {left} and {right} swing the chute',
+    },
+    when: (e) => e.type === 'tool' && e.to === 'blower',
+    done: (e) => e.type === 'chute',
+    tool: 'blower',
+  },
+  {
     id: 'drive',
     say: {
       touch: 'Left thumb goes and steers, back is brake. Hold Drift in a turn to slide',
@@ -142,6 +155,13 @@ export const HINTS: readonly Hint[] = [
     say: 'Ice! Chop it, or shake salt on it',
     when: (e) => e.type === 'iceSeen',
     done: (e) => e.type === 'chop' || (e.type === 'salt' && e.share > 0),
+  },
+  {
+    id: 'chop',
+    without: 'salt',
+    say: 'Ice! Chop it with your shovel',
+    when: (e) => e.type === 'iceSeen',
+    done: (e) => e.type === 'chop',
   },
   {
     id: 'pry',
@@ -178,8 +198,9 @@ export const HINTS: readonly Hint[] = [
 
 /** The hints that make sense with these tools along. */
 export function hintsWith(tools: readonly ToolId[]): Hint[] {
-  return HINTS.filter(({ tool, has }) => {
+  return HINTS.filter(({ tool, has, without }) => {
     const needs = has ?? tool;
+    if (without && tools.includes(without)) return false;
     return !needs || tools.includes(needs);
   });
 }

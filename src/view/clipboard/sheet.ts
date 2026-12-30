@@ -30,6 +30,8 @@ export interface Sheet {
   /** How much of the name is written (0 to 1), and their own scrawl if they used a finger. */
   signed: number;
   scrawl: readonly Stroke[] | null;
+  /** What the ice melt they've used comes to, in pencil by the signature. Empty for none. */
+  bill: string;
   /** Everything's checked, so the bottom of it is waiting. */
   ready: boolean;
 }
@@ -204,6 +206,12 @@ export function paint(ink: Ink, sheet: Sheet): void {
   if (sheet.scrawl) pencil(ink, sheet.scrawl, 1, 7.5, 1.2);
   else pencil(ink, NAME, sheet.signed, 7.5, 1.2);
 
+  if (sheet.bill) {
+    ink.fillStyle = '#50535c';
+    ink.textAlign = 'right';
+    words(ink, sheet.bill, w - 60, SIGN.y + 56, 40, PRINT, 470, 'italic');
+    ink.textAlign = 'left';
+  }
   ink.fillStyle = '#8c95a1';
   words(ink, sheet.what, 60, h - 70, 32, PRINT, w - 120, 'italic');
 }

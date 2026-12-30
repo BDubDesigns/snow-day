@@ -10,6 +10,8 @@ export interface Worked {
   neighbor: string;
   percent: number;
   paid: number;
+  /** What the ice melt they shook out there cost, already taken off (dollars). */
+  melt?: number;
 }
 
 export interface Career {
@@ -30,6 +32,8 @@ export interface Offer {
   pays: number;
   /** There's a car to clear as well, and that's in the pay. */
   car: boolean;
+  /** There's ice under the snow, and that's in the pay too. */
+  icy: boolean;
 }
 
 export function newCareer(data: GameData): Career {
@@ -48,12 +52,19 @@ export function lastNight(data: GameData, { day }: Career): { storm: Storm; pays
   return { storm: stormOf(data, night.storm), pays: night.pays };
 }
 
+/** It froze hard overnight, and they've something to do about it. */
+export function icyToday(data: GameData, { day, tools }: Career): boolean {
+  const { needs, everyDays } = data.career.ice;
+  return tools.includes(needs) && day % everyDays === 0;
+}
+
 /** Who's still waiting. A job they've been on, finished or not, is gone till tomorrow. */
 export function offers(data: GameData, career: Career): Offer[] {
-  const { neighbors, parts, roundTo, carPays } = data.career;
+  const { neighbors, parts, roundTo, carPays, ice } = data.career;
   const { day, worked, tools } = career;
   if (worked.length >= parts.length) return [];
   const rate = lastNight(data, career).pays;
+  const icy = icyToday(data, career);
   return neighbors
     .filter((n) => day > 1 || n.firstCalls <= worked.length)
     .filter((n) => !n.needs || tools.includes(n.needs))
@@ -62,17 +73,19 @@ export function offers(data: GameData, career: Career): Offer[] {
       // Nobody brings the car up with somebody who hasn't got a brush.
       const car = tools.includes('brush') && houseOf(data, neighbor.house).job?.car === true;
       const pays = Math.round((neighbor.pays * rate) / roundTo) * roundTo;
-      return { neighbor, pays: pays + (car ? carPays : 0), car };
+      return { neighbor, pays: pays + (car ? carPays : 0) + (icy ? ice.pays : 0), car, icy };
     });
 }
 
 /** The yard for one of today's jobs, with the tools they own. The newest shovel is the one in hand. */
 export function careerJob(data: GameData, career: Career, { house }: Neighbor): Recipe {
+  const icy = icyToday(data, career);
   return {
     house,
     storm: lastNight(data, career).storm.id,
-    icy: false,
-    tools: [...career.tools].reverse(),
+    icy,
+    // The shaker stays home when there's nothing to melt.
+    tools: career.tools.filter((t) => icy || t !== 'salt').reverse(),
     hour: hourOf(data, career),
     rides: [...career.rides],
   };
@@ -83,14 +96,27 @@ export function payFor(data: GameData, pays: number, percent: number): number {
   return percent >= 100 ? pays : Math.round((pays * percent * data.career.quitPays) / 100);
 }
 
-/** Home from a job, finished or not: paid, and on to the next part of the day. */
-export function getPaid(data: GameData, career: Career, offer: Offer, percent: number): Career {
-  const paid = payFor(data, offer.pays, percent);
+/** What this much ice melt comes to (whole dollars). It can eat all of `most`, and never more than that. */
+export function meltCost(data: GameData, lb: number, most: number): number {
+  return Math.min(most, Math.ceil(lb * data.career.ice.meltPerLb));
+}
+
+/** Home from a job, finished or not: paid, less any ice melt (lb), and on to the next part of the day. */
+export function getPaid(
+  data: GameData,
+  career: Career,
+  offer: Offer,
+  percent: number,
+  meltLb = 0,
+): Career {
+  const earned = payFor(data, offer.pays, percent);
+  const melt = meltCost(data, meltLb, earned);
+  const paid = earned - melt;
   const { id } = offer.neighbor;
   return {
     ...career,
     money: career.money + paid,
-    worked: [...career.worked, { neighbor: id, percent, paid }],
+    worked: [...career.worked, { neighbor: id, percent, paid, ...(melt ? { melt } : {}) }],
   };
 }
 
@@ -99,15 +125,20 @@ export function wares(data: GameData, { tools }: Career): Ware[] {
   return data.career.shop.filter(({ tool }) => !tools.includes(tool));
 }
 
-/** The first thing in the shop they could walk out with right now. */
-export function affordable(data: GameData, career: Career): Ware | undefined {
-  return wares(data, career).find(({ price }) => price <= career.money);
+/** What they'd have to buy before this is any use to them, if anything. */
+export function waitsFor({ needs }: Ware, { tools }: Career): ToolId | undefined {
+  return needs && !tools.includes(needs) ? needs : undefined;
 }
 
-/** Paid for, and theirs from now on. Null if they own it already, or haven't the money. */
+/** The first thing in the shop they could walk out with right now. */
+export function affordable(data: GameData, career: Career): Ware | undefined {
+  return wares(data, career).find((w) => w.price <= career.money && !waitsFor(w, career));
+}
+
+/** Paid for, and theirs from now on. Null if they own it already, haven't the money, or it's no use to them yet. */
 export function buy(data: GameData, career: Career, tool: ToolId): Career | null {
   const ware = wares(data, career).find((w) => w.tool === tool);
-  if (!ware || ware.price > career.money) return null;
+  if (!ware || ware.price > career.money || waitsFor(ware, career)) return null;
   return { ...career, money: career.money - ware.price, tools: [...career.tools, ware.tool] };
 }
 
@@ -204,7 +235,8 @@ export function fromSave(data: GameData, text: string): Career | null {
       jobs.findIndex((other) => other?.neighbor === w.neighbor) === i &&
       whole(w.percent, 0) &&
       w.percent <= 100 &&
-      whole(w.paid, 0),
+      whole(w.paid, 0) &&
+      (w.melt === undefined || whole(w.melt, 1)),
   );
   if (!fits) return null;
   return {
@@ -212,6 +244,11 @@ export function fromSave(data: GameData, text: string): Career | null {
     money,
     tools: tools as ToolId[],
     rides: rides as VehicleId[],
-    worked: (jobs as Worked[]).map(({ neighbor, percent, paid }) => ({ neighbor, percent, paid })),
+    worked: (jobs as Worked[]).map(({ neighbor, percent, paid, melt }) => ({
+      neighbor,
+      percent,
+      paid,
+      ...(melt ? { melt } : {}),
+    })),
   };
 }

@@ -23,6 +23,9 @@ export interface Moves {
   /** Tip a load out to that side. The same press may do another job when there's no load to tip. */
   dumpLeft: boolean;
   dumpRight: boolean;
+  /** Swing the snowblower's chute round to that side. */
+  chuteLeft: boolean;
+  chuteRight: boolean;
   /** The clipboard, up or away. */
   board: boolean;
   /** In the car: go or stop (-1 to 1), and let the back of it slide. */
@@ -49,6 +52,8 @@ export const STILL: Moves = {
   toolBack: false,
   dumpLeft: false,
   dumpRight: false,
+  chuteLeft: false,
+  chuteRight: false,
   board: false,
   gas: 0,
   slide: false,

@@ -12,6 +12,10 @@ export const career = {
   roundTo: 5,
   /** What a car to clear adds to a job, for somebody with a brush. The same every night. */
   carPays: 15,
+  // Ice under the snow, for somebody who `needs` this to deal with it. Till it's theirs nobody mentions any.
+  // After that every so many days it freezes hard, and everybody's job has some and pays this much more.
+  // Ice melt is charged by the pound (dollars), out of what the job pays and never out of what they've saved.
+  ice: { needs: 'steel', everyDays: 3, pays: 10, meltPerLb: 2 },
   // The usual pay for a walk, by about how long it takes with the red shovel. The first two together
   // come to $45, and that's what the first upgrade is meant to cost. `firstCalls` is how many jobs into
   // the first day they ring: one at a time, shortest walk first. After that they've all called by morning.
@@ -54,7 +58,7 @@ export const career = {
     },
   ],
   // What falls each night, over and over, and what that does to the pay. The first is the easiest going.
-  // No ice yet: they've nothing for it.
+  // The ice under it is `ice`, up above.
   nights: [
     { storm: 'powder', pays: 1 },
     { storm: 'fresh', pays: 1 },
@@ -62,7 +66,8 @@ export const career = {
     { storm: 'fresh', pays: 1 },
     { storm: 'deep', pays: 1.7 },
   ],
-  // What the shop sells, in order. Each is bought once and theirs for good. The name and the model are the
+  // What the shop sells, in order. Each is bought once and theirs for good, and one that `needs` another is
+  // no use without it, so it waits till that's theirs. The name and the model are the
   // tool's own, so one more thing to buy is one more line here.
   shop: [
     {
@@ -74,6 +79,17 @@ export const career = {
       tool: 'brush',
       says: 'Clears a parked car without a scratch. Jobs with a car pay $15 more once you own it.',
       price: 20,
+    },
+    {
+      tool: 'steel',
+      says: 'Breaks up ice in half the time. Own it and icy jobs start calling, for $10 more.',
+      price: 60,
+    },
+    {
+      tool: 'salt',
+      says: 'Melts ice while you shovel. What you shake out comes off the pay, $2 a pound.',
+      price: 15,
+      needs: 'steel',
     },
   ],
 } satisfies GameDataInput['career'];

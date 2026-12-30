@@ -33,7 +33,7 @@ describe('the wide pusher', () => {
     expect(buttonsFor(s.state, data)).toMatchObject({
       main: { label: 'Push' },
       grab: null,
-      tool: { label: 'Hands' },
+      tool: { label: 'Blower' },
     });
   });
 

@@ -61,6 +61,11 @@ export type GameEvent =
   /** A pile that got stuck won't take another push, and one a shovel has made light enough to push again. */
   | { type: 'refused' }
   | { type: 'unstuck' }
+  /** The snowblower's chute goes round, it starts or stops eating, and something it can't go over or through. */
+  | { type: 'chute'; way: -1 | 0 | 1 }
+  | { type: 'blows'; on: true }
+  | { type: 'blows'; on: false; volume: number; seconds: number; metres: number }
+  | { type: 'blowerStops'; why: 'step' | 'wall' }
   /** One short shove at a pile that's nearly too heavy. */
   | { type: 'heft'; strain: number }
   /** The icy patch: a chop at it, and how many plates it cracked if there was nothing left to break. */
