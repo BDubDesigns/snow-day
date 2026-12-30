@@ -1,7 +1,6 @@
 import type { Motor } from '../core/drive';
 import type { GameEvent } from '../core/events';
 import type { Plow } from '../core/plow';
-import type { Player } from '../core/state';
 import type { Goes, Storm } from '../data';
 
 interface Engine {
@@ -191,30 +190,34 @@ export class Sound {
     e.slide.gain.gain.setTargetAtTime(0.24 * Math.min(1, skid) * loud, t, 0.06);
   }
 
-  /** How the snowblower they're behind sounds right now, or with null, nothing. */
-  blower(p: Pick<Player, 'act' | 'blow'> | null): void {
+  /**
+   * How a snowblower sounds right now: the one they're behind, or the `big` one on the front of the truck. With null,
+   * nothing. `works` is whether it's turning, `strain` how hard that is and `much` how thick the snow's coming out (0 to 1).
+   */
+  blower(b: { works: boolean; strain: number; much: number; big?: boolean } | null): void {
     const [ctx, e] = [this.#ctx, this.#blower];
     if (!ctx || !e) return;
     const t = ctx.currentTime;
-    if (!p || this.muted) {
+    if (!b || this.muted) {
       for (const { gain } of [e, e.tyres, e.slide]) gain.gain.setTargetAtTime(0, t, 0.09);
       return;
     }
-    const { strain, flow } = p.blow;
-    const works = p.act.kind === 'blow';
+    const { works, strain, big = false } = b;
+    // The big one is lower and louder, with more of a roar to it.
+    const [deep, loudly] = big ? [0.74, 1.55] : [1, 1];
     // It ticks over till it's asked to work. Then the revs come up, and the deeper it digs the further they drop.
-    const hz = (works ? 57 - 19 * strain : 31) * (1 + (Math.random() - 0.5) * 0.02);
+    const hz = (works ? 57 - 19 * strain : 31) * deep * (1 + (Math.random() - 0.5) * 0.02);
     for (const { o, by } of e.hums) o.frequency.setTargetAtTime(hz * by, t, works ? 0.16 : 0.1);
-    e.low.frequency.setTargetAtTime(works ? 620 - 190 * strain : 260, t, 0.12);
-    e.gain.gain.setTargetAtTime(works ? 0.062 + 0.034 * strain : 0.026, t, 0.1);
+    e.low.frequency.setTargetAtTime((works ? 620 - 190 * strain : 260) * deep, t, 0.12);
+    e.gain.gain.setTargetAtTime((works ? 0.062 + 0.034 * strain : 0.026) * loudly, t, 0.1);
     const { pitch, loud } = this.snow;
     // The snow rushing up the chute, and the auger chewing at it.
-    const much = works ? Math.min(1, flow / 0.07) : 0;
-    e.tyres.band.frequency.setTargetAtTime((1500 + 500 * much) * pitch, t, 0.08);
-    e.tyres.gain.gain.setTargetAtTime(0.17 * much ** 0.6 * loud, t, 0.08);
-    e.slide.band.frequency.setTargetAtTime(410 * pitch, t, 0.08);
+    const much = works ? b.much : 0;
+    e.tyres.band.frequency.setTargetAtTime((1500 + 500 * much) * pitch * deep, t, 0.08);
+    e.tyres.gain.gain.setTargetAtTime(0.17 * much ** 0.6 * loud * loudly, t, 0.08);
+    e.slide.band.frequency.setTargetAtTime(410 * pitch * deep, t, 0.08);
     e.slide.gain.gain.setTargetAtTime(
-      0.2 * much ** 0.7 * loud * (0.7 + 0.5 * Math.random()),
+      0.2 * much ** 0.7 * loud * loudly * (0.7 + 0.5 * Math.random()),
       t,
       0.04,
     );
@@ -556,15 +559,12 @@ export class Sound {
           this.#puff(520, 0.8, 0.16 + 0.3 * hard, 0.003, 0.12, 0, 200);
           break;
         }
-        case 'rammed': {
-          // A deep thump, the blade ringing, and a lot of snow coming down after.
-          const hard = Math.min(1, e.speed / 6);
-          this.#tone(95, 34, 0.32 + 0.3 * hard, 0.3, 'triangle');
-          this.#tone(410, 330, 0.05 + 0.05 * hard, 0.28, 'triangle');
-          this.#flump(420, 0.5, 0.35 + 0.3 * hard, 0.005, 0.5, 120);
-          this.#puff(900, 0.6, 0.16 + 0.16 * hard, 0.12, 0.8, 0.12, 260);
+        case 'through':
+        case 'opened':
+          // The last of it falls away.
+          this.#flump(420, 0.5, 0.5, 0.005, 0.5, 120);
+          this.#puff(900, 0.6, 0.22, 0.12, 0.8, 0.12, 260);
           break;
-        }
         case 'plough':
           this.#flump(360, 0.5, 0.2 + Math.min(0.3, e.speed * 0.02), 0.01, 0.4, 150);
           break;

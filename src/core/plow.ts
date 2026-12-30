@@ -1,5 +1,4 @@
 import type { GameData, PlowMount, RideId } from '../data';
-import { ram } from './blockade';
 import { type Motor, rideOf } from './drive';
 import { houseIn } from './house';
 import type { BladeAt, Whose } from './roadSnow';
@@ -35,10 +34,6 @@ export interface Plow {
   /** How long it's been getting nowhere (s), and whether they've been told. */
   stuckS: number;
   stuck: boolean;
-  /** How long ago it last knocked a bite out of a pile that shuts a road (s). */
-  hitS: number;
-  /** How long it's been leaning on one (s). */
-  leansS: number;
   /** They're at the wheel behind it. */
   manned: boolean;
   /** How far it's been pushed while it was down (m), and how much it's moved (m³). */
@@ -69,8 +64,6 @@ export function newPlow(data: GameData, on: RideId): Plow {
       lands: [0, 0],
       stuckS: 0,
       stuck: false,
-      hitS: Infinity,
-      leansS: 0,
       went: 0,
       moved: 0,
     },
@@ -104,11 +97,17 @@ const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.m
 /** Everything there's a blade made for. */
 export const plowRides = ({ plow }: GameData): RideId[] => Object.keys(plow.mounts) as RideId[];
 
-/** What the blade's on, wherever that's been left, or null if it isn't in the town. */
-export function wearsPlow({ plow, motor, others }: GameState): Motor | null {
-  if (!plow) return null;
-  return motor?.is === plow.on ? motor : (others.find((m) => m.is === plow.on) ?? null);
+/** What something's on the front of, wherever that's been left, or null if it isn't in the town. */
+export function onFront(
+  { motor, others }: Pick<GameState, 'motor' | 'others'>,
+  gear: { on: RideId } | null,
+): Motor | null {
+  if (!gear) return null;
+  return motor?.is === gear.on ? motor : (others.find((m) => m.is === gear.on) ?? null);
 }
+
+/** The same for the blade. */
+export const wearsPlow = (state: GameState): Motor | null => onFront(state, state.plow);
 
 /** Where the blade is on the ground of the town. */
 export function bladeAt(m: Pick<Motor, 'x' | 'z' | 'yaw'>, plow: Plow): BladeAt {
@@ -131,6 +130,39 @@ export function pileHigh({ plow: { slope, blade } }: GameData, volume: number): 
   return Math.sqrt((2 * slope * Math.max(0, volume)) / (blade.w / blade.pieces));
 }
 
+/**
+ * What's too steep on the roads slides, with something this wide on the front of what they drive (`holds`) in its way, and
+ * cut edges standing as steep as `stands`. The roads and the yards beside them are kept level where they meet. Without
+ * `stands` it's only that, after whatever's on the front has been through both of them.
+ */
+export function settleRoads(
+  state: GameState,
+  data: GameData,
+  m: Motor,
+  stands: number | null,
+  holds: (BladeAt & { w: number }) | null,
+  aheadM: number,
+): void {
+  const { town } = state;
+  if (!town) return;
+  const { roads } = town.snow;
+  const its = whose(state, data);
+  const sides = sidesOf(state, town);
+  if (stands === null) {
+    if (roads) level(sides, roads, its, m, false);
+    return;
+  }
+  // A bank beside them leans on whatever they're driving, and only comes down on the lane once that's gone by.
+  const beside = holds && {
+    ...{ x: m.x, z: m.z, yaw: m.yaw },
+    ...{ w: rideOf(data, m.is).w, long: aheadM * 2 },
+  };
+  roads?.settle(state.snow.under, its, stands, holds, beside);
+  if (roads) level(sides, roads, its, m, true);
+  for (const { snow } of town.kept.values()) if (snow.plowed) snow.settle();
+  meet(sides);
+}
+
 /** Everything the blade does in one tick, once whatever it's on has moved. */
 export function stepPlow(state: GameState, data: GameData, input: Input, dt: number): void {
   const { plow, town } = state;
@@ -138,24 +170,13 @@ export function stepPlow(state: GameState, data: GameData, input: Input, dt: num
   if (!m || !plow || !town) return;
   const { w } = data.plow.blade;
   const holds = plow.was && plow.up <= ON_ROAD ? { ...plow.was, w } : null;
-  // A bank beside them leans on whatever they're driving, and only comes down on the lane once that's gone by.
-  const beside = holds && {
-    ...{ x: m.x, z: m.z, yaw: m.yaw },
-    ...{ w: rideOf(data, m.is).w, long: plow.mount.aheadM * 2 },
-  };
-  const { roads } = town.snow;
-  const its = whose(state, data);
-  const sides = sidesOf(state, town);
-  roads?.settle(state.snow.under, its, data.plow.off.stands, holds, beside);
-  if (roads) level(sides, roads, its, m, true);
-  for (const { snow } of town.kept.values()) if (snow.plowed) snow.settle();
-  meet(sides);
+  settleRoads(state, data, m, data.plow.off.stands, holds, plow.mount.aheadM);
   plow.takes = plow.off[0] = plow.off[1] = 0;
   if (m.on && !plow.manned) state.events.push({ type: 'plowReady', down: plow.down });
   plow.manned = m.on;
   steer(state, data, input, m, plow, dt);
   if (m.on) {
-    knock(state, data, m, plow);
+    knockOff(state, m, bladeAt(m, plow), data.plow.blade.w);
     const ahead = m.vx * 0.8;
     town.snow.roads?.ready(m.x + ahead, m.z + m.vz * 0.8, AHEAD_M);
   }
@@ -171,7 +192,6 @@ export function stepPlow(state: GameState, data: GameData, input: Input, dt: num
   if (plow.up > ON_ROAD || speed < -BACKS_MPS) leave(state, data, plow, was);
   else {
     if (speed > 0.02) {
-      ram(state, data, m, plow, at, speed, its, dt);
       const leans = lean(state, data, plow, was, at, speed);
       plow.takes = (take(state, data, plow, was, at) + leans) / dt;
       plow.moved += plow.takes * dt;
@@ -181,9 +201,9 @@ export function stepPlow(state: GameState, data: GameData, input: Input, dt: num
     brace(state, data, at);
   }
   // The blade itself has been through both of them, so there's nothing to hand over for that.
-  if (roads) level(sides, roads, its, m, false);
+  settleRoads(state, data, m, null, null, 0);
   // Where two yards meet, neither may go on leaning on snow that the blade has just taken from the other.
-  if (plow.takes > 0) meet(sides, true);
+  if (plow.takes > 0) meet(sidesOf(state, town), true);
   weigh(state, data, plow);
   if (m.on) hold(state, data, m, plow, speed, dt);
 }
@@ -229,7 +249,7 @@ function steer(
   plow.up = clamp(plow.up + ((plow.down ? -1 : 1) * dt) / liftS, 0, 1);
 }
 
-/** Takes what's in the way between where it was and where it is, off the road and out of any yard it reaches. */
+/** Takes what's in the way between where it was and where it is, onto the blade. */
 function take(state: GameState, data: GameData, plow: Plow, was: BladeAt, at: BladeAt): number {
   const { blade, packs } = data.plow;
   const { load } = plow;
@@ -240,33 +260,58 @@ function take(state: GameState, data: GameData, plow: Plow, was: BladeAt, at: Bl
     load[piece] = (load[piece] as number) + volume;
     all += volume;
   };
+  offRoad(state, data, blade, was, at, (volume, along, moved, wide) => {
+    if (!wide) {
+      put(moved ? volume : volume * packs, along);
+      return;
+    }
+    for (let i = 0; i < n; i++) put((volume * packs) / n, along + ((i + 0.5) / n - 0.5) * wide);
+  });
+  return all;
+}
+
+/**
+ * Takes all there is between two places down to `leavesM`, `w` wide, off the road and out of any yard it reaches. `each`
+ * gets what came off (m³), how far along that was (-0.5 to 0.5), and whether it had been moved before. What's out of a
+ * yard comes all at once, spread over this much of the width (`wide`). Returns how much it was (m³).
+ */
+export function offRoad(
+  state: GameState,
+  data: GameData,
+  { w, leavesM }: { w: number; leavesM: number },
+  was: BladeAt,
+  at: BladeAt,
+  each?: (volume: number, along: number, moved: boolean, wide: number) => void,
+): number {
+  let all = 0;
   state.town?.snow.roads?.scrape(
     was,
     at,
-    blade.w,
-    blade.leavesM,
+    w,
+    leavesM,
     whose(state, data),
     (volume, along, moved) => {
-      put(moved ? volume : volume * packs, along);
+      all += volume;
+      each?.(volume, along, moved, 0);
     },
   );
-  for (const { snow, place } of yardsAt(state, blade.w, was, at)) {
-    const { floor, yaw } = { floor: blade.leavesM, yaw: at.yaw + turnOf(place) };
+  for (const { snow, place } of yardsAt(state, w, was, at)) {
+    const yaw = at.yaw + turnOf(place);
     const took = snow.shave(
       toYard(place, was),
       toYard(place, at),
       yaw,
-      blade.w,
-      floor,
+      w,
+      leavesM,
       Infinity,
       false,
     );
     if (took <= 0) continue;
     snow.plowed = true;
+    all += took;
     // It says which side of the blade that was on, so it goes on as much of it as that leaves.
     const { side } = snow.took;
-    const wide = 1 - Math.abs(side);
-    for (let i = 0; i < n; i++) put((took * packs) / n, side / 2 + ((i + 0.5) / n - 0.5) * wide);
+    each?.(took, side / 2, false, 1 - Math.abs(side));
   }
   return all;
 }
@@ -419,7 +464,13 @@ function pastBank(
 }
 
 /** Snow comes to rest on the road, or in whoever's yard that is. */
-function down(state: GameState, data: GameData, at: Spot, wide: number, volume: number): void {
+export function down(
+  state: GameState,
+  data: GameData,
+  at: Spot,
+  wide: number,
+  volume: number,
+): void {
   const yard = yardAt(state, at);
   if (yard) {
     const { snow } = yard;
@@ -493,13 +544,18 @@ function hold(
   } else if (plow.stuck && (plow.kg < 1 || speed > stuck.mps * 3)) plow.stuck = false;
 }
 
-/** The blade stops at things too, further out than the bumper does. */
-function knock(state: GameState, data: GameData, m: Motor, plow: Plow): void {
-  const { solids } = state.town as NonNullable<GameState['town']>;
-  const half = data.plow.blade.w / 2 - KEEPS.inM;
+/**
+ * Whatever's on the front, this wide and there, stops at things too, further out than the bumper does. One that `digs`
+ * isn't stopped by snow, however deep that is.
+ */
+export function knockOff(state: GameState, m: Motor, at: BladeAt, w: number, digs = false): void {
+  const { solids, place } = state.town as NonNullable<GameState['town']>;
+  const half = w / 2 - KEEPS.inM;
+  // It's been moved over for one end of it by the time the next is looked at.
+  const from = { x: m.x, z: m.z };
   for (const along of [-half, 0, half]) {
-    const { x, z } = by(bladeAt(m, plow), along, 0);
-    const kept = solids.keepOut(x, z, KEEPS.r, undefined, plow.up <= ON_ROAD);
+    const { x, z } = by({ ...at, x: at.x + m.x - from.x, z: at.z + m.z - from.z }, along, 0);
+    const kept = solids.keepOut(x, z, KEEPS.r, undefined, digs);
     const [dx, dz] = [kept.x - x, kept.z - z];
     const off = Math.hypot(dx, dz);
     if (off < 1e-5) continue;
@@ -511,37 +567,37 @@ function knock(state: GameState, data: GameData, m: Motor, plow: Plow): void {
     m.vx -= nx * into;
     m.vz -= nz * into;
     if (into < -1.2)
-      state.events.push({
-        type: 'knock',
-        speed: -into,
-        ...toYard((state.town as { place: Place }).place, { x, z }),
-        y: m.y + 0.4,
-      });
+      state.events.push({ type: 'knock', speed: -into, ...toYard(place, { x, z }), y: m.y + 0.4 });
   }
 }
 
 /** How thick a blade is to somebody on foot (m). */
 const THICK_M = 0.3;
 
-/** Keeps a round body out of the blade, when nobody's driving it. */
-export function besideBlade(
-  state: GameState,
-  { plow: { blade } }: GameData,
-  at: Spot,
-  r: number,
-): Spot {
-  const { plow } = state;
-  const m = wearsPlow(state);
-  if (!plow || !m || m.on) return at;
-  const b = bladeAt(m, plow);
+/** How far the big blower goes back from its mouth (m). */
+const BLOWER_M = 1.1;
+
+/** Keeps a round body out of whatever's on the front of a truck, when nobody's driving it. */
+export function besideFront(state: GameState, data: GameData, at: Spot, r: number): Spot {
+  const { plow, thrower } = state;
+  const m = onFront(state, plow ?? thrower);
+  if (!m || m.on) return at;
+  if (plow) return besideThick(bladeAt(m, plow), data.plow.blade.w, THICK_M, at, r);
+  if (!thrower) return at;
+  const on = thrower.aheadM - BLOWER_M / 2;
+  const middle = { x: m.x + Math.sin(m.yaw) * on, z: m.z - Math.cos(m.yaw) * on, yaw: m.yaw };
+  return besideThick(middle, data.thrower.w, BLOWER_M, at, r);
+}
+
+function besideThick(b: BladeAt, w: number, thick: number, at: Spot, r: number): Spot {
   const [s, c] = [Math.sin(b.yaw), Math.cos(b.yaw)];
   const [dx, dz] = [at.x - b.x, at.z - b.z];
   const [along, ahead] = [dx * c + dz * s, dx * s - dz * c];
-  const [ends, front] = [blade.w / 2 + r - Math.abs(along), THICK_M / 2 + r - Math.abs(ahead)];
+  const [ends, front] = [w / 2 + r - Math.abs(along), thick / 2 + r - Math.abs(ahead)];
   if (ends <= 0 || front <= 0) return at;
   return front <= ends
-    ? by(b, along, Math.sign(ahead || 1) * (THICK_M / 2 + r))
-    : by(b, Math.sign(along || 1) * (blade.w / 2 + r), ahead);
+    ? by(b, along, Math.sign(ahead || 1) * (thick / 2 + r))
+    : by(b, Math.sign(along || 1) * (w / 2 + r), ahead);
 }
 
 /** Which corners of the road's snow are its own, and which only meet a yard's. */

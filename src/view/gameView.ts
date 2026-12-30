@@ -12,7 +12,7 @@ import { houseIn } from '../core/house';
 import type { Crossed } from '../core/roam';
 import { lookUnder, snowUnder } from '../core/storm';
 import { lotAt, toTown, turned, toYard } from '../core/town';
-import type { Unplowed } from '../core/townSnow';
+import { shutBy, type Unplowed } from '../core/townSnow';
 import type { GameData, Hour, House, Look, Porch, ShovelId, Storm, Tier, WareId } from '../data';
 import type { Stroke } from './clipboard/pencil';
 import type { Spot } from './clipboard/scrawl';
@@ -23,8 +23,10 @@ import { shovelGeometry } from './gear/shovel';
 import { Driving } from './driving';
 import type { Title } from './clipboard/board';
 import { Held } from './held';
-import { wearsPlow } from '../core/plow';
-import { PlowForSale } from './plowForSale';
+import { onFront, wearsPlow } from '../core/plow';
+import { chuteAt, mouthAt } from '../core/thrower';
+import { GearForSale } from './gearForSale';
+import { ThrowerView } from './throwerView';
 import { PlowView } from './plowView';
 import { Mirror } from './mirror';
 import { clodBlock, noiseTexture } from './noise';
@@ -34,7 +36,7 @@ import { NeighborView } from './people/neighborView';
 import { Thrown } from './thrown';
 import { type Burst, fallingSnow, NO_ROOF, Particles } from './particles';
 import { PlowSpray } from './plowSpray';
-import { BlowerPlume } from './blowerPlume';
+import { BlowerPlume, type Jet } from './blowerPlume';
 import { spoutOf } from '../core/blower';
 import { Tumblers } from './tumblers';
 import { propMaterial, TOWN_FRAME, type Walls } from './propKit';
@@ -107,7 +109,8 @@ export class GameView {
   /** The ground with its roads plowed, and with last night's snow still on some or all, made when that's wanted. */
   readonly #grounds = new Map<Unplowed, GroundView>();
   #plow: PlowView | null = null;
-  #sale: PlowForSale | null = null;
+  #thrower: ThrowerView | null = null;
+  #sale: GearForSale | null = null;
   readonly #tracks = new Tracks();
   /** Their own car, made the first time there is one. */
   #driving: Driving | null = null;
@@ -124,8 +127,8 @@ export class GameView {
   #met = false;
   readonly #particles: Particles;
   readonly #spray: PlowSpray;
-  /** What comes out of their snowblower, and the other player's. */
-  readonly #plumes: readonly [mine: BlowerPlume, theirs: BlowerPlume];
+  /** What comes out of their snowblower, the other player's, and the big one on the truck. */
+  readonly #plumes: readonly [mine: BlowerPlume, theirs: BlowerPlume, truck: BlowerPlume];
   /** Lumps off a plow, where the machine's good for them. */
   readonly #tumblers: Tumblers | null = null;
   readonly #flakes: THREE.Points;
@@ -214,7 +217,8 @@ export class GameView {
     const { puffs, powder, puffPx, lumps } = tier.plow;
     this.#particles = new Particles(puffs, noise, puffPx);
     this.#spray = new PlowSpray(data, powder);
-    this.#plumes = [new BlowerPlume(data, powder), new BlowerPlume(data, powder)];
+    const plume = (): BlowerPlume => new BlowerPlume(data.throwing.gravity, powder);
+    this.#plumes = [plume(), plume(), plume()];
     if (lumps) this.#tumblers = new Tumblers(lumpyBall(1, 1, 0.42, 9), lumps);
     const prop = propMaterial(noise);
     const scene = this.#scene;
@@ -397,7 +401,7 @@ export class GameView {
   /** A new morning, so every other yard's snow is yet to come, and nobody has plowed those roads. */
   dawn(unplowed: Unplowed = false): void {
     this.#swapGround(unplowed);
-    this.#town.dawn(unplowed !== 'open');
+    this.#town.dawn(shutBy(unplowed));
     this.#laid.clear();
     for (const yard of this.#yards.values()) yard.trodden = false;
     this.#tracks.clear();
@@ -1015,40 +1019,6 @@ export class GameView {
             life: 0.35,
           });
           break;
-        case 'rammed': {
-          // A bite out of the pile goes up over both sides of the blade, more of it the harder it's hit.
-          const hard = Math.min(1, e.speed / 6);
-          const much = Math.min(1, e.volume / 4);
-          const n = Math.round(30 + 50 * hard * much);
-          const at = { x: e.x, y: e.y + 0.3, z: e.z };
-          const dir = { x: way.x * 1.5, y: 2 + 2.6 * hard, z: way.z * 1.5 };
-          this.#puff({ at, n, dir, spread: 2 + 1.8 * hard, size: 0.085, life: 0.95 });
-          this.#puff({
-            at,
-            n: Math.round(n / 2.2),
-            dir: { x: 0, y: 1.3 + 1.1 * hard, z: 0 },
-            spread: 2 + 1.4 * hard,
-            size: 1.1,
-            life: 1.7,
-            mist: 1,
-            alpha: 0.6,
-          });
-          if (this.#tumblers) {
-            const { place } = this.#at;
-            const o = toTown(place, { x: 0, z: 0 });
-            for (let i = 0; i < 16; i++) {
-              const side = i % 2 ? 1 : -1;
-              const go = { x: way.x + way.z * side * -2.2, z: way.z + way.x * side * 2.2 };
-              const to = toTown(place, go);
-              const more = 0.6 + Math.random() * 0.8;
-              this.#tumblers.add(
-                { ...toTown(place, e), y: e.y + 0.5 + Math.random() * 0.4 },
-                { x: (to.x - o.x) * more, y: 2 + Math.random() * 1.8, z: (to.z - o.z) * more },
-              );
-            }
-          }
-          break;
-        }
         case 'knock':
         case 'plough': {
           // A thump into something shakes snow off it, and into a bank sends it up over the nose.
@@ -1301,6 +1271,7 @@ export class GameView {
     this.#porches(state, dt);
     for (const yard of this.#yards.values()) yard.blow(dt);
     this.#plows(state, dt);
+    this.#throws(state, dt);
     this.#blows(this.#plumes[0], p, state, dt);
     this.#town.storeDoors(state.town?.door.open ?? 0);
     const { motor, town } = state;
@@ -1371,12 +1342,50 @@ export class GameView {
   /** The snow flying out of somebody's snowblower. */
   #blows(plume: BlowerPlume, player: Player, state: GameState, dt: number): void {
     const spout = spoutOf({ snow: state.snow, player }, this.#data);
-    if (!spout) return;
+    const { bladeW, blow } = this.#data.tools.shovels.blower;
+    if (!spout || !blow) return;
+    const { flow, farM, yaw } = player.blow;
+    const { out } = blow;
+    const jet: Jet = {
+      ...{ spout, flow, plenty: 0.07, farM, size: 1, more: 1 },
+      ...{ scatterM: out.scatterM, flightS: out.flightS, flightPerM: out.flightPerM },
+      mouth: { ...player.digAt, yaw, w: bladeW },
+    };
+    this.#jet(plume, player.act.kind === 'blow' ? jet : null, state, dt);
+  }
+
+  #jet(plume: BlowerPlume, jet: Jet | null, state: GameState, dt: number): void {
     const lies = (x: number, z: number): number => state.snow.heightAt(x, z);
     const puff = (b: Burst): void => {
       this.#puff(b);
     };
-    plume.update(player, spout, lies, puff, dt);
+    plume.update(jet, lies, puff, dt);
+  }
+
+  /** The big blower on the front of the truck, and the snow flying out of that. */
+  #throws(state: GameState, dt: number): void {
+    const { thrower: t, town, motor: m } = state;
+    const on = onFront(state, t);
+    if (this.#thrower) this.#thrower.group.visible = on !== null;
+    if (!t || !on || !town) return;
+    if (!this.#thrower) {
+      this.#thrower = new ThrowerView(this.#data, this.#kit.gear, t);
+      this.#town.group.add(this.#thrower.group);
+      this.#thrower.group.traverse((o) => (o.castShadow = true));
+    }
+    this.#thrower.update(t, on, on === m ? state.spareS : 0, dt);
+    const { w, h, out } = this.#data.thrower;
+    const here = <T extends { x: number; z: number; yaw: number }>(at: T): T => {
+      const way = turned(town.place, { x: Math.sin(at.yaw), z: -Math.cos(at.yaw) });
+      return { ...at, ...toYard(town.place, at), yaw: Math.atan2(way.x, -way.z) };
+    };
+    const jet: Jet = {
+      ...{ spout: here(chuteAt(this.#data, on, t)), flow: t.flow, plenty: 1.6, farM: t.farM },
+      ...{ scatterM: out.scatterM, flightS: out.flightS, flightPerM: out.flightPerM },
+      ...{ size: 2.5, more: 1.7, highM: t.high - h },
+      mouth: { ...here(mouthAt(on, t)), y: 0, w },
+    };
+    this.#jet(this.#plumes[2], on.on && t.down ? jet : null, state, dt);
   }
 
   /** The blade on the front of it, the snow it throws up, and what it's done to the road and to the yards along it. */
@@ -1391,7 +1400,7 @@ export class GameView {
     const seenM = Math.min(this.#data.town.seenM, this.#fog.far);
     if (town.snow.roads) roads?.update(town.snow.roads, town.snow.yards, eye, seenM);
     for (const [id, kept] of town.kept) {
-      if (this.#frame % 2 && plow?.takes) break;
+      if (this.#frame % 2 && (plow?.takes || state.thrower?.flow)) break;
       const yard = kept.snow.plowed ? this.#yards.get(id) : undefined;
       if (!yard) continue;
       yard.trodden = true;
@@ -1415,8 +1424,9 @@ export class GameView {
 
   /** The one that's for sale, for as long as it is. */
   #selling({ sale, town }: GameState): void {
-    if (sale && town && !this.#sale) {
-      this.#sale = new PlowForSale(this.#data, this.#kit, sale);
+    if (sale && town && this.#sale?.what !== sale.what) {
+      if (this.#sale) this.#town.group.remove(this.#sale.group);
+      this.#sale = new GearForSale(this.#data, this.#kit, sale);
       this.#town.group.add(this.#sale.group);
     }
     if (!this.#sale) return;
@@ -1460,7 +1470,9 @@ export class GameView {
     this.#sight(cam.position);
     this.#over.position.set(cam.position.x, 0, cam.position.z);
     this.#at.snow?.setSpot(null, 0);
-    const mine = [this.#held.group, this.#flakes, this.#particles.points];
+    // What the big blower is throwing is a good half of a picture of it.
+    const thrown = (state.thrower?.flow ?? 0) > 0 ? [] : [this.#particles.points];
+    const mine = [this.#held.group, this.#flakes, ...thrown];
     for (const m of mine) m.visible = false;
     this.#renderer.shadowMap.needsUpdate = true;
     this.#renderer.render(this.#scene, cam);

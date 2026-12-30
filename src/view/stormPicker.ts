@@ -108,9 +108,9 @@ export class StormPicker {
       .map((h) => `<button>${h.name}</button>`)
       .join(
         '',
-      )}</div><button class="switch ice" role="switch">Icy patch<i></i></button><button class="switch plow" role="switch">Plow the roads<i></i></button>${routes
-      .map((r) => `<button class="switch route" role="switch">${r.pick}<i></i></button>`)
-      .join('')}</div>`;
+      )}</div><button class="switch ice" role="switch">Icy patch<i></i></button><button class="switch plow" role="switch">Plow the roads<i></i></button><div class="which roads" role="group" aria-label="Or a road job"><span>Road job</span><button>None</button>${routes
+      .map((r) => `<button>${r.pick}</button>`)
+      .join('')}</div></div>`;
     const cards = [...root.querySelectorAll<HTMLButtonElement>('.card')];
     this.#cards = storms.map((s, i) => ({ id: s.id, el: cards[i] as HTMLButtonElement }));
     for (const { id, el } of this.#cards)
@@ -122,24 +122,27 @@ export class StormPicker {
       });
     const ice = root.querySelector('.switch.ice') as HTMLButtonElement;
     const plow = root.querySelector('.switch.plow') as HTMLButtonElement;
-    const roads = [...root.querySelectorAll<HTMLButtonElement>('.switch.route')];
     const places = root.querySelector('.which') as HTMLElement;
+    const jobs = root.querySelector('.roads') as HTMLElement;
+    // The first of them is none at all.
+    const roads = [...jobs.querySelectorAll('button')];
+    const roadOf = (i: number): string | undefined => routes[i - 1]?.id;
     const show = (): void => {
       ice.setAttribute('aria-checked', String(this.icy));
       plow.setAttribute('aria-checked', String(this.plow));
       // With a road to plow, there's no yard to pick, nor anything about one.
       const route = this.#together ? undefined : this.route;
       roads.forEach((el, i) => {
-        el.setAttribute('aria-checked', String(routes[i]?.id === route));
-        el.hidden = this.#together;
+        el.setAttribute('aria-pressed', String(roadOf(i) === route));
       });
+      jobs.hidden = this.#together;
       ice.hidden = places.hidden = route !== undefined;
       plow.hidden = this.#together || route !== undefined;
       which.forEach((el, i) => {
         el.setAttribute('aria-pressed', String(houses[i]?.id === this.house));
       });
     };
-    const which = [...root.querySelectorAll<HTMLButtonElement>('.which button')];
+    const which = [...places.querySelectorAll('button')];
     which.forEach((el, i) => {
       el.addEventListener('click', () => {
         this.house = houses[i]?.id ?? this.house;
@@ -151,14 +154,23 @@ export class StormPicker {
         (el) =>
           !el.hidden &&
           !cards.includes(el as HTMLButtonElement) &&
-          !which.includes(el as HTMLButtonElement),
+          !which.includes(el as HTMLButtonElement) &&
+          !roads.includes(el as HTMLButtonElement),
       );
-      return [cards, ...(places.hidden ? [] : [which]), ...rest.map((el) => [el])];
+      const [switches, others] = [true, false].map((on) =>
+        rest.filter((el) => el.classList.contains('switch') === on).map((el) => [el]),
+      );
+      return [
+        cards,
+        ...(places.hidden ? [] : [which]),
+        ...(switches ?? []),
+        ...(jobs.hidden ? [] : [roads]),
+        ...(others ?? []),
+      ];
     };
     roads.forEach((el, i) => {
       el.addEventListener('click', () => {
-        const id = routes[i]?.id;
-        this.route = this.route === id ? undefined : id;
+        this.route = roadOf(i);
         show();
       });
     });

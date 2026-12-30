@@ -1,6 +1,6 @@
 import type { Box, GameData, LineId, Route } from '../data';
-import { pileAt, throughPile } from './blockade';
 import { standing } from './drive';
+import { dugShare } from './drift';
 import { blankJob, type Job, lineOf, mark, sign } from './job';
 import { begin } from './player';
 import { whose } from './plow';
@@ -8,8 +8,8 @@ import type { RoadSnow } from './roadSnow';
 import type { GameState, Input } from './state';
 import { toTown, toYard } from './town';
 
-// A road to plow as a job, start to finish from behind the wheel: break through what shuts it off, clear it all the
-// way round, and sign for it out of the window.
+// A road to clear as a job, start to finish from behind the wheel, and sign for out of the window: a street or two to plow
+// from end to end, or the drift that shuts one off.
 
 /** Every other corner of the road's snow gets looked at. */
 const EVERY = 2;
@@ -21,7 +21,7 @@ type Strip = Omit<Box, 'h'> & { along: { x: number; z: number } };
 const BIT_M = 2;
 const GUST_M = 45;
 
-/** The job of plowing a road. */
+/** The job of clearing a road. */
 export interface RouteJob {
   route: Route;
   job: Job;
@@ -33,7 +33,7 @@ export interface RouteJob {
   next: number;
   /** What's still to be cleared up now it's signed for, the farthest off first. */
   rest: Strip[] | null;
-  /** They've been told what's in the way. */
+  /** They've been told what there is to do. */
   told: boolean;
 }
 
@@ -44,7 +44,9 @@ export function routeOf(data: GameData, id: string): Route {
 }
 
 /** Every spot that counts: a strip down the middle of each of its streets, but not where they turn into each other. */
-export function routeSpots(data: GameData, { streets, wideM, cornerM }: Route): Int32Array {
+export function routeSpots(data: GameData, { streets, road }: Route): Int32Array {
+  if (!road) return new Int32Array(0);
+  const { wideM, cornerM } = road;
   const { town, plow } = data;
   const step = plow.cellM * EVERY;
   const all = town.streets.filter((s) => streets.includes(s.id));
@@ -66,8 +68,6 @@ export function routeSpots(data: GameData, { streets, wideM, cornerM }: Route): 
         const [x, z] = east ? [v * step, u * step] : [u * step, v * step];
         const [i, j] = [Math.round(x / plow.cellM), Math.round(z / plow.cellM)];
         if (seen.has(`${String(i)} ${String(j)}`) || !inside(s, x, z, wideM)) continue;
-        // The pile has a line of its own on the clipboard.
-        if (town.closed.some((p) => near(p, x, z))) continue;
         seen.add(`${String(i)} ${String(j)}`);
         out.push(i, j);
       }
@@ -76,19 +76,14 @@ export function routeSpots(data: GameData, { streets, wideM, cornerM }: Route): 
   return Int32Array.from(out);
 }
 
-/** How far out from a pile what's come off it lies about (m). */
-const STREWN_M = 6;
-
-const near = (p: { x: number; z: number; w: number; d: number }, x: number, z: number): boolean =>
-  Math.abs(x - p.x) < p.w / 2 + STREWN_M && Math.abs(z - p.z) < p.d / 2 + STREWN_M;
-
-/** Once somebody has been through what shut it off, it's `open`, and there's only the road itself to do. */
-export function newRoute(data: GameData, id: string, open = false): RouteJob {
+export function newRoute(data: GameData, id: string): RouteJob {
   const route = routeOf(data, id);
   const spots = routeSpots(data, route);
-  const lines = (Object.keys(route.lines) as (keyof Route['lines'])[])
-    .filter((l) => l !== 'gate' || !open)
-    .map((l) => lineOf(l, route.lines[l]));
+  const { gate, road } = route;
+  const lines = [
+    ...(gate ? [lineOf('gate', gate.label)] : []),
+    ...(road ? [lineOf('road', road.label)] : []),
+  ];
   return {
     route,
     job: { ...blankJob(route.name, lines), asSaid: true },
@@ -97,13 +92,13 @@ export function newRoute(data: GameData, id: string, open = false): RouteJob {
     many: 0,
     next: 0,
     rest: null,
-    told: open,
+    told: false,
   };
 }
 
-/** Puts them at the wheel, lined up to start, with the blade down. */
+/** Puts them at the wheel, lined up to start, with what they'll need down on the road. */
 export function startOut(state: GameState, { route: { start } }: RouteJob): void {
-  const { motor, plow, player: p, town } = state;
+  const { motor, plow, thrower, player: p, town } = state;
   if (!motor || !town) return;
   state.motor = standing(start, (start.yawDeg * Math.PI) / 180, motor.is);
   state.motor.on = true;
@@ -112,35 +107,15 @@ export function startOut(state: GameState, { route: { start } }: RouteJob): void
   p.board = false;
   const { x, z } = toYard(town.place, start);
   Object.assign(p, { x, z, y: 0, vx: 0, vz: 0 });
-  if (plow) Object.assign(plow, { down: true, up: 0, was: null });
+  for (const on of [plow, thrower]) if (on) Object.assign(on, { down: true, up: 0, was: null });
   state.events.push({ type: 'gotIn', is: motor.is });
-}
-
-/** How much of the piles that shut the road off there's a way through by now. */
-function throughPiles(data: GameData, { gate }: Route, roads: RoadSnow): number {
-  const { wideM, overM } = gate;
-  const piles = data.town.closed.filter((p) => p.gives);
-  return (
-    piles.reduce((sum, p) => sum + throughPile(p, roads, wideM, overM), 0) / (piles.length || 1)
-  );
-}
-
-/** Looks whether they've got through what shuts a road off by now. It's all the same what they came out for. */
-function stepOpening(state: GameState, data: GameData, roads: RoadSnow): void {
-  const { town, motor, plow } = state;
-  if (!town || town.opened || !town.snow.shut || !plow || !motor || !pileAt(data, motor)) return;
-  const through = data.routes.some(
-    (r) => state.ticks % r.everyTicks === 0 && throughPiles(data, r, roads) >= r.gate.doneShare,
-  );
-  if (!through) return;
-  town.opened = true;
-  state.events.push({ type: 'opened' });
 }
 
 /** All of the strip that has to be clear, in bits, and right through where the streets meet. */
 function restOf(
   { town }: GameData,
-  { streets, wideM }: Route,
+  { streets }: Route,
+  wideM: number,
   near: { x: number; z: number },
 ): Strip[] {
   const bits: Strip[] = [];
@@ -176,8 +151,14 @@ function sweep(state: GameState, data: GameData, on: RouteJob, roads: RoadSnow, 
   const { town, motor } = state;
   const { sweepS } = data.jobs[0];
   if (!town || job.sweptS >= sweepS) return;
+  // With only a drift to dig through, the road's still to plow, and that's another job.
+  if (!route.road) {
+    job.sweptS = sweepS;
+    return;
+  }
+  const { wideM } = route.road;
   const at = motor ?? toTown(town.place, state.player);
-  const rest = (on.rest ??= restOf(data, route, at));
+  const rest = (on.rest ??= restOf(data, route, wideM, at));
   // As much of it each tick as gets it all done in time.
   const share = Math.min(1, dt / (sweepS - job.sweptS));
   job.sweptS = Math.min(sweepS, job.sweptS + dt);
@@ -189,29 +170,30 @@ function sweep(state: GameState, data: GameData, on: RouteJob, roads: RoadSnow, 
     const to = toYard(town.place, bit);
     const ahead = toYard(town.place, { x: bit.x + bit.along.x, z: bit.z + bit.along.z });
     const dir = { x: ahead.x - to.x, z: ahead.z - to.z };
-    state.events.push({ type: 'swept', ...to, y: 0.05, w: route.wideM, dir, volume });
+    state.events.push({ type: 'swept', ...to, y: 0.05, w: wideM, dir, volume });
   }
 }
 
 /** One tick: looks over a bit more of the road, and marks the clipboard. */
 export function stepRoute(state: GameState, data: GameData, input: Input, dt: number): void {
-  const { route: on, town, plow } = state;
+  const { route: on, town, plow, thrower } = state;
   const roads = town?.snow.roads;
-  if (roads) stepOpening(state, data, roads);
   if (!on || !roads) return;
+  const { route, job, spots, clear } = on;
+  const { gate, road } = route;
   if (!on.told && state.motor?.on) {
     on.told = true;
-    state.events.push({ type: 'shutOff' });
+    state.events.push(gate ? { type: 'shutOff' } : { type: 'toPlow' });
   }
-  const { route, job, spots, clear } = on;
-  if (plow && plow.moved > 0) job.started = true;
+  const moved = (plow?.moved ?? 0) + (thrower?.moved ?? 0);
+  if (moved > 0) job.started = true;
   if (job.started && !job.ready && !job.done) job.workedS += dt;
   if (job.done) {
     job.sinceS += dt;
     sweep(state, data, on, roads, dt);
     return;
   }
-  if (plow) job.liftedM3 = plow.moved;
+  job.liftedM3 = moved;
   const all = clear.length;
   const { cell } = roads;
   for (let n = Math.ceil(all / route.everyTicks); n > 0; n--) {
@@ -220,15 +202,17 @@ export function stepRoute(state: GameState, data: GameData, input: Input, dt: nu
     const [i, j] = [spots[k * 2] as number, spots[k * 2 + 1] as number];
     // Nobody's plowed there, so there's no need to work out how deep it is.
     const now =
-      roads.keeps(i, j) && (roads.heightAt(i * cell, j * cell) ?? 1) < route.clearM ? 1 : 0;
+      roads.keeps(i, j) && (roads.heightAt(i * cell, j * cell) ?? 1) < (road?.clearM ?? 0) ? 1 : 0;
     on.many += now - (clear[k] as number);
     clear[k] = now;
   }
   if (state.ticks % route.everyTicks === 0) {
     // How far along each is, out of as much as there's any need to do.
     const share: Partial<Record<LineId, number>> = {
-      road: on.many / all / route.doneShare,
-      gate: throughPiles(data, route, roads) / route.gate.doneShare,
+      ...(road && { road: on.many / all / road.doneShare }),
+      ...(gate && {
+        gate: town.opened ? 1 : town.dig ? dugShare(town.dig, gate.wideM) / gate.doneShare : 0,
+      }),
     };
     // Checked is checked. What slides back in after, or gets piled up on it, doesn't undo that.
     for (const line of job.lines) line.share = line.checked ? 1 : Math.min(1, share[line.id] ?? 0);
@@ -236,7 +220,7 @@ export function stepRoute(state: GameState, data: GameData, input: Input, dt: nu
     for (const line of job.lines) {
       // It doesn't say it's all done until it has its check.
       line.percent = line.checked ? 100 : Math.min(99, Math.floor(100 * line.share));
-      if (line.id === 'road') job.share = line.percent / 100;
+      job.share = line.percent / 100;
     }
     const quarter = Math.floor(job.share * 4);
     if (quarter > job.quarters) {

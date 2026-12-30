@@ -9,6 +9,8 @@ import type { Motor } from '../core/drive';
 import { ClosedBoard, type Lies } from './closedBoard';
 import { alongTheRoad, boardAt, landmark } from './mainStreet';
 import { glowPoints } from './particles';
+import { grandHouse } from './grandHouse';
+import { groundsRound } from './groundsView';
 import { type Glow, Pieces, type Walls } from './propKit';
 import { StoreShell } from './storeShell';
 import { TreesView } from './treesView';
@@ -99,8 +101,18 @@ export class TownView {
       blocks.set(key, block);
       const { solid, lit, glows } = block;
       solid.frame = lit.frame = townFrame(place);
-      const { w, d, h, wall, door, roof, at } = other;
-      house(solid, lit, { w, d, h }, { wall, door, roof, seed: `${key}${at}`, detail: false }, []);
+      const { w, d, h, wall, door, roof, at, grand } = other;
+      const look = { wall, door, roof, seed: `${key}${at}`, detail: false };
+      if (grand) {
+        const own: Glow[] = [];
+        grandHouse(solid, lit, { w, d, h }, look, own);
+        for (const g of own) {
+          const spot = new THREE.Vector3(g.x, g.y, g.z).applyMatrix4(solid.frame);
+          glows.push({ ...g, x: spot.x, y: spot.y, z: spot.z });
+        }
+        continue;
+      }
+      house(solid, lit, { w, d, h }, look, []);
       const v = new THREE.Vector3(0.05 * w, 1.75, d / 2 + 0.3).applyMatrix4(solid.frame);
       glows.push({ x: v.x, y: v.y, z: v.z, colour: 0xffb765, size: 2.4 });
     }
@@ -110,6 +122,13 @@ export class TownView {
       const { center, radius: r } = all.boundingSphere as THREE.Sphere;
       this.#stand({ x: center.x, z: center.z, r }, all, lit.geometry(), glows, material());
     }
+    for (const grounds of town.grounds)
+      for (const { solid, lit, glows } of groundsRound(town, grounds)) {
+        const all = solid.geometry();
+        all.computeBoundingSphere();
+        const { center, radius: r } = all.boundingSphere as THREE.Sphere;
+        this.#stand({ x: center.x, z: center.z, r }, all, lit.geometry(), glows, material());
+      }
     for (const mark of town.landmarks) {
       const place = lotAt(town, mark);
       const [solid, lit, glows] = [new Pieces(true), new Pieces(true), [] as Glow[]];

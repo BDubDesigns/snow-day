@@ -1,6 +1,7 @@
 import type { GameData } from '../data';
 import { bladeOf, isPushed } from './aim';
 import type { CarSnow } from './carSnow';
+import type { Dig } from './drift';
 import { atHouse, houseIn } from './house';
 import { Solids } from './solids';
 import type { SnowField } from './snowField';
@@ -36,8 +37,10 @@ export interface Around {
   readonly door: StoreDoor;
   /** The yards that are ready to walk into, but for the one they're in. */
   readonly kept: Map<string, Kept>;
-  /** They've made a way through the pile that shut the loop off, since they came. */
+  /** They've made a way through the drift that shut the loop off, since they came. */
   opened: boolean;
+  /** How they're doing at that, once they've been up to it. */
+  dig: Dig | null;
 }
 
 /** What's come of walking into another yard, for whatever holds on to where they are. */
@@ -98,6 +101,7 @@ export function letOut(
     door,
     kept: new Map(),
     opened: false,
+    dig: null,
   };
   open(state.snow, state.town, state.town.place);
   snow.dawn(state.snow.under);
@@ -143,7 +147,29 @@ export function ready(
   const kept = { ...fresh, data, visited: false };
   town.kept.set(id, kept);
   open(snow, town, placeOf(data, id));
+  catchUp(town, placeOf(data, id), snow);
   return kept;
+}
+
+/**
+ * On a slow machine somebody can plow past a yard before that's ready. What the blade did there so far is on the road's
+ * own snow, so the yard's gets to lie the same.
+ */
+function catchUp({ snow: { roads } }: Around, place: Place, snow: SnowField): void {
+  if (!roads) return;
+  const { n, cell } = roads;
+  for (const { a, b, high, moved, touched } of roads.chunks.values()) {
+    if (!touched) continue;
+    for (let k = 0; k < high.length; k++) {
+      if (!moved[k]) continue;
+      const at = { x: (a * n + (k % n)) * cell, z: (b * n + Math.floor(k / n)) * cell };
+      const { x, z } = toYard(place, at);
+      if (!snow.holds(x, z)) continue;
+      const more = (high[k] ?? 0) - snow.heightAt(x, z);
+      if (Math.abs(more) > 0.004) snow.pour(x, z, cell, more * cell * cell);
+      snow.plowed = true;
+    }
+  }
 }
 
 /** Whose yard they've walked into, if it isn't the one they were in. Their hands have to be free first. */

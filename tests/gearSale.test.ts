@@ -3,19 +3,18 @@ import { buttonsFor } from '../src/core/buttons';
 import { offBox, parkedOut, standing } from '../src/core/drive';
 import { stopAt } from '../src/core/places';
 import { newPlow } from '../src/core/plow';
-import { atPlow, plowStand, STAND_D_M } from '../src/core/plowSale';
+import { atGear, gearSize, gearStand } from '../src/core/gearSale';
+import type { Fitted } from '../src/data';
 import { letOut, townOf } from '../src/core/roam';
 import { toTown, toYard } from '../src/core/town';
 import { data, Script } from './play';
 
-const size = { w: data.plow.blade.w, d: STAND_D_M };
-
-/** On foot in the town, so far out in front of the plow that's for sale and looking at it. */
-function nearIt(awayM: number): Script {
+/** On foot in the town, so far out in front of whatever's for sale and looking at it. */
+function nearIt(awayM: number, what: Fitted = 'plow'): Script {
   const s = new Script('sale');
   letOut(s.state, s.data, townOf(data));
   const { state } = s;
-  state.sale = plowStand(data);
+  state.sale = gearStand(data, what);
   const { x, z, yaw } = state.sale;
   const { place } = state.town as NonNullable<typeof state.town>;
   const at = { x: x + Math.sin(yaw) * awayM, z: z - Math.cos(yaw) * awayM };
@@ -24,19 +23,23 @@ function nearIt(awayM: number): Script {
   s.input = { ...s.input, yaw: Math.atan2(it_.x - me.x, -(it_.z - me.z)), pitch: -0.2 };
   return s;
 }
-const asked = (s: Script): number => s.state.events.filter((e) => e.type === 'plowForSale').length;
+const asked = (s: Script): number => s.state.events.filter((e) => e.type === 'gearForSale').length;
 
-describe('the plow for sale', () => {
+describe.each([
+  ['plow', 'snowplow'],
+  ['thrower', 'truck blower'],
+] as const)('the %s for sale', (what, name) => {
+  const size = gearSize(data, what);
   it('can be asked about once for each press, up close and on foot', () => {
-    const far = nearIt(6);
-    expect(atPlow(far.state, data)).toBe(false);
-    expect(buttonsFor(far.state, data).grab ?? '').not.toContain('snowplow');
+    const far = nearIt(6, what);
+    expect(atGear(far.state, data)).toBeNull();
+    expect(buttonsFor(far.state, data).grab ?? '').not.toContain(name);
     far.run(0.2, { grab: true });
     expect(asked(far)).toBe(0);
 
-    const s = nearIt(1.8);
+    const s = nearIt(1.8, what);
     s.run(0.1);
-    expect(buttonsFor(s.state, data).grab).toBe('For sale: snowplow');
+    expect(buttonsFor(s.state, data).grab).toBe(`For sale: ${name}`);
     s.run(0.6, { grab: true });
     expect(asked(s)).toBe(1);
     s.run(0.1, { grab: false }).run(0.1, { grab: true });
@@ -46,11 +49,11 @@ describe('the plow for sale', () => {
   });
 
   it("is solid, and there's nothing there once it's sold", () => {
-    const s = nearIt(3);
+    const s = nearIt(3, what);
     const off = (): number => {
       const { town, player } = s.state;
       return offBox(
-        plowStand(data),
+        gearStand(data, what),
         size,
         toTown((town as NonNullable<typeof town>).place, player),
       );
@@ -61,17 +64,17 @@ describe('the plow for sale', () => {
     s.state.sale = null;
     s.run(0.6, { moveZ: 1 });
     expect(off()).toBeLessThan(0.1);
-    expect(buttonsFor(s.state, data).grab ?? '').not.toContain('snowplow');
+    expect(buttonsFor(s.state, data).grab ?? '').not.toContain(name);
   });
 
   it("stands clear of where they pull in, and a truck can't be driven through it", () => {
-    const { x, z, yaw } = plowStand(data);
-    expect(offBox(plowStand(data), size, stopAt(data, 'bar'))).toBeGreaterThan(5);
-    const s = nearIt(3);
+    const { x, z, yaw } = gearStand(data, what);
+    expect(offBox(gearStand(data, what), size, stopAt(data, 'bar'))).toBeGreaterThan(5);
+    const s = nearIt(3, what);
     const back = { x: x + Math.sin(yaw) * 12, z: z - Math.cos(yaw) * 12 };
     s.state.motor = { ...standing(back, yaw + Math.PI, 'truck'), on: true };
     s.run(4, { gas: 1 });
-    expect(offBox(plowStand(data), size, s.state.motor)).toBeGreaterThan(1.5);
+    expect(offBox(gearStand(data, what), size, s.state.motor)).toBeGreaterThan(1.5);
   });
 });
 

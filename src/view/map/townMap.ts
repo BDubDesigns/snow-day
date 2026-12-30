@@ -1,4 +1,5 @@
 import type { Goal } from '../../core/places';
+import { pastDrift } from '../../core/town';
 import type { GameData } from '../../data';
 import picture from './town.webp';
 
@@ -9,6 +10,8 @@ export interface Here {
   /** Which way they're facing (radians, 0 is north). */
   yaw: number;
   been: readonly string[];
+  /** The drift's still there, so there's no getting to anywhere past it. */
+  shut: boolean;
 }
 
 /** The town from above, and everywhere in it. A place can be picked once they've driven there. */
@@ -43,17 +46,24 @@ export class TownMap {
       list.append(li);
       return { goal, dot, go: button };
     });
+    // What the road's called, for the one with its name over a gate.
+    for (const { name, x, z, d } of data.town.grounds) {
+      const label = document.createElement('em');
+      label.textContent = name;
+      this.#put(label, { x, z: z + d * 0.2 });
+      above.append(label);
+    }
     this.#you = document.createElement('b');
     this.#you.setAttribute('aria-label', 'You');
     above.append(this.#you);
   }
 
   /** Brings it up to date, and returns the first place they can go. */
-  draw({ x, z, yaw, been }: Here): HTMLButtonElement | null {
+  draw({ x, z, yaw, been, shut }: Here): HTMLButtonElement | null {
     this.#put(this.#you, { x, z });
     this.#you.style.rotate = `${String(yaw)}rad`;
     for (const { goal, dot, go } of this.#places) {
-      const known = been.includes(goal.id);
+      const known = been.includes(goal.id) && !(shut && pastDrift(this.#data.town, goal.id));
       dot.classList.toggle('known', known);
       go.disabled = !known;
     }

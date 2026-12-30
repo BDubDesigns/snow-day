@@ -21,15 +21,20 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   powder, and `src/view/tumblers.ts` the lumps that roll down the banks. How much of that there is goes by the
   machine: `tiers` in `src/data/look.ts`. In Arcade, **Plow the roads** leaves last night's snow on the streets and
   parks the pickup out front with the plow on it, and a link with `/?plow` comes with that on
-- `src/core/route.ts` a road to plow as a job, done from behind the wheel, with the roads in `src/data/routes.ts`: one
-  more is one more entry. It keeps track of which spots down the middle are clear. `src/core/blockade.ts` is the pile
-  that shuts one off, which has to be rammed (`rams` in `src/data/plow.ts`), and `src/view/closedBoard.ts` the sign in
-  front of it. In Arcade, **Plow the loop** starts there, and so does a link with `/?route=loop`. In Career it's a
-  neighbor's job (`route` in `src/data/career.ts`) once the plow's theirs. There they break through the pile once, and it
-  stays gone for that career (`opened` in the save): from then on it's a contract, with only the road to plow
-- `src/core/plowSale.ts` the plow for sale, out on the lot beside the bar till it's bought, and `src/view/plowForSale.ts`
-  draws it. What it costs and what's said about it is `sale` in `src/data/plow.ts`. From then on the truck wears it to
-  every job
+- `src/core/thrower.ts` the big blower that goes on the front of a truck in place of the plow, with its numbers in
+  `src/data/thrower.ts`: it eats whatever's in front of it down to the road, at a pace the snow sets, and throws it off to
+  one side out of a chute. `src/view/throwerView.ts` draws it, and `src/view/blowerPlume.ts` what comes out
+- `src/core/route.ts` a road to clear as a job, done from behind the wheel, with the roads in `src/data/routes.ts`: one
+  more is one more entry. Each `needs` something on the front of the truck, and that's put on before they set off
+  (`fittedFor` in `src/core/career.ts`). It keeps track of which spots down the middle are clear. `src/core/drift.ts` is the
+  drift that shuts Rosewater Ln off, which only the blower gets through, and `src/view/closedBoard.ts` the sign in front of
+  it. In Arcade they're picked under **Road job**, or with a link: `/?route=sides`, `/?route=drift` or `/?route=loop`. In
+  Career they're neighbors' jobs (`route` in `src/data/career.ts`). The drift is only there once, and it stays gone for
+  that career (`opened` in the save). `loop` there says who calls before that, and who after
+- `src/view/groundsView.ts` the hedge, the fence and the gate round Rosewater Ln, from `grounds` in `src/data/town.ts`, and
+  `src/view/grandHouse.ts` the big stone houses in there
+- `src/core/gearSale.ts` what's for sale for the front of a truck, out on the lot beside the bar till it's bought: the plow,
+  and then the blower. `src/view/gearForSale.ts` draws it. What each costs and what's said about it is `sale` in its data
 - `src/data/vehicles.ts` everything else to drive, one entry each: the old pickup's price, where it's for sale, its size
   and how it goes, in the same numbers the car has. One more is one more entry. `src/view/rideView.ts` draws any of them,
   and `src/view/pickup/` is what a pickup is built of: its panels, its paint and rust, and the signs on it
@@ -71,8 +76,9 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   data: one more thing to buy is one more line. A neighbor with `needs` only calls once that's been bought, and
   something in the shop with `needs` can't be bought before it. `ice` there says who gets icy jobs, how often, what they
   add and what ice melt costs a pound, which comes off the job's pay and never out of savings. Opening
-  `/?with=pusher`, `/?with=brush`, `/?with=steel`, `/?with=salt`, `/?with=truck` or `/?with=plow` with no save starts a career right there, for playtests, and `/?money=65`
-  starts one with that much saved. The sky for each
+  `/?with=pusher`, `/?with=brush`, `/?with=steel`, `/?with=salt`, `/?with=truck`, `/?with=plow`,
+  `/?with=thrower` or `/?with=loop` (once the drift's gone) with no save starts a career right there, for playtests, and
+  `/?money=65` starts one with that much saved. The sky for each
   part of the day is `hours` in `src/data/look.ts`
 - `src/data/store.ts` the store they buy tools in: its name, its size, where the pegs are, the runs of shelves and
   what else is in the way. `src/core/store.ts` walks them round it and knows what they're looking at. `src/view/store/` builds the

@@ -3,11 +3,11 @@ import { inHand, lastTool } from '../core/belt';
 import { buttonsFor, type ButtonIcon, faceOf } from '../core/buttons';
 import {
   affordable,
+  gearWanted,
   hourOf,
   type Offer,
   meltCost,
   payFor,
-  plowWanted,
   rideInReach,
   ridesFor,
   type Worked,
@@ -18,7 +18,17 @@ import { type Job, jobOn, toSay } from '../core/job';
 import { powerLeft } from '../core/player';
 import type { Mode } from '../core/recipe';
 import type { GameState, Input } from '../core/state';
-import type { GameData, Hour, Recipe, RideId, Storm, ToolId, VehicleId, WareId } from '../data';
+import type {
+  Fitted,
+  GameData,
+  Hour,
+  Recipe,
+  RideId,
+  Storm,
+  ToolId,
+  VehicleId,
+  WareId,
+} from '../data';
 import { app, storage } from './app';
 import { AskPanel, type Question } from './askPanel';
 import { Mini } from './clipboard/mini';
@@ -123,6 +133,9 @@ const PROBLEM = line(
 
 /** The finish card tucks itself away after this long, or as soon as they dig again (s). */
 const FINISH_S = 14;
+/** What each thing for the front of a truck is called in the middle of a sentence. */
+const FITTED: Record<Fitted, string> = { plow: 'plow', thrower: 'big blower' };
+
 /** How long somebody's thanks stays up, before that card (s). */
 const THANKS_S = 3;
 
@@ -164,8 +177,8 @@ export interface MenuHooks {
   bought: () => void;
   /** They've bought something to drive, so it's theirs to get into. */
   boughtRide: (ride: VehicleId) => void;
-  /** They've bought the plow, and it goes straight on. */
-  boughtPlow: () => void;
+  /** They've bought something for the front of the truck. The first goes straight on. */
+  boughtGear: (what: Fitted) => void;
   /** A panel opened or closed: the yard waits while one is up. */
   opened: (open: boolean) => void;
   /** They want full screen, or they've had enough of it. */
@@ -1173,8 +1186,10 @@ export class Hud {
     const [ride] = ridesFor(this.#data, this.#desk.career);
     if (this.#bought) this.#toast(this.#bought);
     else if (ride) this.#toast("What's that out by the road?");
-    else if (plowWanted(this.#data, this.#desk.career))
-      this.#toast("There's a plow for sale at the Plowed Inn");
+    else {
+      const gear = gearWanted(this.#data, this.#desk.career);
+      if (gear) this.#toast(`There's a ${FITTED[gear]} for sale at the Plowed Inn`);
+    }
   }
 
   /** Something with a sign on it, close up: what's asked for it, and whether they can. */
@@ -1187,19 +1202,20 @@ export class Hud {
     });
   }
 
-  /** The plow, which only goes on something of theirs. */
-  #plowForSale(): void {
-    const { sale } = this.#data.plow;
-    if (!plowWanted(this.#data, this.#desk.career)) {
+  /** Something for the front of a truck, which they need to have first. */
+  #gearForSale(what: Fitted): void {
+    const { sale } = this.#data[what];
+    if (gearWanted(this.#data, this.#desk.career) !== what) {
       this.#offer({ ...sale, says: `${sale.says} You need a truck to put it on first.` }, null);
       return;
     }
     this.#offer(sale, () => {
-      if (!this.#desk.buyPlow()) return;
+      if (!this.#desk.buyGear(what)) return;
       this.#hooks.bought();
-      this.#hooks.boughtPlow();
-      const called = this.#data.career.neighbors.find((n) => n.needs === 'plow')?.name;
-      this.#toast(`It's on your truck!${called ? ` ${called} called` : ''}`);
+      this.#hooks.boughtGear(what);
+      const called = this.#data.career.neighbors.find((n) => n.needs === what)?.name;
+      const where = what === 'plow' ? "It's on your truck!" : "It's yours! He'll bring it round.";
+      this.#toast(`${where}${called ? ` ${called} called` : ''}`, 2.4);
     });
   }
 
@@ -1289,7 +1305,7 @@ export class Hud {
     }
     const { quitPays } = this.#data.career;
     const meltLb = this.#job?.saltLb ?? 0;
-    const earned = payFor(this.#data, out.pays, percent);
+    const earned = payFor(this.#data, out.pays, percent, out.neighbor.whole);
     const melt = meltCost(this.#data, meltLb, earned);
     const pay = dollars(earned - melt);
     if (this.#ready) {
@@ -1311,11 +1327,14 @@ export class Hud {
       });
       return;
     }
+    const { whole, route, name } = out.neighbor;
     this.#put({
       title: 'Quit this job?',
-      says: `You've done ${String(percent)}% of a ${dollars(out.pays)} job. Leaving early pays ${String(quitPays * 100)}% of that share${melt ? `, less ${dollars(melt)} of ice melt` : ''}, so ${pay}. ${out.neighbor.name} won't need you again today.`,
-      yes: `Quit for ${pay}`,
-      no: 'Keep shoveling',
+      says: whole
+        ? `You're ${String(percent)}% of the way through. It's all or nothing, this one: ${dollars(out.pays)} once it's open, and by morning the wind will have filled it in.`
+        : `You've done ${String(percent)}% of a ${dollars(out.pays)} job. Leaving early pays ${String(quitPays * 100)}% of that share${melt ? `, less ${dollars(melt)} of ice melt` : ''}, so ${pay}. ${name} won't need you again today.`,
+      yes: whole ? 'Quit' : `Quit for ${pay}`,
+      no: route ? 'Keep going' : 'Keep shoveling',
       onYes: () => {
         this.#desk.paid(percent, meltLb);
         this.#openBoard();
@@ -1632,7 +1651,7 @@ export class Hud {
         if (this.#finishIn > 0) this.#finishIn = Math.max(this.#finishIn, THANKS_S);
       }
       if (e.type === 'forSale') this.#forSale(e.is);
-      if (e.type === 'plowForSale') this.#plowForSale();
+      if (e.type === 'gearForSale') this.#gearForSale(e.what);
       if (e.type === 'headOff') this.#toast('Knocked his block off!');
       else if (e.type === 'crumble') this.#toast('Down he goes!');
       else if (e.type === 'snowmanHit' && e.part === 'hat') this.#toast('Hat trick!');
@@ -1646,10 +1665,15 @@ export class Hud {
       else if (e.type === 'noYard') this.#toast("Save it for somebody's yard");
       else if (e.type === 'notMine') this.#toast("This yard's not your job");
       else if (e.type === 'plowStuck') this.#toast('Too much snow! Lift the blade and back up');
-      else if (e.type === 'opened') this.#toast('Broke through!');
-      else if (e.type === 'needsRun') this.#toast('Back up and take a run at it!');
-      else if (e.type === 'checked' && e.line === 'gate')
-        this.#toast('Broke through! Now clear the loop');
+      else if (e.type === 'through') this.#toast("You're through! Once more to make it wider", 2.4);
+      else if (e.type === 'opened') this.#toast('Rosewater Ln is open!', 2);
+      else if (e.type === 'tooDeep')
+        this.#toast(
+          e.plow
+            ? 'Way too deep for a plow. It wants a truck blower'
+            : 'Nobody drives through that',
+          2.4,
+        );
       else if (e.type === 'stuck') this.#toast('Stuck! Take it down with a shovel');
       else if (e.type === 'blowerStops' && e.why === 'step')
         this.#toast("It's too heavy for steps. A shovel can do those");
@@ -1685,12 +1709,13 @@ export class Hud {
     const { career } = this.#desk;
     const can = affordable(this.#data, career);
     const ride = rideInReach(this.#data, career);
+    const gear = gearWanted(this.#data, career);
     const enough = can
       ? `, enough for the ${toolName(this.#data, can.tool)}!`
       : ride
         ? `, enough for the ${this.#data.vehicles[ride].name.toLowerCase()} out at the store!`
-        : plowWanted(this.#data, career) && career.money >= this.#data.plow.sale.price
-          ? ', enough for the plow up at the Plowed Inn!'
+        : gear && career.money >= this.#data[gear].sale.price
+          ? `, enough for the ${FITTED[gear]} up at the Plowed Inn!`
           : ' saved.';
     (box.querySelector('.more') as HTMLElement).textContent =
       paid && who

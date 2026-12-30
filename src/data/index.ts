@@ -21,6 +21,7 @@ import { snow } from './snow';
 import { store } from './store';
 import { storms } from './storms';
 import { town } from './town';
+import { thrower } from './thrower';
 import { tuning } from './tuning';
 import { vehicles } from './vehicles';
 import { parseGameData } from './validate';
@@ -51,6 +52,7 @@ export const rawGameData: GameDataInput = {
   store,
   drive,
   plow,
+  thrower,
   vehicles,
   tuning,
   timing,

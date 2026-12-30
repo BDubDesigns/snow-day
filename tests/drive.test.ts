@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { atDoor, behind, besideCar, carOff, parkedAt, standing } from '../src/core/drive';
 import { atHouse } from '../src/core/house';
-import { cross, crossing, ready } from '../src/core/roam';
+import { cross, crossing, ready, townOf } from '../src/core/roam';
 import { CarSnow } from '../src/core/carSnow';
 import { SnowField } from '../src/core/snowField';
 import { stormOf } from '../src/core/storm';
-import { placeOf, toTown, toYard } from '../src/core/town';
+import { pastDrift, placeOf, toTown, toYard } from '../src/core/town';
 import { game as data } from './play';
 import { MPS, town, Trip } from './trip';
 
@@ -20,6 +20,7 @@ describe('getting in and out', () => {
   });
 
   it('leaves the car by the road at every house, clear of everything', () => {
+    const done = townOf(data, 'done', town.solids);
     for (const { house } of data.town.homes) {
       const m = parkedAt(data, house);
       for (const along of [-1.7, 0, 1.7]) {
@@ -27,7 +28,8 @@ describe('getting in and out', () => {
         const kept = town.solids.keepOut(x, z, 0.85);
         expect(Math.hypot(kept.x - x, kept.z - z), house).toBeLessThan(0.01);
       }
-      expect(town.snow.at(data.snow, m.x, m.z).road, house).toBeGreaterThan(0.6);
+      const { snow } = pastDrift(data.town, house) ? done : town;
+      expect(snow.at(data.snow, m.x, m.z).road, house).toBeGreaterThan(0.6);
     }
   });
 

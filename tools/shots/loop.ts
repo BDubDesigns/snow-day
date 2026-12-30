@@ -1,4 +1,4 @@
-// The snowed-in loop, played from the start: at the board, through the pile, and round it twice. Also what it costs.
+// Rosewater Ln, plowed from the start: in at the gate and round it twice. Also what it costs.
 // node loop.mjs [storm] [phone|pc] [look]
 import { behind } from '../../src/core/drive';
 import { newPlow } from '../../src/core/plow';
@@ -19,9 +19,9 @@ const { state, view } = r;
 const storm = stormOf(r.data, id);
 state.snow.fall(storm, false);
 const yards = new Yards(data, view, { data: r.data, snow: state.snow, car: state.car }, house);
-letOut(state, r.data, townOf(data, 'loop'));
+letOut(state, r.data, townOf(data, 'open'));
 const began = performance.now();
-yards.begin(house, { storm, icy: false, everyYard: false, unplowed: 'loop' });
+yards.begin(house, { storm, icy: false, everyYard: false, unplowed: 'open' });
 console.log('ground ms', (performance.now() - began).toFixed(0));
 state.motor = parkedOut(data, house, ['truck', 'car'], true)[0] ?? null;
 state.plow = newPlow(data, 'truck');
@@ -56,7 +56,7 @@ const tick = (gas: number, moveX = 0, more = {}): void => {
   step(state, r.input, 1 / 60 + 1e-6, r.data);
   const events = state.events.splice(0);
   for (const e of events)
-    if (e.type === 'rammed' || e.type === 'checked' || e.type === 'ready')
+    if (e.type === 'checked' || e.type === 'ready')
       console.log(e.type, state.elapsedS.toFixed(1), JSON.stringify(e));
   view.react(events);
   view.render(state, 1 / 60, false);
@@ -75,33 +75,6 @@ const rest = (s: number): void => {
 rest(1.2);
 save('start');
 save('start-beside', 1.1, -0.12);
-let hits = 0;
-let since = 0;
-for (let t = 0; t < 70 && !route.job.lines[0]?.checked; t += 1 / 60) {
-  const m = state.motor;
-  if (!m) break;
-  since += 1 / 60;
-  const was = state.plow?.hitS ?? 0;
-  tick(1, heading(340, m.z + 8));
-  if (t > 0.9 && t < 0.92) save('board');
-  if ((state.plow?.hitS ?? 9) < was && was > 0.4) {
-    hits++;
-    since = 0;
-    if (hits <= 2) {
-      save(`hit-${hits}`);
-      for (let i = 0; i < 9; i++) tick(0);
-      save(`hit-${hits}-after`);
-      save(`hit-${hits}-side`, 0.9, -0.15);
-    }
-    for (let s = 0; s < 1.5; s += 1 / 60) tick(-1);
-  } else if (since > 4) {
-    since = 0;
-    for (let s = 0; s < 1.5; s += 1 / 60) tick(-1);
-  }
-}
-console.log('through after', hits, 'hits,', state.elapsedS.toFixed(1), 's');
-save('through');
-save('through-back', Math.PI - 0.5, -0.2);
 const follow = (points: [number, number][]): void => {
   for (const [x, z] of points)
     for (let t = 0; t < 40; t += 1 / 60) {
@@ -113,6 +86,8 @@ const follow = (points: [number, number][]): void => {
       tick(v < (far < 11 ? 4 : 7.5) ? 1 : 0, heading(x, z));
     }
 };
+follow([[339, -190]]);
+save('gate');
 follow([[339, -165]]);
 save('spur');
 follow([

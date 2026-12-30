@@ -203,7 +203,8 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
       issue(['storms', i, 'id'], 'Two storms share this id');
     }
   });
-  data.routes.forEach(({ house, streets }, i) => {
+  data.routes.forEach(({ house, streets, road, gate }, i) => {
+    if (!road && !gate) issue(['routes', i], 'There is nothing to clear on this road');
     if (!data.houses.some((h) => h.id === house))
       issue(['routes', i, 'house'], 'There is no house with this id');
     streets.forEach((id, j) => {
@@ -222,10 +223,14 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
     if (route !== undefined && !data.routes.some((r) => r.id === route)) {
       issue(['career', 'neighbors', i, 'route'], 'There is no road to plow with this id');
     }
-    if (route !== undefined && needs !== 'plow') {
-      issue(['career', 'neighbors', i, 'needs'], 'Nobody can plow a road without the plow');
+    const wants = data.routes.find((r) => r.id === route)?.needs;
+    if (wants && needs !== wants) {
+      issue(
+        ['career', 'neighbors', i, 'needs'],
+        'Nobody can clear this road without what it needs',
+      );
     }
-    if (needs === 'plow') return;
+    if (needs === 'plow' || needs === 'thrower') return;
     if (needs && !career.tools.includes(needs) && !career.shop.some((w) => w.tool === needs)) {
       issue(['career', 'neighbors', i, 'needs'], 'There is no way to get this tool');
     }
@@ -279,13 +284,21 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
       issue(['career', 'shop', i, 'tool'], 'The shop sells this twice');
     }
   });
-  const { mounts, sale, blade } = data.plow;
-  if (!Object.keys(data.vehicles).some((v) => mounts[v as keyof typeof mounts]))
-    issue(['plow', 'sale'], 'Nothing they can buy has anywhere to put it');
+  for (const what of ['plow', 'thrower'] as const) {
+    const { mounts } = data[what];
+    if (!Object.keys(data.vehicles).some((v) => mounts[v as keyof typeof mounts]))
+      issue([what, 'sale'], 'Nothing they can buy has anywhere to put it');
+  }
+  const { sale, blade } = data.plow;
   // The plow stands there with what holds it on behind it, about as far back as it's wide.
   const selling = [
     ...Object.entries(data.vehicles).map(([id, v]) => ({ at: ['vehicles', id, 'stands'], ...v })),
     { at: ['plow', 'sale', 'stands'], stands: sale.stands, size: { w: blade.w, d: 1.6 } },
+    {
+      at: ['thrower', 'sale', 'stands'],
+      stands: data.thrower.sale.stands,
+      size: { w: data.thrower.w, d: 1.7 },
+    },
   ];
   for (const { at, stands, size } of selling) {
     const mark = data.town.landmarks.find((m) => m.id === stands.at);

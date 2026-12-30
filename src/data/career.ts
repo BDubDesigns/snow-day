@@ -12,6 +12,9 @@ export const career = {
   roundTo: 5,
   /** What a car to clear adds to a job, for somebody with a brush. The same every night. */
   carPays: 15,
+  // The most there are to pick from at once, which is as many as fit across a phone. On a busier day than that, the
+  // smallest jobs go to somebody else.
+  most: 6,
   // Ice under the snow, for somebody who `needs` this to deal with it. Till it's theirs nobody mentions any.
   // After that every so many days it freezes hard, and everybody's job has some and pays this much more.
   // Ice melt is charged by the pound (dollars), out of what the job pays and never out of what they've saved.
@@ -59,17 +62,54 @@ export const career = {
       needs: 'pusher',
     },
     {
-      // The first job for the plow, and nobody can do it without. The first time, they've to break through what shuts the
-      // loop off. After that it stays open, and plowing it is a `contract`: the same job, whenever it snows. What it pays is a PLACEHOLDER till Brandon has settled it, like the plow's price (plow.ts).
+      // What the plow's for, from the day it's bought. It takes turns with the loop, once there's a way in to that. What
+      // these three pay is a PLACEHOLDER till Brandon has settled it, like the prices (plow.ts, thrower.ts).
+      id: 'sides',
+      name: 'The town office',
+      says: 'Two side streets. Bring the plow',
+      house: 'drive',
+      route: 'sides',
+      pays: 100,
+      firstCalls: 2,
+      needs: 'plow',
+      comes: { from: 1, every: 2 },
+    },
+    {
+      // The big blower's own job, and it's only there once. After that there's a way in.
+      id: 'drift',
+      name: 'Rosewater Ln',
+      says: 'Buried! Bring the truck blower',
+      house: 'drive',
+      route: 'drift',
+      pays: 300,
+      firstCalls: 2,
+      needs: 'thrower',
+      loop: 'shut',
+      // Half a way through is no use to anybody, and by morning it's blown in again.
+      whole: true,
+    },
+    {
       id: 'loop',
-      name: 'Folks on the loop',
-      says: 'Snowed in! Bring the plow',
-      contract: 'Contract: plow it again',
+      name: 'Rosewater Ln',
+      says: 'All the way round. Bring the plow',
       house: 'drive',
       route: 'loop',
       pays: 150,
       firstCalls: 2,
       needs: 'plow',
+      loop: 'open',
+      comes: { from: 2, every: 2 },
+    },
+    {
+      // The big money, and what it's all for: only once there's a way in, and the road to it's been plowed.
+      id: 'manor',
+      name: 'Mrs. Whitlock',
+      says: 'The big stone house. All of the court',
+      house: 'manor',
+      pays: 140,
+      firstCalls: 2,
+      needs: 'pusher',
+      loop: 'open',
     },
     {
       // Nowhere to throw it down there, so a deep night would be all carrying.

@@ -1,5 +1,6 @@
 import type { GameData, Recipe, RideId, ToolId } from '../data';
 import { plowRides } from './plow';
+import { pastDrift } from './town';
 
 /** The two ways to play. */
 export type Mode = 'arcade' | 'career';
@@ -25,5 +26,16 @@ export function arcadeJob(
   driven: readonly RideId[] = [],
 ): Recipe {
   const rides = arcadeRides(data, driven, picked.plow === true || picked.route !== undefined);
-  return { ...picked, tools: allTools(data, picked.icy), rides };
+  // Nobody can plow a road that's still shut off, or shovel past there, so for those somebody's been through already.
+  const route = data.routes.find((r) => r.id === picked.route);
+  const buried = data.town.streets.filter((s) => s.snowed).map((s) => s.id);
+  const opened = route
+    ? !route.gate && route.streets.some((s) => buried.includes(s))
+    : pastDrift(data.town, picked.house);
+  return {
+    ...picked,
+    ...(opened && { opened }),
+    tools: allTools(data, picked.icy),
+    rides,
+  };
 }

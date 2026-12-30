@@ -7,10 +7,11 @@ import { allTools } from './recipe';
 import { Rng } from './rng';
 import type { Motor } from './drive';
 import type { Plow } from './plow';
-import type { PlowStand } from './plowSale';
+import type { GearStand } from './gearSale';
 import type { Around } from './roam';
 import type { RouteJob } from './route';
 import type { StuckPile } from './stuckPiles';
+import type { Thrower } from './thrower';
 import { newSnowman, type Snowman } from './snowman';
 import { SnowField } from './snowField';
 
@@ -50,7 +51,7 @@ export interface Input {
   /** In the car: go, or stop and back up (-1 to 1), and let the back of it slide. */
   gas: number;
   slide: boolean;
-  /** With a plow on it: the blade up or down, and round to throw to that side. */
+  /** With a plow on it, or the big blower: that up or down, and round to throw to that side. */
   blade: boolean;
   bladeLeft: boolean;
   bladeRight: boolean;
@@ -352,8 +353,10 @@ export interface GameState {
   motor: Motor | null;
   /** The blade on the front of it, if it has one. */
   plow: Plow | null;
-  /** The plow that's for sale, if it's still out there. */
-  sale: PlowStand | null;
+  /** Or the big blower, which goes on in place of that. */
+  thrower: Thrower | null;
+  /** What's for sale for the front of a truck, if anything is. */
+  sale: GearStand | null;
   /** Anything else to drive that's standing about: another of theirs, or something for sale. */
   others: Motor[];
   /** Where the other player is, while two share the yard. */
@@ -534,6 +537,7 @@ export function newGame(
     town: null,
     motor: null,
     plow: null,
+    thrower: null,
     sale: null,
     others: [],
     friend: null,
@@ -554,11 +558,12 @@ export function restart(
 ): void {
   state.snow.fall(storm, icy);
   state.car.fall(storm);
-  const { town, motor, plow, sale, others } = state;
+  const { town, motor, plow, thrower, sale, others } = state;
   Object.assign(state, newGame(data, seed, state.snow, state.car, tools), {
     town,
     motor,
     plow,
+    thrower,
     sale,
     others,
   });

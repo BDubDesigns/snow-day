@@ -5,9 +5,11 @@ import { goTo, reached, stopAt } from './core/places';
 import { jobOn, sign as signJob } from './core/job';
 import { picks } from './core/picks';
 import { newPlow, wearsPlow } from './core/plow';
-import { plowStand } from './core/plowSale';
+import { gearStand } from './core/gearSale';
+import { newThrower } from './core/thrower';
 import { cross, crossing, letOut, townOf } from './core/roam';
 import { newRoute, type RouteJob, startOut } from './core/route';
+import { gearFor } from './core/career';
 import { newGame, restart, type GameState } from './core/state';
 import { SnowField } from './core/snowField';
 import { walkedIn, walkedOut, walkIn, walkOut } from './core/threshold';
@@ -15,9 +17,9 @@ import { step } from './core/step';
 import { enterStore, type Shopper, stepStore } from './core/store';
 import { comeOut, leaveStore } from './core/storeDoor';
 import { stormOf } from './core/storm';
-import { toTown } from './core/town';
-import type { Unplowed } from './core/townSnow';
-import { loadGameData, type Recipe, type RideId, type VehicleId } from './data';
+import { pastDrift, toTown } from './core/town';
+import { type Unplowed, unplowedFor } from './core/townSnow';
+import { type Fitted, loadGameData, type Recipe, type RideId, type VehicleId } from './data';
 import { where } from './report/where';
 import { app, storage } from './view/app';
 import { Controls } from './view/controls';
@@ -211,6 +213,13 @@ function start(): void {
     },
   });
 
+  /** Puts one thing or the other on the front of whatever of theirs it goes on. It takes the place of what was there. */
+  const putOn = (what: Fitted | undefined, rides: readonly RideId[]): void => {
+    const on = what && rides.find((r) => data[what].mounts[r]);
+    state.plow = on && what === 'plow' ? newPlow(data, on) : null;
+    state.thrower = on && what === 'thrower' ? newThrower(data, on) : null;
+  };
+
   /**
    * What they came in is by the road out front, and behind it anything else of theirs. What isn't theirs yet is
    * where it's for sale. In Arcade there's nothing to pay, so they can hop in.
@@ -218,21 +227,20 @@ function start(): void {
   const bring = (
     from: Mode,
     rides: readonly RideId[],
-    plow = false,
+    fitted?: Fitted,
     route: RouteJob | null = null,
   ): void => {
-    const [motor = null, ...rest] = parkedOut(data, house, rides, plow);
+    const [motor = null, ...rest] = parkedOut(data, house, rides, fitted !== undefined);
     state.motor = motor;
     const sign: Motor['sign'] = from === 'arcade' ? 'try' : 'sale';
     state.others = [
       ...rest,
       ...forSale.filter((v) => !rides.includes(v)).map((v) => forSaleAt(data, v, sign)),
     ];
-    // With the roads still to plow, one of them has the blade on it.
-    const wears = rides.find((r) => data.plow.mounts[r]);
-    state.plow = plow && wears ? newPlow(data, wears) : null;
-    // Till it's theirs, there's one for sale. Arcade lends it out for nothing (the storm picker's switch).
-    state.sale = from === 'career' && !plow ? plowStand(data) : null;
+    putOn(fitted, rides);
+    // Till they're theirs, there's one or the other for sale. Arcade lends them out for nothing.
+    const selling = from === 'career' ? gearFor(desk.career) : null;
+    state.sale = selling && gearStand(data, selling);
     state.route = route;
     if (route && motor) startOut(state, route);
     else if (motor) hud.reached(house, false);
@@ -244,12 +252,21 @@ function start(): void {
    */
   const play = (from: Mode, job: Recipe, shared = false): void => {
     mode = from;
-    const route = !shared && job.route !== undefined ? newRoute(data, job.route, job.opened) : null;
+    const route = !shared && job.route !== undefined ? newRoute(data, job.route) : null;
     house = route?.route.house ?? job.house;
     const { icy, tools, hour, rides = [] } = job;
     const plow = !shared && !route && job.plow === true;
-    // With a plow of their own, there's always the loop to go and plow.
-    const unplowed: Unplowed = route || job.blade ? (job.opened ? 'open' : 'loop') : plow;
+    // With something on the front of their truck, there's always the loop to go and have a look at.
+    // The road to a house out past the drift has been done by the time anybody shovels there.
+    const past = !route && pastDrift(data.town, house);
+    const unplowed: Unplowed = past
+      ? plow
+        ? 'open'
+        : 'done'
+      : route || job.fitted
+        ? unplowedFor(job.opened === true, job.route)
+        : plow;
+    const fitted = route ? route.route.needs : (job.fitted ?? (plow ? 'plow' : undefined));
     view.setHour(hour);
     const storm = stormOf(data, job.storm);
     const next = atHouse(data, house);
@@ -271,11 +288,12 @@ function start(): void {
     state.snow.snowedIn = plow;
     if (!same || state.ticks > 0) restart(state, here, 'snow-day', storm, icy, tools);
     if (shared) {
-      state.town = state.snow.beyond = state.motor = state.plow = state.route = state.sale = null;
+      state.town = state.snow.beyond = state.motor = state.route = state.sale = null;
+      state.plow = state.thrower = null;
       state.others = [];
     } else {
       letOut(state, here, townWith(unplowed));
-      bring(from, rides, unplowed !== false, route);
+      bring(from, rides, fitted, route);
       // Nobody's asked for any of the yards.
       state.job.off = route !== null;
     }
@@ -367,10 +385,11 @@ function start(): void {
       const theirs = state.others.find((m) => m.is === ride);
       if (theirs) takeOver(state, theirs);
     },
-    boughtPlow: () => {
-      const wears = [state.motor, ...state.others].find((m) => m && data.plow.mounts[m.is]);
+    boughtGear: (what) => {
       state.sale = null;
-      if (wears) state.plow = newPlow(data, wears.is);
+      // They swap one for the other at home, so if there's something on there already this is brought round to them.
+      const theirs = [state.motor, ...state.others].flatMap((m) => (m && !m.sign ? [m.is] : []));
+      if (!state.plow && !state.thrower) putOn(what, theirs);
     },
     opened: (open) => {
       menu = open;
@@ -400,10 +419,12 @@ function start(): void {
     },
     here: () => {
       const { town: around, player, motor } = state;
-      if (!around) return { x: 0, z: 0, yaw: 0 };
+      if (!around) return { x: 0, z: 0, yaw: 0, shut: true };
       const { faces } = around.place;
+      const shut = around.snow.drifted && !around.opened;
       const at = toTown(around.place, player);
-      return { ...at, yaw: motor?.on ? motor.yaw : player.yaw - Math.atan2(faces.x, faces.z) };
+      const yaw = motor?.on ? motor.yaw : player.yaw - Math.atan2(faces.x, faces.z);
+      return { ...at, yaw, shut };
     },
     goTo: (id) => {
       goTo(state, data, id);
@@ -551,7 +572,7 @@ function start(): void {
     const { motor } = state;
     sound.drive(still ? null : motor, motor ? rideOf(data, motor.is).goes.sound : undefined);
     sound.plow(still || wearsPlow(state) !== motor ? null : state.plow, motor);
-    sound.blower(still || state.player.shovel !== 'blower' ? null : state.player);
+    sound.blower(still ? null : blowing(state));
     const { ready: due, done, signed } = jobOn(state);
     sound.write(signed > wrote && signed < 1 && !controls.paused ? signed : null);
     wrote = signed;
@@ -584,6 +605,17 @@ function start(): void {
     }
   }
   requestAnimationFrame(frame);
+}
+
+/** Whichever snowblower they're at the back of, or behind the wheel of, as far as how it sounds goes. */
+function blowing({ motor, thrower, player }: GameState): Parameters<Sound['blower']>[0] {
+  if (motor?.on && thrower?.on === motor.is) {
+    const { down, strain, flow } = thrower;
+    return down ? { works: true, strain, much: Math.min(1, flow / 1.6), big: true } : null;
+  }
+  if (motor?.on || player.shovel !== 'blower') return null;
+  const { strain, flow } = player.blow;
+  return { works: player.act.kind === 'blow', strain, much: Math.min(1, flow / 0.07) };
 }
 
 function fail(error: unknown): void {
