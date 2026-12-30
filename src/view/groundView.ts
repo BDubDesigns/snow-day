@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { WIDE_M } from '../core/snowField';
 import { NOWHERE, placeOf, toTown } from '../core/town';
-import { HEAP, TownSnow } from '../core/townSnow';
+import { HEAP, TownSnow, type Unplowed } from '../core/townSnow';
 import type { GameData, House, Look } from '../data';
 import { type Hole, RoadView } from './roadView';
 import { asLane, dressSnow, snowMaterial, snowUniforms, type Uniforms } from './snowMesh';
@@ -51,15 +51,16 @@ export class GroundView {
   readonly #keyAt: ((x: number, z: number) => number) | null = null;
   readonly #lying = new THREE.Group();
 
-  /** With `clods` for the banks, it's snowed in: last night's snow is still on the roads, ready to be plowed. */
+  /** Where roads are `unplowed`, last night's snow is still on them, and it takes `clods` for the banks. */
   constructor(
     data: GameData,
     noise: THREE.Texture,
+    unplowed: Unplowed = false,
     clods: THREE.Data3DTexture | null = null,
     shade = false,
   ) {
-    const snowedIn = clods !== null;
-    const lies = new TownSnow(data, snowedIn);
+    const snowedIn = unplowed === true;
+    const lies = new TownSnow(data, unplowed);
     this.group.add(this.#lying);
     const { town, street, snow } = data;
     this.#builtM = snow.depthM;
@@ -93,7 +94,13 @@ export class GroundView {
     const { roads: kept } = lies;
     if (kept) {
       this.#keyAt = (x, z) => kept.keyOf(Math.floor(x / kept.sizeM), Math.floor(z / kept.sizeM));
-      const own = { ...this.#uniforms, uLanes: { value: roads }, uClods: { value: clods } };
+      const all = [...roads, ...lies.buried.map(asLane)];
+      const own = {
+        ...this.#uniforms,
+        uLanes: { value: all },
+        uSnowedIn: { value: snowedIn ? 1 : roads.length + 1 },
+        uClods: { value: clods },
+      };
       const { blade } = data.plow;
       const at = new THREE.Vector4(1e4, 0, 0, 1);
       const by = { uBlade: { value: at }, uBladeTo: { value: [blade.w / 2, BY_BLADE_M] } };
@@ -102,7 +109,7 @@ export class GroundView {
           { ...own, ...by },
           false,
           legs.length,
-          roads.length,
+          all.length,
           false,
           0,
           0,

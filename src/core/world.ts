@@ -1,6 +1,7 @@
 import type { GameData } from '../data';
 import { besideCar } from './drive';
 import { besideBlade } from './plow';
+import { besidePlow } from './plowSale';
 import type { Surface } from './events';
 import { deepOf, fencesOf } from './ground';
 import type { GameState } from './state';
@@ -101,7 +102,7 @@ export function pushOut(
     let at = past;
     for (const m of state.motor ? [state.motor, ...state.others] : state.others)
       at = besideCar(m, data, at, r);
-    at = besideBlade(state, data, at, r);
+    at = besidePlow(state, data, besideBlade(state, data, at, r), r);
     const { minX, maxX, minZ, maxZ } = data.town.walk;
     return toYard(town.place, {
       x: Math.min(maxX, Math.max(minX, at.x)),

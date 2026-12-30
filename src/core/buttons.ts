@@ -1,9 +1,11 @@
 import type { GameData } from '../data';
 import { inHand, nextTool, type ToolId } from './belt';
 import { atDoor, rideOf } from './drive';
+import { atPlow } from './plowSale';
 import { canChop } from './ice';
 import { dumps, shovelInReach } from './player';
 import { isPushed } from './aim';
+import { jobOn } from './job';
 import type { GameState } from './state';
 
 export type ButtonIcon =
@@ -67,7 +69,7 @@ export function buttonsFor(
     };
   }
   if (p.board) {
-    const { ready, done } = state.job;
+    const { ready, done } = jobOn(state);
     return {
       main: ready && !done ? { icon: 'sign', label: 'Sign' } : { icon: 'away', label: 'Put away' },
       second: null,
@@ -78,15 +80,18 @@ export function buttonsFor(
     };
   }
   const near = shovelInReach(state, data);
+  const selling = atPlow(state, data);
   const grab = door
     ? door.way === 'ask'
       ? `For sale: ${rideOf(data, door.motor.is).name.toLowerCase()}`
       : 'Get in'
-    : near
-      ? `Grab ${data.tools.shovels[near.id].name.toLowerCase()}`
-      : p.shovel && data.tools.putsDown
-        ? `Put ${isPushed(data.tools.shovels[p.shovel]) ? (data.tools.shovels[p.shovel].push ? 'pusher' : 'snowblower') : 'shovel'} down`
-        : null;
+    : selling
+      ? `For sale: ${data.plow.sale.name.toLowerCase()}`
+      : near
+        ? `Grab ${data.tools.shovels[near.id].name.toLowerCase()}`
+        : p.shovel && data.tools.putsDown
+          ? `Put ${isPushed(data.tools.shovels[p.shovel]) ? (data.tools.shovels[p.shovel].push ? 'pusher' : 'snowblower') : 'shovel'} down`
+          : null;
   const face = (id: ToolId): { icon: ButtonIcon; label: string } => {
     if (id === 'brush') return { icon: 'sweep', label: 'Brush' };
     if (id === 'salt') return { icon: 'salt', label: 'Salt' };
@@ -100,7 +105,7 @@ export function buttonsFor(
     return {
       main: face(p.brush ? 'brush' : 'salt'),
       second: null,
-      grab: near || door ? grab : null,
+      grab: near || door || selling ? grab : null,
       source: null,
       tool: next,
       tip: false,

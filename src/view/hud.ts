@@ -7,12 +7,13 @@ import {
   type Offer,
   meltCost,
   payFor,
+  plowWanted,
   rideInReach,
   ridesFor,
   type Worked,
 } from '../core/career';
 import type { GameEvent } from '../core/events';
-import { type Job, shareToSay } from '../core/job';
+import { type Job, jobOn, shareToSay } from '../core/job';
 import { powerLeft } from '../core/player';
 import type { Mode } from '../core/recipe';
 import type { GameState, Input } from '../core/state';
@@ -161,6 +162,8 @@ export interface MenuHooks {
   bought: () => void;
   /** They've bought something to drive, so it's theirs to get into. */
   boughtRide: (ride: VehicleId) => void;
+  /** They've bought the plow, and it goes straight on. */
+  boughtPlow: () => void;
   /** A panel opened or closed: the yard waits while one is up. */
   opened: (open: boolean) => void;
   /** They want full screen, or they've had enough of it. */
@@ -205,8 +208,9 @@ export interface Saved {
   icy: boolean;
   /** They want to plow the roads. */
   plow: boolean;
-  /** The house they picked. */
+  /** The house they picked, and the road to plow if it's that instead. */
   house: string;
+  route: string;
   /** Everywhere they've got to in the car. */
   been: string[];
   /** What they've driven in Arcade besides the car, the last one first. Those wait out front there. */
@@ -548,10 +552,13 @@ export class Hud {
       this.#el.storms,
       data.storms,
       data.houses.filter((h) => h.arcade),
+      data.routes,
       data.snow.depthM,
       saved,
       (morning) => {
-        Object.assign(saved, morning);
+        // On a road there's no ice, and it's no use asking about the rest. What they like in a yard is left as it was.
+        const { storm, icy, plow, house, route = '' } = morning;
+        Object.assign(saved, route ? { storm, route } : { storm, icy, plow, house, route });
         const shared = this.#sharing;
         this.#play('arcade');
         if (shared) hooks.share(morning);
@@ -1030,11 +1037,41 @@ export class Hud {
     const [ride] = ridesFor(this.#data, this.#desk.career);
     if (this.#bought) this.#toast(this.#bought);
     else if (ride) this.#toast("What's that out by the road?");
+    else if (plowWanted(this.#data, this.#desk.career))
+      this.#toast("There's a plow for sale at the Plowed Inn");
   }
 
   /** Something with a sign on it, close up: what's asked for it, and whether they can. */
   #forSale(ride: VehicleId): void {
-    const { name, says, price } = this.#data.vehicles[ride];
+    this.#offer(this.#data.vehicles[ride], () => {
+      if (!this.#desk.buyRide(ride)) return;
+      this.#hooks.bought();
+      this.#hooks.boughtRide(ride);
+      this.#toast("It's yours! Hop in");
+    });
+  }
+
+  /** The plow, which only goes on something of theirs. */
+  #plowForSale(): void {
+    const { sale } = this.#data.plow;
+    if (!plowWanted(this.#data, this.#desk.career)) {
+      this.#offer({ ...sale, says: `${sale.says} You need a truck to put it on first.` }, null);
+      return;
+    }
+    this.#offer(sale, () => {
+      if (!this.#desk.buyPlow()) return;
+      this.#hooks.bought();
+      this.#hooks.boughtPlow();
+      const called = this.#data.career.neighbors.find((n) => n.needs === 'plow')?.name;
+      this.#toast(`It's on your truck!${called ? ` ${called} called` : ''}`);
+    });
+  }
+
+  /** What's asked for something, and whether they can. Without `buy` they can't yet, whatever they have. */
+  #offer(
+    { name, says, price }: { name: string; says: string; price: number },
+    buy: (() => void) | null,
+  ): void {
     const { money } = this.#desk.career;
     const short = price - money;
     const back = (): void => {
@@ -1046,14 +1083,11 @@ export class Hud {
         short > 0
           ? `${says} You have ${dollars(money)}, so that's ${dollars(short)} more to go.`
           : `${says} You have ${dollars(money)}.`,
-      yes: short > 0 ? null : `Buy it for ${dollars(price)}`,
+      yes: short > 0 || !buy ? null : `Buy it for ${dollars(price)}`,
       no: short > 0 ? 'Keep saving' : 'Not today',
       onYes: () => {
         back();
-        if (!this.#desk.buyRide(ride)) return;
-        this.#hooks.bought();
-        this.#hooks.boughtRide(ride);
-        this.#toast("It's yours! Hop in");
+        buy?.();
       },
       onNo: back,
     });
@@ -1450,6 +1484,7 @@ export class Hud {
         if (this.#finishIn > 0) this.#finishIn = Math.max(this.#finishIn, THANKS_S);
       }
       if (e.type === 'forSale') this.#forSale(e.is);
+      if (e.type === 'plowForSale') this.#plowForSale();
       if (e.type === 'headOff') this.#toast('Knocked his block off!');
       else if (e.type === 'crumble') this.#toast('Down he goes!');
       else if (e.type === 'snowmanHit' && e.part === 'hat') this.#toast('Hat trick!');
@@ -1462,6 +1497,9 @@ export class Hud {
       else if (e.type === 'noYard') this.#toast("Save it for somebody's yard");
       else if (e.type === 'notMine') this.#toast("This yard's not your job");
       else if (e.type === 'plowStuck') this.#toast('Too much snow! Lift the blade and back up');
+      else if (e.type === 'needsRun') this.#toast('Back up and take a run at it!');
+      else if (e.type === 'checked' && e.line === 'gate')
+        this.#toast('Broke through! Now clear the loop');
       else if (e.type === 'stuck') this.#toast('Stuck! Take it down with a shovel');
       else if (e.type === 'blowerStops' && e.why === 'step')
         this.#toast("It's too heavy for steps. A shovel can do those");
@@ -1501,7 +1539,9 @@ export class Hud {
       ? `, enough for the ${toolName(this.#data, can.tool)}!`
       : ride
         ? `, enough for the ${this.#data.vehicles[ride].name.toLowerCase()} out at the store!`
-        : ' saved.';
+        : plowWanted(this.#data, career) && career.money >= this.#data.plow.sale.price
+          ? ', enough for the plow up at the Plowed Inn!'
+          : ' saved.';
     (box.querySelector('.more') as HTMLElement).textContent =
       paid && who
         ? `${who} paid you ${dollars(paid.paid)}${paid.melt ? ` after ${dollars(paid.melt)} of ice melt` : ''}. That's ${dollars(career.money)}${enough}`
@@ -1556,7 +1596,7 @@ export class Hud {
     const p = state.player;
     const { main, second, grab, source, tool, left, right } = this.parts;
     // Off in a yard that's not the job, the job is still however they left it.
-    const job = state.job.off ? this.#job : state.job;
+    const job = state.job.off && !state.route ? this.#job : jobOn(state);
     if (job !== this.#job) this.#saltLb = job?.saltLb ?? 0;
     this.#job = job;
     const salt = job?.saltLb ?? 0;
@@ -1564,6 +1604,7 @@ export class Hud {
     this.#saltLb = salt;
     const b = buttonsFor(state, this.#data);
     this.#tools = this.#hints.tools = state.tools;
+    this.#hints.driving = b.drives === true;
     this.#hints.holding(inHand(state));
     this.#done = job?.done ?? false;
     this.#ready = !!job && job.ready && !job.done;
@@ -1725,7 +1766,7 @@ export class Hud {
     this.#el.stamina.classList.toggle('low', powerLeft(p, this.#data) < 1);
 
     // Once the wind has been through, a stray flake in a corner shouldn't hold it at 99.
-    const { name, share, done, ready } = job ?? state.job;
+    const { name, share, done, ready } = job ?? jobOn(state);
     const finishing = this.#finishIn > 0 || !this.#el.finish.hidden;
     const walk = this.#ringTimer.update(share, done, finishing, dt);
     const car = this.#carTimer.update(state.carShare, state.carDone, false, dt);
@@ -1740,7 +1781,7 @@ export class Hud {
     }
     this.#ring.el.classList.toggle('on', onCar ? car : walk);
     if (this.#finishIn > 0) {
-      this.#cleared ??= state.job;
+      this.#cleared ??= jobOn(state);
       this.#finishIn -= dt;
       if (this.#finishIn <= 0) this.#finish(this.#cleared, state.snow.storm);
     } else if (!this.#el.finish.hidden && (this.#openS += dt) > FINISH_S && !this.#paid)

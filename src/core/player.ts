@@ -13,7 +13,7 @@ import { inHand, nextTool } from './belt';
 import { blowerOf, blowOn, startBlow, steerBlower, takeHold, walkBehind } from './blower';
 import { sweep } from './brush';
 import { canChop, chop, edgeAhead, iceSpot, pry, ride, spread, stopPrying, takeOn } from './ice';
-import { sign } from './job';
+import { jobOn, sign } from './job';
 import { heave, inTheWay, shove, startShove } from './pusher';
 import { heaviness, spawnBody } from './bodies';
 import { noWork, type ActKind, type GameState, type Input, type Player } from './state';
@@ -754,9 +754,10 @@ function useBoard(
   free: boolean,
   dt: number,
 ): boolean {
-  const { player: p, job } = state;
+  const { player: p } = state;
+  const job = jobOn(state);
   const { signS, awayS } = data.jobs[0];
-  if (input.sign) sign(state, 1);
+  if (input.sign) sign(state, 1, job);
   const asked = input.board && !p.boardSpent;
   p.boardSpent ||= asked;
   if (asked && job.off && !p.board) {
@@ -796,9 +797,9 @@ function useBoard(
     return false;
   }
   if (signing && input.main && !p.mainSpent) {
-    sign(state, dt / signS);
+    sign(state, dt / signS, job);
     // The press that signed it doesn't go on to put it away.
-    if (state.job.done) p.mainSpent = true;
+    if (job.done) p.mainSpent = true;
   }
   return true;
 }

@@ -21,6 +21,14 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   powder, and `src/view/tumblers.ts` the lumps that roll down the banks. How much of that there is goes by the
   machine: `tiers` in `src/data/look.ts`. In Arcade, **Plow the roads** leaves last night's snow on the streets and
   parks the pickup out front with the plow on it, and a link with `/?plow` comes with that on
+- `src/core/route.ts` a road to plow as a job, done from behind the wheel, with the roads in `src/data/routes.ts`: one
+  more is one more entry. It keeps track of which spots down the middle are clear. `src/core/blockade.ts` is the pile
+  that shuts one off, which has to be rammed (`rams` in `src/data/plow.ts`), and `src/view/closedBoard.ts` the sign in
+  front of it. In Arcade, **Plow the loop** starts there, and so does a link with `/?route=loop`. In Career it's a
+  neighbor's job (`route` in `src/data/career.ts`) once the plow's theirs
+- `src/core/plowSale.ts` the plow for sale, out on the lot beside the bar till it's bought, and `src/view/plowForSale.ts`
+  draws it. What it costs and what's said about it is `sale` in `src/data/plow.ts`. From then on the truck wears it to
+  every job
 - `src/data/vehicles.ts` everything else to drive, one entry each: the old pickup's price, where it's for sale, its size
   and how it goes, in the same numbers the car has. One more is one more entry. `src/view/rideView.ts` draws any of them,
   and `src/view/pickup/` is what a pickup is built of: its panels, its paint and rust, and the signs on it
@@ -56,7 +64,7 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   data: one more thing to buy is one more line. A neighbor with `needs` only calls once that's been bought, and
   something in the shop with `needs` can't be bought before it. `ice` there says who gets icy jobs, how often, what they
   add and what ice melt costs a pound, which comes off the job's pay and never out of savings. Opening
-  `/?with=pusher`, `/?with=brush`, `/?with=steel`, `/?with=salt` or `/?with=truck` with no save starts a career right there, for playtests, and `/?money=65`
+  `/?with=pusher`, `/?with=brush`, `/?with=steel`, `/?with=salt`, `/?with=truck` or `/?with=plow` with no save starts a career right there, for playtests, and `/?money=65`
   starts one with that much saved. The sky for each
   part of the day is `hours` in `src/data/look.ts`
 - `src/data/store.ts` the store they buy tools in: its name, its size, where the pegs are, the runs of shelves and

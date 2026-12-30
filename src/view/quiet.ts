@@ -48,6 +48,7 @@ export interface Hint {
 
 const BRUSH = 'Press {tool} for the snow brush';
 const BOARD = 'Press {board} to see what\u2019s left on the clipboard';
+const SIGN_AT_WHEEL = 'All checked! Press {board} to sign';
 const SIGN = 'All checked! Press {board}, then hold {main} to sign';
 
 export const HINTS: readonly Hint[] = [
@@ -104,7 +105,17 @@ export const HINTS: readonly Hint[] = [
       keys: SIGN,
       pad: SIGN,
     },
-    when: (e) => e.type === 'ready',
+    when: (e) => e.type === 'ready' && !e.wheel,
+    done: (e) => e.type === 'cleared',
+  },
+  {
+    id: 'signWheel',
+    say: {
+      touch: 'All checked! Tap the clipboard to sign',
+      keys: SIGN_AT_WHEEL,
+      pad: SIGN_AT_WHEEL,
+    },
+    when: (e) => e.type === 'ready' && e.wheel,
     done: (e) => e.type === 'cleared',
   },
   {
@@ -146,8 +157,24 @@ export const HINTS: readonly Hint[] = [
       keys: 'Q drops the blade and lifts it. Z and C swing it round',
       pad: '{tool} drops the blade and lifts it. The left and right arrows swing it round',
     },
-    when: (e) => e.type === 'plowReady',
+    when: (e) => e.type === 'plowReady' && !e.down,
     done: (e) => e.type === 'blade',
+  },
+  {
+    id: 'ram',
+    say: 'Drive into the pile to break it up. Then back off and hit it again',
+    when: (e) => e.type === 'shutOff',
+    done: (e) => e.type === 'checked' && e.line === 'gate',
+  },
+  {
+    id: 'laps',
+    say: {
+      touch: 'One lap each side clears it. The arrows swing the blade to throw it the other way',
+      keys: 'One lap each side clears it. Z and C swing the blade to throw it the other way',
+      pad: 'One lap each side clears it. The left and right arrows swing the blade',
+    },
+    when: (e) => e.type === 'checked' && e.line === 'gate',
+    done: (e) => e.type === 'angle',
   },
   {
     id: 'ice',
@@ -220,6 +247,8 @@ export class Hints {
   #up: Hint | null = null;
   #upS = 0;
   #tool: ToolId = 'red';
+  /** They're at the wheel, so nothing about what's in their hands is any use. */
+  driving = false;
   /** The shovel is only up because the button was let go for them. */
   #kept = false;
   #keptS = 0;
@@ -275,7 +304,7 @@ export class Hints {
   }
 
   #fits(h: Hint): boolean {
-    return !h.tool || h.tool === this.#tool;
+    return !h.tool || (h.tool === this.#tool && !this.driving);
   }
 
   dismiss(): void {

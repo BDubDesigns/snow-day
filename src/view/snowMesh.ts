@@ -277,19 +277,22 @@ if (laid > .5) {
  * Which road a spot is on, if any: how far onto it, how far over from its middle, and which way it goes. Each
  * of `uLanes` is where a street's middle is, its two ends, and how far it's ploughed to each side, less than
  * nothing if it runs along z. Where two cross, the nearer one's wheel tracks win. A wide one has a lane each way.
+ * From the one that `uSnowedIn` counts to on, nobody has plowed them (0 is none, and 1 is every one).
  */
 const LANES = /* glsl */ `
-float onRoad = 0.; float overM = 1e4; float laneM = 0.; float crossed = 0.; vec2 roadWay = vAt.xz;
+float onRoad = 0.; float roadIs = 0.; float overM = 1e4; float laneM = 0.; float crossed = 0.; vec2 roadWay = vAt.xz;
 for (int i = 0; i < LANE_COUNT; i++) {
   vec4 lane = uLanes[i];
   float halfM = abs(lane.w);
   vec2 at = lane.w > 0. ? vAt.xz : vAt.zx;
   float past = max(0., max(lane.y - at.x, at.x - lane.z));
   float off = length(vec2(past, at.y - lane.x));
+  // One nobody has plowed starts where the one it turns off ends.
+  if (uSnowedIn > 1.5 && float(i) > uSnowedIn - 1.5 && onRoad > .5) continue;
   float mine = 1. - smoothstep(.1, 1., (off - halfM) / uShoulder + (grain.a - .5) * .5);
   crossed = max(crossed, min(onRoad, mine));
   onRoad = max(onRoad, mine);
-  if (off < abs(overM)) { overM = off; roadWay = at; laneM = halfM > 4. ? halfM * .42 : 0.; }
+  if (off < abs(overM)) { overM = off; roadIs = float(i); roadWay = at; laneM = halfM > 4. ? halfM * .42 : 0.; }
 }`;
 
 /** Snow on the road this thin is just what's driven flat there (m). It hides a scrape or two. */
@@ -345,7 +348,7 @@ if (onRoad > 0.) {
   wheels = mix(wheels, .42, crossed);
   float worn = smoothstep(.5, .85, wheels * .8 + (near.a - .5) * .7 + (grain.g - .5) * .3);
   // Scraped by a blade: wet asphalt, with the last of the snow smeared along it where the road dips.
-  if (uSnowedIn > .5) {
+  if (uSnowedIn > .5 && roadIs > uSnowedIn - 1.5) {
     vec4 smear = texture2D(uNoise, roadWay * vec2(.055, 1.9));
     float film = smoothstep(.46, .7, smear.b * .62 + near.a * .28 + (grain.g - .5) * .3);
     driven = mix(vec3(.62, .67, .74), vec3(.84, .88, .94), smear.a);

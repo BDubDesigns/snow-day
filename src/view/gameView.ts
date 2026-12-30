@@ -1,17 +1,18 @@
 import * as THREE from 'three';
 import { eyeOf, workSpot } from '../core/aim';
-import { leftAreas } from '../core/job';
+import { jobOn, leftAreas } from '../core/job';
 import type { Friend } from '../coop/friend';
 import type { Done } from '../coop/talk';
 import type { GameEvent } from '../core/events';
 import type { GameState, Player } from '../core/state';
-import type { Motor } from '../core/drive';
+import { type Motor, rideOf } from '../core/drive';
 import type { Plow } from '../core/plow';
 import type { Shopper } from '../core/store';
 import { houseIn } from '../core/house';
 import type { Crossed } from '../core/roam';
 import { lookUnder, snowUnder } from '../core/storm';
 import { lotAt, toTown, turned, toYard } from '../core/town';
+import type { Unplowed } from '../core/townSnow';
 import type { GameData, Hour, House, Look, Porch, ShovelId, Storm, Tier, WareId } from '../data';
 import type { Stroke } from './clipboard/pencil';
 import type { Spot } from './clipboard/scrawl';
@@ -23,6 +24,7 @@ import { Driving } from './driving';
 import type { Title } from './clipboard/board';
 import { Held } from './held';
 import { wearsPlow } from '../core/plow';
+import { PlowForSale } from './plowForSale';
 import { PlowView } from './plowView';
 import { Mirror } from './mirror';
 import { clodBlock, noiseTexture } from './noise';
@@ -102,9 +104,10 @@ export class GameView {
   readonly #compiled = new Set<House['id']>();
   readonly #town: TownView;
   #ground: GroundView;
-  /** The ground with its roads plowed, and with last night's snow still on them, made the first time that's wanted. */
-  readonly #grounds: { plowed: GroundView; snowedIn: GroundView | null };
+  /** The ground with its roads plowed, and with last night's snow still on some or all, made when that's wanted. */
+  readonly #grounds = new Map<Unplowed, GroundView>();
   #plow: PlowView | null = null;
+  #sale: PlowForSale | null = null;
   readonly #tracks = new Tracks();
   /** Their own car, made the first time there is one. */
   #driving: Driving | null = null;
@@ -179,6 +182,7 @@ export class GameView {
   #full = 1;
   #next: number | null = null;
   #size = { w: 1, h: 1 };
+  #knocked: number | null = null;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -245,7 +249,7 @@ export class GameView {
     this.#prop = prop;
     this.#town = new TownView(data, tier, noise, (walls) => this.#propFor(walls));
     this.#ground = new GroundView(data, noise);
-    this.#grounds = { plowed: this.#ground, snowedIn: null };
+    this.#grounds.set(false, this.#ground);
     this.#hills = new Hills(noise);
     this.#dome = makeSky(noise);
     this.#over.add(this.#hills.mesh, this.#dome);
@@ -324,16 +328,13 @@ export class GameView {
     this.#shadowDue = true;
   }
 
-  /** Swaps the ground for the one with snow on its roads, or back. */
-  #swapGround(snowedIn: boolean): void {
-    if (snowedIn)
-      this.#grounds.snowedIn ??= new GroundView(
-        this.#data,
-        this.#noise,
-        this.#clods,
-        this.#tier.plow.banksShade,
-      );
-    const ground = (snowedIn && this.#grounds.snowedIn) || this.#grounds.plowed;
+  /** Swaps the ground for the one with snow on those of its roads, or none. */
+  #swapGround(unplowed: Unplowed): void {
+    const { banksShade } = this.#tier.plow;
+    const ground =
+      this.#grounds.get(unplowed) ??
+      new GroundView(this.#data, this.#noise, unplowed, this.#clods, banksShade);
+    this.#grounds.set(unplowed, ground);
     ground.dawn();
     this.#tumblers?.clear();
     if (ground === this.#ground) return;
@@ -393,9 +394,10 @@ export class GameView {
     this.#laid.add(yard.id);
   }
 
-  /** A new morning, so every other yard's snow is yet to come. With `snowedIn`, nobody has plowed the roads. */
-  dawn(snowedIn = false): void {
-    this.#swapGround(snowedIn);
+  /** A new morning, so every other yard's snow is yet to come, and nobody has plowed those roads. */
+  dawn(unplowed: Unplowed = false): void {
+    this.#swapGround(unplowed);
+    this.#town.dawn();
     this.#laid.clear();
     for (const yard of this.#yards.values()) yard.trodden = false;
     this.#tracks.clear();
@@ -728,6 +730,13 @@ export class GameView {
     return this.#ratio;
   }
 
+  /** How fast they've just run something over that's only for looks, once, or null (m/s). It wants a sound. */
+  knocked(): number | null {
+    const speed = this.#knocked;
+    this.#knocked = null;
+    return speed;
+  }
+
   /** Triangles and draw calls in the last frame, for tuning. */
   get cost(): { triangles: number; calls: number } {
     const { triangles, calls } = this.#renderer.info.render;
@@ -1006,6 +1015,40 @@ export class GameView {
             life: 0.35,
           });
           break;
+        case 'rammed': {
+          // A bite out of the pile goes up over both sides of the blade, more of it the harder it's hit.
+          const hard = Math.min(1, e.speed / 6);
+          const much = Math.min(1, e.volume / 4);
+          const n = Math.round(30 + 50 * hard * much);
+          const at = { x: e.x, y: e.y + 0.3, z: e.z };
+          const dir = { x: way.x * 1.5, y: 2 + 2.6 * hard, z: way.z * 1.5 };
+          this.#puff({ at, n, dir, spread: 2 + 1.8 * hard, size: 0.085, life: 0.95 });
+          this.#puff({
+            at,
+            n: Math.round(n / 2.2),
+            dir: { x: 0, y: 1.3 + 1.1 * hard, z: 0 },
+            spread: 2 + 1.4 * hard,
+            size: 1.1,
+            life: 1.7,
+            mist: 1,
+            alpha: 0.6,
+          });
+          if (this.#tumblers) {
+            const { place } = this.#at;
+            const o = toTown(place, { x: 0, z: 0 });
+            for (let i = 0; i < 16; i++) {
+              const side = i % 2 ? 1 : -1;
+              const go = { x: way.x + way.z * side * -2.2, z: way.z + way.x * side * 2.2 };
+              const to = toTown(place, go);
+              const more = 0.6 + Math.random() * 0.8;
+              this.#tumblers.add(
+                { ...toTown(place, e), y: e.y + 0.5 + Math.random() * 0.4 },
+                { x: (to.x - o.x) * more, y: 2 + Math.random() * 1.8, z: (to.z - o.z) * more },
+              );
+            }
+          }
+          break;
+        }
         case 'knock':
         case 'plough': {
           // A thump into something shakes snow off it, and into a bank sends it up over the nose.
@@ -1244,10 +1287,10 @@ export class GameView {
     this.#spotOn += ((spot ? 1 : 0) - this.#spotOn) * (1 - Math.exp(-14 * dt));
     at.snow?.setSpot(spot, this.#spotOn * (p.act.kind === 'dig' ? 0.35 : 0.8));
 
-    const { job } = state;
+    const job = jobOn(state);
     this.#lit.update(p.board, job.done, dt);
     const { on } = this.#lit;
-    at.snow?.light(on > 0 ? leftAreas(state, at.data) : [], on);
+    at.snow?.light(on > 0 && !state.route ? leftAreas(state, at.data) : [], on);
     this.#held.after(on > 0);
     at.car?.light(job.lines.some((l) => l.id === 'car') ? on : 0);
 
@@ -1259,6 +1302,13 @@ export class GameView {
     this.#plows(state, dt);
     this.#blows(this.#plumes[0], p, state, dt);
     this.#town.storeDoors(state.town?.door.open ?? 0);
+    const { motor, town } = state;
+    if (motor?.on && town)
+      this.#knocked ??= this.#town.drivenAt(
+        motor,
+        rideOf(this.#data, motor.is).w,
+        (x, z) => town.snow.at(state.snow.under, x, z).deep,
+      );
     this.#town.update(dt);
     this.#particles.update(dt);
     this.#snowfall(dt, cam.position);
@@ -1336,10 +1386,11 @@ export class GameView {
     const motor = wearsPlow(state);
     const { roads } = this.#ground;
     if (this.#plow) this.#plow.group.visible = plow !== null && motor !== null;
-    if (!town || !roads || !town.snow.roads) return;
+    this.#selling(state);
+    if (!town) return;
     const eye = toTown(this.#at.place, this.#camera.position);
     const seenM = Math.min(this.#data.town.seenM, this.#fog.far);
-    roads.update(town.snow.roads, town.snow.yards, eye, seenM);
+    if (town.snow.roads) roads?.update(town.snow.roads, town.snow.yards, eye, seenM);
     for (const [id, kept] of town.kept) {
       if (this.#frame % 2 && plow?.takes) break;
       const yard = kept.snow.plowed ? this.#yards.get(id) : undefined;
@@ -1348,19 +1399,33 @@ export class GameView {
       yard.snow?.update();
     }
     if (!plow || !motor) {
-      roads.behind(null);
+      roads?.behind(null);
       return;
     }
     if (!this.#plow) {
-      this.#plow = new PlowView(this.#data, this.#kit.gear, roads.pile, plow);
+      this.#plow = new PlowView(this.#data, this.#kit.gear, roads?.pile ?? null, plow);
       this.#town.group.add(this.#plow.group);
     }
+    this.#plow.snow = roads?.pile ?? null;
     const lies = (x: number, z: number): number =>
       town.snow.yards(x, z) ?? town.snow.at(state.snow.under, x, z).deep;
     this.#plow.update(plow, motor, lies, motor === state.motor ? state.spareS : 0, dt);
-    roads.behind(this.#plow.piled ? this.#plow.at : null);
+    roads?.behind(this.#plow.piled ? this.#plow.at : null);
     this.#sprays(plow, motor, lies, dt);
   }
+
+  /** The one that's for sale, for as long as it is. */
+  #selling({ sale, town }: GameState): void {
+    if (sale && town && !this.#sale) {
+      this.#sale = new PlowForSale(this.#data, this.#kit, sale);
+      this.#town.group.add(this.#sale.group);
+    }
+    if (!this.#sale) return;
+    const eye = toTown(this.#at.place, this.#camera.position);
+    this.#sale.group.visible =
+      sale !== null && Math.hypot(sale.x - eye.x, sale.z - eye.z) < HAZE.value.y;
+  }
+
   /** The crumbs, powder and lumps that come off the ends of the blade. */
   #sprays(plow: Plow, motor: Motor, lies: (x: number, z: number) => number, dt: number): void {
     const { place } = this.#at;

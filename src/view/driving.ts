@@ -127,8 +127,9 @@ export class Driving {
       // A yard's own snow is really pressed down, so it needs no picture of it.
       const high = state.snow.heightAt(there.x, there.z);
       // Nor does a road that's been scraped down to the asphalt.
-      const lies =
-        state.snow.holds(there.x, there.z) || (state.snow.snowedIn && high < 0.03) ? null : high;
+      const scraped =
+        high < 0.03 && (state.town?.snow.roads?.heightAt(spot.x, spot.z) ?? null) !== null;
+      const lies = state.snow.holds(there.x, there.z) || scraped ? null : high;
       this.#ruts.roll(i, spot.x, spot.z, lies, dark);
     });
 

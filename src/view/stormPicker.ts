@@ -1,4 +1,4 @@
-import type { House, Storm, StormId } from '../data';
+import type { House, Route, Storm, StormId } from '../data';
 
 /** A ruler stood in the snow: how deep it is, and what sort, at a glance. */
 function ruler(storm: Storm, usualM: number): string {
@@ -64,32 +64,39 @@ export interface Morning {
   /** Nobody's plowed the roads, and the truck's out front with a blade on it. */
   plow: boolean;
   house: string;
+  /** The road they're to plow, in place of a yard to clear. */
+  route?: string;
 }
 
 /** The cards for what fell overnight. One tap on a card and you're in it. */
 export class StormPicker {
   readonly #cards: { id: StormId; el: HTMLButtonElement }[];
-  /** The rows a controller steps up and down through: what fell, which house, the ice, and the way back. */
+  /** The rows a controller steps up and down through: what fell, which house, each switch, and the way back. */
   readonly #rows: () => HTMLElement[][];
-  readonly #plow: HTMLButtonElement;
+  readonly #show: () => void;
+  #together = false;
   /** The card they were last on, to come back to from the row below. */
   #lastCard: HTMLElement | null = null;
   /** Whether there's to be ice under the snow. */
   icy: boolean;
   plow: boolean;
   house: string;
+  /** The road to plow, if that's what they're off to do. */
+  route: string | undefined;
 
   constructor(
     root: HTMLElement,
     storms: readonly Storm[],
     houses: readonly House[],
+    routes: readonly Route[],
     usualM: number,
-    last: Pick<Morning, 'icy' | 'plow' | 'house'>,
+    last: Pick<Morning, 'icy' | 'plow' | 'house' | 'route'>,
     pick: (morning: Morning) => void,
   ) {
     this.icy = last.icy;
     this.plow = last.plow;
     this.house = (houses.find((h) => h.id === last.house) ?? houses[0])?.id ?? '';
+    this.route = routes.find((r) => r.id === last.route)?.id;
     root.innerHTML = `<h2>It snowed all night. What fell?</h2><div class="cards">${storms
       .map(
         (s) =>
@@ -101,19 +108,33 @@ export class StormPicker {
       .map((h) => `<button>${h.name}</button>`)
       .join(
         '',
-      )}</div><button class="switch ice" role="switch">Icy patch<i></i></button><button class="switch plow" role="switch">Plow the roads<i></i></button></div>`;
+      )}</div><button class="switch ice" role="switch">Icy patch<i></i></button><button class="switch plow" role="switch">Plow the roads<i></i></button>${routes
+      .map((r) => `<button class="switch route" role="switch">${r.pick}<i></i></button>`)
+      .join('')}</div>`;
     const cards = [...root.querySelectorAll<HTMLButtonElement>('.card')];
     this.#cards = storms.map((s, i) => ({ id: s.id, el: cards[i] as HTMLButtonElement }));
     for (const { id, el } of this.#cards)
       el.addEventListener('click', () => {
-        pick({ storm: id, icy: this.icy, plow: this.plow, house: this.house });
+        const { icy, plow, house, route } = this;
+        // On the road there's no walk to be icy, and the town has plowed all the others.
+        if (route === undefined || this.#together) pick({ storm: id, icy, plow, house });
+        else pick({ storm: id, icy: false, plow: false, house, route });
       });
     const ice = root.querySelector('.switch.ice') as HTMLButtonElement;
     const plow = root.querySelector('.switch.plow') as HTMLButtonElement;
-    this.#plow = plow;
+    const roads = [...root.querySelectorAll<HTMLButtonElement>('.switch.route')];
+    const places = root.querySelector('.which') as HTMLElement;
     const show = (): void => {
       ice.setAttribute('aria-checked', String(this.icy));
       plow.setAttribute('aria-checked', String(this.plow));
+      // With a road to plow, there's no yard to pick, nor anything about one.
+      const route = this.#together ? undefined : this.route;
+      roads.forEach((el, i) => {
+        el.setAttribute('aria-checked', String(routes[i]?.id === route));
+        el.hidden = this.#together;
+      });
+      ice.hidden = places.hidden = route !== undefined;
+      plow.hidden = this.#together || route !== undefined;
       which.forEach((el, i) => {
         el.setAttribute('aria-pressed', String(houses[i]?.id === this.house));
       });
@@ -132,8 +153,15 @@ export class StormPicker {
           !cards.includes(el as HTMLButtonElement) &&
           !which.includes(el as HTMLButtonElement),
       );
-      return [cards, which, ...rest.map((el) => [el])];
+      return [cards, ...(places.hidden ? [] : [which]), ...rest.map((el) => [el])];
     };
+    roads.forEach((el, i) => {
+      el.addEventListener('click', () => {
+        const id = routes[i]?.id;
+        this.route = this.route === id ? undefined : id;
+        show();
+      });
+    });
     ice.addEventListener('click', () => {
       this.icy = !this.icy;
       show();
@@ -142,12 +170,14 @@ export class StormPicker {
       this.plow = !this.plow;
       show();
     });
+    this.#show = show;
     show();
   }
 
   /** Two are to share the yard. The town's shut then, so there are no roads to plow. */
   set together(v: boolean) {
-    this.#plow.hidden = v;
+    this.#together = v;
+    this.#show();
   }
 
   /** The card for the storm they had last, or the first one. */

@@ -7,7 +7,9 @@ import { allTools } from './recipe';
 import { Rng } from './rng';
 import type { Motor } from './drive';
 import type { Plow } from './plow';
+import type { PlowStand } from './plowSale';
 import type { Around } from './roam';
+import type { RouteJob } from './route';
 import type { StuckPile } from './stuckPiles';
 import { newSnowman, type Snowman } from './snowman';
 import { SnowField } from './snowField';
@@ -334,12 +336,16 @@ export interface GameState {
   /** The icy patch, as shares of what there was: ice left, ice in plain sight, and slush. */
   ice: { left: number; shown: number; slush: number; seen: boolean; told: boolean };
   job: Job;
+  /** The road they're here to plow, if that's the job. Nobody has asked for any of the yards then. */
+  route: RouteJob | null;
   /** The town round this yard, or null if the yard's all there is and they can't leave it. */
   town: Around | null;
   /** What they're driving, or came in, wherever in the town that is. Null if they've only got their feet. */
   motor: Motor | null;
   /** The blade on the front of it, if it has one. */
   plow: Plow | null;
+  /** The plow that's for sale, if it's still out there. */
+  sale: PlowStand | null;
   /** Anything else to drive that's standing about: another of theirs, or something for sale. */
   others: Motor[];
   /** Where the other player is, while two share the yard. */
@@ -513,9 +519,11 @@ export function newGame(
     snowman: newSnowman(data),
     ice: { left: snow.icy ? 1 : 0, shown: 0, slush: 0, seen: false, told: false },
     job: newJob(data, tools),
+    route: null,
     town: null,
     motor: null,
     plow: null,
+    sale: null,
     others: [],
     friend: null,
     neighbors: newNeighbors(data),
@@ -535,11 +543,12 @@ export function restart(
 ): void {
   state.snow.fall(storm, icy);
   state.car.fall(storm);
-  const { town, motor, plow, others } = state;
+  const { town, motor, plow, sale, others } = state;
   Object.assign(state, newGame(data, seed, state.snow, state.car, tools), {
     town,
     motor,
     plow,
+    sale,
     others,
   });
 }

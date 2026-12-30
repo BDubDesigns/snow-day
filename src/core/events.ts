@@ -20,13 +20,19 @@ export type GameEvent =
   | ({ type: 'plough'; speed: number } & At)
   /** The plow's blade: up or down, round to the left (-1), straight or right (1), and stuck behind this much.
    *  They've sat down behind it. */
-  | { type: 'plowReady' }
+  | { type: 'plowReady'; down: boolean }
   | { type: 'blade'; down: boolean }
   | { type: 'angle'; way: -1 | 0 | 1 }
   | { type: 'plowStuck'; kg: number }
+  | ({ type: 'rammed'; speed: number; volume: number } & At)
+  /** They're leaning on a pile that has to be rammed. */
+  | { type: 'needsRun' }
+  /** They've come to plow a road that's shut off, and they're at the wheel. */
+  | { type: 'shutOff' }
   | { type: 'gotIn'; is: RideId }
   /** They want to know about something with a sign on it. */
   | { type: 'forSale'; is: VehicleId }
+  | { type: 'plowForSale' }
   | { type: 'gotOut' }
   /** The store's doors have started to slide open, or shut again, and they've walked in through them. */
   | { type: 'storeDoor'; open: boolean }
@@ -141,7 +147,7 @@ export type GameEvent =
   /** The clipboard came up or went away, a line on it was checked or rubbed out again, and all of them are checked. */
   | { type: 'board'; up: boolean }
   | { type: 'checked' | 'erased'; line: LineId }
-  | { type: 'ready' }
+  | { type: 'ready'; wheel: boolean }
   /** The driveway's clear enough, but a car couldn't get out of it. */
   | { type: 'shut' }
   | ({ type: 'swept'; volume: number; w: number; dir: { x: number; z: number } } & At);

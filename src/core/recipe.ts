@@ -16,7 +16,7 @@ export const arcadeRides = (data: GameData, driven: readonly RideId[], plow = fa
 ];
 
 /**
- * Arcade's job: whatever they picked, with every tool, and what's theirs parked out front. With roads to plow, what
+ * Arcade's job: whatever they picked, with every tool, and what's theirs parked out front. With a road to plow, what
  * wears the blade comes first of all.
  */
 export function arcadeJob(
@@ -24,6 +24,6 @@ export function arcadeJob(
   picked: Omit<Recipe, 'tools' | 'rides'>,
   driven: readonly RideId[] = [],
 ): Recipe {
-  const rides = arcadeRides(data, driven, picked.plow);
+  const rides = arcadeRides(data, driven, picked.plow === true || picked.route !== undefined);
   return { ...picked, tools: allTools(data, picked.icy), rides };
 }

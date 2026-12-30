@@ -1,4 +1,5 @@
 import { inHand } from '../core/belt';
+import { jobOn } from '../core/job';
 import type { GameState } from '../core/state';
 import { toTown } from '../core/town';
 
@@ -28,7 +29,8 @@ const spot = (at: { x: number; z: number }): { x: number; z: number } => ({
 
 /** Where they are and what they're doing, as plain numbers: enough to stand somebody else in the same spot. */
 export function where(state: GameState, around: Around): Where {
-  const { player: p, motor, plow, job, snow, town } = state;
+  const { player: p, motor, plow, snow, town } = state;
+  const job = jobOn(state);
   const { shopper, ...rest } = around;
   return {
     ...rest,

@@ -29,6 +29,8 @@ export const town = {
     { id: 'highway', runs: 'east', at: -535, from: -340, to: 422, halfM: 5 },
     { id: 'link', runs: 'south', at: -80, from: -535, to: -210, halfM: 3.4 },
     { id: 'farLink', runs: 'south', at: 190, from: -535, to: -210, halfM: 3.4 },
+    // Across from the loop, where the plough turns round.
+    { id: 'turnout', runs: 'south', at: 340, from: -221, to: -210, halfM: 2.6 },
     // The loop out past the trees. Nobody's ploughed it.
     { id: 'spur', runs: 'south', at: 340, from: -210, to: -128, halfM: 2.6, snowed: true },
     { id: 'loopTop', runs: 'east', at: -128, from: 306, to: 374, halfM: 2.6, snowed: true },
@@ -38,7 +40,7 @@ export const town = {
   ],
   // Where the plough turned round. The snow it left there is too much for a car, or a person.
   closed: [
-    { x: 340, z: -203.6, w: 13, d: 3.4, h: 1.75, faces: 'north' },
+    { x: 340, z: -203.6, w: 13, d: 3.4, h: 1.75, faces: 'north', gives: true },
     { x: -342, z: -210, w: 4, d: 14, h: 1.7, faces: 'east' },
     { x: 424, z: -210, w: 4, d: 14, h: 1.7, faces: 'west' },
     { x: -342, z: -535, w: 4, d: 17, h: 1.7, faces: 'east' },
