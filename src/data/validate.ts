@@ -117,6 +117,23 @@ function checkTown(data: GameData, issue: (path: Path, message: string) => void)
   });
 }
 
+/** Whether everybody out on a porch is on one, and says their thanks before the card about the job comes up. */
+function checkPeople(data: GameData, issue: (path: Path, message: string) => void): void {
+  const { onPorch, manners } = data.people;
+  onPorch.forEach(({ house, x, z }, i) => {
+    const at = data.houses.find((h) => h.id === house);
+    const porch = at && (at.yard ?? data.yard).boxes.porch;
+    const on = porch && Math.abs(x - porch.x) < porch.w / 2 && Math.abs(z - porch.z) < porch.d / 2;
+    if (!on) issue(['people', 'onPorch', i], 'There is no porch under them');
+    if (onPorch.findIndex((o) => o.house === house) < i)
+      issue(['people', 'onPorch', i, 'house'], 'Somebody is out on that porch already');
+  });
+  if (data.jobs.some((j) => manners.thanksAfterS >= j.sweepS))
+    issue(['people', 'manners', 'thanksAfterS'], 'The card about the job is up by then');
+  if (manners.goneM <= Math.max(manners.nearM, manners.passM))
+    issue(['people', 'manners', 'goneM'], 'They would be gone and here at once');
+}
+
 /**
  * Checks across data files that one field's schema can't: things stand inside the snow grid, and
  * numbers that depend on each other agree.
@@ -173,6 +190,7 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
     if (!same) issue(['houses', i, 'yard', 'boxes', 'car'], 'The car has to stay where it is');
   });
   checkTown(data, issue);
+  checkPeople(data, issue);
   if (data.snow.slopeLoose >= data.snow.slopeFresh) {
     issue(['snow', 'slopeLoose'], 'Dug snow must slide more easily than fresh snow');
   }

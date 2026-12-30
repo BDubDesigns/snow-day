@@ -1,11 +1,12 @@
 import type { LineId, RideId, ShovelId, VehicleId } from '../data';
 import type { ToolId } from './belt';
 import type { Face } from './carSnow';
+import type { Why } from './neighbors';
 
 // What just happened, for the view to show and sound out. The rules never wait on any of it.
 
 export type SnowmanPart = 'base' | 'middle' | 'head' | 'hat';
-export type Surface = 'snow' | 'ground' | 'wood' | 'wall' | 'tree' | 'car' | 'snowman';
+export type Surface = 'snow' | 'ground' | 'wood' | 'wall' | 'tree' | 'car' | 'snowman' | 'coat';
 
 interface At {
   x: number;
@@ -117,6 +118,10 @@ export type GameEvent =
   | ({ type: 'snowmanHit'; part: SnowmanPart; power: number; hard: boolean; dist: number } & At)
   | ({ type: 'headOff' | 'crumble' } & At)
   | { type: 'rebuilt' }
+  /** Somebody on their porch waved, said thank you for a job, or ducked a snowball. */
+  | { type: 'waved'; house: string; why: Why }
+  | { type: 'thanked'; house: string; says: string }
+  | { type: 'flinched'; house: string }
   /** They changed what's in hand. */
   | { type: 'tool'; to: ToolId }
   | { type: 'noCar' }

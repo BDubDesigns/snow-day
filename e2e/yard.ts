@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 /** Opens the page as a fresh player, and waits for the main screen. */
 export async function openMain(page: Page, url = '/'): Promise<void> {
@@ -50,4 +50,16 @@ export async function scoopAndThrow(page: Page, aside = 0): Promise<void> {
   }
   await thumb.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await expect(body).toHaveAttribute('data-main', 'Shovel');
+}
+
+/** Neither of two things on the screen covers any of the other. */
+export async function apart(a: Locator, b: Locator): Promise<void> {
+  const [one, two] = [await a.boundingBox(), await b.boundingBox()];
+  if (!one || !two) throw new Error('Nothing to measure');
+  const clear =
+    one.x + one.width <= two.x ||
+    two.x + two.width <= one.x ||
+    one.y + one.height <= two.y ||
+    two.y + two.height <= one.y;
+  expect(clear).toBe(true);
 }

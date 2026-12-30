@@ -2,6 +2,7 @@ import type { GameData, ShovelId, ToolId } from '../data';
 import { CarSnow, type Face } from './carSnow';
 import type { GameEvent } from './events';
 import { newJob, type Job } from './job';
+import { type Neighbor, newNeighbors } from './neighbors';
 import { allTools } from './recipe';
 import { Rng } from './rng';
 import type { Motor } from './drive';
@@ -343,6 +344,8 @@ export interface GameState {
   others: Motor[];
   /** Where the other player is, while two share the yard. */
   friend: { x: number; z: number } | null;
+  /** Whoever's out on their porch, wherever in the town that is. */
+  neighbors: Neighbor[];
   /** Everything since the view last looked. */
   events: GameEvent[];
   last: Input;
@@ -515,6 +518,7 @@ export function newGame(
     plow: null,
     others: [],
     friend: null,
+    neighbors: newNeighbors(data),
     events: [],
     last: { ...IDLE, yaw, pitch },
   };

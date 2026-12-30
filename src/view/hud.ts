@@ -120,6 +120,8 @@ const PROBLEM = line(
 
 /** The finish card tucks itself away after this long, or as soon as they dig again (s). */
 const FINISH_S = 14;
+/** How long somebody's thanks stays up, before that card (s). */
+const THANKS_S = 3;
 
 const KEY_NAMES: Record<Exclude<PadAction, 'menu'>, string> = {
   shovel: 'the left button',
@@ -1442,6 +1444,11 @@ export class Hud {
         this.#finishIn = this.#data.jobs[0].sweepS;
         this.#paid = this.#mode === 'career' ? this.#desk.paid(100, this.#job?.saltLb ?? 0) : null;
       }
+      // They get to say so before the card about the job comes up.
+      if (e.type === 'thanked') {
+        this.#toast(`“${e.says}”`, THANKS_S);
+        if (this.#finishIn > 0) this.#finishIn = Math.max(this.#finishIn, THANKS_S);
+      }
       if (e.type === 'forSale') this.#forSale(e.is);
       if (e.type === 'headOff') this.#toast('Knocked his block off!');
       else if (e.type === 'crumble') this.#toast('Down he goes!');
@@ -1533,13 +1540,13 @@ export class Hud {
     this.#toast(text);
   }
 
-  #toast(text: string): void {
+  #toast(text: string, forS = 1.5): void {
     this.#el.toast.textContent = text;
     this.#el.toast.classList.remove('on');
     // Restarts the little pop even when the same words come twice.
     this.#el.toast.getBoundingClientRect();
     this.#el.toast.classList.add('on');
-    this.#toastS = 1.5;
+    this.#toastS = forS;
   }
 
   /** `dt` is 0 while the yard waits, so nothing leaves the screen behind a menu. */

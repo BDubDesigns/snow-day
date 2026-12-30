@@ -180,6 +180,12 @@ export class PlayLog {
       case 'snowmanHit':
         log.log('snowman.hit', { part: e.part, hard: e.hard, distM: tenth(e.dist) });
         break;
+      case 'waved':
+        log.log('neighbor.wave', { house: e.house, why: e.why });
+        break;
+      case 'flinched':
+        log.log('neighbor.flinch', { house: e.house });
+        break;
       case 'grab':
       case 'putDown':
         log.log(`tool.${e.type}`, { tool: e.shovel });
