@@ -27,7 +27,7 @@ import { SALT_GRIP_M, saltGeometry } from './gear/salt';
 import { Slabs } from './gear/slabs';
 import { BAR, BlowerView } from './gear/blower';
 import { shovelGeometry, shovelShape, type Handheld, type ShovelShape } from './gear/shovel';
-import { HANDS_LAST } from './leftover';
+import { ORDER } from './order';
 import { lumpyBall } from './snowmanView';
 
 const COAT = 0x1d3557;
@@ -235,11 +235,18 @@ export class Held {
     );
     this.#right.hand.shape(SHAPES.relaxed, 1e6, 1);
     this.#left.hand.shape(SHAPES.relaxed, 1e6, 1);
-    if (!this.#seen)
-      this.group.traverse((part) => {
-        part.renderOrder = HANDS_LAST;
-      });
+    this.after(false);
   }
+
+  /** Whether they're painted after everything else that's solid, for once, and not before it. */
+  after(on: boolean): void {
+    if (this.#seen || on === this.#after) return;
+    this.#after = on;
+    this.group.traverse((part) => {
+      part.renderOrder = on ? ORDER.handsAfter : ORDER.hands;
+    });
+  }
+  #after: boolean | null = null;
 
   /** The middle of the snow being held, in the world: where a toss throws its powder from. */
   heapAt(): THREE.Vector3 {

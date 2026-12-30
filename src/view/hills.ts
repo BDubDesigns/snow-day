@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Bumps } from '../core/ground';
+import { LAST, ORDER } from './order';
 
 const DIST_M = 150;
 /** Corners all the way round: enough that the treetops show along the ridge. */
@@ -53,7 +54,6 @@ export class Hills {
       fog: false,
       // Everything in the town is in front of them, however far down the street it is.
       depthWrite: false,
-      depthTest: false,
     });
     mat.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, {
@@ -68,6 +68,11 @@ export class Hills {
           '#include <begin_vertex>',
           `#include <begin_vertex>
           vUp = position.y; vTop = aTop; vFar = aFar; vWay = position.xz;`,
+        )
+        .replace(
+          '#include <project_vertex>',
+          `#include <project_vertex>
+          gl_Position.z = gl_Position.w * ${LAST};`,
         );
       shader.fragmentShader = shader.fragmentShader
         .replace(
@@ -81,7 +86,7 @@ export class Hills {
     };
     this.mesh = new THREE.Mesh(skyline(), mat);
     this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = -9;
+    this.mesh.renderOrder = ORDER.hills;
   }
 
   /** What's in the air in front of them, and the light on them. Thick weather hides them altogether. */

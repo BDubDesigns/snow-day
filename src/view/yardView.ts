@@ -7,12 +7,11 @@ import { type Place, placeOf, turned } from '../core/town';
 import type { GameData, House, Look, Tier } from '../data';
 import { CarView } from './car/carView';
 import { FarCar } from './car/farCar';
-import { surroundings } from './car/paint';
 import { Flags } from './flag';
+import type { Mirror } from './mirror';
 import { glowPoints } from './particles';
 import type { Walls } from './propKit';
 import { Ride } from './ride';
-import { makeSky } from './sky';
 import { FarSnowman, SnowmanView } from './snowmanView';
 import { type Detail, SnowMesh } from './snowMesh';
 import { townFrame } from './townView';
@@ -22,8 +21,7 @@ import { buildYard } from './yardProps';
 /** What every yard is drawn with. */
 export interface Kit {
   renderer: THREE.WebGLRenderer;
-  /** What takes the pictures that shiny things reflect. */
-  taker: THREE.PMREMGenerator;
+  mirror: Mirror;
   noise: THREE.Texture;
   clods: THREE.Data3DTexture;
   gear: THREE.Material;
@@ -92,14 +90,13 @@ export class YardView {
     this.group.add(this.#props, this.#far);
   }
 
-  /** Puts this snow in it, all at once. */
-  lay(lies: Lies, look: Look, packSquash: number): void {
+  /** Puts this snow in it, all at once. It still has to be dressed. */
+  lay(lies: Lies): void {
     const steps = this.raising(lies);
     while (!steps.next().done);
     this.snow?.update();
     this.car?.update(Infinity);
     this.#stand(lies.snowman);
-    this.dress(look, packSquash);
   }
 
   /** Makes what this snow and this car are drawn with, a little at a time, unless that's been done. */
@@ -178,11 +175,8 @@ export class YardView {
 
   #reflect(look: Look): void {
     if (!this.car) return;
-    const sky = makeSky(this.#here(look), this.#kit.noise);
     this.#env?.dispose();
-    this.#env = this.#kit.taker.fromScene(surroundings(sky), 0.004, 0.1, 500);
-    sky.geometry.dispose();
-    (sky.material as THREE.Material).dispose();
+    this.#env = this.#kit.mirror.street(this.#here(look));
     this.car.setLook(this.#here(look), this.#env.texture);
   }
 

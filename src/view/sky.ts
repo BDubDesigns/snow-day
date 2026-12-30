@@ -1,26 +1,28 @@
 import * as THREE from 'three';
 import type { Look } from '../data';
+import { LAST, ORDER } from './order';
 
 /** The day's sky: warm low down, bright round the sun, with thin streaks of cloud. */
-export function makeSky({ sky, sun, fog }: Look, noise: THREE.Texture): THREE.Mesh {
-  const c = (hex: number): THREE.IUniform => ({ value: new THREE.Color(hex) });
+export type Sky = THREE.Mesh<THREE.SphereGeometry, THREE.ShaderMaterial>;
+
+export function makeSky(noise: THREE.Texture): Sky {
+  const c = (): THREE.IUniform => ({ value: new THREE.Color() });
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
-    depthTest: false,
     fog: false,
     uniforms: {
-      uTop: c(sky.top),
-      uMiddle: c(sky.middle),
-      uLow: c(sky.low),
-      uGlow: c(sky.glow),
-      uHaze: c(fog.colour),
-      uClear: { value: sky.clear },
+      uTop: c(),
+      uMiddle: c(),
+      uLow: c(),
+      uGlow: c(),
+      uHaze: c(),
+      uClear: { value: 1 },
       uNoise: { value: noise },
-      uSun: { value: new THREE.Vector3(sun.x, sun.y, sun.z).normalize() },
+      uSun: { value: new THREE.Vector3(0, 1, 0) },
     },
     vertexShader: `varying vec3 vDir;
-      void main() { vDir = position; vec4 p = projectionMatrix * mat4(mat3(modelViewMatrix)) * vec4(position, 1.); gl_Position = p.xyww; }`,
+      void main() { vDir = position; vec4 p = projectionMatrix * mat4(mat3(modelViewMatrix)) * vec4(position, 1.); gl_Position = vec4(p.xy, p.w * ${LAST}, p.w); }`,
     fragmentShader: `varying vec3 vDir;
       uniform vec3 uTop, uMiddle, uLow, uGlow, uHaze, uSun; uniform sampler2D uNoise; uniform float uClear;
       void main() {
@@ -42,6 +44,21 @@ export function makeSky({ sky, sun, fog }: Look, noise: THREE.Texture): THREE.Me
   });
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), mat);
   mesh.frustumCulled = false;
-  mesh.renderOrder = -10;
+  mesh.renderOrder = ORDER.sky;
   return mesh;
+}
+
+/** Puts a storm's colours on it, and its sun where that is. The same one's used again, since making its shader is slow. */
+export function dressSky({ material }: Sky, { sky, sun, fog }: Look): void {
+  const { uniforms: u } = material;
+  const set = (name: string, hex: number): void => {
+    (u[name] as THREE.IUniform<THREE.Color>).value.set(hex);
+  };
+  set('uTop', sky.top);
+  set('uMiddle', sky.middle);
+  set('uLow', sky.low);
+  set('uGlow', sky.glow);
+  set('uHaze', fog.colour);
+  (u['uClear'] as THREE.IUniform<number>).value = sky.clear;
+  (u['uSun'] as THREE.IUniform<THREE.Vector3>).value.set(sun.x, sun.y, sun.z).normalize();
 }

@@ -74,7 +74,8 @@ export const look = {
     phone: {
       maxPixelRatio: 1.7,
       shadowPx: 1024,
-      shadowHz: 40,
+      shadowHz: 30,
+      blowHz: 20,
       snowStep: 3,
       flakes: 500,
       farPines: 46,
@@ -85,6 +86,7 @@ export const look = {
       maxPixelRatio: 2,
       shadowPx: 2048,
       shadowHz: 240,
+      blowHz: 240,
       snowStep: 2,
       flakes: 1400,
       farPines: 110,
@@ -93,13 +95,15 @@ export const look = {
     },
   },
   // The picture softens a step after two slow seconds, and tries a step sharper after 20 easy ones. It keeps
-  // that if it cost no more than a frame in twenty.
+  // that if it cost no more than a frame in twenty. A screen that has shown 100 or more is a fast one, and frames
+  // that keep missing it look like a stutter long before 42, so on a phone it goes down a step for that too, but no further.
   sharp: {
     slowFps: 42,
     slowS: 2,
     least: 0.9,
     step: 0.85,
     easyFps: 55,
+    fast: { fps: 100, late: 0.68, easy: 0.85, least: 1.4 },
     afterS: 20,
     trialS: 6,
     keeps: 0.95,

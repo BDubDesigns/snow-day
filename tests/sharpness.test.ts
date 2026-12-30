@@ -10,7 +10,7 @@ class Phone {
   s = 0;
   /** Every change, and when it came. */
   readonly moves: [number, number][] = [];
-  readonly #sharpness = new Sharpness(sharp);
+  readonly #sharpness = new Sharpness(sharp, true);
 
   run(seconds: number, fps: (ratio: number) => number): this {
     for (let i = 0; i < seconds; i++) {
@@ -50,6 +50,15 @@ describe('how sharp the picture is', () => {
     expect(p.ratio).toBe(sharp.least);
     p.run(300, () => 45);
     expect(p.ratio).toBe(sharp.least);
+  });
+
+  it('goes down one step, and only one, when a fast screen keeps missing frames', () => {
+    const p = new Phone().run(10, () => 120).run(300, () => 70);
+    expect(p.ratio).toBeCloseTo(1.7 * sharp.step, 6);
+    // It comes back when the frames do, and a screen that only ever shows 60 never knew.
+    p.run(300, () => 118);
+    expect(p.ratio).toBeCloseTo(1.7, 6);
+    expect(new Phone().run(300, () => 59).moves).toEqual([]);
   });
 
   it('takes no notice of a page that was put away', () => {

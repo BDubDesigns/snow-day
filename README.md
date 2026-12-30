@@ -31,6 +31,9 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 - `src/core/carShape.ts` the parked car as one shape, which both the drawing and the bumping use.
   `carSnow.ts` is the snow on it, and `brush.ts` what the snow brush does to that
 - `src/view/` three.js: draws the state, plus touch, mouse and keyboard, buttons and sound
+- `src/view/order.ts` what's painted before what: hands first, then the snow by their feet, and the sky last, so nothing
+  dear is painted where something else ends up hiding it. `src/view/sharpness.ts` softens the picture a step when frames
+  come late, and `src/view/mirror.ts` takes the pictures that shiny things reflect
 - `src/data/storms.ts` what can fall overnight, as what each storm changes. `src/data/houses.ts` the
   houses to pick from, and `src/data/ice.ts` the icy patch. Each can be taken out by itself
 - `src/core/pusher.ts` the wide pusher (`snowField.ts` packs what it pushes; `src/view/clods.ts` is the loose lumps on the
