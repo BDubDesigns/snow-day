@@ -29,6 +29,8 @@ export type GameEvent =
   | { type: 'needsRun' }
   /** They've come to plow a road that's shut off, and they're at the wheel. */
   | { type: 'shutOff' }
+  /** There's a way through the pile that shut a road off, whether or not that's the job they're on. */
+  | { type: 'opened' }
   | { type: 'gotIn'; is: RideId }
   /** They want to know about something with a sign on it. */
   | { type: 'forSale'; is: VehicleId }

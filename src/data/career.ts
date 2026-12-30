@@ -59,11 +59,12 @@ export const career = {
       needs: 'pusher',
     },
     {
-      // The first job for the plow, and nobody can do it without. The town's own plow shuts the loop off again with
-      // every snowfall. What it pays is a PLACEHOLDER till Brandon has settled it, like the plow's price (plow.ts).
+      // The first job for the plow, and nobody can do it without. The first time, they've to break through what shuts the
+      // loop off. After that it stays open, and plowing it is a `contract`: the same job, whenever it snows. What it pays is a PLACEHOLDER till Brandon has settled it, like the plow's price (plow.ts).
       id: 'loop',
       name: 'Folks on the loop',
       says: 'Snowed in! Bring the plow',
+      contract: 'Contract: plow it again',
       house: 'drive',
       route: 'loop',
       pays: 150,

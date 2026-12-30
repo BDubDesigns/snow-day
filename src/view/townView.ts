@@ -196,13 +196,18 @@ export class TownView {
   }
 
   /** A new morning, with everything that was knocked over back up. */
-  dawn(): void {
-    for (const b of this.#boards) b.dawn();
+  dawn(shut = true): void {
+    for (const b of this.#boards) {
+      b.dawn();
+      b.group.visible = shut;
+    }
   }
 
   /** Where something this wide is being driven. Returns how fast it's just run into a board, or null (m/s). */
   drivenAt(m: Motor, wideM: number, lies: Lies): number | null {
-    return this.#boards.reduce<number | null>((hit, b) => b.drivenAt(m, wideM, lies) ?? hit, null);
+    return this.#boards
+      .filter((b) => b.group.visible)
+      .reduce<number | null>((hit, b) => b.drivenAt(m, wideM, lies) ?? hit, null);
   }
 
   update(dt: number): void {

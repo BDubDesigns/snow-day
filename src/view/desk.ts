@@ -12,6 +12,7 @@ import {
   newCareer,
   type Offer,
   offers,
+  openLoop,
   sleep,
   toSave,
   type Worked,
@@ -130,6 +131,14 @@ export class Desk {
     const { price } = this.#data.plow.sale;
     this.#log.log('career.bought', { plow: true, price, day: next.day, money: next.money });
     return true;
+  }
+
+  /** They're through what shut the loop off. That's kept at once, whatever becomes of the job they're on. */
+  openLoop(): void {
+    if (this.#career.opened) return;
+    this.#career = openLoop(this.#career);
+    this.#save();
+    this.#log.log('career.opened', { day: this.#career.day });
   }
 
   /** A walk round town with no job on: the yard the next one's in, or anybody's, lying behind it. */

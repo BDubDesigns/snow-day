@@ -21,6 +21,7 @@ import { data } from './play';
 const TICK = data.timing.tickS;
 const solids = new Solids(data);
 const loopOnly = townOf(data, 'loop', solids);
+const opened = townOf(data, 'open', solids);
 const [route] = data.routes;
 if (!route) throw new Error('There is no road to plow');
 const pile = data.town.closed.find((p) => p.gives);
@@ -33,14 +34,14 @@ class Shift {
   readonly events: GameEvent[] = [];
   s = 0;
 
-  constructor(storm = 'fresh') {
+  constructor(storm = 'fresh', open = false) {
     const field = new SnowField(this.#at, stormOf(this.#at, storm));
     field.fall(stormOf(this.#at, storm), false);
     this.state = newGame(this.#at, 'loop', field);
-    letOut(this.state, this.#at, loopOnly);
+    letOut(this.state, this.#at, open ? opened : loopOnly);
     this.state.motor = parkedOut(data, 'drive', ['truck', 'car'], true)[0] ?? null;
     this.state.plow = newPlow(data, 'truck');
-    this.state.route = newRoute(data, 'loop');
+    this.state.route = newRoute(data, 'loop', open);
     this.state.job.off = true;
     startOut(this.state, this.state.route);
   }
@@ -181,6 +182,37 @@ describe('a road to plow as a job', () => {
     expect(leans.checked).not.toContain('gate');
     expect(leans.events.filter((e) => e.type === 'needsRun').length).toBe(1);
   });
+
+  it('says so once, the moment there is a way through, whatever they came out for', () => {
+    for (const job of [true, false]) {
+      const shift = new Shift();
+      if (!job) shift.state.route = null;
+      for (let n = 0; n < 12 && !shift.state.town?.opened; n++) {
+        // Back for a run at it, and in.
+        shift.go(1.6, { gas: -1 }).go(0.6, {}).go(2.6, { gas: 1 });
+      }
+      shift.go(3, {});
+      expect(shift.events.filter((e) => e.type === 'opened')).toHaveLength(1);
+    }
+  });
+
+  it('has no pile once it has been opened, only the road to plow', () => {
+    const shift = new Shift('deep', true).go(0.2, {});
+    const { state } = shift;
+    expect(jobOn(state).lines.map((l) => l.label)).toEqual(['The loop']);
+    expect(shift.events.some((e) => e.type === 'shutOff')).toBe(false);
+    const deep = (x: number, z: number): number => opened.snow.at(state.snow.under, x, z).deep;
+    expect(deep(pile.x, pile.z)).toBeLessThan(0.7);
+    expect(deep(340, -160)).toBeGreaterThan(0.25);
+    // Straight in, round it both ways, and sign.
+    shift.follow([[339, shift.truck.z], [339, -129], ...lap(1), [330, -129]]);
+    shift.tap({ bladeLeft: true }).tap({ bladeLeft: true });
+    shift.follow([[332, -128], ...lap(-1), [341, -127], [341, -196]]);
+    expect(shift.events.some((e) => e.type === 'rammed' || e.type === 'opened')).toBe(false);
+    expect(shift.checked).toEqual(['road']);
+    shift.tap({ board: true });
+    expect(jobOn(state).done).toBe(true);
+  }, 30_000);
 
   it('is still a wall to anybody without a plow', () => {
     const plain = townOf(data, false, solids);

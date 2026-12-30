@@ -24,6 +24,8 @@ export interface Career {
   rides: readonly VehicleId[];
   /** They've bought the plow, and it's on the first of those there's a mount for. */
   plow: boolean;
+  /** They've been through what shut the loop off. It stays gone, and the loop's a contract from then on. */
+  opened: boolean;
   /** Today's jobs so far, in order. Each took up one part of the day. */
   worked: readonly Worked[];
 }
@@ -39,7 +41,15 @@ export interface Offer {
 }
 
 export function newCareer(data: GameData): Career {
-  return { day: 1, money: 0, tools: data.career.tools, rides: [], plow: false, worked: [] };
+  return {
+    day: 1,
+    money: 0,
+    tools: data.career.tools,
+    rides: [],
+    plow: false,
+    opened: false,
+    worked: [],
+  };
 }
 
 /** Where they are in the day. With every part of it worked, it's evening. */
@@ -105,6 +115,7 @@ export function careerJob(data: GameData, career: Career, { house, route }: Neig
     house,
     ...(route !== undefined && { route }),
     ...(plow && { blade: true }),
+    ...(career.opened && { opened: true }),
     storm: lastNight(data, career).storm.id,
     icy,
     // The shaker stays home when there's nothing to melt.
@@ -226,6 +237,9 @@ export function justBought(data: GameData, what: ToolId | VehicleId | 'plow'): C
   return offers(data, career).length ? career : sleep(career);
 }
 
+/** They're through what shut the loop off, for good. */
+export const openLoop = (career: Career): Career => ({ ...career, opened: true });
+
 /** What today has come to so far. */
 export function madeToday({ worked }: Career): number {
   return worked.reduce((sum, w) => sum + w.paid, 0);
@@ -252,15 +266,15 @@ export function fromSave(data: GameData, text: string): Career | null {
     return null;
   }
   if (typeof old !== 'object' || old?.['version'] !== VERSION) return null;
-  // One from before there was anything to drive hasn't bought any of it, nor the plow.
-  const { day, money, tools, worked, rides = [], plow = false } = old;
+  // One from before there was anything to drive hasn't bought any of it, nor the plow, and hasn't been anywhere with it.
+  const { day, money, tools, worked, rides = [], plow = false, opened = false } = old;
   const whole = (n: unknown, least: number): n is number =>
     typeof n === 'number' && Number.isSafeInteger(n) && n >= least;
   const known: readonly string[] = [...Object.keys(data.tools.shovels), 'salt', 'hands', 'brush'];
   if (!whole(day, 1) || !whole(money, 0)) return null;
   if (!Array.isArray(tools) || !Array.isArray(worked) || !Array.isArray(rides)) return null;
   if (!rides.every((r, i) => (r as string) in data.vehicles && rides.indexOf(r) === i)) return null;
-  if (typeof plow !== 'boolean') return null;
+  if (typeof plow !== 'boolean' || typeof opened !== 'boolean') return null;
   // They never lose what they start with, so a save without it is garbled.
   if (!data.career.tools.every((t) => tools.includes(t))) return null;
   if (!tools.every((t) => known.includes(t as string))) return null;
@@ -283,6 +297,7 @@ export function fromSave(data: GameData, text: string): Career | null {
     tools: tools as ToolId[],
     rides: rides as VehicleId[],
     plow,
+    opened,
     worked: (jobs as Worked[]).map(({ neighbor, percent, paid, melt }) => ({
       neighbor,
       percent,

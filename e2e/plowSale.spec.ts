@@ -78,6 +78,32 @@ test('buying the plow at the Plowed Inn, which puts the loop on the job board', 
   expect(errors).toEqual([]);
 });
 
+test('once they have been through the blockade, the loop is a contract with only the road to plow', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    if (localStorage.getItem('snow-day-career')) return;
+    localStorage.setItem(
+      'snow-day-career',
+      JSON.stringify({
+        ...{ version: 1, day: 8, money: 40, worked: [], plow: true, opened: true },
+        ...{ tools: ['red', 'pusher', 'brush', 'steel', 'salt'], rides: ['truck'] },
+      }),
+    );
+  });
+  await openMain(page);
+  await page.getByRole('button', { name: 'Career' }).tap();
+  const board = page.getByRole('region', { name: 'Job board' });
+  const loop = board.locator('.call').filter({ hasText: 'Contract' });
+  await expect(loop).toHaveCount(1);
+  await expect(loop).toContainText('Folks on the loop');
+  await loop.tap();
+  await expect(board).toBeHidden();
+  await expect(page.locator('body')).toHaveAttribute('data-main', 'Drift');
+  await expect(page.getByRole('button', { name: /^Clipboard: The loop/ })).toBeVisible();
+  await picture(page, 'the way in is open');
+});
+
 test('the loop is a job on the board once the plow is theirs', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));

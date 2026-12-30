@@ -62,7 +62,7 @@ export function ram(
   plow.hitS += dt;
   const { town, snow } = state;
   const roads = town?.snow.roads;
-  if (!roads || !pileAt(data, at)) return;
+  if (!roads || !town.snow.shut || !pileAt(data, at)) return;
   const { rams, blade } = data.plow;
   const lies = (x: number, z: number): number => town.snow.at(snow.under, x, z).deep;
   const high = face(roads, lies, at, blade.w);

@@ -25,7 +25,8 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   more is one more entry. It keeps track of which spots down the middle are clear. `src/core/blockade.ts` is the pile
   that shuts one off, which has to be rammed (`rams` in `src/data/plow.ts`), and `src/view/closedBoard.ts` the sign in
   front of it. In Arcade, **Plow the loop** starts there, and so does a link with `/?route=loop`. In Career it's a
-  neighbor's job (`route` in `src/data/career.ts`) once the plow's theirs
+  neighbor's job (`route` in `src/data/career.ts`) once the plow's theirs. There they break through the pile once, and it
+  stays gone for that career (`opened` in the save): from then on it's a contract, with only the road to plow
 - `src/core/plowSale.ts` the plow for sale, out on the lot beside the bar till it's bought, and `src/view/plowForSale.ts`
   draws it. What it costs and what's said about it is `sale` in `src/data/plow.ts`. From then on the truck wears it to
   every job

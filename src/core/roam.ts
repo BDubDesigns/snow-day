@@ -35,6 +35,8 @@ export interface Around {
   readonly door: StoreDoor;
   /** The yards that are ready to walk into, but for the one they're in. */
   readonly kept: Map<string, Kept>;
+  /** They've made a way through the pile that shut the loop off, since they came. */
+  opened: boolean;
 }
 
 /** What's come of walking into another yard, for whatever holds on to where they are. */
@@ -87,7 +89,15 @@ export function letOut(
 ): void {
   const { id } = houseIn(data);
   const door = shutDoor();
-  state.town = { house: id, place: placeOf(data, id), snow, solids, door, kept: new Map() };
+  state.town = {
+    house: id,
+    place: placeOf(data, id),
+    snow,
+    solids,
+    door,
+    kept: new Map(),
+    opened: false,
+  };
   open(state.snow, state.town, state.town.place);
   snow.dawn(state.snow.under);
   // With snow to plow, there's something to get through a pile with.

@@ -197,6 +197,7 @@ test('a full job board and every yard there is still fit on a small phone', asyn
       tools: ['red', 'pusher', 'brush', 'steel', 'salt'],
       rides: ['truck'],
       plow: true,
+      opened: true,
       worked: [],
     }),
   );

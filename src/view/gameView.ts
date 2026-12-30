@@ -397,7 +397,7 @@ export class GameView {
   /** A new morning, so every other yard's snow is yet to come, and nobody has plowed those roads. */
   dawn(unplowed: Unplowed = false): void {
     this.#swapGround(unplowed);
-    this.#town.dawn();
+    this.#town.dawn(unplowed !== 'open');
     this.#laid.clear();
     for (const yard of this.#yards.values()) yard.trodden = false;
     this.#tracks.clear();

@@ -1,5 +1,5 @@
 import type { GameData, LineId, Route } from '../data';
-import { throughPile } from './blockade';
+import { pileAt, throughPile } from './blockade';
 import { standing } from './drive';
 import { blankJob, type Job, type Line, lineOf, mark, sign } from './job';
 import { begin } from './player';
@@ -72,12 +72,13 @@ const STREWN_M = 6;
 const near = (p: { x: number; z: number; w: number; d: number }, x: number, z: number): boolean =>
   Math.abs(x - p.x) < p.w / 2 + STREWN_M && Math.abs(z - p.z) < p.d / 2 + STREWN_M;
 
-export function newRoute(data: GameData, id: string): RouteJob {
+/** Once somebody has been through what shut it off, it's `open`, and there's only the road itself to do. */
+export function newRoute(data: GameData, id: string, open = false): RouteJob {
   const route = routeOf(data, id);
   const spots = routeSpots(data, route);
-  const lines = (Object.keys(route.lines) as (keyof Route['lines'])[]).map((l) =>
-    lineOf(l, route.lines[l]),
-  );
+  const lines = (Object.keys(route.lines) as (keyof Route['lines'])[])
+    .filter((l) => l !== 'gate' || !open)
+    .map((l) => lineOf(l, route.lines[l]));
   return {
     route,
     job: blankJob(route.name, lines),
@@ -85,7 +86,7 @@ export function newRoute(data: GameData, id: string): RouteJob {
     clear: new Uint8Array(spots.length / 2),
     many: 0,
     next: 0,
-    told: false,
+    told: open,
   };
 }
 
@@ -105,18 +106,31 @@ export function startOut(state: GameState, { route: { start } }: RouteJob): void
 }
 
 /** How much of the piles that shut the road off there's a way through by now. */
-function throughPiles(data: GameData, { route }: RouteJob, roads: RoadSnow): number {
-  const { wideM, overM } = route.gate;
+function throughPiles(data: GameData, { gate }: Route, roads: RoadSnow): number {
+  const { wideM, overM } = gate;
   const piles = data.town.closed.filter((p) => p.gives);
   return (
     piles.reduce((sum, p) => sum + throughPile(p, roads, wideM, overM), 0) / (piles.length || 1)
   );
 }
 
+/** Looks whether they've got through what shuts a road off by now. It's all the same what they came out for. */
+function stepOpening(state: GameState, data: GameData, roads: RoadSnow): void {
+  const { town, motor, plow } = state;
+  if (!town || town.opened || !town.snow.shut || !plow || !motor || !pileAt(data, motor)) return;
+  const through = data.routes.some(
+    (r) => state.ticks % r.everyTicks === 0 && throughPiles(data, r, roads) >= r.doneShare,
+  );
+  if (!through) return;
+  town.opened = true;
+  state.events.push({ type: 'opened' });
+}
+
 /** One tick: looks over a bit more of the road, and marks the clipboard. */
 export function stepRoute(state: GameState, data: GameData, input: Input, dt: number): void {
   const { route: on, town, plow } = state;
   const roads = town?.snow.roads;
+  if (roads) stepOpening(state, data, roads);
   if (!on || !roads) return;
   if (!on.told && state.motor?.on) {
     on.told = true;
@@ -146,7 +160,7 @@ export function stepRoute(state: GameState, data: GameData, input: Input, dt: nu
     // Through is through. What slides back in after doesn't shut it again.
     const share: Partial<Record<LineId, number>> = {
       road: on.many / all,
-      gate: throughPiles(data, on, roads),
+      gate: throughPiles(data, route, roads),
     };
     for (const line of job.lines)
       line.share = line.checked && line.id === 'gate' ? 1 : (share[line.id] ?? 0);

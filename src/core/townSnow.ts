@@ -10,8 +10,11 @@ const SIDE_M = 1.6;
 /** How far past the edge of a pad the top of what came off it is, and how wide that is (m). */
 export const HEAP = { offM: 1, wideM: 0.8 };
 
-/** Which roads nobody has plowed since it snowed: none, all of them, or only the loop that never is. */
-export type Unplowed = boolean | 'loop';
+/**
+ * Which roads nobody has plowed since it snowed: none, all of them, or only the loop that the town never does. That's
+ * shut off by a pile, till somebody's been through it. From then on it's `open`, and only needs plowing.
+ */
+export type Unplowed = boolean | 'loop' | 'open';
 
 /** With less than this on it, a road drives as if it's been plowed (m). */
 const CLEAR_M = 0.05;
@@ -51,7 +54,7 @@ export class TownSnow {
     this.#snow = snow;
     this.#street = street;
     this.#town = town;
-    this.#closed = town.closed;
+    this.#closed = town.closed.filter((p) => !p.gives || unplowed !== 'open');
     this.#pads = town.pads.filter((p) => p.heapM > 0);
     this.#swells = new Bumps(town.seed);
     this.lanes = lanesRound(town, NOWHERE);
@@ -85,6 +88,11 @@ export class TownSnow {
           },
         )
       : null;
+  }
+
+  /** There's a pile in somebody's way that they could plow through. */
+  get shut(): boolean {
+    return this.roads !== null && this.#closed.some((p) => p.gives);
   }
 
   /** It's morning again after this storm, and nobody has plowed. */

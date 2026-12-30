@@ -127,7 +127,7 @@ export class JobBoard {
       const { neighbor, pays, car, icy } = offer;
       const el = document.createElement('button');
       el.className = 'call';
-      el.innerHTML = `<img src="${cardPicture(neighbor.route ?? neighbor.house, storm.id, hour) ?? ''}" alt=""><b>${plain(neighbor.name)}</b><i>${dollars(pays)}</i><small>${plain(neighbor.says)}${car ? '. Clear the car too' : ''}${icy ? '. Icy' : ''}</small>`;
+      el.innerHTML = `<img src="${cardPicture(neighbor.route ?? neighbor.house, storm.id, hour) ?? ''}" alt=""><b>${plain(neighbor.name)}</b><i>${dollars(pays)}</i><small>${plain(career.opened && neighbor.contract ? neighbor.contract : neighbor.says)}${car ? '. Clear the car too' : ''}${icy ? '. Icy' : ''}</small>`;
       el.addEventListener('click', () => {
         this.#hooks.take(offer);
       });

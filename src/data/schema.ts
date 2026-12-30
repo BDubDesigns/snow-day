@@ -743,6 +743,8 @@ export const recipeSchema = z.object({
   plow: z.boolean().optional(),
   /** What they drive has a blade on it, whatever the job is. The town plows for itself, all but the loop. */
   blade: z.boolean().optional(),
+  /** They've been through the pile that shut the loop off, so there isn't one any more. */
+  opened: z.boolean().optional(),
   /** The road they're to plow, if that's the job and not the yard. */
   route: z.string().min(1).optional(),
   /** What the sky's like. Without one it's the look's own, a winter afternoon. */
@@ -770,6 +772,8 @@ export const careerSchema = z.object({
         route: z.string().min(1).optional(),
         pays: count,
         firstCalls: z.number().int().min(0),
+        /** What they say once it's a contract: a road that stays open, and wants plowing again after every snowfall. */
+        contract: z.string().min(1).optional(),
         /** They only call somebody who has one of these. */
         needs: z.enum([...toolId.options, 'plow']).optional(),
         /** They don't call every day: the first day they do, how many days apart, and never after these. */

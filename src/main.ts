@@ -236,12 +236,12 @@ function start(): void {
    */
   const play = (from: Mode, job: Recipe, shared = false): void => {
     mode = from;
-    const route = !shared && job.route !== undefined ? newRoute(data, job.route) : null;
+    const route = !shared && job.route !== undefined ? newRoute(data, job.route, job.opened) : null;
     house = route?.route.house ?? job.house;
     const { icy, tools, hour, rides = [] } = job;
     const plow = !shared && !route && job.plow === true;
     // With a plow of their own, there's always the loop to go and plow.
-    const unplowed: Unplowed = route || job.blade ? 'loop' : plow;
+    const unplowed: Unplowed = route || job.blade ? (job.opened ? 'open' : 'loop') : plow;
     view.setHour(hour);
     const storm = stormOf(data, job.storm);
     const next = atHouse(data, house);
@@ -504,6 +504,7 @@ function start(): void {
     const theirs = company.after(events);
     view.friend(company.friend, theirs, state, Math.min(dt, data.timing.maxStepS));
     if (events.some((e) => e.type === 'wentIn')) hud.walkIn();
+    if (mode === 'career' && events.some((e) => e.type === 'opened')) desk.openLoop();
     if (!shopper && !controls.paused) {
       walkOn();
       if (state.motor?.on && state.town) {

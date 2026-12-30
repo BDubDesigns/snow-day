@@ -1621,6 +1621,7 @@ export class Hud {
       else if (e.type === 'noYard') this.#toast("Save it for somebody's yard");
       else if (e.type === 'notMine') this.#toast("This yard's not your job");
       else if (e.type === 'plowStuck') this.#toast('Too much snow! Lift the blade and back up');
+      else if (e.type === 'opened') this.#toast('Broke through!');
       else if (e.type === 'needsRun') this.#toast('Back up and take a run at it!');
       else if (e.type === 'checked' && e.line === 'gate')
         this.#toast('Broke through! Now clear the loop');
