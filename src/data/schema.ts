@@ -1173,6 +1173,8 @@ const tier = z.object({
   shadowPx: count,
   /** Shadows are redrawn at most this many times a second while something moves. */
   shadowHz: positive,
+  /** The same behind a snowblower, which something moves with the whole time, but slowly. */
+  blowHz: positive,
   /** Snow away from the player is drawn at every 2nd or 3rd grid square. */
   snowStep: z.union([z.literal(2), z.literal(3)]),
   flakes: count,
@@ -1289,6 +1291,8 @@ export const lookSchema = z.object({
     step: z.number().min(0.5).max(0.95),
     /** Faster than this for `afterS` seconds and it goes back up a step, to try for `trialS`. */
     easyFps: positive,
+    /** What counts as a fast screen, and the shares of what it can show that are late and easy there. */
+    fast: z.object({ fps: positive, late: share, easy: share, least: positive }),
     afterS: positive,
     trialS: z.number().int().min(2),
     /** The share of the frame rate that has to be left for it to stay, and the longest wait between tries. */

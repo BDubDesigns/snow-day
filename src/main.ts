@@ -414,7 +414,7 @@ function start(): void {
   /** How much of the name was written last frame. */
   let wrote = 0;
   const rate = { frames: 0, s: 0, settled: 0 };
-  const sharpness = new Sharpness(data.look.sharp);
+  const sharpness = new Sharpness(data.look.sharp, coarse);
 
   function frame(now: number): void {
     const dt = Math.max(0, (now - last) / 1000);

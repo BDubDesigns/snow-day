@@ -5,6 +5,7 @@ import { Blocks } from '../core/blocks';
 import { REDRAW, type Patch, type SnowField } from '../core/snowField';
 import type { GameData, Look } from '../data';
 import { BRICKWORK } from './propKit';
+import { ORDER } from './order';
 import { CARRY_M } from './ride';
 
 import { LEFT_PARTS, type LeftUniforms, leftUniforms, setLeft, throughSheet } from './leftover';
@@ -661,6 +662,8 @@ const REST_STEP = 6;
 const ROWS = 3;
 /** Half the fine patch, in snow squares. It divides by 2 and by 3, so its corners land on the wide sheet's. */
 const FINE = 72;
+/** How many blocks the wide sheet is cut into, each way. */
+const BLOCKS = 3;
 
 /** A street as the snow's shader wants it. */
 export const asLane = ({ alongX, at, from, to, halfM }: Omit<Lane, 'round'>): THREE.Vector4 =>
@@ -715,14 +718,17 @@ export class SnowMesh {
   readonly #due: Blocks;
   readonly #tops: Float32Array;
   readonly #uniforms: Uniforms;
+  /** What all of it but the piles is drawn with, and its shadows. */
+  readonly #plainly: [THREE.Material, THREE.Material];
   /** The light on what's left to clear, and the part of it that shows through things. */
   readonly #lit: LeftUniforms;
   #through: THREE.Mesh | null = null;
   /** All of it in big squares, for when they're off in another yard. */
   readonly #plain: THREE.Mesh;
-  readonly #sheets: THREE.Mesh;
-  /** How much of the main sheet there is without the fine patch. */
-  #coarse = 0;
+  /** The wide sheet, in blocks, so the ones behind them aren't drawn. The steps' own goes with them. */
+  readonly #blocks: THREE.Mesh[];
+  /** The fine patch, in quarters, for the same reason. */
+  readonly #fine: THREE.Mesh[];
   #detail: Detail = 'full';
   /** Piles away from the player, at full detail: which tiles those are, and one square of them drawn many times. */
   readonly #tiles: Tiles;
@@ -831,43 +837,43 @@ export class SnowMesh {
       uCarried: { value: carried },
       ...this.#lit,
     };
+    this.#plainly = this.#materials(false);
     this.#piles = this.#tile();
-    this.#sheets = this.#yard(wideStep);
+    this.#blocks = this.#yard(wideStep);
+    this.#fine = this.#patch();
     this.#plain = this.#sheet(this.#wide(REST_STEP));
     this.#plain.visible = this.#plain.castShadow = false;
-    this.#meshes = [this.#sheets, this.#piles, this.#plain];
+    this.#meshes = [...this.#fine, this.#piles, ...this.#blocks, this.#plain];
     this.group.add(...this.#meshes);
     this.update();
   }
 
-  #yard(step: number): THREE.Mesh {
+  /** The wide sheet, a corner to every `step` squares. Its blocks all share the same corners. */
+  #yard(step: number): THREE.Mesh[] {
     const f = this.#field;
-    const pos: number[] = [];
-    const index: number[] = [];
-    const sheet = (xs: number[], zs: number[], fine: 0 | 1 | 2): void => {
-      const base = pos.length / 3;
-      const w = xs.length;
-      zs.forEach((z, j) => {
-        xs.forEach((x, i) => {
-          pos.push(x, fine, z);
-          if (i === w - 1 || j === zs.length - 1) return;
-          const k = base + j * w + i;
-          // Alternate the diagonal so ridges don't all lean the same way.
-          if ((i + j) % 2) index.push(k, k + w, k + 1, k + 1, k + w, k + w + 1);
-          else index.push(k, k + w, k + w + 1, k, k + w + 1, k + 1);
-        });
+    const [xs, zs] = [every(f.cols, step), every(f.rows, step)];
+    const corners = new Float32Array(xs.length * zs.length * 3);
+    zs.forEach((j, b) => {
+      xs.forEach((i, a) => {
+        corners.set([f.xOf(i), 0, f.zOf(j)], (b * xs.length + a) * 3);
       });
-    };
-    const every = (n: number, of: (i: number) => number): number[] => {
-      const out = Array.from({ length: Math.ceil(n / step) }, (_, i) => of(i * step));
-      if ((n - 1) % step) out.push(of(n - 1));
-      return out;
-    };
-    sheet(
-      every(f.cols, (i) => f.xOf(i)),
-      every(f.rows, (j) => f.zOf(j)),
-      0,
-    );
+    });
+    const position = new THREE.BufferAttribute(corners, 3);
+    const normal = new THREE.BufferAttribute(new Float32Array(corners.length).fill(1), 3);
+    const blocks: THREE.Mesh[] = [];
+    for (const [a0, a1] of cuts(xs.length))
+      for (const [b0, b1] of cuts(zs.length)) {
+        const index: number[] = [];
+        for (let b = b0; b < b1; b++)
+          for (let a = a0; a < a1; a++) index.push(...square(b * xs.length + a, xs.length, a + b));
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', position);
+        geo.setAttribute('normal', normal);
+        geo.setIndex(index);
+        const at = (all: number[], n: number): number => all[n] as number;
+        around(geo, f.xOf(at(xs, a0)), f.xOf(at(xs, a1)), f.zOf(at(zs, b0)), f.zOf(at(zs, b1)));
+        blocks.push(this.#sheet(geo));
+      }
     const { steps } = this.#data.yard;
     if (steps) {
       // Its corners land on the wide sheet's, whichever of the two sizes that is.
@@ -876,11 +882,13 @@ export class SnowMesh {
         const i1 = Math.ceil(((to - mid) / f.cell + (n - 1) / 2) / 6) * 6;
         return Array.from({ length: i1 - i0 + 1 }, (_, i) => mid + (i0 + i - (n - 1) / 2) * f.cell);
       };
-      const xs = run(steps.x - steps.w / 2 - 0.1, steps.x + steps.w / 2 + 0.1, f.cols);
-      const zs = run(steps.z - deepOf(steps) - 0.1, steps.z + 0.1, f.rows, f.midZ);
-      sheet(xs, zs, 2);
-      const [x0, x1] = [xs[0] as number, xs.at(-1) as number];
-      const [z0, z1] = [zs[0] as number, zs.at(-1) as number];
+      const along = run(steps.x - steps.w / 2 - 0.1, steps.x + steps.w / 2 + 0.1, f.cols);
+      const down = run(steps.z - deepOf(steps) - 0.1, steps.z + 0.1, f.rows, f.midZ);
+      const [x0, x1] = [along[0] as number, along.at(-1) as number];
+      const [z0, z1] = [down[0] as number, down.at(-1) as number];
+      const geo = grid(along, down, 2);
+      around(geo, x0, x1, z0, z1);
+      blocks.push(this.#sheet(geo));
       (this.#uniforms['uSteps'] as THREE.IUniform<THREE.Vector4>).value.set(
         (x0 + x1) / 2,
         (z0 + z1) / 2,
@@ -888,15 +896,29 @@ export class SnowMesh {
         (z1 - z0) / 2,
       );
     }
-    this.#coarse = index.length;
-    // Last, so it can be left out.
-    const line = Array.from({ length: FINE * 2 + 1 }, (_, i) => (i - FINE) * f.cell);
-    sheet(line, line, 1);
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(pos.length).fill(1), 3));
-    geo.setIndex(index);
-    return this.#sheet(geo);
+    for (const mesh of blocks) mesh.renderOrder = ORDER.snow;
+    return blocks;
+  }
+
+  /** The fine patch that goes along with them. */
+  #patch(): THREE.Mesh[] {
+    const { cell } = this.#field;
+    const half = (from: number): number[] =>
+      Array.from({ length: FINE + 1 }, (_, i) => (from + i) * cell);
+    return [0, 1, 2, 3].map((q) => {
+      const geo = grid(half(q % 2 ? 0 : -FINE), half(q > 1 ? 0 : -FINE), 1);
+      this.#quarter(geo, q, 0, 0);
+      const mesh = this.#sheet(geo);
+      mesh.renderOrder = ORDER.closeSnow;
+      return mesh;
+    });
+  }
+
+  /** Where one quarter of it is, with its middle here. */
+  #quarter(geo: THREE.BufferGeometry, q: number, x: number, z: number): void {
+    const m = FINE * this.#field.cell;
+    const [x0, z0] = [q % 2 ? x : x - m, q > 1 ? z : z - m];
+    around(geo, x0, x0 + m, z0, z0 + m);
   }
 
   /** One flat sheet over the whole yard, a corner to every `step` squares. */
@@ -904,11 +926,7 @@ export class SnowMesh {
     const f = this.#field;
     const pos: number[] = [];
     const index: number[] = [];
-    const every = (n: number): number[] => {
-      const out = Array.from({ length: Math.ceil(n / step) }, (_, i) => i * step);
-      return (n - 1) % step ? [...out, n - 1] : out;
-    };
-    const [across, down] = [every(f.cols), every(f.rows)];
+    const [across, down] = [every(f.cols, step), every(f.rows, step)];
     down.forEach((j, b) => {
       across.forEach((i, a) => {
         pos.push(f.xOf(i), 0, f.zOf(j));
@@ -935,10 +953,7 @@ export class SnowMesh {
       for (let i = 0; i <= TILE; i++) {
         pos.push(i * cell, 3, j * cell);
         if (i === TILE || j === TILE) continue;
-        const k = j * (TILE + 1) + i;
-        const w = TILE + 1;
-        if ((i + j) % 2) index.push(k, k + w, k + 1, k + 1, k + w, k + w + 1);
-        else index.push(k, k + w, k + w + 1, k, k + w + 1, k + 1);
+        index.push(...square(j * (TILE + 1) + i, TILE + 1, i + j));
       }
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(pos.length).fill(1), 3));
@@ -946,13 +961,29 @@ export class SnowMesh {
     const spots = new Float32Array(this.#tiles.on.length * 2);
     geo.setAttribute('aTile', new THREE.InstancedBufferAttribute(spots, 2));
     geo.instanceCount = 0;
-    const mesh = this.#sheet(geo, true);
+    const mesh = this.#sheet(geo, this.#materials(true));
+    mesh.renderOrder = ORDER.piles;
     mesh.visible = false;
     return mesh;
   }
 
   /** A sheet of the yard's own snow, that takes its height from the field and throws a shadow to match. */
-  #sheet<G extends THREE.BufferGeometry>(geo: G, tiled = false): THREE.Mesh<G> {
+  #sheet<G extends THREE.BufferGeometry>(geo: G, [mat, depth] = this.#plainly): THREE.Mesh<G> {
+    const mesh = new THREE.Mesh(geo, mat);
+    // three.js would go by the geometry's own flat shape for whether it's in view, so tell it the real one.
+    if (!geo.boundingSphere) {
+      const f = this.#field;
+      const [w, d] = [f.xOf(f.cols - 1), (f.rows * f.cell) / 2];
+      around(geo, -w, w, f.midZ - d, f.midZ + d);
+    }
+    mesh.receiveShadow = true;
+    mesh.castShadow = true;
+    mesh.customDepthMaterial = depth;
+    return mesh;
+  }
+
+  /** What a sheet's drawn with, and its shadow. */
+  #materials(tiled: boolean): [THREE.Material, THREE.Material] {
     const mat = snowMaterial(
       this.#uniforms,
       true,
@@ -962,13 +993,6 @@ export class SnowMesh {
       this.#bricks,
       this.#worn,
     );
-    const mesh = new THREE.Mesh(geo, mat);
-    // three.js would go by the geometry's own flat shape for whether it's in view, so tell it the real one.
-    const f = this.#field;
-    const [w, d] = [(f.cols * f.cell) / 2, (f.rows * f.cell) / 2];
-    geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.6, f.midZ), Math.hypot(w, d) + 1);
-    mesh.receiveShadow = true;
-    mesh.castShadow = true;
     const depth = new THREE.MeshDepthMaterial();
     if (tiled) mat.defines = depth.defines = { TILED: '' };
     depth.onBeforeCompile = (shader) => {
@@ -986,8 +1010,7 @@ export class SnowMesh {
           vec3 transformed = vec3(fieldAt.x, texture2D(uField, fieldUv(fieldAt)).r - sunk(position), fieldAt.y);`,
         );
     };
-    mesh.customDepthMaterial = depth;
-    return mesh;
+    return [mat, depth];
   }
 
   /** Lets go of everything it had on the graphics chip. */
@@ -1010,10 +1033,12 @@ export class SnowMesh {
     if (to === this.#detail) return;
     this.#detail = to;
     this.#plain.visible = to === 'rest';
-    this.#sheets.visible = to !== 'rest';
-    // Nobody's close enough to miss the shadows in it.
-    this.#sheets.castShadow = to === 'full';
-    this.#sheets.geometry.setDrawRange(0, to === 'near' ? this.#coarse : Infinity);
+    for (const mesh of this.#blocks) {
+      mesh.visible = to !== 'rest';
+      // Nobody's close enough to miss the shadows in it.
+      mesh.castShadow = to === 'full';
+    }
+    for (const mesh of this.#fine) mesh.visible = to === 'full';
     this.#piles.visible = to === 'full' && this.#piles.geometry.instanceCount > 0;
     if (this.#through) this.#through.visible = false;
     (this.#uniforms['uAtRest'] as THREE.IUniform<number>).value = HOW[to];
@@ -1069,6 +1094,10 @@ export class SnowMesh {
     const moved = x !== value.x || z !== value.y;
     value.x = x;
     value.y = z;
+    if (moved)
+      this.#fine.forEach((mesh, q) => {
+        this.#quarter(mesh.geometry, q, x, z);
+      });
     (this.#uniforms['uEye'] as THREE.IUniform<THREE.Vector3>).value.copy(eye);
     return this.#putTiles(x, z, moved) || moved;
   }
@@ -1277,6 +1306,47 @@ export class SnowMesh {
       }
     }
   }
+}
+
+/** Every so many squares of a row, and the last of them. */
+function every(n: number, step: number): number[] {
+  const out = Array.from({ length: Math.ceil(n / step) }, (_, i) => i * step);
+  return (n - 1) % step ? [...out, n - 1] : out;
+}
+
+/** Cuts a row of this many corners into blocks: the first and last of each. */
+function cuts(corners: number): [number, number][] {
+  const at = Array.from({ length: BLOCKS + 1 }, (_, i) => Math.round((i * (corners - 1)) / BLOCKS));
+  return at.slice(1).map((to, i) => [at[i] as number, to]);
+}
+
+/** One square's two triangles, from its first corner. The way they're cut takes turns, so ridges don't all lean the same way. */
+const square = (k: number, w: number, turn: number): number[] =>
+  turn % 2
+    ? [k, k + w, k + 1, k + 1, k + w, k + w + 1]
+    : [k, k + w, k + w + 1, k, k + w + 1, k + 1];
+
+/** A flat sheet with its corners along these lines. `y` says which kind it is (see `PLACE`). */
+function grid(xs: readonly number[], zs: readonly number[], y: 1 | 2): THREE.BufferGeometry {
+  const w = xs.length;
+  const pos = zs.flatMap((z) => xs.flatMap((x) => [x, y, z]));
+  const index: number[] = [];
+  for (let j = 0; j < zs.length - 1; j++)
+    for (let i = 0; i < w - 1; i++) {
+      index.push(...square(j * w + i, w, i + j));
+    }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(pos.length).fill(1), 3));
+  geo.setIndex(index);
+  return geo;
+}
+
+/** Tells three.js where the snow on part of the yard really is, for whether any of it's in view. */
+function around(geo: THREE.BufferGeometry, x0: number, x1: number, z0: number, z1: number): void {
+  geo.boundingSphere ??= new THREE.Sphere();
+  geo.boundingSphere.center.set((x0 + x1) / 2, 0.8, (z0 + z1) / 2);
+  geo.boundingSphere.radius = Math.hypot((x1 - x0) / 2, (z1 - z0) / 2, 1.8);
 }
 
 type Off = readonly [number, number];
