@@ -1259,11 +1259,9 @@ export class GameView {
     if (rolled) this.#shadowDue = true;
     const calm = (kind === 'none' || kind === 'salt') && !state.bodies.length && !drives && !rolled;
     this.#calmS = calm ? this.#calmS + dt : 0;
-    const { shadowHz, blowHz } = this.#tier;
-    this.#castShadows(
-      dt,
-      this.#calmS > 1 ? MELT_HZ : rolled || kind === 'blow' ? blowHz : shadowHz,
-    );
+    const { shadowHz, slowHz } = this.#tier;
+    const slow = rolled || kind === 'blow' || kind === 'sweep';
+    this.#castShadows(dt, this.#calmS > 1 ? MELT_HZ : slow ? slowHz : shadowHz);
     if (draw) this.#renderer.render(this.#scene, cam);
   }
 

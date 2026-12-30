@@ -3,6 +3,7 @@ import type { CarSnow } from '../../core/carSnow';
 import type { GameData, Look } from '../../data';
 import { asGear, SNOW } from '../gear/material';
 import { lumpyBall } from '../snowmanView';
+import { ORDER } from '../order';
 import { SPARKLE } from '../snowMesh';
 import { bodySkin, Shell } from './body';
 import { carMaterial, glassMaterial } from './paint';
@@ -65,6 +66,7 @@ export class CarView {
     const { geo, pane } = modelled(shape, paint);
     const body = new THREE.Mesh(geo, carMaterial(shape, uniforms, paint));
     body.castShadow = body.receiveShadow = true;
+    body.renderOrder = ORDER.car;
     const glass = new THREE.Mesh(pane, glassMaterial(shape, uniforms));
     glass.receiveShadow = true;
     glass.renderOrder = 1;
@@ -198,6 +200,7 @@ export class CarView {
     // three.js would measure the flat sheet, so tell it not to.
     mesh.frustumCulled = false;
     mesh.castShadow = mesh.receiveShadow = true;
+    mesh.renderOrder = ORDER.carSnow;
     const depth = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
     depth.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, uniforms);
