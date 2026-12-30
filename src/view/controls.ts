@@ -1,9 +1,10 @@
 import { IDLE, type Input } from '../core/state';
-import type { GameData, Goes } from '../data';
+import type { GameData, Goes, ToolId } from '../data';
 import { MouseKeys } from './input/mouseKeys';
-import type { Device, DeviceKind } from './input/moves';
+import type { Device, DeviceKind, Point } from './input/moves';
 import { Pad, type PadChanges } from './input/pad';
 import { type ControlParts, Touch } from './input/touch';
+import { ToolWheel } from './input/wheel';
 
 export type { ControlParts } from './input/touch';
 
@@ -25,6 +26,12 @@ export class Controls {
   busy = false;
   /** True with a load up, ready to throw. */
   aiming = false;
+  /** What they could pick off the wheel right now. */
+  picks: readonly ToolId[] = [];
+  /** The wheel of tools, and which device has it up. */
+  readonly wheel: ToolWheel;
+  #wheelOf: DeviceKind | null = null;
+  #picked: ToolId | null = null;
   paused = false;
   /** What they used last, so the screen can talk about that. */
   using: DeviceKind;
@@ -32,6 +39,7 @@ export class Controls {
   readonly #taps = {
     grab: 0,
     swap: 0,
+    pick: 0,
     source: 0,
     tool: 0,
     toolBack: 0,
@@ -64,6 +72,7 @@ export class Controls {
     getPads?: ConstructorParameters<typeof Pad>[3],
   ) {
     this.#data = data;
+    this.wheel = new ToolWheel(data);
     this.#yaw = start.yaw;
     this.#pitch = start.pitch;
     this.using = start.using;
@@ -122,6 +131,8 @@ export class Controls {
   release(): void {
     if (this.#main) this.#kept = true;
     for (const d of this.#devices) d.release();
+    this.#wheelOf = null;
+    this.wheel.shut();
   }
 
   /** Signs the clipboard, all at once: a finger did it, or a button in a panel. */
@@ -140,6 +151,21 @@ export class Controls {
     this.#kept = this.#main = false;
   }
 
+  /** One device's go at the wheel. Letting go of the button takes whatever they were pointing at. */
+  #turnWheel(kind: DeviceKind, at: Point | null, dt: number): void {
+    if (at && (this.#wheelOf ?? kind) === kind) {
+      this.#wheelOf = kind;
+      this.wheel.point(this.picks, at, dt);
+    } else if (!at && this.#wheelOf === kind) {
+      this.#wheelOf = null;
+      const over = this.wheel.shut();
+      // It also goes away by itself when their hands start on something else, and then nothing's been picked.
+      if (!over || !this.picks.includes(over)) return;
+      this.#picked = over;
+      this.#taps.pick = this.#data.controls.tapS;
+    }
+  }
+
   /** The input for this frame. */
   read(dt: number): Input {
     this.pad.poll(dt);
@@ -151,6 +177,7 @@ export class Controls {
     let main = false;
     for (const d of this.#devices) {
       const m = d.read(dt, this);
+      this.#turnWheel(d.kind, m.wheel, dt);
       // The liveliest stick wins, so one lying on the couch can't drag against the one in use.
       if (Math.hypot(m.moveX, m.moveZ) > Math.hypot(input.moveX, input.moveZ)) {
         input.moveX = m.moveX;
@@ -188,6 +215,7 @@ export class Controls {
     input.pitch = this.#pitch;
     input.grab = this.#taps.grab > 0;
     input.swap = this.#taps.swap > 0;
+    input.pick = this.#taps.pick > 0 ? this.#picked : null;
     input.source = this.#taps.source > 0;
     input.tool = this.#taps.tool > 0;
     input.toolBack = this.#taps.toolBack > 0;
@@ -209,6 +237,7 @@ export class Controls {
     this.#taps.board -= dt;
     this.#taps.grab -= dt;
     this.#taps.swap -= dt;
+    this.#taps.pick -= dt;
     this.#taps.source -= dt;
     this.#taps.tool -= dt;
     this.#taps.toolBack -= dt;

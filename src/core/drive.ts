@@ -256,6 +256,7 @@ function getOut(state: GameState, data: GameData, m: Motor, place: Place): void 
   p.y = state.snow.heightAt(p.x, p.z, true);
   // Whatever they're still holding was for the car.
   p.mainSpent = p.secondSpent = p.swapSpent = p.sourceSpent = p.toolSpent = p.dumpSpent = true;
+  p.pickDue = null;
   state.events.push({ type: 'gotOut' });
 }
 

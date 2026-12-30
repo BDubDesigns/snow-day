@@ -46,10 +46,14 @@ export interface Hint {
   without?: ToolId;
 }
 
-const BRUSH = 'Press {tool} for the snow brush';
+const BRUSH = 'Hold {tool} and pick the snow brush';
+const WHEEL = 'Hold {tool} to pick from all your tools';
 const BOARD = 'Press {board} to see what\u2019s left on the clipboard';
 const SIGN_AT_WHEEL = 'All checked! Press {board} to sign';
 const SIGN = 'All checked! Press {board}, then hold {main} to sign';
+
+/** With fewer tools than this along, going through them one at a time is as quick as the wheel. */
+const MANY = 3;
 
 export const HINTS: readonly Hint[] = [
   {
@@ -117,6 +121,12 @@ export const HINTS: readonly Hint[] = [
     },
     when: (e) => e.type === 'ready' && e.wheel,
     done: (e) => e.type === 'cleared',
+  },
+  {
+    id: 'wheel',
+    say: { touch: 'Hold the tool button and slide to pick any tool', keys: WHEEL, pad: WHEEL },
+    when: (e) => e.type === 'tool' && e.by !== 'wheel' && e.of >= MANY,
+    done: (e) => e.type === 'tool' && e.by === 'wheel',
   },
   {
     id: 'lane',
@@ -206,7 +216,7 @@ export const HINTS: readonly Hint[] = [
   {
     id: 'brush',
     has: 'brush',
-    say: { touch: 'Tap Brush to clean off the car', keys: BRUSH, pad: BRUSH },
+    say: { touch: 'Hold the tool button, then slide to the brush', keys: BRUSH, pad: BRUSH },
     when: (e) => e.type === 'byCar',
     done: (e) => e.type === 'tool' && e.to === 'brush',
   },
@@ -262,7 +272,7 @@ export class Hints {
 
   /** What's in hand, however it got there: a job can start with any tool. */
   holding(tool: ToolId): void {
-    if (tool !== this.#tool) this.react({ type: 'tool', to: tool });
+    if (tool !== this.#tool) this.react({ type: 'tool', to: tool, by: 'step', of: 0 });
   }
 
   react(e: GameEvent): void {

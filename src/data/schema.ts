@@ -1492,6 +1492,26 @@ export const controlsSchema = z.object({
     pressAt: share,
     letGoAt: share,
   }),
+  /**
+   * The wheel of tools. Its button held for `holdS` opens it, and a push past `pushAt` of the way points at a tool.
+   * One that's been let go of stays picked for `lingerS`, so a flick counts.
+   */
+  toolWheel: z.object({
+    holdS: positive,
+    pushAt: share,
+    lingerS: positive,
+    /** It points at the nearest tool within `withinDeg`, and another has to be nearer by `stickyDeg` to take over. */
+    withinDeg: z.number().min(23).max(90),
+    stickyDeg: z.number().min(0).max(20),
+    /** On glass: a slide this long opens it at once, and how far a full push is. The same for a mouse (px). */
+    slidePx: positive,
+    reachPx: positive,
+    mousePx: positive,
+    /** A stick that was pointing is no use for walking or looking till it's let go, or for this long (s). */
+    settleS: positive,
+    /** Where each tool always is: degrees round from the top, clockwise. */
+    at: z.record(toolId, z.number().min(0).max(359)),
+  }),
   /** How long a tap on a small button stays pressed (s). */
   tapS: positive,
   /** The same for the buttons that work a plow (s). */

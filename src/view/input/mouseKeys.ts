@@ -1,5 +1,6 @@
 import type { GameData } from '../../data';
-import { type Device, type Moves, pastEdge } from './moves';
+import { type Device, type Feel, type Moves, pastEdge, type Point } from './moves';
+import { Hold } from './wheel';
 
 /** Mouse and keyboard. The mouse locks to the page on the first press, and looks around either way. */
 export class MouseKeys implements Device {
@@ -21,6 +22,9 @@ export class MouseKeys implements Device {
     bladeRight: false,
   };
   readonly #turned = { x: 0, y: 0 };
+  readonly #hold: Hold;
+  /** Where the mouse has got to since the wheel opened, from the middle (px). */
+  readonly #aim = { x: 0, y: 0 };
   /** The page wouldn't lock the mouse, so it looks around as it moves, and a drag held at an edge keeps turning. */
   #loose = false;
   #at: { x: number; y: number } | null = null;
@@ -28,6 +32,7 @@ export class MouseKeys implements Device {
   constructor(data: GameData, stage: HTMLElement, paused: () => boolean, used: () => void) {
     this.#data = data;
     this.#stage = stage;
+    this.#hold = new Hold(data);
     stage.addEventListener('pointerdown', (e) => {
       if (e.pointerType !== 'mouse' || paused()) return;
       used();
@@ -45,7 +50,7 @@ export class MouseKeys implements Device {
     stage.addEventListener('pointermove', (e) => {
       if (e.pointerType !== 'mouse' || paused()) return;
       this.#at = { x: e.clientX, y: e.clientY };
-      if (!this.locked && !e.buttons && !this.#loose) return;
+      if (!this.locked && !e.buttons && !this.#loose && !this.#hold.isOpen()) return;
       this.#turned.x += e.movementX;
       this.#turned.y += e.movementY;
       if (Math.abs(e.movementX) + Math.abs(e.movementY) > 2) used();
@@ -117,24 +122,46 @@ export class MouseKeys implements Device {
   release(): void {
     this.#keys.clear();
     this.#held.clear();
+    this.#hold.drop();
+    this.#tapped.swap = false;
     this.#at = null;
   }
 
-  read(dt: number): Moves {
+  /** Where the mouse points on the wheel, or the arrow keys. It stops at the rim, so turning back answers at once. */
+  #pointing(px: number, key: (...codes: string[]) => number): Point {
+    const aim = this.#aim;
+    aim.x += this.#turned.x;
+    aim.y += this.#turned.y;
+    this.#turned.x = this.#turned.y = 0;
+    const k = Math.min(1, px / Math.max(Math.hypot(aim.x, aim.y), 1e-3));
+    aim.x *= k;
+    aim.y *= k;
+    const x = key('ArrowRight') - key('ArrowLeft');
+    const y = key('ArrowDown') - key('ArrowUp');
+    return x || y ? { x, y } : { x: aim.x / px, y: aim.y / px };
+  }
+
+  read(dt: number, { picks }: Feel): Moves {
     const c = this.#data.controls;
     const key = (...codes: string[]): number => (codes.some((k) => this.#keys.has(k)) ? 1 : 0);
+    const swap = this.#hold.step(this.#tapped.swap, key('KeyQ') > 0, picks.length > 0, dt);
+    let wheel: Point | null = null;
+    if (this.#hold.isOpen()) wheel = this.#pointing(c.toolWheel.mousePx, key);
+    else this.#aim.x = this.#aim.y = 0;
     let lookX = this.#turned.x * c.mouseRadPerPx;
     let lookY = -this.#turned.y * c.mouseRadPerPx;
     this.#turned.x = this.#turned.y = 0;
-    lookX += (key('ArrowRight') - key('ArrowLeft')) * c.keyRadPerS * dt;
-    lookY += (key('ArrowUp') - key('ArrowDown')) * c.keyRadPerS * dt;
+    if (!wheel) {
+      lookX += (key('ArrowRight') - key('ArrowLeft')) * c.keyRadPerS * dt;
+      lookY += (key('ArrowUp') - key('ArrowDown')) * c.keyRadPerS * dt;
+    }
     // Only while dragging, or the view would spin whenever the mouse went for the settings button.
-    if (this.#loose && !this.locked && this.#at && this.#held.size > 0) {
+    if (this.#loose && !this.locked && this.#at && this.#held.size > 0 && !wheel) {
       const { clientWidth: w, clientHeight: h } = this.#stage;
       lookX += pastEdge(this.#at.x, w, c.edge.px) * c.edge.radPerS * dt;
       lookY -= pastEdge(this.#at.y, h, c.edge.px) * c.edge.radPerS * dt * 0.6;
     }
-    const { grab, swap, source, tool, toolBack, board, left, right } = this.#tapped;
+    const { grab, source, tool, toolBack, board, left, right } = this.#tapped;
     const { bladeLeft, bladeRight } = this.#tapped;
     this.#tapped.bladeLeft = this.#tapped.bladeRight = false;
     this.#tapped.left = this.#tapped.right = this.#tapped.board = false;
@@ -152,6 +179,7 @@ export class MouseKeys implements Device {
       second: this.#held.has('second') || key('KeyF') > 0,
       grab,
       swap,
+      wheel,
       source,
       tool,
       toolBack,

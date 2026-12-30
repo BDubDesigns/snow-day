@@ -180,7 +180,7 @@ test('an icy job pays more, and what they shake out comes off it', async ({ page
   const body = page.locator('body');
   await expect(body).toHaveAttribute('data-main', 'Shovel');
   await expect(async () => {
-    await page.keyboard.press('KeyQ');
+    await page.keyboard.press('KeyB');
     await expect(body).toHaveAttribute('data-main', 'Salt', { timeout: 1000 });
   }).toPass();
   const clip = page.locator('.clip em');

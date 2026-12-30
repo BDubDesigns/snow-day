@@ -191,7 +191,7 @@ export class PlayLog {
         log.log(`tool.${e.type}`, { tool: e.shovel });
         break;
       case 'tool':
-        log.log('tool.switch', { to: e.to });
+        log.log('tool.switch', { to: e.to, by: e.by });
         break;
       case 'shoved':
         log.log('snow.push', {

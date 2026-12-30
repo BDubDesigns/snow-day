@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { ToolId } from '../src/data';
 import { walk } from '../src/view/input/moves';
 import { Pad, type PadChanges } from '../src/view/input/pad';
 import {
@@ -48,9 +49,10 @@ class Pretend {
     return this;
   }
 
-  frame(): ReturnType<Pad['read']> {
+  /** One frame, with nothing to pick off the wheel of tools unless it's said. */
+  frame(picks: readonly ToolId[] = []): ReturnType<Pad['read']> {
     this.pad.poll(DT);
-    return this.pad.read(DT);
+    return this.pad.read(DT, { aiming: false, picks });
   }
 }
 
@@ -212,7 +214,7 @@ describe('a game controller', () => {
     });
     pad.poll(DT);
     expect(pad.report().status).toBe('blocked');
-    expect(pad.read(DT).main).toBe(false);
+    expect(pad.read(DT, { aiming: false, picks: [] }).main).toBe(false);
   });
 
   it('can give a job to another button, and remembers it for that controller', () => {
@@ -254,7 +256,7 @@ describe('a game controller', () => {
     expect(fillBinds()).toEqual(DEFAULT_BINDS);
   });
 
-  it('X and Y both change tools, and the button test lists them as one job', () => {
+  it('X goes back to the last tool and Y goes on to the next, and the button test says which is which', () => {
     for (const b of [AT.top, AT.left]) {
       const c = onPhone();
       const s = new Script().put(1.5, 3);
@@ -270,11 +272,13 @@ describe('a game controller', () => {
     const c = onPhone();
     c.press(AT.zr).frame();
     const job = (id: string) => c.pad.jobs().find((j) => j.id === id);
-    expect(job('swap')).toMatchObject({ name: 'Switch tools', buttons: [AT.top, AT.left] });
+    expect(job('swap')).toMatchObject({ buttons: [AT.top] });
+    expect(job('tool')).toMatchObject({ buttons: [AT.dpadLeft, AT.dpadRight, AT.left] });
     expect(job('grab')).toBeUndefined();
-    // Given another button, that one does it, and neither of the old two.
+    // Given another button, that one does it, and the old one doesn't. Y still gets them into the car.
     c.pad.bind('swap', AT.bottom);
     expect(job('swap')?.buttons).toEqual([AT.bottom]);
+    expect(c.pad.binds().grab).toEqual([AT.left]);
   });
 
   it('works menus: one step a push, then repeats, with yes and no where the maker puts them', () => {

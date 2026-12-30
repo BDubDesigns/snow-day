@@ -85,6 +85,9 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   through, and `src/view/storeShell.ts` draws those doors and the walls round them
 - `src/view/input/` one file per way to play: touch, mouse and keyboard, game controller. Each turns
   into the same `Moves`, `src/view/controls.ts` adds them up, and the rules never know which it was
+- `src/view/input/wheel.ts` the wheel of tools: its button held opens it, on any of them. A quick tap goes back to the last
+  tool, or on glass on to the next. Where each tool sits is `toolWheel` in `src/data/look.ts`, `src/core/picks.ts` says when there's anything to pick,
+  and `src/view/wheelView.ts` draws it. Its pictures are taken from the game's own tools: `npm run wheel` retakes them
 - `src/view/car/` the car, its glass and its snow. `src/view/held.ts` keeps whatever's in hand out of it
 - `src/view/wideScreen.ts` a tap goes full screen and turns the phone wide. Where the page can't turn
   it (iPhones), it asks them to

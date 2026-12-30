@@ -1,6 +1,6 @@
 import { bladeOf } from '../core/aim';
-import { inHand } from '../core/belt';
-import { buttonsFor, type ButtonIcon } from '../core/buttons';
+import { inHand, lastTool } from '../core/belt';
+import { buttonsFor, type ButtonIcon, faceOf } from '../core/buttons';
 import {
   affordable,
   hourOf,
@@ -1528,7 +1528,9 @@ export class Hud {
         ['Swing the chute or the plow', 'Z or C'],
         ...(putsDown ? ([['Put down or pick up', 'E']] as [string, string][]) : []),
         ['Scoop by hand, or chop ice', 'F'],
-        ['Switch tools', putsDown ? 'Q, B or the wheel' : 'Q, E, B or the wheel'],
+        ['Pick a tool', 'Hold Q and move the mouse'],
+        ['Back to the last tool', 'Tap Q'],
+        ['Next tool', putsDown ? 'B or the wheel' : 'E, B or the wheel'],
         ['Snow from near you or pockets', 'C'],
         ['Clipboard', 'T'],
         ['Get in or out of the car or truck', 'E'],
@@ -1556,7 +1558,8 @@ export class Hud {
       ['Use what you hold', 'Hold the big button'],
       ['Tip a load left or right', 'Two buttons on the left'],
       ['Swing the chute or the plow', 'The same two'],
-      ['Switch tools', 'Small button'],
+      ['Pick a tool', 'Hold the small button and slide'],
+      ['Next tool', 'Tap the same one'],
       ['Scoop by hand, or chop ice', 'Small button'],
       ['Clipboard', 'Tap the little one'],
       ['Report a problem', 'Small button by Settings'],
@@ -1760,8 +1763,14 @@ export class Hud {
                 ? ['Z', 'C']
                 : [this.#side('left'), this.#side('right')]),
           ];
+    // On glass a tap goes on to the next tool. A button for it goes back to the last one.
+    const swaps =
+      using === 'touch' || b.drives || !b.tool
+        ? b.tool?.label
+        : faceOf(lastTool(state), this.#data).label;
     const key = JSON.stringify([
       b,
+      swaps,
       p.act.kind === 'blow',
       p.pocket,
       p.shovel,
@@ -1828,7 +1837,7 @@ export class Hud {
               ? 'Brake'
               : undefined,
         ),
-        label(4, b.tip && using !== 'touch' ? undefined : b.tool?.label),
+        label(4, b.tip && using !== 'touch' ? undefined : swaps),
         label(5, b.tip ? 'Tip left' : sides?.left && swings ? `${swings} left` : undefined),
         label(6, b.tip ? 'Tip right' : sides?.right && swings ? `${swings} right` : undefined),
       ];

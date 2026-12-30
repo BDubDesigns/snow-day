@@ -107,7 +107,7 @@ describe('the playtest log', () => {
     const s = new Logged();
     s.scene = { ...touch, house: 'steps' };
     s.tap('toolBack');
-    expect(s.of('tool.switch')).toEqual([{ to: 'brush' }]);
+    expect(s.of('tool.switch')).toEqual([{ to: 'brush', by: 'step' }]);
     const { shape } = s.state.car;
     s.put(shape.x - shape.halfW - 0.5, shape.z, Math.PI / 2, 0.1);
     s.run(0.3, { main: true });

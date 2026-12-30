@@ -518,6 +518,114 @@
         font-size: 14px;
       }
 
+      /* The wheel of tools: a ring of the same packed snow in the middle of the screen, there only while its
+         button's held. Each tool sits in a hollow, and the one they're pointing at comes up out of it, with the
+         shovel's red showing under it like a key cap's. Only transforms and opacity move. */
+      .wheel {
+        --wheel: min(316px, 90vh, 90vw);
+        position: absolute;
+        left: calc(50% - var(--wheel) / 2);
+        top: calc(50% - var(--wheel) / 2);
+        width: var(--wheel);
+        height: var(--wheel);
+        border-radius: 50%;
+        background:
+          radial-gradient(closest-side, #fff0 36.5%, rgb(23 51 92 / 22%) 37%, #fff0 40%),
+          radial-gradient(closest-side, var(--snow-top) 40%, var(--snow-low) 92%);
+        box-shadow:
+          inset -3px -5px 0 var(--snow-shade),
+          0 0 0 0.5px rgb(23 51 92 / 18%),
+          0 6px 22px rgb(23 51 92 / 34%);
+        opacity: 0;
+        transform: scale(0.88);
+        transition:
+          opacity 0.1s ease-out,
+          transform 0.1s ease-out;
+        will-change: opacity, transform;
+      }
+      .wheel.up {
+        opacity: 1;
+        transform: none;
+        transition-duration: 0.07s, 0.13s;
+        transition-timing-function: ease-out, cubic-bezier(0.3, 1.6, 0.5, 1);
+      }
+      .wheel i {
+        position: absolute;
+        width: 25%;
+        height: 25%;
+        margin: -12.5%;
+        border-radius: 48% 52% 50% 50% / 51% 48% 52% 49%;
+        display: grid;
+        place-content: center;
+        background: rgb(195 208 238 / 55%);
+        box-shadow:
+          inset 1.5px 2.5px 3px rgb(23 51 92 / 26%),
+          inset -1px -1.5px 0 #fff;
+        transition: transform 0.09s ease-out;
+      }
+      .wheel i img {
+        display: block;
+        width: calc(var(--wheel) * 0.215);
+        height: calc(var(--wheel) * 0.215);
+      }
+      /* What's in their hands now. */
+      .wheel i.had {
+        outline: 2.5px solid rgb(23 51 92 / 62%);
+        outline-offset: -1px;
+      }
+      /* One they haven't got: a small dent where it'll go. */
+      .wheel i.empty {
+        transform: scale(0.22);
+        outline: 0;
+      }
+      .wheel .empty img {
+        display: none;
+      }
+      .wheel i.over {
+        z-index: 1;
+        transform: scale(1.2);
+        outline: 0;
+        background: linear-gradient(#fff, #f2f6fe);
+        box-shadow:
+          0 0 0 1px rgb(23 51 92 / 26%),
+          0 3px 0 var(--red),
+          0 4px 0 rgb(23 51 92 / 34%),
+          0 7px 12px rgb(23 51 92 / 30%);
+      }
+      .wheel b {
+        position: absolute;
+        inset: 33%;
+        display: grid;
+        place-content: center;
+        text-align: center;
+        font-size: 16px;
+        font-weight: 600;
+        line-height: 1.12;
+        color: rgb(23 51 92 / 62%);
+      }
+      .wheel b.over {
+        color: var(--ink);
+      }
+      /* Which way they're pushing. */
+      .wheel u {
+        position: absolute;
+        inset: 0;
+        opacity: 0;
+      }
+      .wheel u.on {
+        opacity: 1;
+      }
+      .wheel u::before {
+        content: '';
+        position: absolute;
+        left: calc(50% - 8px);
+        top: 31%;
+        width: 16px;
+        height: 9px;
+        background: var(--red);
+        clip-path: polygon(50% 0, 100% 100%, 0 100%);
+      }
+
       .ring {
         position: absolute;
         top: max(18px, env(safe-area-inset-top));

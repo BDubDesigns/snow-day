@@ -1,5 +1,5 @@
 import type { GameData } from '../../data';
-import { type Device, type Moves, STILL, walk } from './moves';
+import { type Device, type Feel, type Moves, type Point, STILL, walk } from './moves';
 import {
   ACTIONS,
   AT,
@@ -15,6 +15,7 @@ import {
   Stick,
   yesButton,
 } from './padLayout';
+import { Hold } from './wheel';
 
 /** A step through a menu, made with a controller. */
 export type Nav = 'up' | 'down' | 'left' | 'right' | 'yes' | 'no' | 'menu';
@@ -24,6 +25,42 @@ const GRIP_S = 0.12;
 
 /** A report's button: it's just gone down, it's been held in long enough, or it was let go too soon. */
 export type Asked = 'down' | 'held' | 'dropped';
+
+/**
+ * One thumbstick's turn at pointing round the wheel of tools. Whichever stick they were already pushing goes on
+ * with what it was doing until it's moved, and one that's been pointing does nothing else till it's let go.
+ */
+class Pointer {
+  /** Where it was when the button went down, if it was busy then. */
+  #was: Point | null = null;
+  /** How much longer it's no good for anything else (s). */
+  #settleS = 0;
+
+  /** The button's just gone down. */
+  start(at: Point): void {
+    this.#was = Math.hypot(at.x, at.y) > 0.3 ? { ...at } : null;
+    this.#settleS = 0;
+  }
+
+  /** Whether it's pointing now, and so not walking or looking. */
+  points(at: Point): boolean {
+    const was = this.#was;
+    if (was && (Math.hypot(at.x, at.y) < 0.3 || Math.hypot(at.x - was.x, at.y - was.y) > 0.6))
+      this.#was = null;
+    return this.#was === null;
+  }
+
+  /** The wheel's been put away. */
+  stop(at: Point, settleS: number): void {
+    this.#settleS = this.points(at) ? settleS : 0;
+  }
+
+  /** Whether it's still on its way back from pointing. */
+  settling(at: Point, dt: number): boolean {
+    this.#settleS = Math.hypot(at.x, at.y) < 0.2 ? 0 : this.#settleS - dt;
+    return this.#settleS > 0;
+  }
+}
 
 /** What the button test shows. */
 export interface PadReport {
@@ -67,6 +104,8 @@ export class Pad implements Device {
   #right = { x: 0, y: 0 };
   /** How long the look stick has been hard over (s). */
   #hardS = 0;
+  readonly #hold: Hold;
+  readonly #points = { left: new Pointer(), right: new Pointer() };
   readonly #tapped = {
     grab: false,
     swap: false,
@@ -76,6 +115,8 @@ export class Pad implements Device {
     board: false,
     left: false,
     right: false,
+    /** The button for tools also tips a load out to the left on this one, and it's been pressed. */
+    both: false,
   };
   /** The shoulder button they're shovelling with, and how long it's been down (s). */
   #grip = { button: -1, s: 0 };
@@ -107,6 +148,7 @@ export class Pad implements Device {
     this.#used = hooks.used;
     this.#lost = hooks.lost;
     this.changes = changes;
+    this.#hold = new Hold(data);
     const { reach } = data.controls.pad;
     this.#sticks = { left: new Stick(reach), right: new Stick(reach) };
   }
@@ -127,13 +169,12 @@ export class Pad implements Device {
     for (const key of Object.keys(next) as PadAction[])
       next[key] = next[key].filter((b) => b !== button);
     next[action] = [button];
-    if (action === 'swap' && !this.#data.tools.putsDown) next.grab = [];
     this.changes[id] = next;
   }
 
   /**
    * Every job and the buttons that do it, for showing. With no putting tools down, the button for it
-   * changes tools too, so it's listed there.
+   * steps through them too, so it's listed there.
    */
   jobs(): { id: PadAction; name: string; buttons: number[] }[] {
     const binds = this.binds();
@@ -141,7 +182,7 @@ export class Pad implements Device {
     return ACTIONS.filter((a) => putsDown || a.id !== 'grab').map(({ id, name }) => ({
       id,
       name,
-      buttons: id === 'swap' && !putsDown ? [...binds.swap, ...binds.grab] : binds[id],
+      buttons: id === 'tool' && !putsDown ? [...binds.tool, ...binds.grab] : binds[id],
     }));
   }
 
@@ -221,7 +262,8 @@ export class Pad implements Device {
     for (const b of binds.tool)
       if (this.#went(b)) this.#tapped[b === AT.dpadLeft ? 'toolBack' : 'tool'] = true;
     const sides = this.sides(binds);
-    if (sides.left.some((b) => this.#went(b))) this.#tapped.left = true;
+    for (const b of sides.left)
+      if (this.#went(b)) this.#tapped[binds.swap.includes(b) ? 'both' : 'left'] = true;
     // Both going down as one is a trigger that's reported twice, not two buttons.
     for (const b of sides.right) {
       if (this.#grip.s <= GRIP_S || !this.#went(b)) continue;
@@ -376,7 +418,8 @@ export class Pad implements Device {
     this.#deaf = { main: true, second: true };
     this.#tapped.tool = this.#tapped.toolBack = false;
     this.#tapped.grab = this.#tapped.swap = this.#tapped.source = false;
-    this.#tapped.left = this.#tapped.right = this.#tapped.board = false;
+    this.#tapped.left = this.#tapped.right = this.#tapped.board = this.#tapped.both = false;
+    this.#hold.drop();
     this.#grip = { button: -1, s: 0 };
     this.#aside.clear();
     this.#hardS = 0;
@@ -384,22 +427,58 @@ export class Pad implements Device {
     this.#asking = null;
   }
 
-  read(dt: number): Moves {
+  /**
+   * The button for tools: whether it's been tapped, and where a stick points while the wheel's up. The thumb that
+   * holds the button has left its own stick, so it's usually the walking one. Whichever is pushed furthest wins.
+   */
+  #wheel(swap: readonly number[], may: boolean, dt: number): { tap: boolean; wheel: Point | null } {
+    const [left, right] = [this.#left, this.#right];
+    if (this.#tapped.swap) {
+      this.#points.left.start(left);
+      this.#points.right.start(right);
+    }
+    const was = this.#hold.isOpen();
+    const tap = this.#hold.step(this.#tapped.swap, this.#holds(swap, true), may, dt);
+    if (was && !this.#hold.isOpen()) {
+      const { settleS } = this.#data.controls.toolWheel;
+      this.#points.left.stop(left, settleS);
+      this.#points.right.stop(right, settleS);
+    }
+    if (!this.#hold.isOpen()) return { tap, wheel: null };
+    const middle = { x: 0, y: 0 };
+    const l = this.#points.left.points(left) ? left : middle;
+    const r = this.#points.right.points(right) ? right : middle;
+    return { tap, wheel: Math.hypot(l.x, l.y) >= Math.hypot(r.x, r.y) ? l : r };
+  }
+
+  read(dt: number, { picks }: Feel): Moves {
     if (!this.#raw) return STILL;
     const c = this.#data.controls;
-    const { x, y } = this.#right;
+    const binds = this.binds();
+    const may = picks.length > 0;
+    const { tap: swap, wheel } = this.#wheel(binds.swap, may, dt);
+    // A stick that's pointing round the wheel isn't walking or looking, from the moment the button's down.
+    const busy = (stick: Point, which: 'left' | 'right'): boolean =>
+      this.#hold.waiting
+        ? this.#points[which].points(stick)
+        : this.#points[which].settling(stick, dt);
+    const still = { x: 0, y: 0 };
+    const step = busy(this.#left, 'left') ? still : this.#left;
+    // The view holds still for as long as the wheel's up.
+    const { x, y } = busy(this.#right, 'right') || wheel ? still : this.#right;
     const push = Math.min(1, Math.hypot(x, y));
     // Fine near the middle for aiming, and quicker still when it's held hard over to swing round.
     this.#hardS = push > 0.95 ? this.#hardS + dt : 0;
     const swing = 1 + (c.pad.swing - 1) * Math.min(1, this.#hardS / c.pad.swingS);
     const k = push > 0 ? (push ** c.pad.curve / push) * dt : 0;
-    const binds = this.binds();
-    const { grab, swap, source, tool, toolBack, board, left, right } = this.#tapped;
-    this.#tapped.left = this.#tapped.right = this.#tapped.board = false;
+    const { grab, source, tool, toolBack, board, right } = this.#tapped;
+    // The one press never does both: it only tips a load out when there's nothing to pick.
+    const left = this.#tapped.left || (this.#tapped.both && !may);
+    this.#tapped.left = this.#tapped.right = this.#tapped.board = this.#tapped.both = false;
     this.#tapped.tool = this.#tapped.toolBack = false;
     this.#tapped.grab = this.#tapped.swap = this.#tapped.source = false;
     return {
-      ...walk(this.#left.x, this.#left.y, { ...c, stick: { ...c.stick, dead: 0 } }),
+      ...walk(step.x, step.y, { ...c, stick: { ...c.stick, dead: 0 } }),
       lookX: x * k * c.pad.turnRadPerS * swing,
       lookY: -y * k * c.pad.tiltRadPerS,
       ...this.#down,
@@ -407,6 +486,7 @@ export class Pad implements Device {
       slide: this.slides(binds).some((b) => (this.#now[b] ?? 0) > 0.5),
       grab,
       swap,
+      wheel,
       source,
       tool,
       toolBack,

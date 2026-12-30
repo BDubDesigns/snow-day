@@ -9,7 +9,7 @@ import {
   releasePoint,
   tossReach,
 } from './aim';
-import { inHand, nextTool } from './belt';
+import { belt, inHand, lastTool, nextTool, type ToolId } from './belt';
 import { blowerOf, blowOn, startBlow, steerBlower, takeHold, walkBehind } from './blower';
 import { sweep } from './brush';
 import { canChop, chop, edgeAhead, iceSpot, pry, ride, spread, stopPrying, takeOn } from './ice';
@@ -722,11 +722,18 @@ function putDown(state: GameState, data: GameData): void {
   state.events.push({ type: 'putDown', shovel: item.id });
 }
 
-/** Puts away what's in hand and takes out the next thing they carry, or the one before it. */
-function changeTool(state: GameState, data: GameData, way: 1 | -1): void {
+/** Puts away what's in hand and takes out something else they carry. */
+function changeTool(
+  state: GameState,
+  data: GameData,
+  to: ToolId,
+  by: 'step' | 'last' | 'wheel',
+): void {
   const p = state.player;
-  const to = nextTool(state, way);
-  if (to === inHand(state)) return;
+  const from = inHand(state);
+  const all = belt(state);
+  if (to === from || !all.includes(to)) return;
+  p.hadTool = from;
   dropSnow(state, data);
   p.sweep.on = false;
   p.brush = to === 'brush';
@@ -734,7 +741,7 @@ function changeTool(state: GameState, data: GameData, way: 1 | -1): void {
   p.shovel = to === 'brush' || to === 'hands' || to === 'salt' ? null : to;
   begin(p, 'none');
   takeHold(state, data);
-  state.events.push({ type: 'tool', to });
+  state.events.push({ type: 'tool', to, by, of: all.length });
 }
 
 /** Whether the shovel in hand could tip a load out to one side: it's filling, or loaded, with its button held. */
@@ -779,6 +786,7 @@ function useBoard(
     p.grabSpent ||= input.grab;
     p.swapSpent ||= input.swap;
     p.toolSpent ||= input.tool || input.toolBack;
+    p.pickDue = null;
     p.sweep.on = false;
     begin(p, 'none');
     state.events.push({ type: 'board', up });
@@ -816,6 +824,11 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
   if (!input.second) p.secondSpent = false;
   if (!input.grab) p.grabSpent = false;
   if (!input.swap) p.swapSpent = false;
+  if (!input.pick) p.pickSpent = false;
+  else if (!p.pickSpent) {
+    p.pickSpent = true;
+    p.pickDue = input.pick;
+  }
   if (!input.source) p.sourceSpent = false;
   if (!input.tool && !input.toolBack) p.toolSpent = false;
   const tip = input.dumpLeft || input.dumpRight;
@@ -850,10 +863,16 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
 
   const change = (input.tool || input.toolBack) && !p.toolSpent;
   // With nothing to put down, the button for it changes tools as well.
-  const next = (input.swap && !p.swapSpent) || (!tl.putsDown && input.grab && !p.grabSpent);
-  if (free && (change || next)) {
+  const next = !tl.putsDown && input.grab && !p.grabSpent;
+  const last = input.swap && !p.swapSpent;
+  if (free && (change || next || last || p.pickDue)) {
+    const picked = p.pickDue;
     p.toolSpent = p.swapSpent = p.grabSpent = true;
-    changeTool(state, data, change && input.toolBack ? -1 : 1);
+    p.pickDue = null;
+    if (picked) changeTool(state, data, picked, 'wheel');
+    else if (change || next)
+      changeTool(state, data, nextTool(state, change && input.toolBack ? -1 : 1), 'step');
+    else changeTool(state, data, lastTool(state), 'last');
     return;
   }
   if (free && input.grab && !p.grabSpent) {

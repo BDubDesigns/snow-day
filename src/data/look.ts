@@ -141,6 +141,20 @@ export const controls = {
     pressAt: 0.4,
     letGoAt: 0.25,
   },
+  // Every tool has a place of its own for good, so the hand learns it, and one they haven't got leaves a gap.
+  // The shovels go over the top in the order they're bought.
+  toolWheel: {
+    holdS: 0.17,
+    pushAt: 0.5,
+    lingerS: 0.22,
+    withinDeg: 50,
+    stickyDeg: 7,
+    slidePx: 19,
+    reachPx: 38,
+    mousePx: 60,
+    settleS: 0.4,
+    at: { red: 315, steel: 0, pusher: 45, blower: 90, salt: 135, brush: 225, hands: 270 },
+  },
   tapS: 0.25,
   // A plow's buttons do something every time, so two quick presses have to be two.
   bladeTapS: 0.09,

@@ -73,6 +73,11 @@ export class Sound {
     }
   }
 
+  /** Pointing at another tool on the wheel: one small wooden tick. */
+  tick(): void {
+    this.#tone(1150, 820, 0.05, 0.035, 'triangle');
+  }
+
   setMuted(muted: boolean): void {
     this.muted = muted;
     if (this.#out && this.#ctx)

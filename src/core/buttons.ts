@@ -31,6 +31,15 @@ export type ButtonIcon =
   | 'throwLeft'
   | 'throwRight';
 
+/** What a tool goes by on a button. */
+export function faceOf(id: ToolId, data: GameData): { icon: ButtonIcon; label: string } {
+  if (id === 'brush') return { icon: 'sweep', label: 'Brush' };
+  if (id === 'salt') return { icon: 'salt', label: 'Salt' };
+  if (id === 'hands') return { icon: 'scoop', label: 'Hands' };
+  const { push, blow, name, short } = data.tools.shovels[id];
+  return { icon: blow ? 'blow' : push ? 'push' : 'dig', label: short ?? name };
+}
+
 /** What each button does right now, from what's in hand. The one place that decides it. */
 export function buttonsFor(
   state: GameState,
@@ -40,7 +49,7 @@ export function buttonsFor(
   second: { icon: ButtonIcon; label: string } | null;
   grab: string | null;
   source: 'near' | 'carried' | null;
-  /** What changing tools would put in their hands. Null with nothing to change to. */
+  /** What going on to the next tool would put in their hands. Null with nothing to change to. */
   tool: { icon: ButtonIcon; label: string } | null;
   /** There's a load up that can be tipped out to either side. */
   tip: boolean;
@@ -92,18 +101,11 @@ export function buttonsFor(
         : p.shovel && data.tools.putsDown
           ? `Put ${isPushed(data.tools.shovels[p.shovel]) ? (data.tools.shovels[p.shovel].push ? 'pusher' : 'snowblower') : 'shovel'} down`
           : null;
-  const face = (id: ToolId): { icon: ButtonIcon; label: string } => {
-    if (id === 'brush') return { icon: 'sweep', label: 'Brush' };
-    if (id === 'salt') return { icon: 'salt', label: 'Salt' };
-    if (id === 'hands') return { icon: 'scoop', label: 'Hands' };
-    const { push, blow, name, short } = data.tools.shovels[id];
-    return { icon: blow ? 'blow' : push ? 'push' : 'dig', label: short ?? name };
-  };
   const to = nextTool(state);
-  const next = to === inHand(state) ? null : face(to);
+  const next = to === inHand(state) ? null : faceOf(to, data);
   if (p.brush || p.salting)
     return {
-      main: face(p.brush ? 'brush' : 'salt'),
+      main: faceOf(p.brush ? 'brush' : 'salt', data),
       second: null,
       grab: near || door || selling ? grab : null,
       source: null,

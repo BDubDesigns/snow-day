@@ -21,3 +21,11 @@ export function nextTool(state: GameState, way: 1 | -1 = 1): ToolId {
   const at = all.indexOf(inHand(state));
   return all[(at + way + all.length) % all.length] as ToolId;
 }
+
+/** The tool that a quick press goes back to: the one they had before this, or else the next one along. */
+export function lastTool(state: GameState): ToolId {
+  const all = belt(state);
+  const { hadTool } = state.player;
+  if (hadTool && hadTool !== inHand(state) && all.includes(hadTool)) return hadTool;
+  return nextTool(state);
+}
