@@ -1,6 +1,7 @@
 import type { Log } from '@qcfailed/kit/logs';
 import {
   buy,
+  buyPlow,
   buyRide,
   type Career,
   careerJob,
@@ -11,13 +12,14 @@ import {
   newCareer,
   type Offer,
   offers,
+  openLoop,
   sleep,
   toSave,
   type Worked,
 } from '../core/career';
-import type { GameData, Recipe, ToolId, VehicleId, Ware } from '../data';
-
-const KEY = 'snow-day-career';
+import { earned, isOver } from '../core/editions';
+import type { Edition, GameData, Recipe, ToolId, VehicleId, Ware } from '../data';
+import { app, storage } from './app';
 
 /**
  * Career as it stands on this device: which day it is, the job they're out on, and what's saved. It
@@ -27,13 +29,24 @@ const KEY = 'snow-day-career';
 export class Desk {
   readonly #data: GameData;
   readonly #log: Log;
+  readonly #edition: Edition;
   #career: Career;
   #out: Offer | null = null;
 
-  constructor(data: GameData, log: Log) {
+  constructor(data: GameData, log: Log, edition: Edition) {
     this.#data = data;
     this.#log = log;
-    this.#career = this.#load() ?? this.#ahead() ?? newCareer(data);
+    this.#edition = edition;
+    const { save, from } = edition;
+    this.#career =
+      this.#load(save) ??
+      (from === undefined ? null : this.#load(from)) ??
+      this.#ahead() ??
+      newCareer(data);
+  }
+
+  get edition(): Edition {
+    return this.#edition;
   }
 
   get career(): Career {
@@ -48,6 +61,11 @@ export class Desk {
   /** They haven't done a thing in it yet. */
   get fresh(): boolean {
     return this.#career.day === 1 && this.#career.worked.length === 0;
+  }
+
+  /** This was the demo, and that's the end of it. */
+  get over(): boolean {
+    return isOver(this.#data, this.#edition, this.#career);
   }
 
   offers(): Offer[] {
@@ -69,13 +87,13 @@ export class Desk {
     this.#out = null;
   }
 
-  /** Done there, or as good as: paid for whatever share of it (whole percent). */
-  paid(percent: number): Worked | null {
+  /** Done there, or as good as: paid for whatever share of it (whole percent), less the ice melt they used (lb). */
+  paid(percent: number, meltLb: number): Worked | null {
     const offer = this.#out;
     if (!offer) return null;
     this.#out = null;
     const hour = hourOf(this.#data, this.#career);
-    this.#career = getPaid(this.#data, this.#career, offer, percent);
+    this.#career = getPaid(this.#data, this.#career, offer, percent, meltLb);
     this.#save();
     const { day, money, worked } = this.#career;
     const last = worked.at(-1) as Worked;
@@ -104,9 +122,28 @@ export class Desk {
     return true;
   }
 
+  /** Buys the plow, if they can. */
+  buyPlow(): boolean {
+    const next = buyPlow(this.#data, this.#career);
+    if (!next) return false;
+    this.#career = next;
+    this.#save();
+    const { price } = this.#data.plow.sale;
+    this.#log.log('career.bought', { plow: true, price, day: next.day, money: next.money });
+    return true;
+  }
+
+  /** They're through what shut the loop off. That's kept at once, whatever becomes of the job they're on. */
+  openLoop(): void {
+    if (this.#career.opened) return;
+    this.#career = openLoop(this.#career);
+    this.#save();
+    this.#log.log('career.opened', { day: this.#career.day });
+  }
+
   /** A walk round town with no job on: the yard the next one's in, or anybody's, lying behind it. */
   dayOff(): Recipe {
-    const [first] = this.offers();
+    const first = this.offers().find((o) => !o.neighbor.route);
     const { neighbors } = this.#data.career;
     const neighbor = first?.neighbor ?? neighbors[0];
     if (!neighbor) throw new Error('There are no neighbors');
@@ -129,14 +166,14 @@ export class Desk {
     this.#save();
   }
 
-  #load(): Career | null {
+  #load(key: string): Career | null {
     try {
-      const text = localStorage.getItem(KEY);
+      const text = storage.getItem(key);
       if (text === null) return null;
       const career = fromSave(this.#data, text);
       if (career) {
         const { day, money, worked } = career;
-        this.#log.log('career.load', { day, money, jobs: worked.length });
+        this.#log.log('career.load', { key, day, money, jobs: worked.length });
       } else this.#log.log('career.discarded');
       return career;
     } catch {
@@ -158,14 +195,15 @@ export class Desk {
     }
     const tool = ask.get('with');
     if (!tool) return null;
-    const career = justBought(this.#data, tool as ToolId | VehicleId);
+    const career = justBought(this.#data, tool as ToolId | VehicleId | 'plow');
     if (career) this.#log.log('career.ahead', { tool, jobs: career.worked.length });
     return career;
   }
 
   #save(): void {
+    for (const { id } of earned(this.#data, this.#career)) app?.earn(id);
     try {
-      localStorage.setItem(KEY, toSave(this.#career));
+      storage.setItem(this.#edition.save, toSave(this.#career));
     } catch {
       // The same.
     }

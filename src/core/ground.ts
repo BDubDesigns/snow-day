@@ -65,7 +65,7 @@ export function roadside(
 }
 
 /** The same this far past the edge of any road, before the bank is made ragged. */
-function plowed({ shoulderM, bank }: GameData['street'], pastM: number) {
+export function plowed({ shoulderM, bank }: GameData['street'], pastM: number) {
   return {
     road: 1 - Math.min(1, Math.max(0, pastM) / shoulderM),
     bank: bank.extraM * Math.exp(-(((pastM - bank.offM) / bank.wideM) ** 2)),

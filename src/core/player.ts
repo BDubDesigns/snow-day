@@ -1,13 +1,23 @@
 import type { GameData } from '../data';
-import { aimAtSnow, bladeOf, eyeOf, landingAt, lookDir, releasePoint, tossReach } from './aim';
+import {
+  aimAtSnow,
+  bladeOf,
+  eyeOf,
+  isPushed,
+  landingAt,
+  lookDir,
+  releasePoint,
+  tossReach,
+} from './aim';
 import { inHand, nextTool } from './belt';
+import { blowerOf, blowOn, startBlow, steerBlower, takeHold, walkBehind } from './blower';
 import { sweep } from './brush';
 import { canChop, chop, edgeAhead, iceSpot, pry, ride, spread, stopPrying, takeOn } from './ice';
-import { sign } from './job';
+import { jobOn, sign } from './job';
 import { heave, inTheWay, shove, startShove } from './pusher';
 import { heaviness, spawnBody } from './bodies';
 import { noWork, type ActKind, type GameState, type Input, type Player } from './state';
-import { pushOut } from './world';
+import { openWay, pushOut } from './world';
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
@@ -24,7 +34,8 @@ export function walk(state: GameState, data: GameData, input: Input, dt: number)
 
   const push = Math.min(1, Math.hypot(input.moveX, input.moveZ));
   const s = d.stamina;
-  const running = input.run && push > 0.5 && p.stamina > 0.02 && p.act.kind !== 'dig';
+  const blower = blowerOf(state, data) !== null;
+  const running = input.run && push > 0.5 && p.stamina > 0.02 && p.act.kind !== 'dig' && !blower;
   const sin = Math.sin(p.yaw);
   const cos = Math.cos(p.yaw);
   let wx = 0;
@@ -58,8 +69,13 @@ export function walk(state: GameState, data: GameData, input: Input, dt: number)
     speed *= 1 - (1 - pusher.walkShare * (1 - p.shove.strain)) * Math.max(0, input.moveZ);
   else if (pusher && input.moveZ > 0) speed *= 1 - inTheWay(state, data, input.main) * input.moveZ;
 
+  if (blower) {
+    // Wheeled about it's slow going, and working, it sets the pace.
+    const behind = walkBehind(state, data, input, { x: wx, z: wz, speed });
+    ({ x: wx, z: wz, speed } = behind);
+  }
   const here = state.snow.heightAt(p.x, p.z, true);
-  if (push > 0) {
+  if (speed > 0) {
     const rise = state.snow.heightAt(p.x + wx * d.probeM, p.z + wz * d.probeM, true) - here;
     if (rise > 0) speed *= 1 - d.climbSlow * clamp(rise / d.climbM, 0, 1);
     if (rise > d.climbM) speed = 0;
@@ -100,6 +116,7 @@ export function walk(state: GameState, data: GameData, input: Input, dt: number)
       p.stamina = Math.min(1, p.stamina + s.regenPerS * dt);
     }
   }
+  if (blower) steerBlower(state, data, input, dt);
 }
 
 /** The strongest throw the stamina left can pay for. */
@@ -154,6 +171,10 @@ function release(
     };
     // Beside a tall pile, it leaves the blade over the top of it.
     if (side) from.y = Math.max(from.y, landingAt(state, from.x, from.z) + 0.08);
+    // Nor does it leave from the far side of a wall, or a hedge.
+    const open = openWay(data, p, from);
+    from.x = p.x + (from.x - p.x) * open;
+    from.z = p.z + (from.z - p.z) * open;
     // Right up against the car, it starts from this side of the doors.
     const { shape } = state.car;
     for (let k = 0; k < 24 && shape.inside(from.x - shape.x, from.y, from.z - shape.z, 0.08); k++) {
@@ -712,13 +733,14 @@ function changeTool(state: GameState, data: GameData, way: 1 | -1): void {
   p.salting = to === 'salt';
   p.shovel = to === 'brush' || to === 'hands' || to === 'salt' ? null : to;
   begin(p, 'none');
+  takeHold(state, data);
   state.events.push({ type: 'tool', to });
 }
 
 /** Whether the shovel in hand could tip a load out to one side: it's filling, or loaded, with its button held. */
 export function dumps(state: GameState, data: GameData, held: boolean): boolean {
   const p = state.player;
-  if (!p.shovel || bladeOf(state, data).push || !held) return false;
+  if (!p.shovel || isPushed(bladeOf(state, data)) || !held) return false;
   const { kind } = p.act;
   return kind === 'dig' || (p.load > 0 && (kind === 'none' || kind === 'lift'));
 }
@@ -736,9 +758,10 @@ function useBoard(
   free: boolean,
   dt: number,
 ): boolean {
-  const { player: p, job } = state;
+  const { player: p } = state;
+  const job = jobOn(state);
   const { signS, awayS } = data.jobs[0];
-  if (input.sign) sign(state, 1);
+  if (input.sign) sign(state, 1, job);
   const asked = input.board && !p.boardSpent;
   p.boardSpent ||= asked;
   if (asked && job.off && !p.board) {
@@ -778,9 +801,9 @@ function useBoard(
     return false;
   }
   if (signing && input.main && !p.mainSpent) {
-    sign(state, dt / signS);
+    sign(state, dt / signS, job);
     // The press that signed it doesn't go on to put it away.
-    if (state.job.done) p.mainSpent = true;
+    if (job.done) p.mainSpent = true;
   }
   return true;
 }
@@ -908,7 +931,9 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
       } else if (p.shovel) {
         if (mainNew) {
           p.mainSpent = true;
-          if (bladeOf(state, data).push) startShove(state, data);
+          const { push, blow } = bladeOf(state, data);
+          if (push) startShove(state, data);
+          else if (blow) startBlow(state);
           else startScoop(state, data);
         } else if (input.second && !p.secondSpent && canChop(state, data)) {
           // The button that tips a load out chops too, but never with the same press.
@@ -954,6 +979,10 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
 
     case 'heave':
       heave(state, data);
+      break;
+
+    case 'blow':
+      blowOn(state, data, input.main, dt);
       break;
 
     case 'lift': {

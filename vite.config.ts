@@ -20,12 +20,17 @@ function git(...args: string[]): string | undefined {
 const branch = process.env['CF_PAGES_BRANCH'] ?? git('rev-parse', '--abbrev-ref', 'HEAD') ?? '';
 const commit = process.env['CF_PAGES_COMMIT_SHA'] ?? git('rev-parse', 'HEAD') ?? '';
 
+/** Which edition to build (src/data/editions.ts): the web page, unless the desktop app's build says otherwise. */
+const edition = process.env['EDITION'] ?? 'web';
+if (!['web', 'demo', 'full'].includes(edition)) throw new Error(`There is no ${edition} edition`);
+
 export default defineConfig({
   // Relative, so the page works from any folder: an artifact link today, Cloudflare Pages later.
   base: './',
   define: {
     'import.meta.env.VITE_BRANCH': JSON.stringify(branch),
     'import.meta.env.VITE_COMMIT': JSON.stringify(commit),
+    'import.meta.env.VITE_EDITION': JSON.stringify(edition),
   },
   build: {
     target: 'es2022',

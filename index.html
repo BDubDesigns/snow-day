@@ -552,7 +552,10 @@
           opacity 0.2s,
           transform 0.25s ease-in;
       }
-      .pad:not(.no-menu) .clip {
+      /* A controller needs none of the buttons over it, so it goes up into the corner, unless something's
+         still in that row: the map, once there's a car, or a sign. */
+      .pad:not(.no-menu, :has(:is(.to-map, .to-board, .fps, .tune-sign, .coop-sign):not([hidden])))
+        .clip {
         top: max(14px, env(safe-area-inset-top));
       }
       .clip.up {
@@ -590,6 +593,20 @@
         line-height: 15px;
       }
       .clip li i:empty {
+        display: none;
+      }
+      /* What the ice melt comes to, on the same paper. */
+      .clip em {
+        display: block;
+        padding: 1px 8px 4px;
+        background: #ece7da;
+        color: #a2432f;
+        font-size: 14px;
+        font-style: normal;
+        line-height: 17px;
+        text-align: center;
+      }
+      .clip em:empty {
         display: none;
       }
       .clip li svg {
@@ -645,7 +662,7 @@
         height: 48px;
         opacity: 0.8;
       }
-      .no-mini.touch .clip :is(li:nth-child(n + 2), span) {
+      .no-mini.touch .clip :is(li:nth-child(n + 2), span, em) {
         display: none;
       }
       .no-mini.touch .clip ul {
@@ -802,7 +819,7 @@
         --row: 58px;
       }
       .pad:not(.no-menu)#hud {
-        --row: 0px;
+        --row: -58px;
       }
       .problem {
         left: calc(max(12px, env(safe-area-inset-left)) + 58px);
@@ -937,6 +954,34 @@
       }
       .menu p {
         margin: 6px 0;
+      }
+      /* How much is drawn, in the desktop app. */
+      .graphics {
+        padding: 6px 0;
+      }
+      .levels {
+        display: flex;
+        gap: 8px;
+        margin-top: 6px;
+      }
+      .levels button {
+        flex: 1;
+        min-height: 40px;
+        border-radius: 12px;
+        background: rgb(23 51 92 / 9%);
+        font-size: 15px;
+        font-weight: 600;
+      }
+      .levels [aria-pressed='true'] {
+        background: var(--ink);
+        color: #fff;
+      }
+      .afresh button {
+        padding: 2px 10px;
+        border-radius: 10px;
+        background: var(--red);
+        color: #fff;
+        font-weight: 600;
       }
       .settings {
         display: grid;
@@ -1543,6 +1588,11 @@
         font-size: 44px;
         line-height: 1.1;
       }
+      .home h1 small {
+        display: block;
+        font-size: 18px;
+        font-weight: 500;
+      }
       .home .mode {
         display: grid;
         gap: 1px;
@@ -1570,6 +1620,7 @@
         gap: 12px;
       }
       .home .friend,
+      .home .quit,
       .home .stay {
         min-height: 44px;
         padding: 0 18px;
@@ -1722,6 +1773,50 @@
         font-size: 13px;
         font-weight: 500;
         line-height: 1.2;
+      }
+      /* Five or six callers still go in one row across a phone: narrower, with the pay up on the picture. */
+      .calls:has(.call:nth-child(5)) {
+        gap: 9px;
+      }
+      .calls:has(.call:nth-child(5)) .call {
+        flex-basis: 0;
+        min-width: 96px;
+      }
+      .calls:has(.call:nth-child(5)) .call img {
+        grid-area: 1 / 1 / auto / -1;
+      }
+      .calls:has(.call:nth-child(5)) .call i {
+        z-index: 1;
+        grid-area: 1 / 1 / auto / -1;
+        place-self: start end;
+        margin: 5px;
+        padding: 0 8px 2px;
+        font-size: 20px;
+        background: linear-gradient(var(--snow-top), var(--snow-low));
+        border-radius: 9px 11px 8px 12px;
+      }
+      .calls:has(.call:nth-child(5)) .call :is(b, small) {
+        grid-column: 1 / -1;
+      }
+      @media (max-width: 720px) {
+        .calls:has(.call:nth-child(5)) .call b {
+          margin-left: 5px;
+          font-size: 16px;
+        }
+        .calls:has(.call:nth-child(5)) .call small {
+          margin-left: 5px;
+          font-size: 12px;
+        }
+      }
+      /* On a short one, their pictures give way first. */
+      @media (max-height: 420px) {
+        .board:has(.call:nth-child(5)) {
+          gap: 7px;
+          padding-block: 9px;
+        }
+        .calls:has(.call:nth-child(5)) .call img {
+          height: 18vh;
+        }
       }
       .board footer {
         display: flex;
@@ -2135,14 +2230,16 @@
         font-size: 16px;
         font-weight: 600;
       }
-      /* A small phone still gets them all in one row. */
+      /* A phone still gets them in one row, or a small one in two. */
+      @media (max-width: 960px) {
+        .which button {
+          padding: 0 8px;
+          font-size: 14px;
+        }
+      }
       @media (max-width: 720px) {
         .extras {
           column-gap: 8px;
-        }
-        .which button {
-          padding: 0 5px;
-          font-size: 14px;
         }
       }
       .which [aria-pressed='true'] {
@@ -2188,7 +2285,10 @@
       /* A short one, with the houses on a row of their own. */
       @media (max-height: 395px) {
         .card svg {
-          max-height: 25vh;
+          max-height: 21vh;
+        }
+        .which button {
+          min-height: 34px;
         }
         .storms {
           padding-block: 12px;

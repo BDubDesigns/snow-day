@@ -355,8 +355,50 @@ function welcome(p: Pieces, _lit: Pieces, _glows: Glow[], { w, h }: Landmark): v
   sign(p, "WILLIAMSON'S LANDING", [0, h - 0.98], 0.21, 0.07);
 }
 
+/** How far apart the markers are along a road nobody has plowed, and how far off the edge of it (m). */
+const MARKS = { everyM: 9, offM: 0.6 };
+
+/** Both sides of every road that's under the snow, so there's telling where it goes. None stands in another road. */
+export function markersAlong(town: Town): { x: number; z: number }[] {
+  const out: { x: number; z: number }[] = [];
+  for (const { runs, at, from, to, halfM, snowed } of town.streets) {
+    if (!snowed) continue;
+    const n = Math.round((to - from) / MARKS.everyM);
+    for (let i = 0; i <= n; i++)
+      for (const side of [-1, 1]) {
+        const along = from + ((to - from) * i) / n;
+        const off = at + side * (halfM + MARKS.offM);
+        const [x, z] = runs === 'east' ? [along, off] : [off, along];
+        const inRoad = town.streets.some((o) => {
+          const [a, b] = o.runs === 'east' ? [x, z - o.at] : [z, x - o.at];
+          const reach = o.halfM + MARKS.offM * 0.9;
+          return Math.abs(b) < reach && a > o.from - reach && a < o.to + reach;
+        });
+        const shut = town.closed.some(
+          (c) => Math.abs(x - c.x) < c.w / 2 + 2 && Math.abs(z - c.z) < c.d / 2 + 2,
+        );
+        if (!inRoad && !shut) out.push({ x, z });
+      }
+  }
+  return out;
+}
+
+/** A tall orange stick with a white band on it, the sort that shows a plow where the edge of the road is. */
+function marker(p: Pieces): void {
+  p.box(0.07, 2, 0.07, { colour: 0xe0591a, at: [0, 1, 0] });
+  p.box(0.08, 0.22, 0.08, { colour: 0xf4f1e6, at: [0, 1.72, 0] });
+}
+
+/** Where the board stands, and which way it faces, in front of a pile that shuts a road off. */
+export function boardAt({ x, z, w, d, faces }: Town['closed'][number]): Place {
+  // The other way from a house on that side of a street.
+  const way = { x: -FACES[faces].x, z: -FACES[faces].z };
+  const out = (way.x ? w : d) / 2 + 1.9;
+  return { x: x + way.x * out, z: z + way.z * out, faces: way };
+}
+
 /** The board in front of a pile that shuts a road off. */
-function roadClosed(p: Pieces, lit: Pieces): void {
+export function roadClosed(p: Pieces, lit: Pieces): void {
   for (const s of [-1, 1]) p.box(0.09, 1.75, 0.09, { colour: STEEL, at: [s * 0.95, 0.85, 0] });
   p.box(2.5, 0.72, 0.05, { colour: 0xe9e6dc, at: [0, 1.38, 0] });
   p.box(2.5, 0.22, 0.05, { colour: 0xd9622b, at: [0, 0.72, 0] });
@@ -470,12 +512,14 @@ export function alongTheRoad(
     p.frame = lit.frame = frame(place);
     lamp(p, lit, town.lamps.highM);
   }
-  for (const { x, z, w, d, faces } of town.closed) {
-    // The other way from a house on that side of a street.
-    const [fx, fz] = [-FACES[faces].x, -FACES[faces].z];
-    const way = { x: fx, z: fz };
-    const out = (way.x ? w : d) / 2 + 1.9;
-    p.frame = lit.frame = frame({ x: x + way.x * out, z: z + way.z * out, faces: way });
+  for (const { x, z } of markersAlong(town)) {
+    p.frame = lit.frame = new THREE.Matrix4().makeTranslation(x, 0, z);
+    marker(p);
+  }
+  for (const pile of town.closed) {
+    // One that somebody can plow through gets a board that can be knocked down (view/closedBoard.ts).
+    if (pile.gives) continue;
+    p.frame = lit.frame = frame(boardAt(pile));
     roadClosed(p, lit);
   }
   parkedIn(town).forEach(({ x, z, faces: f }, i) => {

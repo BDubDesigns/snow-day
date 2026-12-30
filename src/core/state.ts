@@ -2,11 +2,14 @@ import type { GameData, ShovelId, ToolId } from '../data';
 import { CarSnow, type Face } from './carSnow';
 import type { GameEvent } from './events';
 import { newJob, type Job } from './job';
+import { type Neighbor, newNeighbors } from './neighbors';
 import { allTools } from './recipe';
 import { Rng } from './rng';
 import type { Motor } from './drive';
 import type { Plow } from './plow';
+import type { PlowStand } from './plowSale';
 import type { Around } from './roam';
+import type { RouteJob } from './route';
 import type { StuckPile } from './stuckPiles';
 import { newSnowman, type Snowman } from './snowman';
 import { SnowField } from './snowField';
@@ -35,6 +38,9 @@ export interface Input {
   /** With a load up on a shovel, roll it over and tip the snow out to that side. */
   dumpLeft: boolean;
   dumpRight: boolean;
+  /** With the snowblower, swing its chute round to throw to that side. */
+  chuteLeft: boolean;
+  chuteRight: boolean;
   /** Bring the clipboard up, or put it away. */
   board: boolean;
   /** They've signed it some way of their own, all in one go: with a finger, say. */
@@ -63,6 +69,8 @@ export const IDLE: Input = {
   toolBack: false,
   dumpLeft: false,
   dumpRight: false,
+  chuteLeft: false,
+  chuteRight: false,
   board: false,
   sign: false,
   gas: 0,
@@ -86,6 +94,7 @@ export type ActKind =
   | 'sweep'
   | 'shove'
   | 'heave'
+  | 'blow'
   | 'chop'
   | 'salt';
 
@@ -213,6 +222,8 @@ export interface Player {
     /** How far this push has moved snow along, east and south (m). The blade can shift and move none. */
     shoved: { x: number; z: number };
   };
+  /** The snowblower, whenever it's what they have in front of them. */
+  blow: Blow;
   /** Where a toss is going: settled the moment it starts. `gentle` is 1 for tipping it out close by. */
   tossTo: { x: number; y: number; z: number; gentle: number };
   /** Which way they're tipping a load out (-1 is left), and whether they've asked for it and it's still coming up. */
@@ -230,6 +241,34 @@ export interface Player {
   /** The clipboard is up in front of them, or will be as soon as their hands are free. */
   board: boolean;
   boardDue: boolean;
+}
+
+export interface Blow {
+  /** The way it's pointing (radians), which takes a moment to follow the way they look. */
+  yaw: number;
+  /** How far ahead of the feet its mouth is (m), and what's keeping it from going on, if anything is. */
+  reach: number;
+  blocked: 'step' | 'wall' | null;
+  /** Which way they've set the chute, -1 for left, and how far round it has got (radians). */
+  way: -1 | 0 | 1;
+  chute: number;
+  /** How fast it's pulling (m/s), how hard it's working (0 to 1), and what's coming out of it (m³ a second). */
+  mps: number;
+  strain: number;
+  flow: number;
+  /** How far what comes out goes (m), short of any fence. */
+  farM: number;
+  /** What it has eaten and not thrown yet (m³), what that's like, and how long till it goes (s). */
+  held: number;
+  wet: number;
+  broken: number;
+  packed: number;
+  dueS: number;
+  /** This go so far: metres, and what it has thrown (m³). */
+  wentM: number;
+  moved: number;
+  /** A press does one job. */
+  spent: { left: boolean; right: boolean };
 }
 
 export interface ShovelItem {
@@ -265,6 +304,8 @@ export interface Body {
   resting: boolean;
   fromX: number;
   fromZ: number;
+  /** It came out of a snowblower, so it comes down as part of a stream and not as a lump of its own. */
+  blown?: true;
   /** Another player threw it. It only flies here: what it does where it lands is done in their game. */
   theirs?: boolean;
 }
@@ -295,16 +336,22 @@ export interface GameState {
   /** The icy patch, as shares of what there was: ice left, ice in plain sight, and slush. */
   ice: { left: number; shown: number; slush: number; seen: boolean; told: boolean };
   job: Job;
+  /** The road they're here to plow, if that's the job. Nobody has asked for any of the yards then. */
+  route: RouteJob | null;
   /** The town round this yard, or null if the yard's all there is and they can't leave it. */
   town: Around | null;
   /** What they're driving, or came in, wherever in the town that is. Null if they've only got their feet. */
   motor: Motor | null;
   /** The blade on the front of it, if it has one. */
   plow: Plow | null;
+  /** The plow that's for sale, if it's still out there. */
+  sale: PlowStand | null;
   /** Anything else to drive that's standing about: another of theirs, or something for sale. */
   others: Motor[];
   /** Where the other player is, while two share the yard. */
   friend: { x: number; z: number } | null;
+  /** Whoever's out on their porch, wherever in the town that is. */
+  neighbors: Neighbor[];
   /** Everything since the view last looked. */
   events: GameEvent[];
   last: Input;
@@ -319,6 +366,29 @@ export const noWork = (): Player['scoop']['work'] => ({
   open: 0,
   sinceS: Infinity,
 });
+
+export function newBlow(data: GameData, yaw: number): Blow {
+  const { blow } = data.tools.shovels.blower;
+  return {
+    yaw,
+    reach: blow?.nearM ?? 1,
+    blocked: null,
+    way: (blow?.chute.starts ?? 0) as Blow['way'],
+    chute: 0,
+    mps: 0,
+    strain: 0,
+    flow: 0,
+    farM: 0,
+    held: 0,
+    wet: 0,
+    broken: 0,
+    packed: 0,
+    dueS: 0,
+    wentM: 0,
+    moved: 0,
+    spent: { left: false, right: false },
+  };
+}
 
 /** A fresh yard. The same seed and the same input always play out the same way. */
 export function newGame(
@@ -416,6 +486,7 @@ export function newGame(
         beat: null,
         shoved: { x: 0, z: 0 },
       },
+      blow: newBlow(data, yaw),
       tossTo: { x: spawn.x, y: 0, z: spawn.z, gentle: 0 },
       dumpTo: -1,
       dumpDue: false,
@@ -448,11 +519,14 @@ export function newGame(
     snowman: newSnowman(data),
     ice: { left: snow.icy ? 1 : 0, shown: 0, slush: 0, seen: false, told: false },
     job: newJob(data, tools),
+    route: null,
     town: null,
     motor: null,
     plow: null,
+    sale: null,
     others: [],
     friend: null,
+    neighbors: newNeighbors(data),
     events: [],
     last: { ...IDLE, yaw, pitch },
   };
@@ -469,11 +543,12 @@ export function restart(
 ): void {
   state.snow.fall(storm, icy);
   state.car.fall(storm);
-  const { town, motor, plow, others } = state;
+  const { town, motor, plow, sale, others } = state;
   Object.assign(state, newGame(data, seed, state.snow, state.car, tools), {
     town,
     motor,
     plow,
+    sale,
     others,
   });
 }

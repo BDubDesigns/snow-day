@@ -20,17 +20,18 @@ export class Mini {
     this.el.setAttribute('aria-label', 'Clipboard');
   }
 
-  update(job: Job, up: boolean): void {
+  /** `bill` is what their ice melt comes to so far, or nothing. */
+  update(job: Job, up: boolean, bill = ''): void {
     this.el.classList.toggle('up', up);
     if (job !== this.#job) {
       this.#job = job;
       this.#shown = '';
       this.el.innerHTML = `${CLIP}<ul>${job.lines
         .map(({ label }) => `<li>${BOX}<span>${label}<i></i></span></li>`)
-        .join('')}</ul><b>Sign it</b>`;
+        .join('')}</ul><em></em><b>Sign it</b>`;
     }
     const key = job.lines.map((l) => `${String(l.checked)}${String(l.before)}${noteFor(l)}`).join();
-    const now = `${key}${String(job.ready)}${String(job.done)}`;
+    const now = `${key}${String(job.ready)}${String(job.done)}${bill}`;
     if (now === this.#shown) return;
     this.#shown = now;
     this.el.classList.toggle('ready', job.ready && !job.done);
@@ -41,9 +42,13 @@ export class Mini {
       li.classList.toggle('before', line.before);
       (li.querySelector('i') as HTMLElement).textContent = percentFor(line);
     });
+    (this.el.querySelector('em') as HTMLElement).textContent = bill;
     const said = job.lines
       .map((l) => `${l.label} ${l.checked ? 'done' : percentFor(l)}`)
       .join(', ');
-    this.el.setAttribute('aria-label', `Clipboard: ${said}${job.ready ? '. Sign it' : ''}`);
+    this.el.setAttribute(
+      'aria-label',
+      `Clipboard: ${said}${bill ? `. ${bill}` : ''}${job.ready ? '. Sign it' : ''}`,
+    );
   }
 }

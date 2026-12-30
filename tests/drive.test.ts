@@ -6,7 +6,7 @@ import { CarSnow } from '../src/core/carSnow';
 import { SnowField } from '../src/core/snowField';
 import { stormOf } from '../src/core/storm';
 import { placeOf, toTown, toYard } from '../src/core/town';
-import { data } from './play';
+import { game as data } from './play';
 import { MPS, town, Trip } from './trip';
 
 describe('getting in and out', () => {

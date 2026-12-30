@@ -9,7 +9,7 @@ import { REACH_M } from '../src/view/gear/arm';
 import { Held } from '../src/view/held';
 import { newGame } from '../src/core/state';
 import { bodySkin, Shell } from '../src/view/car/body';
-import { data, Script } from './play';
+import { game as data, Script } from './play';
 import { brushCar } from './walker';
 
 /** Everything they're holding that would show if it went into the paint. */
@@ -139,7 +139,7 @@ describe('changing tools', () => {
   it('swaps the shovel for the brush and back, with any of the buttons, and the shovel is never lost', () => {
     const s = new Script();
     const mine = s.state.player.shovel;
-    s.tap('swap').tap('grab');
+    s.tap('swap').tap('grab').tap('swap');
     expect(inHand(s.state)).toBe('hands');
     s.tap('tool');
     expect(s.state.player).toMatchObject({ brush: true, shovel: null });
@@ -173,7 +173,7 @@ describe('changing tools', () => {
       s.tap(i % 3 ? 'grab' : 'swap');
       seen.add(inHand(s.state));
     }
-    expect([...seen].sort()).toEqual(['brush', 'hands', 'pusher', 'red']);
+    expect([...seen].sort()).toEqual(['blower', 'brush', 'hands', 'pusher', 'red']);
     expect(s.state.shovels.every((v) => v.held)).toBe(true);
     expect([s.saw('putDown'), s.saw('grab')]).toEqual([0, 0]);
     // Even beside one that's lying there.
@@ -194,12 +194,12 @@ describe('changing tools', () => {
     s.tap('toolBack').tap('grab');
     expect(p).toMatchObject({ brush: false, shovel: 'steel' });
     expect(s.state.shovels.find((x) => x.id === first)?.held).toBe(true);
-    expect(belt(s.state)).toEqual(['red', 'pusher', 'steel', 'hands', 'brush']);
+    expect(belt(s.state)).toEqual(['red', 'pusher', 'blower', 'steel', 'hands', 'brush']);
     // Putting one down leaves their hands empty, and it's not in the round any more.
     expect(buttonsFor(s.state, loading).grab).toBe('Put shovel down');
     s.tap('grab');
     expect(inHand(s.state)).toBe('hands');
-    expect(belt(s.state)).toEqual(['red', 'pusher', 'hands', 'brush']);
+    expect(belt(s.state)).toEqual(['red', 'pusher', 'blower', 'hands', 'brush']);
   });
 
   it('with bare hands, its own button picks where snow comes from, and only then', () => {

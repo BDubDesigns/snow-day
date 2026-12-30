@@ -1,5 +1,6 @@
 import type { GameData, Tool } from '../data';
 import type { GameState } from './state';
+import { openWay } from './world';
 
 export interface Vec {
   x: number;
@@ -57,8 +58,11 @@ export function aimAtSnow(
   reach = Math.min(far, Math.max(near, reach));
   // Nothing they throw at the road goes further than the snow there does, or it'd be gone when it landed.
   if (throwing) reach = state.snow.reachOver(p, p.yaw, reach);
-  const x = p.x + Math.sin(p.yaw) * reach;
-  const z = p.z - Math.cos(p.yaw) * reach;
+  const by = { x: Math.sin(p.yaw) * reach, z: -Math.cos(p.yaw) * reach };
+  // Nor over a wall: up against one, it drops at the foot of it.
+  const open = throwing ? openWay(data, p, { x: p.x + by.x, z: p.z + by.z }) : 1;
+  const x = p.x + by.x * open;
+  const z = p.z + by.z * open;
   return { x, y: heightAt(x, z), z };
 }
 
@@ -77,7 +81,9 @@ export function workSpot(state: GameState, data: GameData): (Vec & { r: number }
   }
   if (p.act.kind === 'shove' || p.act.kind === 'heave') return null;
   if (p.shovel) {
-    const { push, bladeW } = t.shovels[p.shovel];
+    const { push, blow, bladeW } = t.shovels[p.shovel];
+    // The snowblower's right there in front of them.
+    if (blow) return null;
     // The pusher always goes down at the same distance, wherever they're looking.
     if (push) {
       const x = p.x + Math.sin(p.yaw) * push.nearM;
@@ -105,6 +111,9 @@ export function releasePoint(state: GameState, data: GameData): Vec {
     z: eye.z + Math.sin(p.yaw) * right + u.z * up + d.z * ahead,
   };
 }
+
+/** Whether a tool goes along the ground in front of them, and never lifts a load. */
+export const isPushed = (tool: Tool): boolean => !!tool.push || !!tool.blow;
 
 /** The tool doing the digging, in this snow: the shovel in hand, or the hands themselves. */
 export function bladeOf(state: GameState, data: GameData): Tool {

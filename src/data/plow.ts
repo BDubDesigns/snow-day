@@ -47,7 +47,31 @@ export const plow = {
   drag: { per100kg: 1.1, throwing: 0.011, scrape: 0.25, fullKg: 150, angledEases: 0.6 },
   // Slower than this for this long with the gas down, and it's stuck.
   stuck: { mps: 0.3, s: 0.6 },
+  // A pile that shuts a road off has to be rammed: from this fast up, wherever it stands higher than this. Each hit takes
+  // a bite this deep out of it, deeper the faster it is, and a bit wider than the blade. That leaves crumbs, and the rest
+  // goes up over the sides, out to `flankM`. They keep this share of their speed, and can only creep up
+  // to it until they've backed off for another run.
+  rams: {
+    fromMps: 1.6,
+    overM: 0.55,
+    fromM: 1.7,
+    perMps: 0.2,
+    mostM: 2.8,
+    widerM: 0.6,
+    leavesM: 0.05,
+    flankM: 4,
+    keeps: 0.3,
+    creepMps: 0.2,
+  },
   mounts: {
     truck: { aheadM: 3.22, postM: 1, heavy: 1.4 },
+  },
+  // In Career it's the old guy at the bar who has one, out on the lot beside it. The price is a PLACEHOLDER till Brandon
+  // has settled it. Where it stands is in the metres of the bar, like the truck's (vehicles.ts).
+  sale: {
+    name: 'Snowplow',
+    says: 'The old guy at the Plowed Inn cleared this town with it for thirty winters. He says it still throws snow just fine, and he will help you bolt it on.',
+    price: 500,
+    stands: { at: 'bar', x: 15.3, z: 5.2, noseDeg: -24 },
   },
 } satisfies GameDataInput['plow'];

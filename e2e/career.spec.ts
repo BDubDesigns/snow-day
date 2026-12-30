@@ -65,7 +65,8 @@ test('evening leads to bed, and the next morning brings every job back', async (
   await picture(page, 'night');
   await night.getByRole('button', { name: 'Wake up' }).tap();
   await expect(board.getByRole('heading')).toHaveText('Day 2');
-  await expect(board.locator('.call')).toHaveCount(3);
+  // All three from yesterday, and one of the ones who take turns.
+  await expect(board.locator('.call')).toHaveCount(4);
   await expect(board.locator('.purse')).toContainText('$71');
   await picture(page, 'second-morning');
 });
@@ -76,6 +77,17 @@ async function walkUpTo(page: Page, tool: string): Promise<void> {
   await expect(store).toBeVisible();
   await page.keyboard.down('KeyW');
   await expect(store).toHaveAttribute('data-at', tool);
+  await page.keyboard.up('KeyW');
+}
+
+/** From in front of the pusher on up to the rack, and along it to the left a step at a time, till they're looking at something. */
+async function stepAlongTo(page: Page, tool: string): Promise<void> {
+  const store = page.getByRole('region', { name: 'Store' });
+  await page.keyboard.down('KeyW');
+  await expect(async () => {
+    await page.keyboard.press('KeyA', { delay: 100 });
+    await expect(store).toHaveAttribute('data-at', tool, { timeout: 500 });
+  }).toPass();
   await page.keyboard.up('KeyW');
 }
 
@@ -154,6 +166,44 @@ test('with the brush, a driveway comes with a car to clear, and pays more', asyn
   await picture(page, 'car-job');
 });
 
+test('an icy job pays more, and what they shake out comes off it', async ({ page }) => {
+  // The shaker's just been bought, and it froze overnight.
+  await openMain(page, '/?with=salt');
+  await page.getByRole('button', { name: 'Career' }).tap();
+  const board = boardOf(page);
+  await expect(board.locator('.news')).toContainText('it froze hard underneath');
+  const first = board.locator('.call').first();
+  await expect(first).toContainText('Icy');
+  await expect(first).toContainText('$30');
+  await picture(page, 'icy-morning');
+  await takeFirstJob(page);
+  const body = page.locator('body');
+  await expect(body).toHaveAttribute('data-main', 'Shovel');
+  await expect(async () => {
+    await page.keyboard.press('KeyQ');
+    await expect(body).toHaveAttribute('data-main', 'Salt', { timeout: 1000 });
+  }).toPass();
+  const clip = page.locator('.clip em');
+  await expect(clip).toBeEmpty();
+  await page.keyboard.down('Space');
+  await expect(clip).toHaveText(/^Ice melt -\$\d/);
+  await page.keyboard.up('Space');
+  await picture(page, 'ice-melt');
+});
+
+test('the shaker waits for the steel shovel', async ({ page }) => {
+  await saved(page, { version: 1, day: 2, money: 200, tools: ['red'], worked: [] });
+  await openMain(page);
+  await page.getByRole('button', { name: 'Career' }).tap();
+  await boardOf(page).getByRole('button', { name: 'Visit the store' }).tap();
+  const store = page.getByRole('region', { name: 'Store' });
+  await walkUpTo(page, 'pusher');
+  // It hangs furthest to the left.
+  await stepAlongTo(page, 'salt');
+  await expect(store.getByRole('button', { name: 'Get the steel shovel first' })).toBeDisabled();
+  await picture(page, 'store-shaker');
+});
+
 test('the store says how much more to save', async ({ page }) => {
   await openMain(page);
   await page.getByRole('button', { name: 'Career' }).tap();
@@ -163,14 +213,8 @@ test('the store says how much more to save', async ({ page }) => {
   await expect(store.getByRole('button', { name: '$45 more to go' })).toBeDisabled();
   // Pressing the key for it anyway changes nothing.
   await page.keyboard.press('KeyE');
-  // From as far off as the pusher can be looked at, the brush is still out of reach. So on up to the rack.
-  await page.keyboard.down('KeyW');
-  await page.waitForTimeout(3000);
-  await page.keyboard.up('KeyW');
   // The brush hangs to the left of it. It says what it's for, and that it opens up better paid jobs.
-  await page.keyboard.down('ArrowLeft');
-  await expect(store).toHaveAttribute('data-at', 'brush');
-  await page.keyboard.up('ArrowLeft');
+  await stepAlongTo(page, 'brush');
   await expect(store).toContainText('Jobs with a car pay $15 more');
   await expect(store.locator('.purse')).toContainText('$0');
   await picture(page, 'store-brush');

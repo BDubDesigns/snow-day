@@ -2,7 +2,10 @@ import { loadGameData, type GameData, type ShovelId } from '../src/data';
 import { newGame, type GameState, type Input } from '../src/core/state';
 import { tick } from '../src/core/step';
 
-export const data = loadGameData();
+/** The game just as it ships. */
+export const game = loadGameData();
+/** The same, but with nothing along the walk in the first yard, for trying the tools out in the open. */
+export const data: GameData = { ...game, yard: { ...game.yard, blocks: [] } };
 
 /** A player with a script: holds buttons for a while, a tick at a time. */
 export class Script {

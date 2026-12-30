@@ -117,6 +117,23 @@ function checkTown(data: GameData, issue: (path: Path, message: string) => void)
   });
 }
 
+/** Whether everybody out on a porch is on one, and says their thanks before the card about the job comes up. */
+function checkPeople(data: GameData, issue: (path: Path, message: string) => void): void {
+  const { onPorch, manners } = data.people;
+  onPorch.forEach(({ house, x, z }, i) => {
+    const at = data.houses.find((h) => h.id === house);
+    const porch = at && (at.yard ?? data.yard).boxes.porch;
+    const on = porch && Math.abs(x - porch.x) < porch.w / 2 && Math.abs(z - porch.z) < porch.d / 2;
+    if (!on) issue(['people', 'onPorch', i], 'There is no porch under them');
+    if (onPorch.findIndex((o) => o.house === house) < i)
+      issue(['people', 'onPorch', i, 'house'], 'Somebody is out on that porch already');
+  });
+  if (data.jobs.some((j) => manners.thanksAfterS >= j.sweepS))
+    issue(['people', 'manners', 'thanksAfterS'], 'The card about the job is up by then');
+  if (manners.goneM <= Math.max(manners.nearM, manners.passM))
+    issue(['people', 'manners', 'goneM'], 'They would be gone and here at once');
+}
+
 /**
  * Checks across data files that one field's schema can't: things stand inside the snow grid, and
  * numbers that depend on each other agree.
@@ -173,6 +190,7 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
     if (!same) issue(['houses', i, 'yard', 'boxes', 'car'], 'The car has to stay where it is');
   });
   checkTown(data, issue);
+  checkPeople(data, issue);
   if (data.snow.slopeLoose >= data.snow.slopeFresh) {
     issue(['snow', 'slopeLoose'], 'Dug snow must slide more easily than fresh snow');
   }
@@ -185,29 +203,75 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
       issue(['storms', i, 'id'], 'Two storms share this id');
     }
   });
+  data.routes.forEach(({ house, streets }, i) => {
+    if (!data.houses.some((h) => h.id === house))
+      issue(['routes', i, 'house'], 'There is no house with this id');
+    streets.forEach((id, j) => {
+      if (!data.town.streets.some((s) => s.id === id))
+        issue(['routes', i, 'streets', j], 'There is no street with this id');
+    });
+  });
   const { career } = data;
-  career.neighbors.forEach(({ id, house, needs }, i) => {
+  career.neighbors.forEach(({ id, house, route, needs }, i) => {
     if (!data.houses.some((h) => h.id === house)) {
       issue(['career', 'neighbors', i, 'house'], 'There is no house with this id');
     }
     if (career.neighbors.findIndex((n) => n.id === id) !== i) {
       issue(['career', 'neighbors', i, 'id'], 'Two neighbors share this id');
     }
+    if (route !== undefined && !data.routes.some((r) => r.id === route)) {
+      issue(['career', 'neighbors', i, 'route'], 'There is no road to plow with this id');
+    }
+    if (route !== undefined && needs !== 'plow') {
+      issue(['career', 'neighbors', i, 'needs'], 'Nobody can plow a road without the plow');
+    }
+    if (needs === 'plow') return;
     if (needs && !career.tools.includes(needs) && !career.shop.some((w) => w.tool === needs)) {
       issue(['career', 'neighbors', i, 'needs'], 'There is no way to get this tool');
     }
   });
   // Each works through one job for each part of the day, so somebody new has to have called by then.
   career.parts.forEach((_, i) => {
-    if (career.neighbors.filter((n) => n.firstCalls <= i && !n.needs).length <= i) {
+    if (career.neighbors.filter((n) => n.firstCalls <= i && !n.needs && !n.comes).length <= i) {
       issue(['career', 'parts', i], 'Nobody would have a job on the first day by this part of it');
     }
   });
+  const { editions, achievements } = data;
+  const { ends } = editions.demo;
+  if (!ends) issue(['editions', 'demo', 'ends'], 'The demo never ends');
+  if (ends?.at === 'job' && !career.neighbors.some((n) => n.id === ends.neighbor)) {
+    issue(['editions', 'demo', 'ends', 'neighbor'], 'There is no neighbor with this id');
+  }
+  if (ends?.at === 'afford' && !career.shop.some((w) => w.tool === ends.tool)) {
+    issue(['editions', 'demo', 'ends', 'tool'], 'The shop has none of these');
+  }
+  if (editions.web.ends ?? editions.full.ends) issue(['editions'], 'Only the demo ends early');
+  // Starting over in the demo would otherwise wipe out the full game's career.
+  if (editions.demo.save === editions.full.save) {
+    issue(['editions', 'demo', 'save'], 'The full game saves under this name');
+  }
+  achievements.forEach(({ id }, i) => {
+    if (achievements.findIndex((a) => a.id === id) !== i) {
+      issue(['achievements', i, 'id'], 'Two achievements share this id');
+    }
+  });
+  const { start, levels } = data.graphics;
+  if (!levels.some((l) => l.id === start)) {
+    issue(['graphics', 'start'], 'There is no level with this id');
+  }
   // Only a shovel that lifts gets a walk down to the concrete.
   if (!career.tools.some((t) => t === 'red' || t === 'steel')) {
     issue(['career', 'tools'], 'Career starts without a shovel that lifts');
   }
-  career.shop.forEach(({ tool }, i) => {
+  // Whatever they have to own first has to be there to buy, or be theirs already, or they'd wait for ever.
+  const gets: readonly string[] = [...career.tools, ...career.shop.map((w) => w.tool)];
+  if (!gets.includes(career.ice.needs)) {
+    issue(['career', 'ice', 'needs'], 'Icy jobs wait for something the shop never sells');
+  }
+  career.shop.forEach(({ tool, needs }, i) => {
+    if (needs && (needs === tool || !gets.includes(needs))) {
+      issue(['career', 'shop', i, 'needs'], 'This waits for something the shop never sells');
+    }
     if (career.tools.includes(tool)) {
       issue(['career', 'shop', i, 'tool'], 'The shop sells something they start with');
     }
@@ -215,8 +279,15 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
       issue(['career', 'shop', i, 'tool'], 'The shop sells this twice');
     }
   });
-  for (const [id, { stands, size }] of Object.entries(data.vehicles)) {
-    const at: Path = ['vehicles', id, 'stands'];
+  const { mounts, sale, blade } = data.plow;
+  if (!Object.keys(data.vehicles).some((v) => mounts[v as keyof typeof mounts]))
+    issue(['plow', 'sale'], 'Nothing they can buy has anywhere to put it');
+  // The plow stands there with what holds it on behind it, about as far back as it's wide.
+  const selling = [
+    ...Object.entries(data.vehicles).map(([id, v]) => ({ at: ['vehicles', id, 'stands'], ...v })),
+    { at: ['plow', 'sale', 'stands'], stands: sale.stands, size: { w: blade.w, d: 1.6 } },
+  ];
+  for (const { at, stands, size } of selling) {
     const mark = data.town.landmarks.find((m) => m.id === stands.at);
     if (!mark) {
       issue([...at, 'at'], 'There is no landmark with this id');

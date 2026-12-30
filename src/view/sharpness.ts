@@ -9,6 +9,10 @@ type Rules = GameData['look']['sharp'];
  */
 export class Sharpness {
   readonly #r: Rules;
+  /** Whether it goes by what the screen can show too (`fast`). */
+  readonly #keen: boolean;
+  /** The most frames it has managed in a second: what this screen can show. */
+  #best = 0;
   /** Seconds in a row that were slow, and that were good. */
   #slow = 0;
   #good: number[] = [];
@@ -16,27 +20,34 @@ export class Sharpness {
   /** A step up that's being tried out: what it was before, how fast that went, and how it's going now. */
   #trial: { ratio: number; fps: number; seen: number[] } | null = null;
 
-  constructor(rules: Rules) {
+  constructor(rules: Rules, keen: boolean) {
     this.#r = rules;
+    this.#keen = keen;
     this.#waitS = rules.afterS;
   }
 
   /** Once a second. `ratio` is what's being drawn, and `full` as sharp as it goes here. Returns what to draw. */
   next(fps: number, ratio: number, full: number): number {
-    const { slowFps, slowS, least, step, easyFps, trialS, keeps, longestS } = this.#r;
+    const { slowFps, slowS, least, step, easyFps, fast, trialS, keeps, longestS } = this.#r;
     // Hardly any frames at all is a page that was away, not a slow one.
     if (fps <= 5) {
       this.#good = [];
       return ratio;
     }
+    this.#best = Math.max(this.#best, Math.min(fps, 120));
+    const hz = this.#keen && this.#best >= fast.fps ? this.#best : 0;
+    const late = fps < hz * fast.late && ratio * step >= fast.least;
     const trial = this.#trial;
-    if (fps < slowFps) {
+    if (fps < slowFps || late) {
       this.#good = [];
       if (++this.#slow < slowS) return ratio;
       this.#slow = 0;
       if (trial) this.#waitS = Math.min(longestS, this.#waitS * 2);
       this.#trial = null;
-      return Math.min(ratio, Math.max(least, trial?.ratio ?? ratio * step));
+      return Math.min(
+        ratio,
+        Math.max(fps < slowFps ? least : fast.least, trial?.ratio ?? ratio * step),
+      );
     }
     this.#slow = 0;
     if (trial) {
@@ -49,7 +60,7 @@ export class Sharpness {
       this.#waitS = Math.min(longestS, this.#waitS * 2);
       return trial.ratio;
     }
-    if (ratio >= full - 0.01 || fps < easyFps) {
+    if (ratio >= full - 0.01 || fps < Math.max(easyFps, hz * fast.easy)) {
       this.#good = [];
       return ratio;
     }

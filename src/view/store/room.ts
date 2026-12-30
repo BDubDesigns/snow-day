@@ -600,9 +600,9 @@ export function* buildRoom({ store }: GameData): Generator<undefined, Room> {
     for (const { x, y } of store.slots) for (const s of [-1, 1]) peg(x + s * 0.045, y);
     // Gloves in pairs, on cards.
     const gloves = [0x23272b, 0x7c2622, 0x2d4a6b, 0x5b4a2f];
-    for (const [i, off] of [0.29, 0.47, -0.55, -0.37].entries()) {
+    for (const [i, off] of [0.29, 0.47, -0.36, -0.18].entries()) {
       const x = b.x + off;
-      const y = i < 2 ? 1.78 : 1.84;
+      const y = i < 2 ? 1.78 : 1.94;
       const colour = gloves[(i * 3) % 4] as number;
       peg(x, y + 0.06, 0.07);
       solid.box(0.12, 0.07, 0.008, { colour: 0xe8e2cf, at: [x, y, face + 0.045] });
@@ -618,16 +618,16 @@ export function* buildRoom({ store }: GameData): Generator<undefined, Room> {
       }
     }
     yield;
-    // Wool hats under those on the left, and boots along the deck.
+    // Wool hats between those, and boots along the deck.
     for (const [x, colour] of [
-      [b.x - 0.55, 0x6d2430],
-      [b.x - 0.35, 0x2f4d44],
+      [b.x, 0x6d2430],
+      [b.x + 0.19, 0x2f4d44],
     ] as const) {
-      peg(x, 1.42, 0.07);
-      solid.soft(0.15, 0.15, 0.05, 0.024, { colour, pattern: CLOTH, at: [x, 1.32, face + 0.05] });
+      peg(x, 2.05, 0.07);
+      solid.soft(0.15, 0.15, 0.05, 0.024, { colour, pattern: CLOTH, at: [x, 1.95, face + 0.05] });
       solid.soft(0.165, 0.055, 0.06, 0.02, {
         ...{ colour: 0xb9b2a0, pattern: CLOTH },
-        at: [x, 1.24, face + 0.05],
+        at: [x, 1.87, face + 0.05],
       });
     }
     for (const [i, off] of [-0.62, -0.48, -0.26, -0.12, 0.3, 0.44].entries()) {
@@ -643,7 +643,7 @@ export function* buildRoom({ store }: GameData): Generator<undefined, Room> {
       });
     }
     yield;
-    snowshoes(solid, b.x - 1.12, 1.28, face + 0.05);
+    snowshoes(solid, b.x - 1.3, 1.02, face + 0.05);
     // Jugs and bags of ice melt along the deck, at the ends where nothing hangs.
     const deck = new THREE.Matrix4().makeTranslation(0, 0.14, face);
     for (const [off, z] of [

@@ -1,5 +1,5 @@
-import { expect, type Page, test } from '@playwright/test';
-import { openMain, scoopAndThrow, takeFirstJob } from './yard';
+import { expect, type Locator, type Page, test } from '@playwright/test';
+import { apart, openMain, scoopAndThrow, takeFirstJob } from './yard';
 
 const picture = async (page: Page, name: string): Promise<void> => {
   await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
@@ -67,7 +67,8 @@ test('Arcade asks what fell, can be backed out of, and remembers it was played l
   );
 });
 
-test('a controller works the main screen', async ({ page }) => {
+/** Plugs in a pretend controller. What comes back presses one of its buttons. */
+async function holdPad(page: Page): Promise<(button: number) => Promise<void>> {
   await page.addInitScript(() => {
     const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));
     const pad = { id: 'Pro Controller', mapping: '', index: 0, connected: true, buttons };
@@ -76,7 +77,7 @@ test('a controller works the main screen', async ({ page }) => {
   });
   // Down for two frames, and then up for two, so each has been looked at. All in the page, since on a slow
   // one the wait for word from here can be long enough to count as holding it down.
-  const tap = (button: number): Promise<void> =>
+  return (button) =>
     page.evaluate(async (b) => {
       const { pad } = window as unknown as {
         pad: { buttons: { pressed: boolean; value: number }[] };
@@ -86,6 +87,10 @@ test('a controller works the main screen', async ({ page }) => {
         for (let i = 0; i < 2; i++) await new Promise((next) => requestAnimationFrame(next));
       }
     }, button);
+}
+
+test('a controller works the main screen', async ({ page }) => {
+  const tap = await holdPad(page);
   await openMain(page);
   const main = page.getByRole('region', { name: 'Main screen' });
   const arcade = main.getByRole('button', { name: 'Arcade' });
@@ -106,6 +111,26 @@ test('a controller works the main screen', async ({ page }) => {
   await expect(page.getByRole('region', { name: 'Settings' })).toBeVisible();
 });
 
+test('with a controller, the map is beside the clipboard and not on top of it', async ({
+  page,
+}) => {
+  const tap = await holdPad(page);
+  await openMain(page);
+  await expect(page.getByRole('button', { name: 'Arcade' })).toHaveClass(/picked/);
+  // The first press only says that there's a controller. It's the next one that does something.
+  await tap(1);
+  await tap(1);
+  const storms = page.getByRole('region', { name: 'Pick your storm' });
+  await expect(storms.locator('.card').first()).toHaveClass(/picked/);
+  await tap(1);
+  await expect(storms).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Settings' })).toBeHidden();
+  const map = page.getByRole('button', { name: 'Map', exact: true });
+  await expect(map).toBeVisible();
+  await apart(map, page.locator('.clip'));
+  await picture(page, 'with a controller');
+});
+
 test('up and down go between the rows on the setup screen, and left and right along one', async ({
   page,
 }) => {
@@ -114,7 +139,11 @@ test('up and down go between the rows on the setup screen, and left and right al
   const storms = page.getByRole('region', { name: 'Pick your storm' });
   const cards = storms.locator('.card');
   const houses = storms.locator('.which button');
-  const [ice, plow] = [storms.getByRole('switch').nth(0), storms.getByRole('switch').nth(1)];
+  const [ice, plow, loop] = [0, 1, 2].map((i) => storms.getByRole('switch').nth(i)) as [
+    Locator,
+    Locator,
+    Locator,
+  ];
   await expect(cards.nth(0)).toHaveClass(/picked/);
   // The arrow keys take the same steps the D-pad does.
   await page.keyboard.press('ArrowRight');
@@ -140,8 +169,11 @@ test('up and down go between the rows on the setup screen, and left and right al
   await expect(plow).toHaveAttribute('aria-checked', 'false');
   await expect(ice).toHaveAttribute('aria-checked', 'true');
   await page.keyboard.press('ArrowDown');
+  await expect(loop).toHaveClass(/picked/);
+  await page.keyboard.press('ArrowDown');
   await expect(storms.getByRole('button', { name: 'Back' })).toHaveClass(/picked/);
   // All the way back up, to the house that's chosen and the card they were on.
+  await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowUp');
@@ -150,4 +182,70 @@ test('up and down go between the rows on the setup screen, and left and right al
   await expect(cards.nth(2)).toHaveClass(/picked/);
   await page.keyboard.press('Enter');
   await expect(storms).toBeHidden();
+});
+
+test('a full job board and every yard there is still fit on a small phone', async ({ page }) => {
+  // They own everything, it's an icy morning, and six people have called.
+  await page.addInitScript(
+    (text) => {
+      if (!localStorage.getItem('snow-day-career')) localStorage.setItem('snow-day-career', text);
+    },
+    JSON.stringify({
+      version: 1,
+      day: 12,
+      money: 1240,
+      tools: ['red', 'pusher', 'brush', 'steel', 'salt'],
+      rides: ['truck'],
+      plow: true,
+      opened: true,
+      worked: [],
+    }),
+  );
+  const sizes = [
+    [960, 432],
+    [844, 390],
+    [740, 360],
+    [667, 375],
+  ] as const;
+  await openMain(page);
+  await page.getByRole('button', { name: 'Career' }).tap();
+  const calls = page.getByRole('region', { name: 'Job board' }).locator('.call');
+  await expect(calls).toHaveCount(6);
+  for (const [width, height] of sizes) {
+    await page.setViewportSize({ width, height });
+    const size = `${String(width)} by ${String(height)}`;
+    const boxes = await calls.evaluateAll((all) =>
+      all.map((el) => {
+        const { top, bottom, left, right } = el.getBoundingClientRect();
+        const cut = [...el.children].some((c) => c.scrollWidth > c.clientWidth + 1);
+        return { top: Math.round(top), bottom, left, right, cut };
+      }),
+    );
+    await picture(page, `six callers, ${size}`);
+    expect.soft(new Set(boxes.map((b) => b.top)).size, `one row, ${size}`).toBe(1);
+    for (const b of boxes) {
+      expect.soft(b.cut, `words cut off, ${size}`).toBe(false);
+      expect.soft(b.bottom, `below the screen, ${size}`).toBeLessThanOrEqual(height);
+      expect.soft(b.left).toBeGreaterThanOrEqual(0);
+      expect.soft(b.right).toBeLessThanOrEqual(width);
+    }
+  }
+  await page.reload();
+  await expect(page.locator('body')).toHaveAttribute('data-view', 'ready');
+  await page.getByRole('button', { name: 'Arcade' }).tap();
+  const houses = page.getByRole('region', { name: 'Pick your storm' }).locator('.which button');
+  await expect(houses).toHaveCount(9);
+  for (const [width, height] of sizes) {
+    await page.setViewportSize({ width, height });
+    const size = `${String(width)} by ${String(height)}`;
+    await picture(page, `every yard, ${size}`);
+    const boxes = await houses.evaluateAll((all) =>
+      all.map((el) => el.getBoundingClientRect().toJSON() as DOMRect),
+    );
+    for (const b of boxes) {
+      expect.soft(b.bottom, `below the screen, ${size}`).toBeLessThanOrEqual(height);
+      expect.soft(b.left).toBeGreaterThanOrEqual(0);
+      expect.soft(b.right).toBeLessThanOrEqual(width);
+    }
+  }
 });

@@ -1,7 +1,7 @@
-import { wares } from '../../core/career';
+import { waitsFor, wares } from '../../core/career';
 import type { GameData, WareId, Ware } from '../../data';
 import type { Desk } from '../desk';
-import { dollars, wareName } from '../jobBoard';
+import { dollars, toolName, wareName } from '../jobBoard';
 
 interface Hooks {
   buy: (ware: Ware) => void;
@@ -73,8 +73,9 @@ export class StoreScreen {
 
   /** Buys what they're looking at, if they've the money. */
   buy(): void {
-    if (!this.#looking && this.#ware && this.#ware.price <= this.#desk.career.money)
-      this.#hooks.buy(this.#ware);
+    const { career } = this.#desk;
+    if (this.#looking || !this.#ware || waitsFor(this.#ware, career)) return;
+    if (this.#ware.price <= career.money) this.#hooks.buy(this.#ware);
   }
 
   /** Puts a line up, bottom left, for a little while. */
@@ -94,7 +95,7 @@ export class StoreScreen {
     this.#root.dataset['at'] = ware?.tool ?? '';
     this.#get('.ware').classList.toggle('on', ware !== null);
     // The words stay put while the card fades.
-    const key = JSON.stringify([ware?.tool, money, keys, this.#looking]);
+    const key = JSON.stringify([ware?.tool, money, keys, this.#looking, this.left.length]);
     if (key === this.#drawn) return;
     this.#drawn = key;
     this.#get('.purse b').textContent = dollars(money);
@@ -106,15 +107,18 @@ export class StoreScreen {
       return;
     }
     const short = ware.price - money;
-    buy.disabled = this.#looking || short > 0;
-    buy.classList.toggle('short', short > 0);
+    const first = waitsFor(ware, this.#desk.career) as WareId | undefined;
+    buy.disabled = this.#looking || short > 0 || first !== undefined;
+    buy.classList.toggle('short', short > 0 || first !== undefined);
     this.#get('.ware h3').textContent = wareName(this.#data, ware.tool);
     this.#get('.ware i').textContent = dollars(ware.price);
     this.#get('.ware p').textContent = ware.says;
     this.#get('.buy span').textContent = this.#looking
       ? 'Yours in Arcade'
-      : short > 0
-        ? `${dollars(short)} more to go`
-        : 'Buy it';
+      : first
+        ? `Get the ${toolName(this.#data, first)} first`
+        : short > 0
+          ? `${dollars(short)} more to go`
+          : 'Buy it';
   }
 }

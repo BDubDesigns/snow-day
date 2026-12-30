@@ -23,6 +23,8 @@ export default tseslint.config(
       '**/*.tmp.mjs',
       'e2e-timings',
       'e2e-times',
+      'desktop/page',
+      'desktop/out',
     ],
   },
   js.configs.recommended,
@@ -45,6 +47,15 @@ export default tseslint.config(
   {
     files: ['eslint.config.js', 'public/*.js', 'src/view/snowRing.js'],
     ...tseslint.configs.disableTypeChecked,
+  },
+  {
+    files: ['desktop/**'],
+    ...tseslint.configs.disableTypeChecked,
+  },
+  {
+    files: ['desktop/**'],
+    languageOptions: { globals: { ...globals.node } },
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
   },
   {
     files: ['public/*.js'],

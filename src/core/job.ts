@@ -1,6 +1,7 @@
 import type { Box, GameData, LineId, ToolId } from '../data';
 import { stepAt, walkLegs } from './ground';
 import type { GameState } from './state';
+import { wayThrough } from './trail';
 import { roadEdge, wayOut } from './wayOut';
 
 /** One line on the clipboard: something to get clear, and its check box. */
@@ -54,20 +55,30 @@ export interface Job {
 
 export function newJob(data: GameData, tools: readonly ToolId[], index = 0): Job {
   const { name, area, car, lines } = data.jobs[index] ?? data.jobs[0];
-  const line = (id: LineId): Line => ({
-    id,
-    label: lines[id],
-    share: 0,
-    percent: 0,
-    checked: false,
-    before: false,
-    shut: false,
-  });
+  const line = (id: keyof typeof lines): Line => lineOf(id, lines[id]);
+  // Nobody can be asked to clear a car without a brush. It goes first, since its snow lands on the rest.
+  const all = [
+    ...(car && tools.includes('brush') ? [line('car')] : []),
+    line(area),
+    ...(data.yard.trail ? [line('trail')] : []),
+  ];
+  return { ...blankJob(name, all), index };
+}
+
+/** A line on the clipboard, with nothing done yet. */
+export const lineOf = (id: LineId, label: string): Line => ({
+  ...{ id, label, share: 0, percent: 0, checked: false, before: false, shut: false },
+});
+
+/** The job there's a clipboard for right now: the road, if that's what they came for, or the yard they're in. */
+export const jobOn = (state: GameState): Job => state.route?.job ?? state.job;
+
+/** A job nobody has started on. */
+export function blankJob(name: string, lines: Line[]): Job {
   return {
-    index,
+    index: 0,
     name,
-    // Nobody can be asked to clear a car without a brush. It goes first, since its snow lands on the rest.
-    lines: [...(car && tools.includes('brush') ? [line('car')] : []), line(area)],
+    lines,
     ready: false,
     signed: 0,
     sinceS: 0,
@@ -109,7 +120,12 @@ export type Left = Area & { overM: number };
 export function leftAreas(state: GameState, data: GameData): Left[] {
   const { area, clearM, insetM, out } = jobData(state, data);
   const all = jobAreas(state, data).map((a) => ({ ...a, overM: clearM }));
-  const { apron, driveway } = data.yard;
+  const { apron, driveway, trail } = data.yard;
+  // Which way they go is up to them, so it's only where it has to get to that's lit.
+  if (trail) {
+    const { endM, openM } = jobData(state, data).trail;
+    return [...all, { x: trail.x, z: trail.z, w: endM, d: endM, overM: openM }];
+  }
   if (area !== 'driveway' || !apron) return all;
   const { car } = data.yard.boxes;
   // From where the driveway stops being measured, a little short of its end, so nothing in between is missed.
@@ -151,17 +167,17 @@ export function shareToSay(share: number, data: GameData): number {
 }
 
 /** The clipboard: what's clear gets checked, and what's been covered up again loses it. */
-function mark(state: GameState, data: GameData): void {
-  const { job } = state;
-  const { eraseShare, doneShare, out } = jobData(state, data);
+export function mark(
+  state: GameState,
+  job: Job,
+  { eraseShare, doneShare }: { eraseShare: number; doneShare: number },
+  shut: (line: Line) => boolean = () => false,
+): void {
   for (const line of job.lines) {
     const enough = line.share >= (line.checked ? eraseShare : doneShare);
     // A driveway's no use till the car can get down it. Once it can, a crumb or two won't undo that.
     const was = line.shut;
-    line.shut =
-      enough &&
-      line.id === 'driveway' &&
-      !wayOut(state.snow, data, line.checked ? out.shutM : out.openM);
+    line.shut = enough && shut(line);
     if (line.shut && !was) state.events.push({ type: 'shut' });
     const good = enough && !line.shut;
     if (good === line.checked) continue;
@@ -170,15 +186,14 @@ function mark(state: GameState, data: GameData): void {
     state.events.push({ type: good ? 'checked' : 'erased', line: line.id });
   }
   const ready = job.lines.every((l) => l.checked);
-  if (ready && !job.ready) state.events.push({ type: 'ready' });
+  if (ready && !job.ready) state.events.push({ type: 'ready', wheel: state.motor?.on === true });
   // Covered up again before it was signed, the name comes off with the check.
   if (!ready) job.signed = 0;
   job.ready = ready;
 }
 
 /** Writes some more of their name, once everything's checked. The last stroke of it finishes the job. */
-export function sign(state: GameState, more: number): void {
-  const { job } = state;
+export function sign(state: GameState, more: number, job = state.job): void {
   if (!job.ready || job.done) return;
   job.signed = Math.min(1, job.signed + more);
   if (job.signed < 1) return;
@@ -227,17 +242,28 @@ export function stepJob(state: GameState, data: GameData, dt: number): void {
   const { clear, left } = snow.measure(areas, j.clearM, j.iceAs);
   job.startM3 ??= left;
   const gone = job.startM3 > 0 ? 1 - left / job.startM3 : 1;
+  const whole = state.ticks % (j.everyTicks * j.trail.everyNth) === 0;
   let [sum, weight] = [0, 0];
   for (const line of job.lines) {
     const car = line.id === 'car';
-    line.share = car ? state.carShare : line.before ? clear : progress(clear, gone, j.doneShare);
+    if (line.id === 'trail') {
+      // Finding the best way across a whole yard takes a moment, so it's done less often.
+      if (whole) line.share = wayThrough(snow, data, line.checked ? j.trail.shutM : j.trail.openM);
+    } else
+      line.share = car ? state.carShare : line.before ? clear : progress(clear, gone, j.doneShare);
     const counts = car ? j.carCounts : 1;
     sum += line.share * counts;
     weight += counts;
   }
   job.share = sum / weight;
   if (job.done) return;
-  mark(state, data);
+  const { out } = j;
+  mark(
+    state,
+    job,
+    j,
+    (l) => l.id === 'driveway' && !wayOut(snow, data, l.checked ? out.shutM : out.openM),
+  );
   for (const line of job.lines)
     line.percent = Math.round((line.checked ? line.share : shareToSay(line.share, data)) * 100);
   const quarter = Math.floor(job.share * 4);

@@ -4,11 +4,9 @@ import { type Motor, rideOf, WHEEL_IN_M } from '../core/drive';
 import type { GameState } from '../core/state';
 import { toTown, toYard } from '../core/town';
 import type { GameData, Look, RideId } from '../data';
-import { surroundings } from './car/paint';
 import { RideView, seen } from './rideView';
 import type { Burst } from './particles';
 import { Ruts } from './ruts';
-import { makeSky } from './sky';
 import type { Kit } from './yardView';
 
 /** How long it takes the view to swing out of their eyes and round behind the car (s). */
@@ -50,11 +48,8 @@ export class Driving {
   /** Takes on a new light. `look` has the sun where it is over the town. */
   setLook(look: Look): void {
     this.#look = look;
-    const sky = makeSky(look, this.#kit.noise);
     this.#around?.dispose();
-    this.#around = this.#kit.taker.fromScene(surroundings(sky), 0.004, 0.1, 500);
-    sky.geometry.dispose();
-    (sky.material as THREE.Material).dispose();
+    this.#around = this.#kit.mirror.street(look);
     for (const ride of this.#rides.values()) ride.setLook(look, this.#around.texture);
   }
 
@@ -132,8 +127,9 @@ export class Driving {
       // A yard's own snow is really pressed down, so it needs no picture of it.
       const high = state.snow.heightAt(there.x, there.z);
       // Nor does a road that's been scraped down to the asphalt.
-      const lies =
-        state.snow.holds(there.x, there.z) || (state.snow.snowedIn && high < 0.03) ? null : high;
+      const scraped =
+        high < 0.03 && (state.town?.snow.roads?.heightAt(spot.x, spot.z) ?? null) !== null;
+      const lies = state.snow.holds(there.x, there.z) || scraped ? null : high;
       this.#ruts.roll(i, spot.x, spot.z, lies, dark);
     });
 

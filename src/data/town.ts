@@ -29,6 +29,8 @@ export const town = {
     { id: 'highway', runs: 'east', at: -535, from: -340, to: 422, halfM: 5 },
     { id: 'link', runs: 'south', at: -80, from: -535, to: -210, halfM: 3.4 },
     { id: 'farLink', runs: 'south', at: 190, from: -535, to: -210, halfM: 3.4 },
+    // Across from the loop, where the plough turns round.
+    { id: 'turnout', runs: 'south', at: 340, from: -221, to: -210, halfM: 2.6 },
     // The loop out past the trees. Nobody's ploughed it.
     { id: 'spur', runs: 'south', at: 340, from: -210, to: -128, halfM: 2.6, snowed: true },
     { id: 'loopTop', runs: 'east', at: -128, from: 306, to: 374, halfM: 2.6, snowed: true },
@@ -38,7 +40,7 @@ export const town = {
   ],
   // Where the plough turned round. The snow it left there is too much for a car, or a person.
   closed: [
-    { x: 340, z: -203.6, w: 13, d: 3.4, h: 1.75, faces: 'north' },
+    { x: 340, z: -203.6, w: 13, d: 3.4, h: 1.75, faces: 'north', gives: true },
     { x: -342, z: -210, w: 4, d: 14, h: 1.7, faces: 'east' },
     { x: 424, z: -210, w: 4, d: 14, h: 1.7, faces: 'west' },
     { x: -342, z: -535, w: 4, d: 17, h: 1.7, faces: 'east' },
@@ -53,6 +55,11 @@ export const town = {
     { house: 'short', street: 'main', side: 'west', at: -53.5, frontM: 18.05 },
     // Just past the corner from the town hall.
     { house: 'steps', street: 'main', side: 'east', at: 21, frontM: 18.05 },
+    // Over the road from there, side by side.
+    { house: 'side', street: 'main', side: 'west', at: 23, frontM: 16.9 },
+    { house: 'ring', street: 'main', side: 'west', at: 48.6, frontM: 16.9 },
+    // Next door to the first job, with hens out the side.
+    { house: 'hens', street: 'lower', side: 'north', at: 89.6, frontM: 14.5 },
     // Round the corner, with a driveway onto the side street.
     { house: 'drive', street: 'middle', side: 'north', at: 98, frontM: 14.5 },
     // The first job is out at the edge of town, on the last street before the river.
@@ -63,8 +70,6 @@ export const town = {
     { street: 'main', side: 'west', at: -187, wall: 0xb9a98c, door: 0x37506e, roof: 0x4f4a48 },
     { street: 'main', side: 'west', at: -106, wall: 0xb8bfc9, door: 0x2f5d50, roof: 0x54505c },
     { street: 'main', side: 'west', at: -80, wall: 0x8fa583, door: 0x6d2f2f, roof: 0x4b4a55 },
-    { street: 'main', side: 'west', at: 23, wall: 0xcbb68e, door: 0x37506e, roof: 0x4f4a48 },
-    { street: 'main', side: 'west', at: 46, wall: 0xa9584a, door: 0xe7e2d5, roof: 0x4c4540 },
     { street: 'main', side: 'west', at: 68, wall: 0x7f9aa8, door: 0x3a5570, roof: 0x555a66 },
     // And the east side. Between the last two is the open lawn beside the town hall.
     { street: 'main', side: 'east', at: -188, wall: 0x5f7a62, door: 0xe7e2d5, roof: 0x4b4a55 },
@@ -76,9 +81,8 @@ export const town = {
     { street: 'middle', side: 'south', at: 83, wall: 0xa9584a, door: 0xe7e2d5, roof: 0x555a66 },
     { street: 'middle', side: 'south', at: 106, wall: 0x7f9aa8, door: 0x6d2f2f, roof: 0x4c4540 },
     { street: 'middle', side: 'south', at: -48, wall: 0xb9a98c, door: 0x2f5d50, roof: 0x54505c },
-    // Along the lower one, either side of the single wide.
+    // Along the lower one, past the single wide.
     { street: 'lower', side: 'north', at: 38.5, wall: 0x7f9aa8, door: 0xe7e2d5, roof: 0x4b4a55 },
-    { street: 'lower', side: 'north', at: 90, wall: 0xcbb68e, door: 0x3a5570, roof: 0x4c4540 },
     // The far side of the back street, and up by the upper one.
     { street: 'back', side: 'east', at: -92, wall: 0xb8bfc9, door: 0x6d2f2f, roof: 0x4f4a48 },
     { street: 'back', side: 'east', at: -56, wall: 0x8fa583, door: 0xe7e2d5, roof: 0x555a66 },
@@ -206,7 +210,7 @@ export const town = {
     side: 'west',
     offM: 1.95,
     highM: 9.6,
-    at: [-201, -177.4, -148.2, -131, -93, -66.8, -40.25, -13.4, 11, 35, 57, 80],
+    at: [-201, -177.4, -148.2, -131, -93, -66.8, -40.25, -13.4, 9.6, 35.8, 62, 80],
   },
   // The power comes in along the highway and down the nearer road.
   lines: [

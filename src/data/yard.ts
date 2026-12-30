@@ -19,6 +19,9 @@ export const yard = {
     fenceSouth: { x: 1.225, z: 8.9, w: 6.55, d: 0.12, h: 1.05 },
     fenceSouthEast: { x: 10.9, z: 8.9, w: 2, d: 0.12, h: 1.05 },
   },
+  // All down the left of the walk, and too tall to throw over without meaning to. So what comes off the walk
+  // goes to the right, and the bank there keeps growing.
+  blocks: [{ x: -4.2, z: 1.9, w: 0.8, d: 12.2, h: 1.6, on: 'wood', is: 'hedge' }],
   posts: [
     { kind: 'pine', x: -9.1, z: 1.9, r: 0.3, h: 6.6 },
     { kind: 'pine', x: 10.3, z: 4.6, r: 0.25, h: 5.2 },

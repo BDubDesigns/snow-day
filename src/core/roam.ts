@@ -6,7 +6,7 @@ import type { SnowField } from './snowField';
 import { type GameState, newGame } from './state';
 import { shutDoor, type StoreDoor } from './storeDoor';
 import { lotAt, type Place, placeOf, type Spot, toTown, toYard, turned } from './town';
-import { TownSnow } from './townSnow';
+import { TownSnow, type Unplowed } from './townSnow';
 
 // Walking out of one yard, through the town and into another. The rules only ever play one yard at a time,
 // in that yard's own metres. The rest keep whatever was done to them, and out in between nothing can be dug.
@@ -35,6 +35,8 @@ export interface Around {
   readonly door: StoreDoor;
   /** The yards that are ready to walk into, but for the one they're in. */
   readonly kept: Map<string, Kept>;
+  /** They've made a way through the pile that shut the loop off, since they came. */
+  opened: boolean;
 }
 
 /** What's come of walking into another yard, for whatever holds on to where they are. */
@@ -52,15 +54,15 @@ function theirs(from: Theirs): Theirs {
 }
 
 /**
- * The town as it stands this morning. It takes a moment, and it's the same whichever yard it's asked from. With
- * `snowedIn`, nobody has plowed its roads.
+ * The town as it stands this morning. It takes a moment, and it's the same whichever yard it's asked from, but for
+ * which of its roads are still `unplowed`.
  */
 export function townOf(
   data: GameData,
-  snowedIn = false,
+  unplowed: Unplowed = false,
   solids = new Solids(data),
 ): Pick<Around, 'snow' | 'solids'> {
-  return { snow: new TownSnow(data, snowedIn), solids };
+  return { snow: new TownSnow(data, unplowed), solids };
 }
 
 /** The yard whose own snow lies at a spot in the town, and where that is in its metres. Null out in between them. */
@@ -87,9 +89,20 @@ export function letOut(
 ): void {
   const { id } = houseIn(data);
   const door = shutDoor();
-  state.town = { house: id, place: placeOf(data, id), snow, solids, door, kept: new Map() };
+  state.town = {
+    house: id,
+    place: placeOf(data, id),
+    snow,
+    solids,
+    door,
+    kept: new Map(),
+    opened: false,
+  };
   open(state.snow, state.town, state.town.place);
   snow.dawn(state.snow.under);
+  // With snow to plow, there's something to get through a pile with.
+  const { under } = state.snow;
+  solids.gives = snow.roads && ((x, z) => snow.at(under, x, z).deep);
   snow.yards = (x, z) => {
     const yard = yardAt(state, { x, z });
     return yard && yard.snow.heightAt(yard.at.x, yard.at.z);

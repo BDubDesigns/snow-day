@@ -1,6 +1,7 @@
 import type { GameData } from '../data';
 import { besideCar } from './drive';
 import { besideBlade } from './plow';
+import { besidePlow } from './plowSale';
 import type { Surface } from './events';
 import { deepOf, fencesOf } from './ground';
 import type { GameState } from './state';
@@ -18,6 +19,38 @@ export function solidBoxes(
     ...(b.garage ? [{ ...b.garage, on: 'wall' as const }] : []),
     ...fencesOf(data.yard).map((f) => ({ ...f, on: 'wood' as const })),
   ];
+}
+
+/**
+ * How much of the way from one spot to another is open (0 to 1), before something too tall to throw over:
+ * a house, or a hedge. A garden fence isn't.
+ */
+export function openWay(
+  data: GameData,
+  from: { x: number; z: number },
+  to: { x: number; z: number },
+): number {
+  const room = 0.09;
+  let open = 1;
+  for (const b of solidBoxes(data)) {
+    if (b.h <= data.tools.toss.overM) continue;
+    // Where the way goes into the box, and where it comes out again.
+    let [into, out] = [0, 1];
+    for (const [at, by, half] of [
+      [from.x - b.x, to.x - from.x, b.w / 2 + room],
+      [from.z - b.z, to.z - from.z, b.d / 2 + room],
+    ] as const) {
+      if (Math.abs(by) < 1e-9) {
+        if (Math.abs(at) > half) into = 2;
+        continue;
+      }
+      const [a, c] = [(-half - at) / by, (half - at) / by];
+      into = Math.max(into, Math.min(a, c));
+      out = Math.min(out, Math.max(a, c));
+    }
+    if (into <= out) open = Math.min(open, into);
+  }
+  return open;
 }
 
 /** The handrails up any steps, the west one first. They stop a person, and let thrown snow by. */
@@ -101,7 +134,7 @@ export function pushOut(
     let at = past;
     for (const m of state.motor ? [state.motor, ...state.others] : state.others)
       at = besideCar(m, data, at, r);
-    at = besideBlade(state, data, at, r);
+    at = besidePlow(state, data, besideBlade(state, data, at, r), r);
     const { minX, maxX, minZ, maxZ } = data.town.walk;
     return toYard(town.place, {
       x: Math.min(maxX, Math.max(minX, at.x)),

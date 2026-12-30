@@ -5,7 +5,9 @@ import { plant } from '../core/woods';
 import type { GameData, House, Tier } from '../data';
 import { Flags } from './flag';
 import { risen } from './haze';
-import { alongTheRoad, landmark } from './mainStreet';
+import type { Motor } from '../core/drive';
+import { ClosedBoard, type Lies } from './closedBoard';
+import { alongTheRoad, boardAt, landmark } from './mainStreet';
 import { glowPoints } from './particles';
 import { type Glow, Pieces, type Walls } from './propKit';
 import { StoreShell } from './storeShell';
@@ -57,6 +59,7 @@ export class TownView {
   #from: (Spot & { seenM: number }) | null = null;
   #storeShell: StoreShell | null = null;
   readonly #close = new Set<House['id']>();
+  readonly #boards: ClosedBoard[];
 
   constructor(
     data: GameData,
@@ -122,6 +125,10 @@ export class TownView {
     const wires = new THREE.LineSegments(alongTheRoad(town, solid, lit, townFrame), WIRE);
     this.group.add(new THREE.Mesh(solid.geometry(), material()));
     this.group.add(new THREE.Mesh(lit.geometry(), SHINE), wires);
+    this.#boards = town.closed
+      .filter((p) => p.gives)
+      .map((p) => new ClosedBoard(boardAt(p), townFrame(boardAt(p)), material(), SHINE));
+    for (const { group } of this.#boards) this.group.add(group);
     this.#trees = new TreesView(plant(town), tier.farPines, () => material());
     this.group.add(this.#trees.group);
   }
@@ -188,7 +195,23 @@ export class TownView {
     if (this.#storeShell) this.#storeShell.group.visible = !on;
   }
 
+  /** A new morning, with everything that was knocked over back up. */
+  dawn(shut = true): void {
+    for (const b of this.#boards) {
+      b.dawn();
+      b.group.visible = shut;
+    }
+  }
+
+  /** Where something this wide is being driven. Returns how fast it's just run into a board, or null (m/s). */
+  drivenAt(m: Motor, wideM: number, lies: Lies): number | null {
+    return this.#boards
+      .filter((b) => b.group.visible)
+      .reduce<number | null>((hit, b) => b.drivenAt(m, wideM, lies) ?? hit, null);
+  }
+
   update(dt: number): void {
+    for (const b of this.#boards) b.update(dt);
     for (const { flags } of this.#all) if (flags?.mesh.visible) flags.update(dt);
   }
 }

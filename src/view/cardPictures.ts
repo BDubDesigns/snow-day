@@ -7,9 +7,10 @@ const PICTURES = import.meta.glob<string>('./cards/*.webp', {
 });
 
 /**
- * The picture for a job card: that yard with its walk cleared, in that snow and that light. They're
- * taken from the game itself and saved, so the board costs nothing to draw. `npm run cards` retakes them.
+ * The picture for a job card: that yard with its walk cleared, or that road with somebody plowing it, in that snow and
+ * that light. They're taken from the game itself and saved, so the board costs nothing to draw. `npm run cards` retakes
+ * them.
  */
-export function cardPicture(house: string, storm: StormId, hour: Hour): string | undefined {
-  return PICTURES[`./cards/${house}-${storm}-${hour}.webp`];
+export function cardPicture(job: string, storm: StormId, hour: Hour): string | undefined {
+  return PICTURES[`./cards/${job}-${storm}-${hour}.webp`];
 }

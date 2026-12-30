@@ -42,10 +42,13 @@ export interface Hint {
   tool?: ToolId;
   /** No use to someone who hasn't got this with them. */
   has?: ToolId;
+  /** Not for someone who has this, since another one tells them more. */
+  without?: ToolId;
 }
 
 const BRUSH = 'Press {tool} for the snow brush';
 const BOARD = 'Press {board} to see what\u2019s left on the clipboard';
+const SIGN_AT_WHEEL = 'All checked! Press {board} to sign';
 const SIGN = 'All checked! Press {board}, then hold {main} to sign';
 
 export const HINTS: readonly Hint[] = [
@@ -102,7 +105,17 @@ export const HINTS: readonly Hint[] = [
       keys: SIGN,
       pad: SIGN,
     },
-    when: (e) => e.type === 'ready',
+    when: (e) => e.type === 'ready' && !e.wheel,
+    done: (e) => e.type === 'cleared',
+  },
+  {
+    id: 'signWheel',
+    say: {
+      touch: 'All checked! Tap the clipboard to sign',
+      keys: SIGN_AT_WHEEL,
+      pad: SIGN_AT_WHEEL,
+    },
+    when: (e) => e.type === 'ready' && e.wheel,
     done: (e) => e.type === 'cleared',
   },
   {
@@ -115,6 +128,17 @@ export const HINTS: readonly Hint[] = [
     when: (e) => e.type === 'tool' && e.to === 'pusher',
     done: () => false,
     tool: 'pusher',
+  },
+  {
+    id: 'blower',
+    say: {
+      touch: 'Hold Blow and steer by looking. The arrows swing the chute',
+      keys: 'Hold {main} and steer by looking. Z and C swing the chute',
+      pad: 'Hold {main} and steer by looking. {left} and {right} swing the chute',
+    },
+    when: (e) => e.type === 'tool' && e.to === 'blower',
+    done: (e) => e.type === 'chute',
+    tool: 'blower',
   },
   {
     id: 'drive',
@@ -133,8 +157,24 @@ export const HINTS: readonly Hint[] = [
       keys: 'Q drops the blade and lifts it. Z and C swing it round',
       pad: '{tool} drops the blade and lifts it. The left and right arrows swing it round',
     },
-    when: (e) => e.type === 'plowReady',
+    when: (e) => e.type === 'plowReady' && !e.down,
     done: (e) => e.type === 'blade',
+  },
+  {
+    id: 'ram',
+    say: 'Drive into the pile to break it up. Then back off and hit it again',
+    when: (e) => e.type === 'shutOff',
+    done: (e) => e.type === 'checked' && e.line === 'gate',
+  },
+  {
+    id: 'laps',
+    say: {
+      touch: 'One lap each side clears it. The arrows swing the blade to throw it the other way',
+      keys: 'One lap each side clears it. Z and C swing the blade to throw it the other way',
+      pad: 'One lap each side clears it. The left and right arrows swing the blade',
+    },
+    when: (e) => e.type === 'checked' && e.line === 'gate',
+    done: (e) => e.type === 'angle',
   },
   {
     id: 'ice',
@@ -142,6 +182,13 @@ export const HINTS: readonly Hint[] = [
     say: 'Ice! Chop it, or shake salt on it',
     when: (e) => e.type === 'iceSeen',
     done: (e) => e.type === 'chop' || (e.type === 'salt' && e.share > 0),
+  },
+  {
+    id: 'chop',
+    without: 'salt',
+    say: 'Ice! Chop it with your shovel',
+    when: (e) => e.type === 'iceSeen',
+    done: (e) => e.type === 'chop',
   },
   {
     id: 'pry',
@@ -178,8 +225,9 @@ export const HINTS: readonly Hint[] = [
 
 /** The hints that make sense with these tools along. */
 export function hintsWith(tools: readonly ToolId[]): Hint[] {
-  return HINTS.filter(({ tool, has }) => {
+  return HINTS.filter(({ tool, has, without }) => {
     const needs = has ?? tool;
+    if (without && tools.includes(without)) return false;
     return !needs || tools.includes(needs);
   });
 }
@@ -199,6 +247,8 @@ export class Hints {
   #up: Hint | null = null;
   #upS = 0;
   #tool: ToolId = 'red';
+  /** They're at the wheel, so nothing about what's in their hands is any use. */
+  driving = false;
   /** The shovel is only up because the button was let go for them. */
   #kept = false;
   #keptS = 0;
@@ -254,7 +304,7 @@ export class Hints {
   }
 
   #fits(h: Hint): boolean {
-    return !h.tool || h.tool === this.#tool;
+    return !h.tool || (h.tool === this.#tool && !this.driving);
   }
 
   dismiss(): void {

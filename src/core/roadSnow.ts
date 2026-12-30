@@ -309,6 +309,31 @@ export class RoadSnow {
     this.#sliding.push({ ...a });
   }
 
+  /** Takes a bite out of what's in front of a spot, `w` wide and `reach` deep, down to `leaves`. Returns how much (m³). */
+  bite(at: BladeAt, w: number, reach: number, leaves: number, whose: Whose): number {
+    const { cell } = this;
+    const [s, c] = [Math.sin(at.yaw), Math.cos(at.yaw)];
+    const r = Math.hypot(w / 2, reach) + cell;
+    const [i0, i1] = [Math.floor((at.x - r) / cell), Math.ceil((at.x + r) / cell)];
+    const [j0, j1] = [Math.floor((at.z - r) / cell), Math.ceil((at.z + r) / cell)];
+    let volume = 0;
+    for (let j = j0; j <= j1; j++)
+      for (let i = i0; i <= i1; i++) {
+        const [dx, dz] = [i * cell - at.x, j * cell - at.z];
+        const [along, ahead] = [dx * c + dz * s, dx * s - dz * c];
+        if (ahead < -cell || ahead > reach || Math.abs(along) > w / 2) continue;
+        if (!whose(i * cell, j * cell)) continue;
+        const high = this.corner(i, j);
+        // It goes furthest in the middle, so the hole has a round end to it.
+        const round = 1 - 0.35 * (Math.abs(along) / (w / 2)) ** 2;
+        if (high <= leaves || ahead > reach * round) continue;
+        this.#set(i, j, leaves, CLEARED);
+        volume += (high - leaves) * cell * cell;
+      }
+    this.#slide({ i0, i1, j0, j1 });
+    return volume;
+  }
+
   /**
    * Whatever stands too steep slides a little way down. Only snow that's been moved does, or a cut edge of the rest.
    * It stands steeper along the edge of a cleared lane, where it's been pressed, by as much as `edge`.

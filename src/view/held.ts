@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { bladeOf, eyeOf } from '../core/aim';
+import { jobOn } from '../core/job';
 import type { GameState } from '../core/state';
 import type { GameData, ShovelId } from '../data';
 import { Arm, REACH_M } from './gear/arm';
@@ -25,8 +26,9 @@ import {
 import { bristleGeometry, BRISTLE_M, handleGeometry, headGeometry, JOINT_M } from './gear/brush';
 import { SALT_GRIP_M, saltGeometry } from './gear/salt';
 import { Slabs } from './gear/slabs';
-import { shovelGeometry, shovelShape, type ShovelShape } from './gear/shovel';
-import { HANDS_LAST } from './leftover';
+import { BAR, BlowerView } from './gear/blower';
+import { shovelGeometry, shovelShape, type Handheld, type ShovelShape } from './gear/shovel';
+import { ORDER } from './order';
 import { lumpyBall } from './snowmanView';
 
 const COAT = 0x1d3557;
@@ -118,7 +120,12 @@ export class Held {
   readonly group = new THREE.Group();
   readonly lean: Lean = { x: 0, y: 0, z: 0, pitch: 0, roll: 0 };
   readonly #data: GameData;
-  readonly #shovels: Record<ShovelId, { mesh: THREE.Mesh; shape: ShovelShape }>;
+  readonly #shovels: Record<Handheld, { mesh: THREE.Mesh; shape: ShovelShape }>;
+  readonly #blower: BlowerView;
+  /** Where the snowblower was last, in the yard, and how high its wheels ride on the snow (m). */
+  #blowerAt: { x: number; z: number; y: number } | null = null;
+  /** The snowblower has rolled or swung round since the last frame, and its shadow with it. */
+  rolled = false;
   readonly #brush: { head: THREE.Mesh; bristles: THREE.Mesh; handle: THREE.Mesh };
   readonly #salt: THREE.Mesh;
   readonly #right: Arm;
@@ -181,7 +188,7 @@ export class Held {
     this.#data = data;
     this.#seen = theirCoat !== undefined;
     const coat = theirCoat ?? COAT;
-    const shovel = (id: ShovelId) => {
+    const shovel = (id: Handheld) => {
       const mesh = new THREE.Mesh(shovelGeometry(id, data), gear);
       mesh.frustumCulled = false;
       mesh.matrixAutoUpdate = false;
@@ -191,6 +198,8 @@ export class Held {
       return { mesh, shape: shovelShape(id, data) };
     };
     this.#shovels = { red: shovel('red'), steel: shovel('steel'), pusher: shovel('pusher') };
+    this.#blower = new BlowerView(data, gear);
+    this.group.add(this.#blower.group);
     const part = (g: THREE.BufferGeometry, name = ''): THREE.Mesh => {
       const mesh = new THREE.Mesh(g, gear);
       mesh.frustumCulled = false;
@@ -227,11 +236,18 @@ export class Held {
     );
     this.#right.hand.shape(SHAPES.relaxed, 1e6, 1);
     this.#left.hand.shape(SHAPES.relaxed, 1e6, 1);
-    if (!this.#seen)
-      this.group.traverse((part) => {
-        part.renderOrder = HANDS_LAST;
-      });
+    this.after(false);
   }
+
+  /** Whether they're painted after everything else that's solid, for once, and not before it. */
+  after(on: boolean): void {
+    if (this.#seen || on === this.#after) return;
+    this.#after = on;
+    this.group.traverse((part) => {
+      part.renderOrder = on ? ORDER.handsAfter : ORDER.hands;
+    });
+  }
+  #after: boolean | null = null;
 
   /** The middle of the snow being held, in the world: where a toss throws its powder from. */
   heapAt(): THREE.Vector3 {
@@ -324,6 +340,7 @@ export class Held {
       return out;
     };
 
+    this.#wheelBlower(state, dt);
     const wrote = this.board.update(
       state,
       dt,
@@ -348,6 +365,7 @@ export class Held {
     this.#heap.colour(p.load > 0 ? p.wet : 0, p.load > 0 ? p.broken : 0);
     if (p.brush) this.#withBrush(state, carried, dt);
     else if (p.salting) this.#withSalt(carried, kind === 'salt', dt);
+    else if (p.shovel === 'blower') this.#withBlower(state, carried, dt);
     else if (p.shovel) this.#withShovel(state, p.shovel, carried, dt, s);
     else this.#withHands(state, carried, dt, s);
   }
@@ -399,6 +417,11 @@ export class Held {
         pitch: -0.012,
       });
       stoop = 0.35 + 0.35 * push;
+      rate = 7;
+    } else if (kind === 'blow') {
+      // It does the pulling. They lean back on the bar a little, and feel it dig in.
+      const dug = p.blow.strain * Math.sin(this.#time * 31) * 0.0018;
+      Object.assign(to, { y: -0.015 + dug, z: -0.02 - 0.03 * p.blow.strain });
       rate = 7;
     } else if (kind === 'lift') {
       Object.assign(to, { y: 0.012, z: 0.03, pitch: 0.012, roll: -0.008 });
@@ -560,7 +583,7 @@ export class Held {
       q: pose.q.clone().multiply(a.q),
     });
 
-    const { job } = state;
+    const job = jobOn(state);
     const to = wrote ?? Board.rest(job.ready && !job.done);
     // Straight to it while it's writing, and an easy move between times.
     this.#point.lerp(to, 1 - Math.exp(-(wrote ? 60 : 12) * dt));
@@ -926,9 +949,74 @@ export class Held {
     return (this.#pitch > 0 ? this.#pitch : this.#pitch * follow) + thin;
   }
 
+  /** Puts the snowblower on the ground in front of them, wherever it's got to. */
+  #wheelBlower(state: GameState, dt: number): void {
+    const { group } = this.#blower;
+    const { blow, x, z, yaw, act, shovel } = state.player;
+    // Taken out or put away, its shadow comes or goes too.
+    this.rolled = group.visible !== (shovel === 'blower');
+    group.visible = shovel === 'blower';
+    if (!group.visible) {
+      this.#blowerAt = null;
+      return;
+    }
+    const at = { x: x + Math.sin(blow.yaw) * blow.reach, z: z - Math.cos(blow.yaw) * blow.reach };
+    // Its wheels ride up on snow it hasn't cleared, but they sink in further than a boot does.
+    const under = {
+      x: x + Math.sin(blow.yaw) * (blow.reach - 0.7),
+      z: z - Math.cos(blow.yaw) * (blow.reach - 0.7),
+    };
+    const floor = state.snow.footing(under.x, under.z, blow.yaw, 0.4);
+    const rides = Math.max(0, state.snow.heightAt(under.x, under.z, true) - floor) * 0.55;
+    const was = this.#blowerAt ?? { ...at, y: floor + rides };
+    const y = was.y + (floor + rides - was.y) * (1 - Math.exp(-8 * dt));
+    this.#blowerAt = { ...at, y };
+    this.rolled = Math.hypot(at.x - was.x, y - was.y, at.z - was.z) > 0.0015;
+    const went = (at.x - was.x) * Math.sin(blow.yaw) - (at.z - was.z) * Math.cos(blow.yaw);
+    group.position.copy(this.group.worldToLocal(new THREE.Vector3(at.x, y, at.z)));
+    group.rotation.y = yaw - blow.yaw;
+    this.#blower.update(blow, went, act.kind === 'blow', dt);
+  }
+
+  /** Both hands on the bar across the end of its handles. */
+  #withBlower(state: GameState, carried: (a: Pose, follow?: number) => Pose, dt: number): void {
+    this.#ball.visible = this.#slabs.mesh.visible = false;
+    this.#heap.shape(1, 1, 0, 0, 0, 0);
+    this.#aside = 0;
+    const { blow, yaw } = state.player;
+    const { position } = this.#blower.group;
+    // Swung right round, they can't keep hold of it till it catches up.
+    const off = Math.atan2(Math.sin(yaw - blow.yaw), Math.cos(yaw - blow.yaw));
+    const turn = Math.max(-0.7, Math.min(0.7, off));
+    const mouth = new THREE.Vector3(0, position.y, -blow.reach);
+    const hold = (x: number): THREE.Vector3 =>
+      new THREE.Vector3(x, BAR.y, BAR.z).add(mouth).applyAxisAngle(UP, turn);
+    const bar = new THREE.Vector3(1, 0, 0).applyAxisAngle(UP, turn);
+    const t = smooth(this.#since / 0.24);
+    if (t < 1) {
+      // Reaching for it.
+      const pose = (side: 1 | -1): Pose => {
+        const rest = side > 0 ? REST : mirrored(REST);
+        const to: Pose = { p: hold(side * BAR.x), q: rest.q };
+        return blend(blend(this.#from[side > 0 ? 'r' : 'l'], carried(rest), t), to, t);
+      };
+      const pole = (x: number): THREE.Vector3 => new THREE.Vector3(x, -0.6, 0.45);
+      this.#now.r = pose(1);
+      this.#now.l = pose(-1);
+      this.#right.set(this.#now.r, (wrist) => this.#shoulder(1, wrist), pole(0.8));
+      this.#left.set(this.#now.l, (wrist) => this.#shoulder(-1, wrist), pole(-0.8));
+    } else {
+      this.#grip(1, hold(BAR.x), bar, new THREE.Vector3(0.9, -0.5, 0.45));
+      this.#grip(-1, hold(-BAR.x), bar, new THREE.Vector3(-0.9, -0.5, 0.45));
+    }
+    this.#right.hand.shape(SHAPES.grip, 20, dt);
+    this.#left.hand.shape(SHAPES.grip, 20, dt);
+    this.#strain = 0;
+  }
+
   #withShovel(
     state: GameState,
-    id: ShovelId,
+    id: Handheld,
     carried: (a: Pose, follow?: number) => Pose,
     dt: number,
     s: number,

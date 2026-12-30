@@ -1,11 +1,12 @@
 import type { LineId, RideId, ShovelId, VehicleId } from '../data';
 import type { ToolId } from './belt';
 import type { Face } from './carSnow';
+import type { Why } from './neighbors';
 
 // What just happened, for the view to show and sound out. The rules never wait on any of it.
 
 export type SnowmanPart = 'base' | 'middle' | 'head' | 'hat';
-export type Surface = 'snow' | 'ground' | 'wood' | 'wall' | 'tree' | 'car' | 'snowman';
+export type Surface = 'snow' | 'ground' | 'wood' | 'wall' | 'tree' | 'car' | 'snowman' | 'coat';
 
 interface At {
   x: number;
@@ -19,13 +20,21 @@ export type GameEvent =
   | ({ type: 'plough'; speed: number } & At)
   /** The plow's blade: up or down, round to the left (-1), straight or right (1), and stuck behind this much.
    *  They've sat down behind it. */
-  | { type: 'plowReady' }
+  | { type: 'plowReady'; down: boolean }
   | { type: 'blade'; down: boolean }
   | { type: 'angle'; way: -1 | 0 | 1 }
   | { type: 'plowStuck'; kg: number }
+  | ({ type: 'rammed'; speed: number; volume: number } & At)
+  /** They're leaning on a pile that has to be rammed. */
+  | { type: 'needsRun' }
+  /** They've come to plow a road that's shut off, and they're at the wheel. */
+  | { type: 'shutOff' }
+  /** There's a way through the pile that shut a road off, whether or not that's the job they're on. */
+  | { type: 'opened' }
   | { type: 'gotIn'; is: RideId }
   /** They want to know about something with a sign on it. */
   | { type: 'forSale'; is: VehicleId }
+  | { type: 'plowForSale' }
   | { type: 'gotOut' }
   /** The store's doors have started to slide open, or shut again, and they've walked in through them. */
   | { type: 'storeDoor'; open: boolean }
@@ -61,6 +70,11 @@ export type GameEvent =
   /** A pile that got stuck won't take another push, and one a shovel has made light enough to push again. */
   | { type: 'refused' }
   | { type: 'unstuck' }
+  /** The snowblower's chute goes round, it starts or stops eating, and something it can't go over or through. */
+  | { type: 'chute'; way: -1 | 0 | 1 }
+  | { type: 'blows'; on: true }
+  | { type: 'blows'; on: false; volume: number; seconds: number; metres: number }
+  | { type: 'blowerStops'; why: 'step' | 'wall' }
   /** One short shove at a pile that's nearly too heavy. */
   | { type: 'heft'; strain: number }
   /** The icy patch: a chop at it, and how many plates it cracked if there was nothing left to break. */
@@ -112,6 +126,10 @@ export type GameEvent =
   | ({ type: 'snowmanHit'; part: SnowmanPart; power: number; hard: boolean; dist: number } & At)
   | ({ type: 'headOff' | 'crumble' } & At)
   | { type: 'rebuilt' }
+  /** Somebody on their porch waved, said thank you for a job, or ducked a snowball. */
+  | { type: 'waved'; house: string; why: Why }
+  | { type: 'thanked'; house: string; says: string }
+  | { type: 'flinched'; house: string }
   /** They changed what's in hand. */
   | { type: 'tool'; to: ToolId }
   | { type: 'noCar' }
@@ -131,7 +149,7 @@ export type GameEvent =
   /** The clipboard came up or went away, a line on it was checked or rubbed out again, and all of them are checked. */
   | { type: 'board'; up: boolean }
   | { type: 'checked' | 'erased'; line: LineId }
-  | { type: 'ready' }
+  | { type: 'ready'; wheel: boolean }
   /** The driveway's clear enough, but a car couldn't get out of it. */
   | { type: 'shut' }
   | ({ type: 'swept'; volume: number; w: number; dir: { x: number; z: number } } & At);

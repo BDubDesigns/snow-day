@@ -1,4 +1,5 @@
 import type { GameData, PlowMount, RideId } from '../data';
+import { ram } from './blockade';
 import { type Motor, rideOf } from './drive';
 import { houseIn } from './house';
 import type { BladeAt, Whose } from './roadSnow';
@@ -34,6 +35,10 @@ export interface Plow {
   /** How long it's been getting nowhere (s), and whether they've been told. */
   stuckS: number;
   stuck: boolean;
+  /** How long ago it last knocked a bite out of a pile that shuts a road (s). */
+  hitS: number;
+  /** How long it's been leaning on one (s). */
+  leansS: number;
   /** They're at the wheel behind it. */
   manned: boolean;
   /** How far it's been pushed while it was down (m), and how much it's moved (m³). */
@@ -64,6 +69,8 @@ export function newPlow(data: GameData, on: RideId): Plow {
       lands: [0, 0],
       stuckS: 0,
       stuck: false,
+      hitS: Infinity,
+      leansS: 0,
       went: 0,
       moved: 0,
     },
@@ -144,7 +151,7 @@ export function stepPlow(state: GameState, data: GameData, input: Input, dt: num
   for (const { snow } of town.kept.values()) if (snow.plowed) snow.settle();
   meet(sides);
   plow.takes = plow.off[0] = plow.off[1] = 0;
-  if (m.on && !plow.manned) state.events.push({ type: 'plowReady' });
+  if (m.on && !plow.manned) state.events.push({ type: 'plowReady', down: plow.down });
   plow.manned = m.on;
   steer(state, data, input, m, plow, dt);
   if (m.on) {
@@ -164,6 +171,7 @@ export function stepPlow(state: GameState, data: GameData, input: Input, dt: num
   if (plow.up > ON_ROAD || speed < -BACKS_MPS) leave(state, data, plow, was);
   else {
     if (speed > 0.02) {
+      ram(state, data, m, plow, at, speed, its, dt);
       const leans = lean(state, data, plow, was, at, speed);
       plow.takes = (take(state, data, plow, was, at) + leans) / dt;
       plow.moved += plow.takes * dt;
@@ -491,7 +499,7 @@ function knock(state: GameState, data: GameData, m: Motor, plow: Plow): void {
   const half = data.plow.blade.w / 2 - KEEPS.inM;
   for (const along of [-half, 0, half]) {
     const { x, z } = by(bladeAt(m, plow), along, 0);
-    const kept = solids.keepOut(x, z, KEEPS.r);
+    const kept = solids.keepOut(x, z, KEEPS.r, undefined, plow.up <= ON_ROAD);
     const [dx, dz] = [kept.x - x, kept.z - z];
     const off = Math.hypot(dx, dz);
     if (off < 1e-5) continue;

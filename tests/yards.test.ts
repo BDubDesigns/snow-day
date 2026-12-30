@@ -8,7 +8,7 @@ import { storeIn } from '../src/core/storeDoor';
 import { toTown, toYard } from '../src/core/town';
 import type { GameView } from '../src/view/gameView';
 import { type Ground, Yards } from '../src/yards';
-import { data } from './play';
+import { game as data } from './play';
 
 /** Stands in for the drawing, and writes down what it was asked for. */
 class Screen {

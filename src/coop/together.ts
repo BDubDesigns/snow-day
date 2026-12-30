@@ -48,7 +48,7 @@ const DEEDS = 5;
 
 const BODY_KINDS: readonly BodyKind[] = ['clump', 'ball', 'head', 'hat'];
 /** How many numbers go with each thing in the air, and how many of theirs there can be at once. */
-const BODY = 13;
+const BODY = 14;
 const MOST_BODIES = 200;
 /** This many messages that make no sense, or this many in a second, and it isn't our game on the other end. */
 const MOST_BAD = 20;
@@ -348,6 +348,7 @@ export class Together {
       b.wet,
       b.broken,
       b.packed,
+      b.blown ? 1 : 0,
     ]);
     const bytes = new Uint8Array(new Float32Array(row).buffer);
     this.#send(true, BODIES, Uint8Array.of(this.#epoch), bytes);
@@ -544,10 +545,10 @@ export class Together {
     if (!state || body[0] !== this.#epoch) return true;
     let room = MOST_BODIES - state.bodies.filter((b) => b.theirs).length;
     for (let n = 0; n < all.length && room-- > 0; n += BODY) {
-      const [k, x, y, z, vx, vy, vz, r, volume, power, wet, broken, packed] = all.subarray(
+      const [k, x, y, z, vx, vy, vz, r, volume, power, wet, broken, packed, blown] = all.subarray(
         n,
         n + BODY,
-      ) as unknown as Tuple13;
+      ) as unknown as Tuple14;
       const kind = BODY_KINDS[k];
       if (!kind || r > 0.5 || r <= 0 || volume < 0) return false;
       const one: Body = {
@@ -570,6 +571,7 @@ export class Together {
         fromX: x,
         fromZ: z,
         theirs: true,
+        ...(blown > 0.5 && { blown: true as const }),
       };
       state.bodies.push(one);
     }
@@ -604,7 +606,8 @@ export class Together {
   }
 }
 
-type Tuple13 = [
+type Tuple14 = [
+  number,
   number,
   number,
   number,

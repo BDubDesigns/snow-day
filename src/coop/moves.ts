@@ -21,9 +21,10 @@ const ACTS: readonly ActKind[] = [
   'heave',
   'chop',
   'salt',
+  'blow',
 ];
 const FACES: readonly Face[] = ['top', 'left', 'right', 'nose', 'tail'];
-const HELD: readonly (ShovelId | null)[] = [null, 'red', 'steel', 'pusher'];
+const HELD: readonly (ShovelId | null)[] = [null, 'red', 'steel', 'pusher', 'blower'];
 
 type Way = 'glide' | 'turn' | 'jump';
 interface Move {
@@ -48,7 +49,7 @@ const plain = (way: Way, ...keys: Key[]): void => {
       },
     );
 };
-const inside = <K extends 'digAt' | 'scoop' | 'shove' | 'sweep' | 'act' | 'tossTo'>(
+const inside = <K extends 'digAt' | 'scoop' | 'shove' | 'blow' | 'sweep' | 'act' | 'tossTo'>(
   way: Way,
   part: K,
   ...keys: (keyof Player[K])[]
@@ -164,6 +165,8 @@ add(
   },
 );
 inside('glide', 'shove', 'reach', 'strain');
+inside('turn', 'blow', 'yaw');
+inside('glide', 'blow', 'reach', 'chute', 'strain', 'flow', 'farM');
 inside('glide', 'sweep', 'x', 'y', 'z', 'nx', 'ny', 'nz', 'speed');
 inside('jump', 'sweep', 'hopS');
 flag(

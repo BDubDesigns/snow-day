@@ -21,6 +21,15 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   powder, and `src/view/tumblers.ts` the lumps that roll down the banks. How much of that there is goes by the
   machine: `tiers` in `src/data/look.ts`. In Arcade, **Plow the roads** leaves last night's snow on the streets and
   parks the pickup out front with the plow on it, and a link with `/?plow` comes with that on
+- `src/core/route.ts` a road to plow as a job, done from behind the wheel, with the roads in `src/data/routes.ts`: one
+  more is one more entry. It keeps track of which spots down the middle are clear. `src/core/blockade.ts` is the pile
+  that shuts one off, which has to be rammed (`rams` in `src/data/plow.ts`), and `src/view/closedBoard.ts` the sign in
+  front of it. In Arcade, **Plow the loop** starts there, and so does a link with `/?route=loop`. In Career it's a
+  neighbor's job (`route` in `src/data/career.ts`) once the plow's theirs. There they break through the pile once, and it
+  stays gone for that career (`opened` in the save): from then on it's a contract, with only the road to plow
+- `src/core/plowSale.ts` the plow for sale, out on the lot beside the bar till it's bought, and `src/view/plowForSale.ts`
+  draws it. What it costs and what's said about it is `sale` in `src/data/plow.ts`. From then on the truck wears it to
+  every job
 - `src/data/vehicles.ts` everything else to drive, one entry each: the old pickup's price, where it's for sale, its size
   and how it goes, in the same numbers the car has. One more is one more entry. `src/view/rideView.ts` draws any of them,
   and `src/view/pickup/` is what a pickup is built of: its panels, its paint and rust, and the signs on it
@@ -31,24 +40,37 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 - `src/core/carShape.ts` the parked car as one shape, which both the drawing and the bumping use.
   `carSnow.ts` is the snow on it, and `brush.ts` what the snow brush does to that
 - `src/view/` three.js: draws the state, plus touch, mouse and keyboard, buttons and sound
+- `src/view/order.ts` what's painted before what: hands first, then the snow by their feet, and the sky last, so nothing
+  dear is painted where something else ends up hiding it. `src/view/sharpness.ts` softens the picture a step when frames
+  come late, and `src/view/mirror.ts` takes the pictures that shiny things reflect
 - `src/data/storms.ts` what can fall overnight, as what each storm changes. `src/data/houses.ts` the
   houses to pick from, and `src/data/ice.ts` the icy patch. Each can be taken out by itself
+- A yard's `blocks` are what else in it is solid, and `is` says what to draw there: a hedge, a gate, a bench.
+  `src/view/yardThings.ts` builds those, and the old maple. Snow can't be thrown over anything taller than
+  `tools.toss.overM`, which is what makes a tall hedge or a narrow passage play differently (`openWay` in `src/core/world.ts`)
 - `src/core/pusher.ts` the wide pusher (`snowField.ts` packs what it pushes; `src/view/clods.ts` is the loose lumps on the
   pile and `src/view/ride.ts` keeps how far each bit of it has been pushed, so its clods stay put in it), `src/core/stuckPiles.ts` the piles it got stuck in,
   `src/core/ice.ts` chopping, prying and salting
+- `src/core/blower.ts` the snowblower, with its numbers under `blow` in `src/data/play.ts`: it pulls itself along at a pace
+  the snow sets, and throws what it eats left, right or straight on, no further than a fence. Arcade only so far.
+  `src/view/gear/blower.ts` is the machine and `src/view/blowerPlume.ts` the snow coming out of it
 - `src/data/jobs.ts` the job, and `src/core/job.ts` how one is measured, checked off and signed for. Each part
   of it is a line on the clipboard, with its check at 95% clear and gone again under 93%. `src/core/wayOut.ts` is
-  the rule that a car has to be able to get out of a finished driveway
+  the rule that a car has to be able to get out of a finished driveway, and `src/core/trail.ts` the one for a yard
+  that wants a way through to somewhere (`trail` in its plan), by whichever way they like
 - `src/view/clipboard/` the clipboard: the paper, the pencil, the little one at the side of the screen, and signing
   with a finger. `src/view/leftover.ts` is the orange light on what's still to clear
 - `src/core/recipe.ts` one go at a job, as a recipe: house, storm, ice and tools. Arcade fills it in from
   the cards, and Career from whichever neighbor they take. The yard plays the recipe and never knows
   which mode wrote it. `src/view/mainScreen.ts` picks the mode
-- `src/data/career.ts` who calls, what they pay and what falls each night. `src/core/career.ts` Career's
+- `src/data/career.ts` who calls, what they pay and what falls each night. Neighbors with a `comes` take turns, so
+  a phone's job board never has more than six on it. `src/core/career.ts` Career's
   own rules (the day, pay, sleeping, the save's shape), with no drawing. `src/view/desk.ts` keeps it on the
   device, apart from Settings, and `src/view/jobBoard.ts` draws the board and the night. The shop is `shop` in the same
-  data: one more thing to buy is one more line. A neighbor with `needs` only calls once that's been bought, and opening
-  `/?with=pusher`, `/?with=brush` or `/?with=truck` with no save starts a career right there, for playtests, and `/?money=65`
+  data: one more thing to buy is one more line. A neighbor with `needs` only calls once that's been bought, and
+  something in the shop with `needs` can't be bought before it. `ice` there says who gets icy jobs, how often, what they
+  add and what ice melt costs a pound, which comes off the job's pay and never out of savings. Opening
+  `/?with=pusher`, `/?with=brush`, `/?with=steel`, `/?with=salt`, `/?with=truck` or `/?with=plow` with no save starts a career right there, for playtests, and `/?money=65`
   starts one with that much saved. The sky for each
   part of the day is `hours` in `src/data/look.ts`
 - `src/data/store.ts` the store they buy tools in: its name, its size, where the pegs are, the runs of shelves and
@@ -76,7 +98,7 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 - `tests/` Vitest rules tests. `tests/walker.ts` clears the walk and the car like a person would, to time it,
   and `tests/driver.ts` does the driveway
 - `tools/shots/` draws the game with no browser (needs the `gl` package, not installed by default). `town.ts` looks all
-  round from a yard, and `cards.ts` retakes the job cards' pictures where there's no Chromium
+  round from a yard, `blower.ts` watches the snowblower work, and `cards.ts` retakes the job cards' pictures where there's no Chromium
 - `e2e/` Playwright tests on a phone-sized screen: the main screen and both modes, a Career day, the yard loads, the big
   button scoops and throws, and Settings saves the playtest log
 
@@ -214,6 +236,41 @@ presses Join.
 
 Both phones need the same build. `tests/coop.test.ts` plays two whole games against each other over a poor line,
 `tests/meeting.test.ts` is finding each other, and `e2e/coop.spec.ts` is two real pages.
+
+## Desktop app
+
+`desktop/` is the same game as a Windows (and Linux) app, for Steam: Electron, with its own `package.json`, so nothing
+here or on the web page needs it. The web page is built exactly as before.
+
+- **Three editions from one code base,** in `src/data/editions.ts`: `web`, `demo` and `full`. A build is one of them for
+  good (`EDITION`). Where the demo stops is one setting there, `ends`, and `src/core/editions.ts` is the rule
+- **What the page knows of the app** is `src/view/app.ts`, and `desktop/preload.cjs` is the other end of it. On the web
+  there's no app, and it all falls back to what the browser does
+- **Saves** are small JSON files (`desktop/saves.js`), in `Its Sticking/saves` in the system's own place for them:
+  `%APPDATA%` on Windows and `~/.config` on Linux. Both editions share the folder. The full game carries on from the
+  demo's career the first time it's opened, and never writes to it
+- **Graphics** (Settings) are the levels in `src/data/graphics.ts`. The page is laid out 720 px tall and scaled up, so words
+  are as big on any screen, and the level decides how sharp the 3D is
+- **Nothing on the internet is needed.** The only thing that ever goes out is a report or a playtest log, when somebody
+  presses Send, and the app passes that on to the live site
+- **Steam** is all in `desktop/steam.js`, which does nothing until `desktop/settings.js` has the two app numbers. The
+  achievements are in `src/data/editions.ts`. Steam Cloud needs no code, only the folder above set up on Steam's side
+
+```bash
+npm ci && npm ci --prefix desktop          # once
+cd desktop && npx install-electron         # once, to run it from here
+npm start                                  # the demo; EDITION=full npm start is the full game
+npm test                                   # the save files' own tests
+npm run package -- demo full --win32       # finished apps in out/, from any computer
+```
+
+**To get one to try:** put the label `desktop` on a pull request, or once `desktop.yml` is on main, run **Desktop app** from the
+Actions tab. GitHub builds the Windows demo and full game, starts the demo on a Windows machine to see that it opens, and
+leaves the downloads in a comment for a week. It never runs by itself, so take the label off and put it on again for
+another. The first time one is opened Windows says it doesn't know who made it: More info, then Run anyway. From Steam it won't.
+
+**On a Steam Deck** the Linux app has to be started with `--no-sandbox`, since Steam doesn't keep the permissions
+Chromium's sandbox needs. That goes in the launch options on Steam's side. Nobody has tried it on one yet.
 
 ## Build and deploy
 

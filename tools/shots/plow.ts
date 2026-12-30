@@ -20,7 +20,7 @@ state.snow.fall(storm, false);
 const yards = new Yards(data, view, { data: r.data, snow: state.snow, car: state.car }, 'hall');
 letOut(state, r.data, townOf(data, true));
 const began = performance.now();
-yards.begin('hall', { storm, icy: false, everyYard: true, snowedIn: true });
+yards.begin('hall', { storm, icy: false, everyYard: true, unplowed: true });
 console.log('ground ms', (performance.now() - began).toFixed(0));
 state.plow = newPlow(data, 'truck');
 state.motor = standing({ x: 2.6, z: 60 }, 0, 'truck');
