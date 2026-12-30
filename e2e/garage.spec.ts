@@ -31,6 +31,14 @@ test('a job that needs something off the wall is packed for in the garage, and h
   await expect(garage.locator('.purse')).toContainText('3 of 3');
   await expect(garage.locator('.news')).toContainText('bring the steel shovel and ice melt shaker');
   await picture(page, 'packing');
+  // Picking the job leaves them facing their tools, the way they were.
+  await hold(page, ['KeyW'], async () => {
+    await expect(garage).toHaveAttribute('data-at', /red|pusher|steel|brush|salt/);
+  });
+  // Up close it's all about that one tool, so back to where they were.
+  await hold(page, ['KeyS'], async () => {
+    await expect(garage).toHaveAttribute('data-at', '');
+  });
   // There's no room for another till something comes out, and a shovel always comes along.
   const peg = (name: string) => garage.locator('.pegs').getByRole('button', { name });
   await peg('Ice melt shaker').tap();

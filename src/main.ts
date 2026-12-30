@@ -376,7 +376,8 @@ function start(): void {
           walkIn(homebody, data, walked, 'home');
           controls.carryOn();
         } else if (fresh) controls.clear();
-        if (walked || fresh) controls.face(homebody.yaw, homebody.pitch);
+        // Laying out the job turned them to face the yard, and they're still in here.
+        controls.face(homebody.yaw, homebody.pitch);
         return;
       }
       const { along } = hud;
