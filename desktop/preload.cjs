@@ -10,7 +10,6 @@ contextBridge.exposeInMainWorld('desktopApp', {
   quit: () => ipcRenderer.send('quit'),
   fill: (on) => ipcRenderer.send('fill', on),
   onFill: (hear) => ipcRenderer.on('filled', (_, on) => hear(on)),
-  restart: () => ipcRenderer.send('restart'),
   store: () => ipcRenderer.send('store'),
   earn: (id) => ipcRenderer.send('earn', id),
 });

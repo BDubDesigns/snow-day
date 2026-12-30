@@ -19,9 +19,11 @@ export class Tiles {
   readonly on: Uint8Array;
   readonly #field: SnowField;
   /** How many snow squares there are to one of the wide sheet's. */
-  readonly #step: number;
+  #step: number;
   /** Tiles where the snow has changed since they were last looked at. */
   readonly #due = new Set<number>();
+  /** All that have changed since the snow fell. */
+  readonly #moved = new Set<number>();
   /** They've all just been taken off, and whoever draws them hasn't been told yet. */
   #cleared = false;
 
@@ -42,13 +44,22 @@ export class Tiles {
         this.#cleared ||= this.on.some(Boolean);
         this.on.fill(0);
         this.#due.clear();
+        this.#moved.clear();
         return;
       }
       const to = (v: number, n: number): number => Math.min(n - 1, Math.floor(v / TILE));
       for (let b = to(Math.max(0, j0 - 1), this.rows); b <= to(j1, this.rows); b++)
-        for (let a = to(Math.max(0, i0 - 1), this.cols); a <= to(i1, this.cols); a++)
+        for (let a = to(Math.max(0, i0 - 1), this.cols); a <= to(i1, this.cols); a++) {
           this.#due.add(b * this.cols + a);
+          this.#moved.add(b * this.cols + a);
+        }
     }
+  }
+
+  /** The wide sheet's squares are another size now, so what it gets wrong is something else. */
+  set step(step: number) {
+    this.#step = step;
+    for (const n of this.#moved) this.#due.add(n);
   }
 
   /**

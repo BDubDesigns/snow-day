@@ -26,14 +26,14 @@ const FAST_MPS = 8;
  */
 export class PlowSpray {
   readonly #data: GameData;
-  readonly #much: number;
+  /** How thick the powder is on this machine. */
+  much: number;
   /** What's still owed to the air, less than one of each. */
   readonly #owed: Record<Kind, number> = { crumbs: 0, curl: 0, cloud: 0, lumps: 0 };
 
-  /** `much` is how thick the powder is on this machine. */
   constructor(data: GameData, much: number) {
     this.#data = data;
-    this.#much = much;
+    this.much = much;
   }
 
   /** `high` is how high the snow stands at each end of the blade (m). */
@@ -70,7 +70,7 @@ export class PlowSpray {
           ...{ spread: 0.4 + speed * 0.06, size, life: 0.6 },
         });
       });
-      this.#each('curl', much * (9 + 13 * quick) * this.#much * dt, () => {
+      this.#each('curl', much * (9 + 13 * quick) * this.much * dt, () => {
         to.puff({
           at: edge(top * (0.5 + Math.random() * 0.5)),
           ...{ n: 1, dir: goes(1 + speed * 0.42, 0.6, 0.7 + speed * 0.14) },
@@ -79,7 +79,7 @@ export class PlowSpray {
         });
       });
       // It comes down on the bank, and that's where most of it goes up.
-      this.#each('cloud', much * (10 + 16 * quick) * this.#much * dt, () => {
+      this.#each('cloud', much * (10 + 16 * quick) * this.much * dt, () => {
         const out = Math.max(half, plow.lands[end] - 0.2 + Math.random() * 0.5);
         const back = Math.random() * 0.5;
         const [x, z] = [at.x + rx * out - fx * back, at.z + rz * out - fz * back];

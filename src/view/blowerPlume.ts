@@ -16,15 +16,15 @@ const LEAST = 0.22;
  */
 export class BlowerPlume {
   readonly #data: GameData;
-  readonly #much: number;
+  /** How thick the powder is on this machine. */
+  much: number;
   readonly #owed: Record<Kind, number> = { crumbs: 0, plume: 0, cloud: 0, mouth: 0 };
   /** How long it's been coming out, so it takes its time to reach the far end (s). */
   #s = 0;
 
-  /** `much` is how thick the powder is on this machine. */
   constructor(data: GameData, much: number) {
     this.#data = data;
-    this.#much = much;
+    this.much = much;
   }
 
   /** `spout` is where it leaves the chute, and `lies` how high the snow stands at a spot (m). */
@@ -69,7 +69,7 @@ export class BlowerPlume {
       const size = 0.014 + Math.random() * 0.028;
       puff({ at, n: 1, dir, spread: 0.35, size, life: 0.62 });
     });
-    this.#each('plume', much * 80 * this.#much * dt, () => {
+    this.#each('plume', much * 80 * this.much * dt, () => {
       // Thick where it leaves, and it opens out and thins on the way.
       const t = Math.random() ** 1.8 * reached;
       const { at, dir } = along(t, out.scatterM * 0.8);
@@ -83,7 +83,7 @@ export class BlowerPlume {
       });
     });
     if (reached >= 1)
-      this.#each('cloud', much * 10 * this.#much * dt, () => {
+      this.#each('cloud', much * 10 * this.much * dt, () => {
         const [a, b] = [(Math.random() - 0.5) * 0.9, (Math.random() - 0.5) * 0.9];
         const [x, z] = [end.x + a, end.z + b];
         puff({

@@ -76,7 +76,7 @@ export class RoadView {
   readonly pile: THREE.Material;
   readonly #blade: THREE.Vector4;
   /** Whether the banks throw a shadow. */
-  readonly #shade: boolean;
+  #shade: boolean;
   readonly #holes: readonly Hole[];
   readonly #open = new Set<House['id']>();
   readonly #drawn = new Map<number, Drawn>();
@@ -160,6 +160,12 @@ export class RoadView {
       d.mesh.visible = far < seenM;
       this.#as(d, far < FINE_M ? 1 : far < HALF_M ? 2 : 4, snow);
     }
+  }
+
+  /** Whether the banks throw a shadow. */
+  set shade(on: boolean) {
+    this.#shade = on;
+    for (const { mesh } of this.#drawn.values()) mesh.castShadow = on;
   }
 
   #make(snow: RoadSnow, chunk: Chunk): Drawn {

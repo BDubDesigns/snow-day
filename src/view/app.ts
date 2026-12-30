@@ -12,8 +12,6 @@ export interface DesktopApp {
   fill: (on: boolean) => void;
   /** Tells the page when that's been changed from outside it: F11, or Alt and Enter. */
   onFill: (hear: (on: boolean) => void) => void;
-  /** Starts the page over, for a setting that only counts from the start. */
-  restart: () => void;
   /** Whether there's a page for the full game to send anybody to. Not until Steam gives it a number. */
   readonly hasStore: boolean;
   store: () => void;

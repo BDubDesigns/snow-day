@@ -35,12 +35,13 @@ const FEEL_M = 0.18;
 export class Tumblers {
   readonly mesh: THREE.InstancedMesh;
   readonly #paint = new THREE.MeshLambertMaterial();
-  readonly #max: number;
+  /** How many there ever are. */
+  readonly most: number;
   readonly #live: Tumbler[] = [];
   #ticks = 0;
 
   constructor(shape: THREE.BufferGeometry, max: number) {
-    this.#max = max;
+    this.most = max;
     this.mesh = new THREE.InstancedMesh(shape, this.#paint, max);
     this.mesh.name = 'tumblers';
     this.mesh.frustumCulled = false;
@@ -53,13 +54,19 @@ export class Tumblers {
     this.#paint.color.set(fresh).lerp(TINT.set(churned), 0.4);
   }
 
+  dispose(): void {
+    this.mesh.geometry.dispose();
+    this.#paint.dispose();
+    this.mesh.dispose();
+  }
+
   /** It all starts over. */
   clear(): void {
     this.#live.length = this.mesh.count = 0;
   }
 
   add(at: THREE.Vector3Like, go: THREE.Vector3Like): void {
-    if (this.#live.length >= this.#max) this.#live.shift();
+    if (this.#live.length >= this.most) this.#live.shift();
     this.#live.push({
       ...{ x: at.x, y: at.y, z: at.z, vx: go.x, vy: go.y, vz: go.z },
       // Mostly small, with a good one now and then.

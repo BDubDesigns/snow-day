@@ -18,7 +18,7 @@ const RINGS = 160;
 export class TreesView {
   readonly group = new THREE.Group();
   readonly #trees: readonly Pine[];
-  readonly #most: number;
+  #most: number;
   readonly #near: THREE.InstancedMesh;
   readonly #squares: { x: number; z: number; r: number; mesh: THREE.InstancedMesh }[] = [];
   /** Where the near ones were last picked from, and how far out they go (m). */
@@ -26,11 +26,16 @@ export class TreesView {
   /** Where the eyes are, and how far they can see (m). */
   readonly #seen = { value: new THREE.Vector3(0, 0, 1e4) };
 
-  /** `most` is how many can be cut properly. `material` makes what solid things are drawn with. */
-  constructor(trees: readonly Pine[], most: number, material: () => THREE.MeshLambertMaterial) {
+  /** `most` is how many can be cut properly, and `ever` how many it could be asked for. `material` makes what solid things are drawn with. */
+  constructor(
+    trees: readonly Pine[],
+    most: number,
+    material: () => THREE.MeshLambertMaterial,
+    ever = most,
+  ) {
     this.#trees = trees;
     this.#most = most;
-    this.#near = new THREE.InstancedMesh(onePine('plain'), material(), most);
+    this.#near = new THREE.InstancedMesh(onePine('plain'), material(), ever);
     this.#near.frustumCulled = false;
     this.group.add(this.#near);
 
@@ -52,6 +57,16 @@ export class TreesView {
       this.#squares.push({ x: center.x, z: center.z, r: radius, mesh });
       this.group.add(mesh);
     }
+  }
+
+  /** How many can be cut properly from now on. It shows the next time they're picked. */
+  set most(most: number) {
+    this.#most = Math.min(most, this.#near.instanceMatrix.count);
+  }
+
+  /** Whether the near ones throw shadows. */
+  set shade(on: boolean) {
+    this.#near.castShadow = on;
   }
 
   /** Leaves out the ones that are cut properly, and lets the furthest rise out of the haze. */

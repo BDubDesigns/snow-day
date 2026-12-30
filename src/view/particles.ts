@@ -59,18 +59,20 @@ export interface Burst {
 /** Crumbs and powder: everything the snow throws off. A fixed pool, so it never costs more than this. */
 export class Particles {
   readonly points: THREE.Points;
-  readonly #max: number;
+  #max: number;
   readonly #live: Puff[] = [];
   readonly #pos: THREE.BufferAttribute;
   readonly #look: THREE.BufferAttribute;
   readonly #mat: THREE.ShaderMaterial;
 
-  /** `noise` is what the clouds are ragged with, and `most` how wide one of them can get (px). */
-  constructor(max: number, noise: THREE.Texture, most: number) {
+  /**
+   * `noise` is what the clouds are ragged with, and `most` how wide one of them can get (px). `ever` is how many it could be asked for.
+   */
+  constructor(max: number, noise: THREE.Texture, most: number, ever = max) {
     this.#max = max;
     const g = new THREE.BufferGeometry();
-    this.#pos = new THREE.BufferAttribute(new Float32Array(max * 3), 3);
-    this.#look = new THREE.BufferAttribute(new Float32Array(max * 4), 4);
+    this.#pos = new THREE.BufferAttribute(new Float32Array(ever * 3), 3);
+    this.#look = new THREE.BufferAttribute(new Float32Array(ever * 4), 4);
     g.setAttribute('position', this.#pos);
     g.setAttribute('aLook', this.#look);
     this.#mat = new THREE.ShaderMaterial({
@@ -88,6 +90,13 @@ export class Particles {
     this.points = new THREE.Points(g, this.#mat);
     this.points.frustumCulled = false;
     this.points.renderOrder = 5;
+  }
+
+  /** How many there can be from now on, and how wide. */
+  limit(max: number, most: number): void {
+    this.#max = max;
+    if (this.#live.length > max) this.#live.splice(0, this.#live.length - max);
+    (this.#mat.uniforms['uMost'] as THREE.IUniform<number>).value = most;
   }
 
   /** Point sizes follow the screen: pixels per metre, one metre away. */

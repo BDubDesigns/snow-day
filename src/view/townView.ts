@@ -60,6 +60,8 @@ export class TownView {
   #storeShell: StoreShell | null = null;
   readonly #close = new Set<House['id']>();
   readonly #boards: ClosedBoard[];
+  /** What stands about in it, and could throw a shadow. */
+  readonly #solids: THREE.Mesh[] = [];
 
   constructor(
     data: GameData,
@@ -123,13 +125,15 @@ export class TownView {
     }
     const [solid, lit] = [new Pieces(), new Pieces()];
     const wires = new THREE.LineSegments(alongTheRoad(town, solid, lit, townFrame), WIRE);
-    this.group.add(new THREE.Mesh(solid.geometry(), material()));
+    const poles = new THREE.Mesh(solid.geometry(), material());
+    this.#solids.push(poles);
+    this.group.add(poles);
     this.group.add(new THREE.Mesh(lit.geometry(), SHINE), wires);
     this.#boards = town.closed
       .filter((p) => p.gives)
       .map((p) => new ClosedBoard(boardAt(p), townFrame(boardAt(p)), material(), SHINE));
     for (const { group } of this.#boards) this.group.add(group);
-    this.#trees = new TreesView(plant(town), tier.farPines, () => material());
+    this.#trees = new TreesView(plant(town), tier.farPines, () => material(), mostPines(data));
     this.group.add(this.#trees.group);
   }
 
@@ -142,11 +146,21 @@ export class TownView {
   ): Standing {
     const group = new THREE.Group();
     const glows = glowPoints(lights);
-    group.add(new THREE.Mesh(solid, material), new THREE.Mesh(lit, SHINE), glows);
+    const stands = new THREE.Mesh(solid, material);
+    this.#solids.push(stands);
+    group.add(stands, new THREE.Mesh(lit, SHINE), glows);
     this.group.add(group);
     const stood: Standing = { x, z, r, group, glows, flags: null };
     this.#all.push(stood);
     return stood;
+  }
+
+  /** Another level: how many pines are cut properly, and whether everything in town throws a shadow. */
+  set tier({ farPines, farShade }: Tier) {
+    this.#trees.most = farPines;
+    this.#trees.shade = farShade !== null;
+    for (const s of this.#solids) s.castShadow = farShade !== null;
+    this.#from = null;
   }
 
   /** Every halo, which has to know the screen's size. */
@@ -215,6 +229,9 @@ export class TownView {
     for (const { flags } of this.#all) if (flags?.mesh.visible) flags.update(dt);
   }
 }
+
+const mostPines = ({ graphics }: GameData): number =>
+  Math.max(...graphics.levels.map((l) => l.tier.farPines));
 
 const SHINE = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
 

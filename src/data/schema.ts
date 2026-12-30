@@ -1329,6 +1329,24 @@ const tier = z.object({
     lumps: z.number().int().min(0),
     banksShade: z.boolean(),
   }),
+  /** How soft the picture may go at this level, before the level itself gives way. */
+  softest: positive,
+  /** How closely the snow's drawn: without its glitter and grit, as usual, or down to the grains up close. */
+  snow: z.enum(['plain', 'usual', 'fine']),
+  /** A second shadow map, over the whole street: how big, how far each way (m), and how often it's drawn again (s). */
+  farShade: z.object({ px: count, reachM: positive, everyS: positive }).nullable(),
+  /** The light that can't get into corners and under things. src/quality/finish.ts says what each is. */
+  finish: z
+    .object({
+      samples: z.number().int().min(0).max(8),
+      nearM: positive,
+      wideM: positive,
+      dark: share,
+      spots: z.number().int().min(4).max(32),
+      handsM: positive,
+      farM: positive,
+    })
+    .nullable(),
 });
 
 const thrown = z.object({
@@ -1340,10 +1358,27 @@ const thrown = z.object({
   sits: z.tuple([z.number(), z.number()]),
 });
 
-/** The desktop app's choice of tiers, in Settings, the plainest first. `start` is the one it opens with. */
+/**
+ * How much is drawn, the plainest first. `start` is where a phone and a computer begin, and `top` as far as each goes
+ * by itself. `ladder` is how it picks: src/quality/ladder.ts says what each is.
+ */
 const graphicsSchema = z.object({
-  start: z.string().min(1),
+  start: z.object({ touch: z.string().min(1), desk: z.string().min(1) }),
+  top: z.object({ touch: z.string().min(1), desk: z.string().min(1) }),
   levels: z.array(z.object({ id: z.string().min(1), name: z.string().min(1), tier })).min(1),
+  ladder: z.object({
+    version: z.number().int().positive(),
+    settle: z.object({ frames: count, ms: positive, firstMs: positive }),
+    frames: z.number().int().min(3),
+    room: share,
+    poorFps: positive,
+    aimFps: z.object({ touch: positive, desk: positive }),
+    againS: positive,
+    strikes: z.number().int().positive(),
+    otherScreen: z.number().min(1),
+  }),
+  /** What's extra in a level comes and goes over this long (s). */
+  fadeS: positive,
 });
 
 export const lookSchema = z.object({

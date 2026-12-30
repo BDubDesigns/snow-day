@@ -1,6 +1,16 @@
-import type { GameData } from '../data';
-
-type Rules = GameData['look']['sharp'];
+/** How the picture softens when frames come slowly, and sharpens again (src/data/schema.ts says what each is). */
+export interface SharpRules {
+  slowFps: number;
+  slowS: number;
+  least: number;
+  step: number;
+  easyFps: number;
+  fast: { fps: number; late: number; easy: number; least: number };
+  afterS: number;
+  trialS: number;
+  keeps: number;
+  longestS: number;
+}
 
 /**
  * How sharp the picture is, from how the frames are coming. It softens a step when they come slowly, and
@@ -8,7 +18,7 @@ type Rules = GameData['look']['sharp'];
  * waits longer before trying again, so it never goes back and forth.
  */
 export class Sharpness {
-  readonly #r: Rules;
+  readonly #r: SharpRules;
   /** Whether it goes by what the screen can show too (`fast`). */
   readonly #keen: boolean;
   /** The most frames it has managed in a second: what this screen can show. */
@@ -19,16 +29,34 @@ export class Sharpness {
   #waitS: number;
   /** A step up that's being tried out: what it was before, how fast that went, and how it's going now. */
   #trial: { ratio: number; fps: number; seen: number[] } | null = null;
+  #strained = false;
 
-  constructor(rules: Rules, keen: boolean) {
+  constructor(rules: SharpRules, keen: boolean) {
     this.#r = rules;
     this.#keen = keen;
     this.#waitS = rules.afterS;
   }
 
-  /** Once a second. `ratio` is what's being drawn, and `full` as sharp as it goes here. Returns what to draw. */
-  next(fps: number, ratio: number, full: number): number {
-    const { slowFps, slowS, least, step, easyFps, fast, trialS, keeps, longestS } = this.#r;
+  /** Whether it's just had to put up with too many slow frames in a row, and that wasn't its own doing. */
+  get strained(): boolean {
+    return this.#strained;
+  }
+
+  /** It's been changed from outside, so what it was in the middle of finding out means nothing now. */
+  afresh(): void {
+    this.#slow = 0;
+    this.#good = [];
+    this.#trial = null;
+  }
+
+  /**
+   * Once a second. `ratio` is what's being drawn, and `full` as sharp as it goes here. It never goes softer than
+   * `floor`. Returns what to draw.
+   */
+  next(fps: number, ratio: number, full: number, floor = 0): number {
+    const { slowFps, slowS, step, easyFps, fast, trialS, keeps, longestS } = this.#r;
+    const least = Math.max(this.#r.least, floor);
+    this.#strained = false;
     // Hardly any frames at all is a page that was away, not a slow one.
     if (fps <= 5) {
       this.#good = [];
@@ -44,6 +72,7 @@ export class Sharpness {
       this.#slow = 0;
       if (trial) this.#waitS = Math.min(longestS, this.#waitS * 2);
       this.#trial = null;
+      this.#strained = !trial;
       return Math.min(
         ratio,
         Math.max(fps < slowFps ? least : fast.least, trial?.ratio ?? ratio * step),

@@ -27,6 +27,7 @@ import { Scrawl, type Spot } from './clipboard/scrawl';
 import type { ControlParts } from './controls';
 import type { CoopPanel } from './coop/panel';
 import type { Desk } from './desk';
+import { AUTO, type Graphics } from './graphics';
 import type { DeviceKind } from './input/moves';
 import type { Nav, Pad, PadChanges } from './input/pad';
 import { AT, buttonName, noButton, type PadAction, yesButton } from './input/padLayout';
@@ -197,8 +198,6 @@ export interface Saved {
   mini: boolean;
   /** Whether a tap (or a click) takes the page full screen. */
   full: boolean;
-  /** How much is drawn, in the desktop app: one of the levels in graphics.ts. */
-  graphics: string;
   /** What they've changed on each controller. */
   pads: PadChanges;
   /** Hints they've had, and button labels they know by now. */
@@ -328,6 +327,7 @@ export class Hud {
     tuning: Tuning,
     coop: CoopPanel,
     reports: Reports,
+    graphics: Graphics,
     hooks: MenuHooks,
   ) {
     this.#root = root;
@@ -369,7 +369,7 @@ export class Hud {
           <label>Look speed<input type="range" id="speed" min="${min}" max="${max}" step="0.05" value="${saved.sensitivity}" /></label>
           <label class="row"><input type="checkbox" id="sound" ${saved.muted ? '' : 'checked'} /> Sound</label>
           <label class="row full-row"><input type="checkbox" id="full" ${saved.full ? 'checked' : ''} /> Full screen</label>
-          <div class="graphics"${app ? '' : ' hidden'}><span>Graphics</span><div class="levels" role="group" aria-label="Graphics">${data.graphics.levels.map((l) => `<button data-level="${l.id}">${l.name}</button>`).join('')}</div><p class="afresh" hidden>It changes when the game starts up again. <button>Restart now</button></p></div>
+          <div class="graphics"><span>Graphics</span><div class="levels" role="group" aria-label="Graphics">${[{ id: AUTO, name: 'Auto' }, ...data.graphics.levels].map((l) => `<button data-level="${l.id}">${l.name}</button>`).join('')}</div><p class="drawn"></p></div>
           <label class="row"><input type="checkbox" id="mini" ${saved.mini ? 'checked' : ''} /> Little clipboard</label>
           <label class="row"><input type="checkbox" id="rate" ${saved.fps ? 'checked' : ''} /> Show frame rate</label>
           <label class="row"${desk.edition.workshop ? '' : ' hidden'}><input type="checkbox" id="tuning" ${saved.tuning ? 'checked' : ''} /> Live tuning</label>
@@ -731,23 +731,20 @@ export class Hud {
       save();
     });
     const levels = [...root.querySelectorAll<HTMLButtonElement>('.levels button')];
-    const afresh = get('.afresh');
-    const drawnAt = saved.graphics;
     const level = (): void => {
+      const { pick, name } = graphics;
       for (const el of levels)
-        el.setAttribute('aria-pressed', String(el.dataset['level'] === saved.graphics));
-      afresh.hidden = saved.graphics === drawnAt;
+        el.setAttribute('aria-pressed', String(el.dataset['level'] === pick));
+      get('.drawn').textContent =
+        pick === AUTO ? `Going by how fast this device draws: ${name} for now.` : '';
     };
     level();
+    graphics.onChange = level;
     for (const el of levels)
       el.addEventListener('click', () => {
-        saved.graphics = el.dataset['level'] ?? saved.graphics;
+        graphics.pick = el.dataset['level'] ?? AUTO;
         level();
-        save();
       });
-    afresh.querySelector('button')?.addEventListener('click', () => {
-      this.#sureOf('Restart the game?', 'Restart', () => app?.restart());
-    });
     app?.onFill((on) => {
       saved.full = on;
       (get('#full') as HTMLInputElement).checked = on;

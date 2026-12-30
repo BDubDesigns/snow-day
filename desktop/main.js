@@ -164,7 +164,6 @@ function open() {
   });
   on('quit', () => app.quit());
   on('fill', (full) => win.setFullScreen(full === true));
-  on('restart', () => page.reload());
   on('store', () => steam.store());
   on('earn', (id) => steam.earn(id));
 

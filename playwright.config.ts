@@ -22,6 +22,17 @@ export default defineConfig({
     baseURL: origin,
     // Each test loads the build it was given. tests/offline.test.ts covers the kept copy.
     serviceWorkers: 'block',
+    // The level's pinned to what a phone starts with. Left to pick, a slow machine would time itself down to Low in
+    // the middle of a test (e2e/graphics.spec.ts has that to itself).
+    storageState: {
+      cookies: [],
+      origins: [
+        {
+          origin,
+          localStorage: [{ name: 'snow-day-graphics', value: JSON.stringify({ pick: 'medium' }) }],
+        },
+      ],
+    },
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     // Local runs draw 3D on the machine's GPU (ANGLE on Vulkan, as a phone does), and a machine

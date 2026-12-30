@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Sharpness } from '../src/view/sharpness';
+import { Sharpness } from '../src/quality/sharpness';
 import { data } from './play';
 
 const { sharp } = data.look;
