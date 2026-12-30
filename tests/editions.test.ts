@@ -106,8 +106,10 @@ describe('achievements', () => {
 });
 
 describe('graphics', () => {
-  it('opens on what the web page draws on a computer', () => {
-    const { start: usual, levels } = data.graphics;
-    expect(levels.find((l) => l.id === usual)?.tier).toEqual(data.look.tiers.pc);
+  it('starts a phone and a computer on what each has always had', () => {
+    const { start, levels } = data.graphics;
+    const at = (id: string): unknown => levels.find((l) => l.id === id)?.tier;
+    expect(at(start.touch)).toEqual(data.look.tiers.phone);
+    expect(at(start.desk)).toEqual(data.look.tiers.pc);
   });
 });

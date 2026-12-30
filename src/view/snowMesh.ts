@@ -10,6 +10,7 @@ import { CARRY_M } from './ride';
 
 import { LEFT_PARTS, type LeftUniforms, leftUniforms, setLeft, throughSheet } from './leftover';
 import type { Left } from '../core/job';
+import { FINELY, GRAINS, PLAIN, snowDetail } from './snowDetail';
 import { TILE, Tiles } from './tiles';
 
 export type Uniforms = Record<string, THREE.IUniform>;
@@ -458,8 +459,11 @@ export function snowMaterial(
 ): THREE.MeshLambertMaterial {
   const lot = tarred[1] > tarred[0];
   const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  snowDetail.add(mat);
   mat.onBeforeCompile = (shader) => {
+    const closely = snowDetail.now;
     Object.assign(shader.uniforms, uniforms);
+    if (closely === 'fine') shader.uniforms['uFinely'] = FINELY;
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -502,6 +506,8 @@ export function snowMaterial(
       .replace(
         '#include <common>',
         `#include <common>
+        ${closely === 'plain' ? PLAIN : ''}
+        ${closely === 'fine' ? 'uniform float uFinely;' : ''}
         varying vec3 vAt;
         varying vec4 vSnow;
         ${yard ? '' : 'varying vec3 vUp;'}
@@ -585,12 +591,14 @@ export function snowMaterial(
         float bare = 1. - smoothstep(.012, .05, field.g + ((grain.b - .5) * .035 + (near.a - .5) * .03) * ragged);
         // Wind-smoothed where it's fresh, crumbly where it's been dug.
         vec2 lumps = (near.rg - .5) * mix(.42, 1.7, loose) + (wide.rg - .5) * .5 + (grain.rg - .5) * mix(.22, 1.35, loose) * close;
+        ${closely === 'fine' ? GRAINS : ''}
         vec3 packedCol = vec3(1.);
         ${yard ? PACKED_LOOK : plowed ? ROLLED_LOOK : ''}
         vec3 nW = normalize(upW + vec3(-lumps.x, 0., -lumps.y) * (1. - bare * .4)${yard || plowed ? ' + chunk' : ''});
         vec3 snowCol = mix(uFresh, uChurned, loose * .75);
         snowCol *= .97 + (wide.a - .5) * .06 + (grain.b - .5) * .07 * loose;
         snowCol *= packedCol;
+        ${closely === 'fine' ? '// The light in a dip has come through snow, so it is blue.\n        snowCol *= mix(vec3(1.), vec3(.68, .79, .95), dips);' : ''}
         // Light goes blue as it sinks into a hole.
         snowCol = mix(snowCol, uDeep, clamp(field.a, 0., 1.) * .62);
         vec3 turf = mix(uGrassDark, uGrass, smoothstep(.3, .75, grain.b * .6 + near.a * .5));
@@ -600,8 +608,12 @@ export function snowMaterial(
         hard = mix(hard, vec3(.8, .86, .93), smoothstep(.6, .85, near.a) * .35);
         // The walk: brushed concrete slabs, damp where the snow just came off, with a frosty film
         // that fades as the last of it goes.
-        vec4 pebble = texture2D(uNoise, vAt.xz * 11.);
-        vec4 brush = texture2D(uNoise, grainWay * vec2(1.3, 19.));
+        ${
+          closely === 'plain'
+            ? 'vec4 pebble = grain; vec4 brush = near;'
+            : `vec4 pebble = texture2D(uNoise, vAt.xz * 11.);
+        vec4 brush = texture2D(uNoise, grainWay * vec2(1.3, 19.));`
+        }
         ${tarmac ? TARMAC : ''}
         float seam = abs(fract(slab + .5) - .5) * 1.28;
         vec3 slabCol = uPath * (.8 + .22 * grain.a + .24 * (pebble.b - .5) + .1 * (brush.a - .5) + .07 * sin(floor(slab) * 4.7));
@@ -643,15 +655,17 @@ export function snowMaterial(
         reflectedLight.indirectDiffuse *= mix(.32, 1., smoothstep(-.3, .3, beside));
         vec3 lit = reflectedLight.directDiffuse / max(diffuseColor.rgb, vec3(.05));
         float sunlit = clamp(dot(lit, vec3(.333)) * .5, 0., 1.);
+        #ifndef SNOW_PLAIN
         float glint = sparkle(vAt, normalize(uEye - vAt), away) * (1. - bare) * (1. - smoothstep(10., 26., away));
         totalEmissiveRadiance += vec3(1., .96, .88) * glint * uSparkle * sunlit * mix(1., .5, loose);
+        #endif
         ${yard ? ICE_SHINE : ''}
         ${yard ? 'totalEmissiveRadiance += uLeftCol * left * .5;' : ''}
         totalEmissiveRadiance += vec3(.25, .75, 1.) * max(glow, 0.) * .55;`,
       );
   };
   mat.customProgramCacheKey = () =>
-    `${yard ? 'snow-yard' : 'snow-far'}-${legs}-${lanes}${tarmac ? '-tarmac' : ''}${bricks ? `-brick${bricks}` : ''}${worn ? `-worn${worn}` : ''}${lot ? `-lot${tarred.join()}` : ''}${hilly ? '-hilly' : ''}${plowed ? `-${plowed}` : ''}`;
+    `${yard ? 'snow-yard' : 'snow-far'}-${legs}-${lanes}${tarmac ? '-tarmac' : ''}${bricks ? `-brick${bricks}` : ''}${worn ? `-worn${worn}` : ''}${lot ? `-lot${tarred.join()}` : ''}${hilly ? '-hilly' : ''}${plowed ? `-${plowed}` : ''}-${snowDetail.now}`;
   return mat;
 }
 
@@ -700,7 +714,7 @@ function runInto(leg: Rect, others: readonly Rect[]): Rect {
 /** Turns the snow rules' grid into something to look at. Reads the field, never changes it. */
 export class SnowMesh {
   readonly group = new THREE.Group();
-  readonly #meshes: THREE.Mesh[];
+  #step: number;
   readonly #field: SnowField;
   readonly #data: GameData;
   readonly #tex: THREE.DataTexture;
@@ -729,7 +743,7 @@ export class SnowMesh {
   /** All of it in big squares, for when they're off in another yard. */
   readonly #plain: THREE.Mesh;
   /** The wide sheet, in blocks, so the ones behind them aren't drawn. The steps' own goes with them. */
-  readonly #blocks: THREE.Mesh[];
+  #blocks: THREE.Mesh[];
   /** The fine patch, in quarters, for the same reason. */
   readonly #fine: THREE.Mesh[];
   #detail: Detail = 'full';
@@ -755,6 +769,7 @@ export class SnowMesh {
     renderer: THREE.WebGLRenderer | null = null,
   ) {
     this.#renderer = renderer;
+    this.#step = wideStep;
     this.#field = field;
     this.#data = data;
     const { cols, rows, cell } = field;
@@ -849,9 +864,22 @@ export class SnowMesh {
     this.#fine = this.#patch();
     this.#plain = this.#sheet(this.#wide(REST_STEP));
     this.#plain.visible = this.#plain.castShadow = false;
-    this.#meshes = [...this.#fine, this.#piles, ...this.#blocks, this.#plain];
-    this.group.add(...this.#meshes);
+    this.group.add(...this.#fine, this.#piles, ...this.#blocks, this.#plain);
     this.update();
+  }
+
+  /** Draws the wide sheet in bigger or smaller squares from now on. */
+  set step(step: number) {
+    if (step === this.#step) return;
+    this.#step = step;
+    for (const mesh of this.#blocks) {
+      mesh.removeFromParent();
+      mesh.geometry.dispose();
+    }
+    this.#blocks = this.#yard(step);
+    this.group.add(...this.#blocks);
+    this.#tiles.step = step;
+    this.#show(this.#detail);
   }
 
   /** The wide sheet, a corner to every `step` squares. Its blocks all share the same corners. */
@@ -1022,7 +1050,8 @@ export class SnowMesh {
   /** Lets go of everything it had on the graphics chip. */
   dispose(): void {
     this.group.removeFromParent();
-    for (const mesh of [...this.#meshes, ...(this.#through ? [this.#through] : [])]) {
+    const all = [...this.#fine, this.#piles, ...this.#blocks, this.#plain];
+    for (const mesh of [...all, ...(this.#through ? [this.#through] : [])]) {
       mesh.geometry.dispose();
       (mesh.material as THREE.Material).dispose();
       mesh.customDepthMaterial?.dispose();
@@ -1037,6 +1066,10 @@ export class SnowMesh {
   /** All of it, or simpler the further off they are. */
   detail(to: Detail): void {
     if (to === this.#detail) return;
+    this.#show(to);
+  }
+
+  #show(to: Detail): void {
     this.#detail = to;
     this.#plain.visible = to === 'rest';
     for (const mesh of this.#blocks) {

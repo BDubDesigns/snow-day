@@ -19,7 +19,7 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   there. `src/core/roadSnow.ts` is the snow on the roads, kept only where a blade has been and handed to a yard's own
   snow at its edge. `src/view/plowView.ts` and `src/view/roadView.ts` draw them. `src/view/plowSpray.ts` throws up the
   powder, and `src/view/tumblers.ts` the lumps that roll down the banks. How much of that there is goes by the
-  machine: `tiers` in `src/data/look.ts`. In Arcade, **Plow the roads** leaves last night's snow on the streets and
+  graphics level ("Graphics levels" below). In Arcade, **Plow the roads** leaves last night's snow on the streets and
   parks the pickup out front with the plow on it, and a link with `/?plow` comes with that on
 - `src/core/thrower.ts` the big blower that goes on the front of a truck in place of the plow, with its numbers in
   `src/data/thrower.ts`: it eats whatever's in front of it down to the road, at a pace the snow sets, and throws it off to
@@ -46,7 +46,7 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   `carSnow.ts` is the snow on it, and `brush.ts` what the snow brush does to that
 - `src/view/` three.js: draws the state, plus touch, mouse and keyboard, buttons and sound
 - `src/view/order.ts` what's painted before what: hands first, then the snow by their feet, and the sky last, so nothing
-  dear is painted where something else ends up hiding it. `src/view/sharpness.ts` softens the picture a step when frames
+  dear is painted where something else ends up hiding it. `src/quality/sharpness.ts` softens the picture a step when frames
   come late, and `src/view/mirror.ts` takes the pictures that shiny things reflect
 - `src/data/storms.ts` what can fall overnight, as what each storm changes. `src/data/houses.ts` the
   houses to pick from, and `src/data/ice.ts` the icy patch. Each can be taken out by itself
@@ -253,6 +253,29 @@ presses Join.
 Both phones need the same build. `tests/coop.test.ts` plays two whole games against each other over a poor line,
 `tests/meeting.test.ts` is finding each other, and `e2e/coop.spec.ts` is two real pages.
 
+## Graphics levels
+
+Low, Medium, High and Ultra, in `src/data/graphics.ts`. They change only what's drawn, never the rules. Medium is what
+phones have always had, and High what computers have. Settings, **Graphics** has them all, and **Auto**, which is what
+everybody starts on. It's remembered on the device. A link with `/?graphics=low` (or any other, or `auto`) picks one for
+that visit only.
+
+- **Auto times real frames, not the name of the chip.** `src/quality/ladder.ts` does the picking. While a menu's up it
+  draws the next level with whatever's new in it at no strength at all, so nobody sees it, and times nine whole frames,
+  right to when the graphics chip has finished. If the middle one takes no more than half of a frame's time (`room`), it
+  keeps the level and what's new fades in
+- **It can't go back and forth.** While somebody's playing it only ever goes down: sharpness first
+  (`src/quality/sharpness.ts`), then a level. A level that's been too much twice is never tried again on that device
+- **Ultra's extras** are `src/quality/farShade.ts` (shadows a lot further off, in a second map) and
+  `src/quality/finish.ts` (edges smoothed off the screen, then the light taken off corners and cracks), both off for
+  every other level, plus finer snow (`src/view/snowDetail.ts`), more pines, flakes, powder and lumps
+- **`src/quality/` stays free of anything about this game**, like `src/tuning/`. `src/view/graphics.ts` is what joins it
+  to Settings, what's kept and the picture
+- **Changed what a level draws a lot?** Put the ladder's `version` up, and every device finds out again
+- **In the log** each change is a `graphics.level` line: the level, why (`timed`, `slow`, `picked`) and how long the frame
+  took
+- `tools/shots/levels.ts` draws the same spots at every level and prints what each costs
+
 ## Desktop app
 
 `desktop/` is the same game as a Windows (and Linux) app, for Steam: Electron, with its own `package.json`, so nothing
@@ -265,7 +288,7 @@ here or on the web page needs it. The web page is built exactly as before.
 - **Saves** are small JSON files (`desktop/saves.js`), in `Its Sticking/saves` in the system's own place for them:
   `%APPDATA%` on Windows and `~/.config` on Linux. Both editions share the folder. The full game carries on from the
   demo's career the first time it's opened, and never writes to it
-- **Graphics** (Settings) are the levels in `src/data/graphics.ts`. The page is laid out 720 px tall and scaled up, so words
+- **Graphics** (Settings) are the same levels as on the web page ("Graphics levels" above). The page is laid out 720 px tall and scaled up, so words
   are as big on any screen, and the level decides how sharp the 3D is
 - **Nothing on the internet is needed.** The only thing that ever goes out is a report or a playtest log, when somebody
   presses Send, and the app passes that on to the live site

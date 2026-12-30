@@ -6,10 +6,16 @@ import { SnowField } from '../../src/core/snowField';
 import { step } from '../../src/core/step';
 import { stormOf } from '../../src/core/storm';
 import { atHouse } from '../../src/core/house';
-import { loadGameData, type GameData } from '../../src/data';
+import { loadGameData, type GameData, type Tier } from '../../src/data';
 import { GameView } from '../../src/view/gameView';
 
 export const data = loadGameData();
+
+const { phone, pc } = data.look.tiers;
+const tierOf = (id: string): Tier => {
+  const level = data.graphics.levels.find((l) => l.id === id)?.tier;
+  return level ?? (id === 'pc' ? pc : phone);
+};
 
 export class Rig {
   readonly state: GameState;
@@ -23,7 +29,8 @@ export class Rig {
   constructor(
     w: number,
     h: number,
-    tier: 'phone' | 'pc' = 'phone',
+    /** What a phone or a computer starts with, or any level by its id. */
+    tier = 'phone',
     storm?: string,
     house?: string,
   ) {
@@ -33,7 +40,7 @@ export class Rig {
     const canvas = createCanvas(w, h) as unknown as HTMLCanvasElement;
     this.#gl = canvas.getContext('webgl2', { antialias: true }) as WebGL2RenderingContext;
     this.state = newGame(at, 'shots', new SnowField(at, stormOf(at, storm)));
-    this.view = new GameView(canvas, at, this.state, data.look.tiers[tier], this.#gl);
+    this.view = new GameView(canvas, at, this.state, tierOf(tier), this.#gl);
     this.view.resize(w, h, 1);
     this.input = { ...IDLE, yaw: this.state.player.yaw, pitch: this.state.player.pitch };
   }

@@ -134,6 +134,11 @@ export class YardView {
     }
   }
 
+  /** Draws its snow in squares of another size, if the level's changed since it was laid. */
+  restep(): void {
+    if (this.snow) this.snow.step = this.#kit.tier.snowStep;
+  }
+
   /** Shows what's just been laid in it, a little at a time, while they're busy in another yard. */
   *laying({ snowman }: Lies, look: Look, packSquash: number): Generator<void> {
     if (!this.snow) return;

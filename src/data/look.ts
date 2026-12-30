@@ -81,6 +81,10 @@ export const look = {
       farPines: 46,
       antialias: true,
       plow: { puffs: 620, powder: 1.35, puffPx: 240, lumps: 0, banksShade: false },
+      softest: 1.2,
+      snow: 'usual',
+      farShade: null,
+      finish: null,
     },
     pc: {
       maxPixelRatio: 2,
@@ -92,6 +96,10 @@ export const look = {
       farPines: 110,
       antialias: true,
       plow: { puffs: 1100, powder: 2.2, puffPx: 520, lumps: 420, banksShade: true },
+      softest: 0.9,
+      snow: 'usual',
+      farShade: null,
+      finish: null,
     },
   },
   // The picture softens a step after two slow seconds, and tries a step sharper after 20 easy ones. It keeps

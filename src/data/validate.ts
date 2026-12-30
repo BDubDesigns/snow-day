@@ -260,9 +260,13 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
       issue(['achievements', i, 'id'], 'Two achievements share this id');
     }
   });
-  const { start, levels } = data.graphics;
-  if (!levels.some((l) => l.id === start)) {
-    issue(['graphics', 'start'], 'There is no level with this id');
+  const { start, top, levels } = data.graphics;
+  for (const by of ['touch', 'desk'] as const) {
+    const [from, to] = [start, top].map((l) => levels.findIndex(({ id }) => id === l[by]));
+    if (from === -1) issue(['graphics', 'start', by], 'There is no level with this id');
+    if (to === -1) issue(['graphics', 'top', by], 'There is no level with this id');
+    else if ((from as number) > (to as number))
+      issue(['graphics', 'start', by], 'It starts higher than it goes');
   }
   // Only a shovel that lifts gets a walk down to the concrete.
   if (!career.tools.some((t) => t === 'red' || t === 'steel')) {

@@ -57,6 +57,9 @@ import { dressSky, makeSky, type Sky } from './sky';
 import { lumpyBall } from './snowmanView';
 import { type AtHome, GarageView } from './garage/garageView';
 import type { Uses } from './store/readying';
+import { FarShade } from '../quality/farShade';
+import { Finish } from '../quality/finish';
+import { FINELY, snowDetail } from './snowDetail';
 import { StoreView } from './store/storeView';
 import { THICK } from './storeFront';
 import { GroundView } from './groundView';
@@ -150,7 +153,7 @@ export class GameView {
   /** What comes out of their snowblower, the other player's, and the big one on the truck. */
   readonly #plumes: readonly [mine: BlowerPlume, theirs: BlowerPlume, truck: BlowerPlume];
   /** Lumps off a plow, where the machine's good for them. */
-  readonly #tumblers: Tumblers | null = null;
+  #tumblers: Tumblers | null = null;
   readonly #flakes: THREE.Points;
   readonly #balls: THREE.InstancedMesh;
   readonly #clumps: THREE.InstancedMesh;
@@ -171,7 +174,21 @@ export class GameView {
   /** How long since anything was dug, pushed or thrown (s). */
   #calmS = 0;
   #heldKey = '';
-  readonly #tier: Tier;
+  #tier: Tier;
+  /** The one that's coming, once what's extra in the old one has faded. */
+  #nextTier: Tier | null = null;
+  readonly #finish: Finish;
+  readonly #farShade = new FarShade();
+  /** Whether edges are smoothed as they're painted on the screen itself. That's settled for good at the start. */
+  readonly #smooth: boolean;
+  /** How much of what's extra in this level shows, and how much of it ought to, 0 to 1. */
+  #extra = 1;
+  #extraTo = 1;
+  /** Yards whose snow is yet to be drawn the way this level has it. */
+  readonly #restep = new Set<YardView>();
+  /** The next frame's to be timed, and how long the last one like that took (ms). */
+  #timing = false;
+  #tookMs = 0;
   readonly #noise: THREE.Texture;
   readonly #clods = clodBlock();
   readonly #loose: Clods;
@@ -206,6 +223,8 @@ export class GameView {
   #full = 1;
   #next: number | null = null;
   #size = { w: 1, h: 1 };
+  /** What the screen itself has (dots to a CSS pixel). */
+  #dpr = 1;
   #knocked: number | null = null;
 
   constructor(
@@ -217,7 +236,11 @@ export class GameView {
   ) {
     this.#data = data;
     this.#tier = tier;
-    const { look } = data;
+    this.#smooth = tier.antialias;
+    snowDetail.set(tier.snow);
+    const { look, graphics } = data;
+    const most = (of: (t: Tier) => number): number =>
+      Math.max(...graphics.levels.map((l) => of(l.tier)), of(tier));
     this.#look = look;
     this.#lit = new Lit(look.left);
     this.#renderer = new THREE.WebGLRenderer({
@@ -235,12 +258,17 @@ export class GameView {
     r.shadowMap.autoUpdate = false;
 
     const noise = (this.#noise = noiseTexture());
-    const { puffs, powder, puffPx, lumps } = tier.plow;
-    this.#particles = new Particles(puffs, noise, puffPx);
+    this.#finish = new Finish(r);
+    const { puffs, powder, puffPx } = tier.plow;
+    this.#particles = new Particles(
+      puffs,
+      noise,
+      puffPx,
+      most((t) => t.plow.puffs),
+    );
     this.#spray = new PlowSpray(data, powder);
     const plume = (): BlowerPlume => new BlowerPlume(data.throwing.gravity, powder);
     this.#plumes = [plume(), plume(), plume()];
-    if (lumps) this.#tumblers = new Tumblers(lumpyBall(1, 1, 0.42, 9), lumps);
     const prop = propMaterial(noise);
     const scene = this.#scene;
     this.#fog = new THREE.Fog(look.fog.colour, look.fog.nearM, look.fog.farM);
@@ -248,7 +276,8 @@ export class GameView {
 
     const sun = new THREE.DirectionalLight(look.sun.colour, look.sun.strength);
     sun.castShadow = true;
-    sun.shadow.mapSize.setScalar(tier.shadowPx);
+    // It's asked for, so the far ones can be drawn without it.
+    sun.shadow.autoUpdate = false;
     Object.assign(sun.shadow.camera, {
       left: -SHADE.x,
       right: SHADE.x,
@@ -259,14 +288,14 @@ export class GameView {
     });
     sun.shadow.bias = -0.0006;
     sun.shadow.normalBias = 0.035;
-    sun.shadow.radius = tier.shadowPx > 1500 ? 2 : 1.2;
     this.#sun = sun;
     this.#sky = new THREE.HemisphereLight(
       look.ambient.sky,
       look.ambient.ground,
       look.ambient.strength,
     );
-    scene.add(sun, sun.target, this.#sky);
+    // The sun has to come first: that's how the far shadows know which light they're for.
+    scene.add(sun, sun.target, this.#sky, this.#farShade.light, this.#farShade.light.target);
     const gear = gearMaterial(noise);
     const cloth = gearMaterial(noise);
     cloth.defines = { GEAR_REST: '' };
@@ -280,13 +309,12 @@ export class GameView {
     this.#over.add(this.#hills.mesh, this.#dome);
     scene.add(this.#town.group, this.#over);
     this.#town.group.add(this.#ground.group, this.#tracks.mesh);
-    if (this.#tumblers) this.#town.group.add(this.#tumblers.mesh);
     this.#neighbors = state.neighbors.map((n, i) => {
       const view = new NeighborView(data, n, data.people.onPorch[i] as Porch, gear);
       this.#town.group.add(view.group);
       return view;
     });
-    this.#flakes = fallingSnow(tier.flakes);
+    this.#flakes = fallingSnow(most((t) => t.flakes));
     const kit: Kit = {
       renderer: r,
       mirror: new Mirror(r, noise),
@@ -328,9 +356,102 @@ export class GameView {
     this.#held = new Held(data, gear, cloth);
     scene.add(this.#held.group);
     scene.add(this.#particles.points, this.#flakes);
+    this.#fit(tier);
     this.#lay(state);
     this.#dress(state.snow.storm);
     void this.#warm(scene);
+  }
+
+  /** How much is drawn from now on. What's extra in the old one fades out first, and in the new one fades in. */
+  set tier(tier: Tier) {
+    if (tier === (this.#nextTier ?? this.#tier)) return;
+    this.#nextTier = tier;
+    const extra = this.#tier.finish ?? this.#tier.farShade ?? this.#tier.snow === 'fine';
+    // Nobody would see it go.
+    if (!extra) this.#extra = 0;
+  }
+
+  /** Whether what's extra in it is kept out of sight, while it's only being tried. */
+  set hidden(on: boolean) {
+    this.#extraTo = on ? 0 : 1;
+  }
+
+  /** Times the next frame from start to finish, with everything in it that ever is. */
+  time(): void {
+    this.#timing = true;
+  }
+
+  /** How long the last one that was timed took, once the graphics chip was done with it (ms). */
+  get tookMs(): number {
+    return this.#tookMs;
+  }
+
+  /** Moves on whatever's fading, and changes over once it has. */
+  #changeOver(dt: number): void {
+    const next = this.#nextTier;
+    const to = next ? 0 : this.#extraTo;
+    const by = dt / this.#data.graphics.fadeS;
+    this.#extra =
+      to > this.#extra ? Math.min(to, this.#extra + by) : Math.max(to, this.#extra - by);
+    if (next && (this.#extra === 0 || !dt)) {
+      this.#nextTier = null;
+      this.#extra = dt ? 0 : this.#extraTo;
+      this.#tier = next;
+      this.#fit(next);
+      const { w, h } = this.#size;
+      this.resize(w, h, this.#dpr);
+    }
+    this.#finish.strength = this.#farShade.strength = FINELY.value = this.#extra;
+    const [yard] = this.#restep;
+    if (!yard) return;
+    // One a frame, since each holds it up a little.
+    this.#restep.delete(yard);
+    yard.restep();
+    if (yard === this.#at) this.#shadowDue = true;
+  }
+
+  /** Sets up everything that goes by the level. */
+  #fit(tier: Tier): void {
+    const { shadow } = this.#sun;
+    if (shadow.mapSize.x !== tier.shadowPx) {
+      shadow.map?.dispose();
+      shadow.map = null;
+      shadow.mapSize.setScalar(tier.shadowPx);
+    }
+    shadow.radius = tier.shadowPx > 1500 ? 2 : 1.2;
+    this.#farShade.look = tier.farShade;
+    // Something has to smooth the edges, if the screen itself doesn't and this level would have them smooth.
+    const plain = {
+      samples: 4,
+      nearM: 1,
+      wideM: 1,
+      dark: 0,
+      darkInside: 0,
+      spots: 4,
+      handsM: 1,
+      farM: 1,
+    };
+    this.#finish.look = tier.finish ?? (tier.antialias && !this.#smooth ? plain : null);
+    snowDetail.set(tier.snow);
+    const { puffs, powder, puffPx, lumps, banksShade } = tier.plow;
+    this.#particles.limit(puffs, puffPx);
+    for (const s of [this.#spray, ...this.#plumes]) s.much = powder;
+    if (this.#tumblers?.most !== lumps) {
+      this.#tumblers?.mesh.removeFromParent();
+      this.#tumblers?.dispose();
+      this.#tumblers = lumps ? new Tumblers(lumpyBall(1, 1, 0.42, 9), lumps) : null;
+      if (this.#tumblers) {
+        this.#town.group.add(this.#tumblers.mesh);
+        this.#tumblers.setLook(this.#look.snow);
+      }
+    }
+    for (const { roads } of this.#grounds.values()) if (roads) roads.shade = banksShade;
+    this.#town.tier = tier;
+    this.#kit.tier = tier;
+    this.#restep.clear();
+    for (const yard of [this.#at, ...this.#yards.values()]) this.#restep.add(yard);
+    if (this.#storm) this.#snowing();
+    this.#shadowDue = true;
   }
 
   /** A yard close up, drawn the first time it's wanted. */
@@ -439,6 +560,7 @@ export class GameView {
 
   /** Turns the town, and all that's over it, so the yard they're in is where that yard always is. */
   #settle(): void {
+    this.#farShade.afresh();
     const { place, id } = this.#at;
     this.#town.move(id);
     TOWN_FRAME.value.copy(townFrame(place));
@@ -655,6 +777,7 @@ export class GameView {
     if (out) this.#outThere(dt, visit.in === 'home' ? state : null);
     if (!draw) return;
     const r = this.#renderer;
+    this.#finish.begin();
     r.autoClear = false;
     r.clear();
     // What it all costs is counted together.
@@ -669,6 +792,7 @@ export class GameView {
       this.#over.visible = true;
     }
     r.render(store.glass, cam);
+    this.#finish.end(cam, true);
     r.info.autoReset = true;
     r.autoClear = true;
   }
@@ -720,9 +844,14 @@ export class GameView {
   /** Draws the shadows again if something has moved, as often as this device can take. */
   #castShadows(dt: number, mostHz = this.#tier.shadowHz): void {
     this.#shadeS += dt;
+    const { shadow } = this.#sun;
+    const moved = this.#shadowDue;
+    // The far ones are drawn along with whatever else is, or by themselves if they've gone too far for the old ones.
+    if (!this.#inside && this.#farShade.follow(this.#camera.position, this.#sun, moved, dt))
+      this.#renderer.shadowMap.needsUpdate = true;
     // A frame that comes out a little short of the time still counts. Stills are always drawn as they are.
     if (!this.#shadowDue || (dt && this.#shadeS < 1 / mostHz - dt * 0.4)) return;
-    this.#renderer.shadowMap.needsUpdate = true;
+    this.#renderer.shadowMap.needsUpdate = shadow.needsUpdate = true;
     this.#shadowDue = false;
     this.#shadeS = 0;
   }
@@ -768,6 +897,7 @@ export class GameView {
     const look = lookUnder(this.#data, storm, this.#hour);
     this.#look = look;
     this.#aimSun();
+    this.#farShade.afresh();
     this.#sun.color.set(look.sun.colour);
     this.#sun.intensity = look.sun.strength;
     this.#sky.color.set(look.ambient.sky);
@@ -796,12 +926,18 @@ export class GameView {
     this.#loose.setLook(look.snow);
     this.#tumblers?.setLook(look.snow);
     this.#thrown.setLook(look.snow);
-    const { share, size, fall } = look.flakes;
-    this.#flakes.geometry.setDrawRange(0, Math.round(this.#tier.flakes * share));
+    this.#snowing();
+    const { size, fall } = look.flakes;
     const { uniforms } = this.#flakes.material as THREE.ShaderMaterial;
     (uniforms['uSize'] as THREE.IUniform<number>).value = size;
     this.#fall = fall;
     this.#shadowDue = true;
+  }
+
+  /** How many flakes are falling: this storm's share of what this level has. */
+  #snowing(): void {
+    const n = Math.round(this.#tier.flakes * this.#look.flakes.share);
+    this.#flakes.geometry.setDrawRange(0, n);
   }
 
   /** Snow thrown off by the work, as this storm's snow does it: dry powder hangs, wet snow drops. */
@@ -834,6 +970,7 @@ export class GameView {
     const w = Math.max(1, width);
     const h = Math.max(1, height);
     this.#size = { w, h };
+    this.#dpr = ratio;
     this.#ratio = this.#full = Math.min(ratio, this.#tier.maxPixelRatio);
     this.#renderer.setPixelRatio(this.#ratio);
     this.#renderer.setSize(w, h, false);
@@ -889,7 +1026,9 @@ export class GameView {
     const [ratio, full] = [this.#next, this.#full];
     this.#next = null;
     if (ratio === null || ratio === this.#ratio) return;
+    const dpr = this.#dpr;
     this.resize(w, h, ratio);
+    this.#dpr = dpr;
     this.#full = full;
   }
 
@@ -1296,7 +1435,24 @@ export class GameView {
 
   /** One frame. `draw` false moves everything on without painting it, for the tools that take pictures. */
   render(state: GameState, dt: number, draw = true): void {
+    const timing = this.#timing;
+    this.#timing = false;
+    const since = performance.now();
+    this.#changeOver(dt);
     this.#sharpen();
+    // At its busiest the shadows are drawn again every frame.
+    if (timing) this.#shadeS = Infinity;
+    this.#shadowDue ||= timing;
+    this.#finish.busy = timing;
+    this.#draw(state, dt, draw);
+    if (!timing) return;
+    // Asking for a dot of the picture back is the one thing that waits for the graphics chip on every device.
+    const gl = this.#renderer.getContext();
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    this.#tookMs = performance.now() - since;
+  }
+
+  #draw(state: GameState, dt: number, draw: boolean): void {
     if (this.#inside) {
       this.#indoors(this.#inside, state, dt, draw);
       return;
@@ -1378,7 +1534,22 @@ export class GameView {
     const { shadowHz, slowHz } = this.#tier;
     const slow = rolled || kind === 'blow' || kind === 'sweep';
     this.#castShadows(dt, this.#calmS > 1 ? MELT_HZ : slow ? slowHz : shadowHz);
-    if (draw) this.#renderer.render(this.#scene, cam);
+    if (draw) this.#paint(cam);
+  }
+
+  /** Puts it all on the screen, by way of whatever this level does to a picture afterwards. */
+  #paint(cam: THREE.PerspectiveCamera): void {
+    const r = this.#renderer;
+    if (!this.#finish.on) {
+      r.render(this.#scene, cam);
+      return;
+    }
+    r.info.autoReset = false;
+    r.info.reset();
+    this.#finish.begin();
+    r.render(this.#scene, cam);
+    this.#finish.end(cam);
+    r.info.autoReset = true;
   }
 
   /**
@@ -1575,11 +1746,14 @@ export class GameView {
     const thrown = (state.thrower?.flow ?? 0) > 0 ? [] : [this.#particles.points];
     const mine = [this.#held.group, this.#flakes, ...thrown];
     for (const m of mine) m.visible = false;
-    this.#renderer.shadowMap.needsUpdate = true;
-    this.#renderer.render(this.#scene, cam);
+    this.#farShade.follow(cam.position, this.#sun, true, Infinity);
+    this.#renderer.shadowMap.needsUpdate = this.#sun.shadow.needsUpdate = true;
+    this.#paint(cam);
     for (const m of mine) m.visible = true;
     const full = this.#full;
+    const dpr = this.#dpr;
     this.resize(this.#size.w, this.#size.h, this.#ratio);
+    this.#dpr = dpr;
     this.#full = full;
   }
 

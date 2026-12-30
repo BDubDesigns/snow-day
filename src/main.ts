@@ -28,13 +28,13 @@ import { Company } from './view/coop/company';
 import { Desk } from './view/desk';
 import { ACTIONS } from './view/input/padLayout';
 import { GameView } from './view/gameView';
+import { Graphics } from './view/graphics';
 import { Hud, type Saved } from './view/hud';
 import { Install, keepOffline } from './view/install';
 import type { Scene } from './view/playLog';
 import { Playtest } from './view/playtest';
 import { Reports } from './view/report/reports';
 import { Sound } from './view/sound';
-import { Sharpness } from './view/sharpness';
 import { WheelView } from './view/wheelView';
 import { Tuning } from './view/tuning';
 import { WideScreen } from './view/wideScreen';
@@ -61,7 +61,6 @@ function settings(start: number, coarse: boolean, rides: readonly string[]): Sav
     tuning: false,
     mini: true,
     full: coarse || app !== null,
-    graphics: '',
     pads: {},
     hints: [],
     labels: {},
@@ -90,7 +89,6 @@ function settings(start: number, coarse: boolean, rides: readonly string[]): Sav
     if (Array.isArray(old.been)) saved.been = old.been.filter((b) => typeof b === 'string');
     if (Array.isArray(old.driven)) saved.driven = old.driven.filter((r) => rides.includes(r));
     if (typeof old.full === 'boolean') saved.full = old.full;
-    if (typeof old.graphics === 'string') saved.graphics = old.graphics;
     if (Array.isArray(old.hints)) saved.hints = old.hints.filter((h) => typeof h === 'string');
     for (const [id, l] of Object.entries(old.labels ?? {}))
       if (typeof l.uses === 'number' && typeof l.s === 'number')
@@ -120,11 +118,6 @@ function start(): void {
   const edition = data.editions[EDITION];
   if (!edition.arcade) saved.mode = 'career';
   saved.tuning &&= edition.workshop;
-  // The desktop app lets them choose how much is drawn. The web page goes by what it's on.
-  const { start: usual, levels } = data.graphics;
-  if (!levels.some((l) => l.id === saved.graphics)) saved.graphics = usual;
-  const picked = app && levels.find((l) => l.id === saved.graphics);
-  const tier = picked ? picked.tier : data.look.tiers[coarse ? 'phone' : 'pc'];
 
   // The data as it stands at the house they're at. Only the yard's own numbers differ.
   let here = atHouse(data, saved.house);
@@ -141,7 +134,10 @@ function start(): void {
   canvas.addEventListener('webglcontextlost', () => {
     reports.broke(new Error('The 3D view was lost'));
   });
-  const view = new GameView(canvas, here, state, tier);
+  const dots = host.clientWidth * host.clientHeight * window.devicePixelRatio ** 2;
+  const graphics = new Graphics(data, storage, notes, coarse, dots);
+  const view = new GameView(canvas, here, state, graphics.tier);
+  graphics.meet(view);
   const sound = new Sound();
   sound.muted = saved.muted;
   sound.snow = state.snow.storm.sound;
@@ -338,7 +334,7 @@ function start(): void {
   };
 
   const desk = new Desk(data, notes, edition);
-  const hud = new Hud(element('hud'), data, saved, desk, tuning, company.panel, reports, {
+  const hud = new Hud(element('hud'), data, saved, desk, tuning, company.panel, reports, graphics, {
     sensitivity: (v) => {
       controls.sensitivity = v;
     },
@@ -570,7 +566,6 @@ function start(): void {
   /** How much of the name was written last frame. */
   let wrote = 0;
   const rate = { frames: 0, s: 0, settled: 0 };
-  const sharpness = new Sharpness(data.look.sharp, coarse);
 
   function frame(now: number): void {
     // Asked for first, so something going wrong costs one frame and not the whole game.
@@ -655,7 +650,11 @@ function start(): void {
         is: drives(data, career),
         wanted: hud.wanted,
       });
+    const idle = controls.paused && !company.together;
+    // A room's far quicker to draw than a yard, so nothing's worked out from one.
+    graphics.before(idle && !shopper && !homebody, dt * 1000);
     view.render(state, Math.min(dt, data.timing.maxStepS));
+    graphics.after();
     const hit = view.knocked();
     if (hit !== null) events.push({ type: 'knock', speed: hit, ...state.player });
     const asked = controls.pad.asked();
@@ -687,8 +686,7 @@ function start(): void {
       const fps = rate.frames / rate.s;
       hud.frameRate(fps, view.pixelRatio);
       // The first few seconds are shaders compiling, not how it plays.
-      if (++rate.settled > 4)
-        view.pixelRatio = sharpness.next(fps, view.pixelRatio, view.fullRatio);
+      if (++rate.settled > 4) graphics.second(fps, idle);
       rate.frames = rate.s = 0;
     }
     // Test hook: where they are in the yard, to the nearest metre.
