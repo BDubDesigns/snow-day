@@ -16,9 +16,9 @@ import {
   toSave,
   type Worked,
 } from '../core/career';
-import type { GameData, Recipe, ToolId, VehicleId, Ware } from '../data';
-
-const KEY = 'snow-day-career';
+import { earned, isOver } from '../core/editions';
+import type { Edition, GameData, Recipe, ToolId, VehicleId, Ware } from '../data';
+import { app, storage } from './app';
 
 /**
  * Career as it stands on this device: which day it is, the job they're out on, and what's saved. It
@@ -28,13 +28,24 @@ const KEY = 'snow-day-career';
 export class Desk {
   readonly #data: GameData;
   readonly #log: Log;
+  readonly #edition: Edition;
   #career: Career;
   #out: Offer | null = null;
 
-  constructor(data: GameData, log: Log) {
+  constructor(data: GameData, log: Log, edition: Edition) {
     this.#data = data;
     this.#log = log;
-    this.#career = this.#load() ?? this.#ahead() ?? newCareer(data);
+    this.#edition = edition;
+    const { save, from } = edition;
+    this.#career =
+      this.#load(save) ??
+      (from === undefined ? null : this.#load(from)) ??
+      this.#ahead() ??
+      newCareer(data);
+  }
+
+  get edition(): Edition {
+    return this.#edition;
   }
 
   get career(): Career {
@@ -49,6 +60,11 @@ export class Desk {
   /** They haven't done a thing in it yet. */
   get fresh(): boolean {
     return this.#career.day === 1 && this.#career.worked.length === 0;
+  }
+
+  /** This was the demo, and that's the end of it. */
+  get over(): boolean {
+    return isOver(this.#data, this.#edition, this.#career);
   }
 
   offers(): Offer[] {
@@ -141,14 +157,14 @@ export class Desk {
     this.#save();
   }
 
-  #load(): Career | null {
+  #load(key: string): Career | null {
     try {
-      const text = localStorage.getItem(KEY);
+      const text = storage.getItem(key);
       if (text === null) return null;
       const career = fromSave(this.#data, text);
       if (career) {
         const { day, money, worked } = career;
-        this.#log.log('career.load', { day, money, jobs: worked.length });
+        this.#log.log('career.load', { key, day, money, jobs: worked.length });
       } else this.#log.log('career.discarded');
       return career;
     } catch {
@@ -176,8 +192,9 @@ export class Desk {
   }
 
   #save(): void {
+    for (const { id } of earned(this.#data, this.#career)) app?.earn(id);
     try {
-      localStorage.setItem(KEY, toSave(this.#career));
+      storage.setItem(this.#edition.save, toSave(this.#career));
     } catch {
       // The same.
     }

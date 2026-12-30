@@ -1,3 +1,5 @@
+import { app } from './app';
+
 /** `lock` isn't in every browser: iPhones have none. */
 type Turner = Omit<ScreenOrientation, 'lock'> & { lock?: (to: 'landscape') => Promise<void> };
 
@@ -33,6 +35,8 @@ export class WideScreen {
       this.#look();
       this.onTurn();
     });
+    // The desktop app fills the screen by itself, from the moment it opens.
+    if (app) return;
     // Browsers differ on which of these counts as the tap, so whichever does gets it.
     for (const type of ['pointerup', 'touchend', 'click'] as const) {
       window.addEventListener(
@@ -49,7 +53,9 @@ export class WideScreen {
 
   /** Whether this browser can go full screen, and isn't there for good already. */
   get canFill(): boolean {
-    return document.fullscreenEnabled && !(filled() && !document.fullscreenElement);
+    return (
+      app !== null || (document.fullscreenEnabled && !(filled() && !document.fullscreenElement))
+    );
   }
 
   get upright(): boolean {
@@ -58,7 +64,8 @@ export class WideScreen {
 
   want(on: boolean): void {
     this.#wanted = on;
-    if (on) void this.#fill();
+    if (app) app.fill(on);
+    else if (on) void this.#fill();
     else if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
   }
 

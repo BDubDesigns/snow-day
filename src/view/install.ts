@@ -1,3 +1,5 @@
+import { app } from './app';
+
 /** What Chrome hands over when the game can be installed. TypeScript doesn't list it. */
 interface Offer extends Event {
   prompt: () => Promise<unknown>;
@@ -45,7 +47,8 @@ export class Install {
 
 /** Keeps a copy on the device, so an installed game opens with no signal. See public/sw.js. */
 export async function keepOffline(): Promise<void> {
-  if (!import.meta.env.PROD) return;
+  // The desktop app is all on the device already.
+  if (!import.meta.env.PROD || app) return;
   try {
     await navigator.serviceWorker.register('./sw.js');
   } catch {

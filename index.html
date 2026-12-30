@@ -955,6 +955,34 @@
       .menu p {
         margin: 6px 0;
       }
+      /* How much is drawn, in the desktop app. */
+      .graphics {
+        padding: 6px 0;
+      }
+      .levels {
+        display: flex;
+        gap: 8px;
+        margin-top: 6px;
+      }
+      .levels button {
+        flex: 1;
+        min-height: 40px;
+        border-radius: 12px;
+        background: rgb(23 51 92 / 9%);
+        font-size: 15px;
+        font-weight: 600;
+      }
+      .levels [aria-pressed='true'] {
+        background: var(--ink);
+        color: #fff;
+      }
+      .afresh button {
+        padding: 2px 10px;
+        border-radius: 10px;
+        background: var(--red);
+        color: #fff;
+        font-weight: 600;
+      }
       .settings {
         display: grid;
         grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
@@ -1560,6 +1588,11 @@
         font-size: 44px;
         line-height: 1.1;
       }
+      .home h1 small {
+        display: block;
+        font-size: 18px;
+        font-weight: 500;
+      }
       .home .mode {
         display: grid;
         gap: 1px;
@@ -1587,6 +1620,7 @@
         gap: 12px;
       }
       .home .friend,
+      .home .quit,
       .home .stay {
         min-height: 44px;
         padding: 0 18px;

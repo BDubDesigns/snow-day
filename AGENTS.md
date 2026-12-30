@@ -250,9 +250,11 @@ src/
   coop/       two players in one yard: what crosses over, checked and with no rendering
   report/     Report a problem: what goes in one, telling a stutter, and waiting its turn to be sent
   tuning/     live tuning, for any game: dials, history, changes from away, the panel
+  view/app.ts what the desktop app hands the page, and all the page knows of it
   main.ts     loads the data, runs the frame loop
 functions/    Cloudflare Pages Functions (api/logs.ts takes the playtest logs, api/tuning.ts gives out tuning,
               api/coop.ts lets two players' phones find each other)
 tests/        Vitest unit tests      e2e/   Playwright tests
+desktop/      the desktop app for Steam (README, "Desktop app"): Electron, with its own package.json
 tools/        asset build scripts, one folder per area (add when needed)
 ```

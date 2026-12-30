@@ -12,3 +12,7 @@ e2e-times
 *.tmp.mjs
 # What tools/reports.mjs saves: players' reports, never for a public repo.
 /reports/
+# The desktop app: its copy of the page, which edition it is, and the finished apps.
+/desktop/page/
+/desktop/out/
+/desktop/edition.json
