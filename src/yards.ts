@@ -84,13 +84,16 @@ export class Yards {
   #next(state: GameState): Generator | null {
     // The store takes its turn with them: when it's the nearest, or there's nothing else to do.
     const store = this.#view.storeReady ? null : this.#view.raiseStore();
+    // Career starts in the garage at home, so that's first, unless they've gone straight off to play in a yard.
+    const home = this.#view.homeReady ? null : this.#view.raiseHome();
+    if (home && !this.#night?.everyYard) return home;
     if (this.#night) {
       const to = yardsNear(state, this.#data).find(({ house }) => !this.#laid.has(house));
-      if (!to || (store && storeAway(state, this.#data) < to.m)) return store;
+      if (!to || (store && storeAway(state, this.#data) < to.m)) return store ?? home;
       return this.#lay(state, to.house, this.#night);
     }
-    const home = this.#data.town.homes.find(({ house }) => !this.#made.has(house));
-    return home ? this.#make(home.house, state.snow.storm) : store;
+    const next = this.#data.town.homes.find(({ house }) => !this.#made.has(house));
+    return next ? this.#make(next.house, state.snow.storm) : store;
   }
 
   *#make(house: House['id'], storm: Storm): Generator<unknown, Ground> {

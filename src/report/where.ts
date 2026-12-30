@@ -14,9 +14,18 @@ export interface Around {
   /** Whose yard it is, with two players in it. */
   company?: string;
   together?: boolean;
-  shopper?: { x: number; z: number; yaw: number; pitch: number; at: string | null } | null;
+  shopper?: Indoors | null;
+  homebody?: Indoors | null;
   /** What the words on the screen say, since the picture is only the 3D. */
   words?: string[];
+}
+/** Somebody on their feet in the store or the garage, in its own metres. */
+interface Indoors {
+  x: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  at: string | null;
 }
 export type Where = Around & Record<string, unknown>;
 
@@ -31,19 +40,19 @@ const spot = (at: { x: number; z: number }): { x: number; z: number } => ({
 export function where(state: GameState, around: Around): Where {
   const { player: p, motor, plow, snow, town } = state;
   const job = jobOn(state);
-  const { shopper, ...rest } = around;
+  const { shopper, homebody, ...rest } = around;
+  const stood = (p: Indoors): Record<string, unknown> => ({
+    ...spot(p),
+    yaw: degrees(p.yaw),
+    pitch: degrees(p.pitch),
+    at: p.at,
+  });
   return {
     ...rest,
     yard: { ...spot(p), y: cm(p.y), yaw: degrees(p.yaw), pitch: degrees(p.pitch) },
     ...(town && { town: spot(toTown(town.place, p)) }),
-    ...(shopper && {
-      store: {
-        ...spot(shopper),
-        yaw: degrees(shopper.yaw),
-        pitch: degrees(shopper.pitch),
-        at: shopper.at,
-      },
-    }),
+    ...(shopper && { store: stood(shopper) }),
+    ...(homebody && { garage: stood(homebody) }),
     storm: snow.storm.id,
     icy: snow.icy,
     doing: p.act.kind,

@@ -60,6 +60,7 @@ describe('a Career day', () => {
       day: 1,
       money: 0,
       tools: ['red'],
+      load: ['red'],
       rides: [],
       plow: false,
       opened: false,
@@ -234,7 +235,12 @@ describe('the shop', () => {
   it('takes the money once, and never sells the same thing twice', () => {
     const rich = { ...twoJobs, money: 500 };
     const c = buy(data, rich, 'pusher');
-    expect(c).toEqual({ ...rich, money: 500 - ware.price, tools: ['red', 'pusher'] });
+    expect(c).toEqual({
+      ...rich,
+      money: 500 - ware.price,
+      tools: ['red', 'pusher'],
+      load: ['red', 'pusher'],
+    });
     expect(wares(data, c as Career).map((w) => w.tool)).toEqual(['brush', 'steel', 'salt']);
     expect(buy(data, c as Career, 'pusher')).toBeNull();
     expect(rich.tools).toEqual(['red']);
@@ -310,8 +316,9 @@ describe('ice', () => {
 
   it('leaves the shaker at home when there is none', () => {
     const [job] = [offers(data, both)[0] as Offer];
-    expect(careerJob(data, both, job.neighbor).tools).toEqual(['salt', 'steel', 'pusher', 'red']);
-    expect(careerJob(data, sleep(both), job.neighbor).tools).toEqual(['steel', 'pusher', 'red']);
+    const loaded: Career = { ...both, load: ['pusher', 'steel', 'salt'] };
+    expect(careerJob(data, loaded, job.neighbor).tools).toEqual(['salt', 'steel', 'pusher']);
+    expect(careerJob(data, sleep(loaded), job.neighbor).tools).toEqual(['steel', 'pusher']);
     // The shovel's still what's in their hands.
     expect(inHand(work(careerJob(data, both, job.neighbor)).state)).toBe('steel');
   });
@@ -369,7 +376,8 @@ describe('the truck', () => {
     const owned = buyRide(data, rich, 'truck') as Career;
     const [neighbor] = early;
     if (!neighbor) throw new Error('No neighbors');
-    expect(careerJob(data, start, neighbor).rides).toEqual([]);
+    // Till then it's the little car they've always had.
+    expect(careerJob(data, start, neighbor).rides).toEqual(['car']);
     expect(careerJob(data, owned, neighbor).rides).toEqual(['truck']);
   });
 
@@ -477,6 +485,7 @@ describe('the save', () => {
       day: 3,
       money: 120,
       tools: ['red'],
+      load: ['red'],
       rides: [],
       plow: false,
       opened: false,

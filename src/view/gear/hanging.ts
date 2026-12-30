@@ -1,0 +1,34 @@
+import * as THREE from 'three';
+import type { GameData, ToolId } from '../../data';
+import { brushGeometry } from './brush';
+import { saltGeometry } from './salt';
+import { shovelGeometry } from './shovel';
+
+/** A tool turned to hang from the top of its handle, showing its front to the room, clean and dry. */
+export function hanging(
+  id: Exclude<ToolId, 'hands'>,
+  data: GameData,
+  made?: THREE.BufferGeometry,
+): THREE.BufferGeometry {
+  // It'll want a place on the floor once it's for sale.
+  if (id === 'blower') throw new Error('A snowblower is too big to hang on the rack');
+  if (id === 'salt') return clean(saltGeometry());
+  const g = made?.clone() ?? (id === 'brush' ? brushGeometry(data) : shovelGeometry(id, data));
+  // Both are built lying along +z with the handle rising, so find which way that handle runs.
+  const p = g.getAttribute('position');
+  let far = 0;
+  for (let i = 0; i < p.count; i++) if (p.getZ(i) > p.getZ(far)) far = i;
+  const rise = id === 'brush' ? 0 : Math.atan2(p.getY(far), p.getZ(far));
+  g.rotateX(rise - Math.PI / 2);
+  g.computeBoundingBox();
+  const box = g.boundingBox as THREE.Box3;
+  g.translate(-(box.min.x + box.max.x) / 2, 0, 0);
+  return clean(g);
+}
+
+/** Off the shelf, with no snow stuck to it. */
+function clean(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const surface = g.getAttribute('aGear');
+  for (let i = 0; i < surface.count; i++) surface.setY(i, -1);
+  return g;
+}

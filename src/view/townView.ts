@@ -5,7 +5,9 @@ import { plant } from '../core/woods';
 import type { GameData, House, Tier } from '../data';
 import { Flags } from './flag';
 import { risen } from './haze';
+import { HomeShell } from './homeFront';
 import type { Motor } from '../core/drive';
+import type { Inside } from '../core/storeDoor';
 import { ClosedBoard, type Lies } from './closedBoard';
 import { alongTheRoad, boardAt, landmark } from './mainStreet';
 import { glowPoints } from './particles';
@@ -58,6 +60,9 @@ export class TownView {
   /** Where the trees were last picked for. */
   #from: (Spot & { seenM: number }) | null = null;
   #storeShell: StoreShell | null = null;
+  #homeShell: HomeShell | null = null;
+  /** The whole house, which isn't there while they're looking out of its garage. */
+  #house: THREE.Group | null = null;
   readonly #close = new Set<House['id']>();
   readonly #boards: ClosedBoard[];
 
@@ -113,11 +118,17 @@ export class TownView {
     for (const mark of town.landmarks) {
       const place = lotAt(town, mark);
       const [solid, lit, glows] = [new Pieces(true), new Pieces(true), [] as Glow[]];
-      landmark(solid, lit, glows, mark, data.store);
+      landmark(solid, lit, glows, mark, data);
       const stood = this.#stand(place, solid.geometry(), lit.geometry(), glows, material());
       if (mark.id === 'store') {
         this.#storeShell = new StoreShell(mark, data.store, material(), SHINE);
         stood.group.add(this.#storeShell.group);
+      } else if (mark.id === 'home') {
+        this.#homeShell = new HomeShell(mark, data.garage, material(), SHINE);
+        // It's a group of its own, since what's in sight is worked out for the one it's in.
+        this.#house = new THREE.Group();
+        this.#house.add(...stood.group.children, this.#homeShell.group);
+        stood.group.add(this.#house);
       }
       stood.group.applyMatrix4(townFrame(place));
     }
@@ -151,8 +162,8 @@ export class TownView {
 
   /** Every halo, which has to know the screen's size. */
   get glows(): THREE.Points[] {
-    const shell = this.#storeShell ? [this.#storeShell.glows] : [];
-    return [...this.#all.map((s) => s.glows), ...shell];
+    const shells = [this.#storeShell, this.#homeShell].flatMap((s) => (s ? [s.glows] : []));
+    return [...this.#all.map((s) => s.glows), ...shells];
   }
 
   /** Puts a yard at the middle of things, with the rest of the town round it. */
@@ -190,9 +201,15 @@ export class TownView {
     this.#storeShell?.slide(open);
   }
 
-  /** Takes the store's own walls away while they're inside, looking out from the real room. */
-  hollow(on: boolean): void {
-    if (this.#storeShell) this.#storeShell.group.visible = !on;
+  /** Rolls the garage door at home up to where it is, 0 shut and 1 all the way up. */
+  garageDoor(open: number): void {
+    this.#homeShell?.slide(open);
+  }
+
+  /** Takes the walls away of whichever they're inside, looking out from the real room. */
+  hollow(inside: Inside | null): void {
+    if (this.#storeShell) this.#storeShell.group.visible = inside !== 'store';
+    if (this.#house) this.#house.visible = inside !== 'home';
   }
 
   /** A new morning, with everything that was knocked over back up. */

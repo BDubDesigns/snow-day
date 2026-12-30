@@ -18,6 +18,8 @@ import { type Job, jobOn, shareToSay } from '../core/job';
 import { powerLeft } from '../core/player';
 import type { Mode } from '../core/recipe';
 import type { GameState, Input } from '../core/state';
+import { backOf, leftHome, type Sight } from '../core/garage';
+import type { Inside } from '../core/storeDoor';
 import type { GameData, Hour, Recipe, RideId, Storm, ToolId, VehicleId, WareId } from '../data';
 import { app, storage } from './app';
 import { AskPanel, type Question } from './askPanel';
@@ -27,6 +29,7 @@ import { Scrawl, type Spot } from './clipboard/scrawl';
 import type { ControlParts } from './controls';
 import type { CoopPanel } from './coop/panel';
 import type { Desk } from './desk';
+import { type Came, GarageScreen } from './garage/garageScreen';
 import type { DeviceKind } from './input/moves';
 import type { Nav, Pad, PadChanges } from './input/pad';
 import { AT, buttonName, noButton, type PadAction, yesButton } from './input/padLayout';
@@ -158,6 +161,15 @@ export interface MenuHooks {
   hour: (hour: Hour) => void;
   /** They've gone into the store, or come back out. */
   store: (inside: boolean) => void;
+  /**
+   * Into the garage at home, and out again: first thing in the morning, or from wherever they are, on foot through the
+   * door, back to where they were, or out onto the driveway.
+   */
+  garage: (how: 'wake' | 'pop' | 'in' | 'back' | 'out') => void;
+  /** Out onto the driveway with no job to do. */
+  toDrive: (morning: Recipe) => void;
+  /** Something's been put in the back of the car, or taken out of it. */
+  stowed: () => void;
   /** They've walked out of the store's front doors with no job to get back to: the lot, and the town past it. */
   toLot: (morning: Recipe) => void;
   /** They've bought something there. */
@@ -244,6 +256,7 @@ export class Hud {
     | 'home'
     | 'board'
     | 'store'
+    | 'garage'
     | 'night'
     | 'ask'
     | 'chart'
@@ -269,6 +282,9 @@ export class Hud {
   #company: 'host' | 'friend' | null = null;
   readonly #board: JobBoard;
   readonly #store: StoreScreen;
+  readonly #garage: GarageScreen;
+  /** They're on their feet in the garage at home, and how they came to be. The yard waits then too. */
+  #inGarage: Came | null = null;
   /** Where they came into the store from, while they're in it. No panel's up then, and the yard waits all the same. */
   #inStore: 'board' | 'lot' | null = null;
   /** What they've just bought, to say on the board as well. */
@@ -376,7 +392,7 @@ export class Hud {
           <div class="acts to-tuner"><button>${data.tuning.title}</button></div>
           <p class="share" hidden>To install it, tap your browser's Share button, then Add to Home Screen.</p>
           <div class="acts"><button class="testing">Controller test</button><button class="install" hidden>Install</button><button class="to-home">Main screen</button></div>
-          <div class="acts"><button class="fresh">New storm</button><button class="see-map" hidden>Map</button><button class="back">Back to the yard</button></div>
+          <div class="acts"><button class="fresh">New storm</button><button class="see-map" hidden>Map</button><button class="pop-home" hidden>Go home for a tool</button><button class="back">Back to the yard</button></div>
         </div>
         <div>
           <div class="guide"></div>
@@ -396,6 +412,7 @@ export class Hud {
       <section class="home" hidden aria-label="Main screen"></section>
       <section class="board" hidden aria-label="Job board"></section>
       <section class="store" hidden aria-label="Store"></section>
+      <section class="store shed" hidden aria-label="Garage"></section>
       <section class="night" hidden aria-label="Good night"></section>
       <section class="menu ask" hidden aria-label="Are you sure?"></section>
       <section class="menu test" hidden aria-label="Controller test">
@@ -444,6 +461,7 @@ export class Hud {
       home: get('.home'),
       board: get('.board'),
       store: get('.store'),
+      garage: get('.shed'),
       night: get('.night'),
       ask: get('.ask'),
       chart: get('.chart'),
@@ -490,6 +508,9 @@ export class Hud {
     get('.see-map').addEventListener('click', () => {
       this.#show(null);
       this.#toggleMap();
+    });
+    get('.pop-home').addEventListener('click', () => {
+      this.#goHomeFor('job');
     });
     get('.shut').addEventListener('click', () => {
       this.#leave();
@@ -605,6 +626,12 @@ export class Hud {
       take: (offer) => {
         this.#play('career');
         hooks.career(desk.take(offer));
+        // Whatever it needs that's hanging on the wall is worth going out to the garage for.
+        if (leftHome(data, desk.career, offer).length) this.#goHomeFor('packing');
+        else hooks.garage('back');
+      },
+      home: () => {
+        this.#goHomeFor('up');
       },
       store: () => {
         this.#goIn('board');
@@ -624,13 +651,16 @@ export class Hud {
         if (!desk.buy(ware)) return;
         hooks.bought();
         const called = desk.offers().find((o) => o.neighbor.needs === ware.tool);
-        const next = called
-          ? `, and word got round: ${called.neighbor.name} just called.`
-          : ware.tool === 'salt'
-            ? '. It comes along whenever a job is icy.'
-            : ware.tool === data.career.ice.needs
-              ? '. When it freezes hard, icy jobs will call.'
-              : '. Try it out on the next job!';
+        const home = !desk.career.load.includes(ware.tool);
+        const next = home
+          ? `. Your ${backOf(data, desk.career).name.toLowerCase()} is full, so it's on the wall at home.`
+          : called
+            ? `, and word got round: ${called.neighbor.name} just called.`
+            : ware.tool === 'salt'
+              ? '. It comes along whenever a job is icy.'
+              : ware.tool === data.career.ice.needs
+                ? '. When it freezes hard, icy jobs will call.'
+                : '. Try it out on the next job!';
         this.#bought = `The ${toolName(data, ware.tool)} is yours${next}`;
         this.#store.tell(this.#bought);
       },
@@ -638,8 +668,17 @@ export class Hud {
         this.leaveStore();
       },
     });
+    this.#garage = new GarageScreen(this.#el.garage, data, desk, {
+      stowed: hooks.stowed,
+      calls: () => {
+        this.#openBoard();
+      },
+      go: () => {
+        this.leaveGarage(false);
+      },
+    });
     this.#night = new NightScreen(this.#el.night, data, () => {
-      this.#openBoard();
+      this.#goHomeFor('up');
     });
     this.#ask = new AskPanel(this.#el.ask);
     get('.to-home').addEventListener('click', () => {
@@ -667,8 +706,9 @@ export class Hud {
       if (e.code === 'KeyP') this.report();
       const { chart, tuner } = this.#el;
       if ((panel === chart || panel === tuner) && e.code === 'Escape') this.#leave();
-      if (e.code === 'KeyR' && !front && !this.#inStore) this.#again();
+      if (e.code === 'KeyR' && !front && !this.#indoors) this.#again();
       if (!panel && this.#inStore && e.code === 'Escape') this.leaveStore();
+      else if (!panel && this.#inGarage && e.code === 'Escape') this.#garage.leave();
       else if (app && e.code === 'Escape' && panel === this.#el.menu) this.#leave();
       else if (e.code === 'Escape') this.pause();
       if (e.code === `Key${HIDE_KEY}` && !panel) this.#hints.dismiss();
@@ -774,7 +814,7 @@ export class Hud {
 
   /** In the desktop app, Escape or another window coming up is a break: Settings, unless something's up already. */
   pause(): void {
-    if (app && !this.#panel() && !this.#inStore) this.#show(this.#el.menu);
+    if (app && !this.#panel() && !this.#indoors) this.#show(this.#el.menu);
   }
 
   /** Before the page goes away: they may be in the middle of a job, and only finished ones are saved. */
@@ -882,18 +922,21 @@ export class Hud {
       (menu.querySelector(sel) as HTMLElement).hidden = !on;
     };
     // From in the store, the way on is back out of it.
-    const inYard = !this.#atHome && !this.#inStore;
+    const inYard = !this.#atHome && !this.#indoors;
     only('.to-home', inYard);
     // In a friend's yard, what's next is up to them.
     only('.fresh', inYard && this.#company !== 'friend');
     only('.see-map', inYard && !this.#el.toMap.hidden);
+    only('.pop-home', inYard && this.#onJob);
     (menu.querySelector('.fresh') as HTMLElement).textContent =
       this.#desk.out && this.#percent() > 0 ? 'Quit this job' : this.#next();
     (menu.querySelector('.back') as HTMLElement).textContent = this.#inStore
       ? 'Back to the store'
-      : this.#atHome
-        ? 'Back'
-        : 'Back to the yard';
+      : this.#inGarage
+        ? 'Back to the garage'
+        : this.#atHome
+          ? 'Back'
+          : 'Back to the yard';
     this.#test?.close();
     this.#pick(null);
     (menu.querySelector('.log-said') as HTMLElement).textContent = '';
@@ -904,7 +947,7 @@ export class Hud {
   #toggleMap(): void {
     const { chart, toMap } = this.#el;
     if (!chart.hidden) this.#leave();
-    else if (!toMap.hidden && !this.#panel() && !this.#inStore) {
+    else if (!toMap.hidden && !this.#panel() && !this.#indoors) {
       const first = this.#map.draw({ ...this.#hooks.here(), been: this.#saved.been });
       this.#show(chart);
       if (this.#using === 'pad') this.#pick(first);
@@ -1053,14 +1096,14 @@ export class Hud {
       if (this.#under === tuner) this.#pick(this.#tuning.opened());
       this.#under = null;
     } else if (!this.#el.ask.hidden) this.#ask.no();
-    else if (this.#inStore) this.#show(null);
+    else if (this.#indoors) this.#show(null);
     else if (this.#atHome && this.#el.home.hidden) this.goHome();
     else this.#stay();
   }
 
   /** From the main screen back to the job under way, if there is one. */
   #stay(): void {
-    if (this.#inStore) {
+    if (this.#indoors) {
       this.#show(null);
       return;
     }
@@ -1080,6 +1123,7 @@ export class Hud {
     // Whatever else they were out on, they've left it, and it's still waiting.
     this.#desk.drop();
     this.closeFinish();
+    this.#shutGarage();
     this.#stay();
   }
 
@@ -1101,6 +1145,7 @@ export class Hud {
    */
   #openBoard(): void {
     this.#desk.drop();
+    this.#shutGarage();
     this.#saved.mode = 'career';
     this.#save();
     this.closeFinish();
@@ -1118,12 +1163,88 @@ export class Hud {
     this.#show(this.#el.board);
     this.#pick(ready);
     const [first] = this.#desk.offers();
-    if (first && !this.#mode) this.#layFor(first, this.#el.board);
+    if (!this.#mode) this.#layFor(first, this.#el.board);
   }
 
-  /** They've walked in off the parking lot. */
-  walkIn(): void {
-    this.#goIn('lot');
+  /** They've walked in off the parking lot, or up their own driveway. */
+  walkIn(to: Inside): void {
+    if (to === 'store') this.#goIn('lot');
+    else this.#goHomeFor('lot');
+  }
+
+  /** They're indoors somewhere, so the yard waits. */
+  get #indoors(): boolean {
+    return this.#inStore !== null || this.#inGarage !== null;
+  }
+
+  /** They're out on a job in Career that takes tools, so there might be one they've left at home. */
+  get #onJob(): boolean {
+    const { out, career } = this.#desk;
+    return (
+      this.#mode === 'career' &&
+      !!out &&
+      !out.neighbor.route &&
+      !this.#done &&
+      career.tools.length > 1
+    );
+  }
+
+  /** On their feet in the garage, one way or another. */
+  #goHomeFor(came: Came): void {
+    const { worked } = this.#desk.career;
+    // They were quicker than the yard was.
+    if (came === 'up') this.#laying?.();
+    this.#inGarage = came;
+    this.#atHome = false;
+    this.#root.classList.add('in-store');
+    this.#garage.open(came);
+    this.#hooks.garage(came === 'lot' ? 'in' : came === 'up' && !worked.length ? 'wake' : 'pop');
+    this.#show(null);
+  }
+
+  /** Puts the garage's words away. What's drawn is up to whatever comes next. */
+  #shutGarage(): void {
+    if (!this.#inGarage) return;
+    this.#inGarage = null;
+    this.#root.classList.remove('in-store');
+    this.#garage.close();
+  }
+
+  /** Off to the job or back to it. On foot they come out onto the driveway, wherever it is they're going. */
+  leaveGarage(onFoot: boolean): void {
+    const came = this.#inGarage;
+    if (!came) return;
+    this.#shutGarage();
+    if (came === 'up') {
+      this.#play('career');
+      this.#hooks.toDrive(this.#desk.dayOff());
+    } else this.#hooks.garage(onFoot || came === 'lot' ? 'out' : 'back');
+  }
+
+  /** One frame in the garage, with what they're looking at. `dt` is 0 while it waits behind a menu. */
+  tidying(at: Sight | null, press: boolean, dt: number): void {
+    const [yes, leave] = this.#presses();
+    this.#garage.update(at, { press: yes, leave }, dt);
+    if (press && dt > 0) this.#garage.press();
+  }
+
+  /** What the job they're loading for still needs, and what they'd have with them now. */
+  get wanted(): ToolId[] {
+    return this.#garage.wanted;
+  }
+  get along(): ToolId[] {
+    return this.#garage.along;
+  }
+
+  /** What says yes indoors, and what leaves, on whatever they're using. Nothing on glass. */
+  #presses(): [yes: string, leave: string] {
+    const pad = this.#using === 'pad' && this.#pad;
+    if (pad)
+      return [
+        buttonName(pad.brand, yesButton(pad.brand)),
+        buttonName(pad.brand, noButton(pad.brand)),
+      ];
+    return this.#using === 'keys' ? [KEY_NAMES.grab, 'Esc'] : ['', ''];
   }
 
   /** In through the store's door. */
@@ -1242,16 +1363,8 @@ export class Hud {
 
   /** One frame in the store, with what they're looking at. `dt` is 0 while it waits behind a menu. */
   shopping(at: WareId | null, buy: boolean, dt: number): void {
-    const pad = this.#using === 'pad' && this.#pad;
-    const keys = pad
-      ? {
-          buy: buttonName(pad.brand, yesButton(pad.brand)),
-          leave: buttonName(pad.brand, noButton(pad.brand)),
-        }
-      : this.#using === 'keys'
-        ? { buy: KEY_NAMES.grab, leave: 'Esc' }
-        : { buy: '', leave: '' };
-    this.#store.update(at, keys, dt);
+    const [yes, leave] = this.#presses();
+    this.#store.update(at, { buy: yes, leave }, dt);
     if (buy && dt > 0) this.#store.buy();
   }
 
@@ -1338,14 +1451,33 @@ export class Hud {
     // Tomorrow's snow comes down behind the dark, and its pictures load.
     this.#board.draw(this.#desk);
     const [first] = this.#desk.offers();
-    if (first) this.#layFor(first, this.#el.night);
+    this.#layFor(first, this.#el.night);
   }
 
-  /** Lays a neighbor's yard behind a panel, once that's been drawn and if it's still up. */
-  #layFor(offer: Offer, panel: HTMLElement): void {
+  /**
+   * Lays a neighbor's yard behind a panel, once that's been drawn and if it's still up. They're at home till they set off,
+   * so it's the garage they see.
+   */
+  #layFor(offer: Offer | undefined, panel: HTMLElement): void {
+    const lay = (): void => {
+      if (this.#laying !== lay) return;
+      this.#laying = null;
+      this.#hooks.career(offer ? this.#desk.job(offer) : this.#desk.dayOff());
+      this.#hooks.garage(panel === this.#el.night ? 'wake' : 'pop');
+    };
+    this.#laying = lay;
     setTimeout(() => {
-      if (!panel.hidden) this.#hooks.career(this.#desk.job(offer));
+      if (!panel.hidden) lay();
+      else if (this.#laying === lay) this.#laying = null;
     }, 80);
+  }
+  /** That, while it's still to be done. */
+  #laying: (() => void) | null = null;
+
+  /** Straight to the first thing in the morning, for a link that starts there. */
+  wake(): void {
+    this.#openBoard();
+    this.#goHomeFor('up');
   }
 
   #overAgain(): void {
@@ -1403,6 +1535,9 @@ export class Hud {
         else if (this.#inStore) {
           if (step === 'yes') this.#store.buy();
           else if (step === 'no') this.leaveStore();
+        } else if (this.#inGarage) {
+          if (step === 'yes') this.#garage.press();
+          else if (step === 'no') this.#garage.leave();
         } else if (step === 'yes' && !this.#el.finish.hidden) this.#again();
         else if (step === 'no' && this.#hideWith()) this.#hints.dismiss();
         continue;

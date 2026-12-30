@@ -252,11 +252,11 @@ export const townSchema = z.object({
   /** Buildings with a look of their own, and no yard to play in. `w` is along the street. */
   landmarks: z.array(
     lotSchema.extend({
-      id: z.enum(['bar', 'station', 'store', 'welcome']),
+      id: z.enum(['bar', 'station', 'store', 'welcome', 'home']),
       /** What the map calls it, if it's a place to go to. */
       name: z.string().min(1).optional(),
-      /** Where a car stops for it, from its own middle, if that isn't by the road out front. `noseIn` is facing it. */
-      stop: spot.extend({ noseIn: z.boolean().default(false) }).optional(),
+      /** Where a car stops for it, from its own middle, if that isn't by the road out front. `nose` is facing it, or backed up to it. */
+      stop: spot.extend({ nose: z.enum(['in', 'out', 'along']).default('along') }).optional(),
       frontM: positive,
       w: positive,
       d: positive,
@@ -842,6 +842,7 @@ export const achievementSchema = z.object({
 /** Something on the store's floor: its middle, and how far it runs each way (m). */
 const solid = z.object({ x: z.number(), z: z.number(), w: positive, d: positive });
 const slot = z.object({ x: z.number(), y: positive });
+const peg = z.object({ z: z.number(), y: positive });
 
 /** The store they buy tools in. store.ts says what each one does. */
 export const storeSchema = z.object({
@@ -895,6 +896,41 @@ export const storeSchema = z.object({
   }),
   tills: z.array(z.number()).min(1),
   runs: z.array(solid),
+});
+
+/** What one of the things they drive has room for. */
+const holds = z.object({
+  room: count,
+  /** What the back of it is called. */
+  name: z.string().min(1),
+  tooBig: z.array(toolId),
+});
+
+/** Home, and the garage their tools hang in. garage.ts says what each one does. */
+export const garageSchema = z.object({
+  holds: z.object({ car: holds, truck: holds }),
+  lifts: z.array(toolId).min(1),
+  starts: z.literal('car'),
+  way: storeSchema.shape.way,
+  room: storeSchema.shape.room,
+  opening: z.object({ x: z.number(), w: positive }),
+  start: storeSchema.shape.start,
+  door: storeSchema.shape.door,
+  wall: z.object({
+    x: z.number(),
+    from: z.number(),
+    to: z.number(),
+    low: positive,
+    high: positive,
+  }),
+  slots: z.record(z.enum(['red', 'pusher', 'steel', 'brush', 'salt']), peg),
+  parks: solid,
+  calls: z.object({ x: z.number(), y: positive, w: positive, h: positive }),
+  look: storeSchema.shape.look,
+  stowS: positive,
+  nextS: positive,
+  newsS: positive,
+  solids: z.object({ bench: solid, step: solid, shelves: solid, bay: solid }),
 });
 
 /** ice.ts says what each one does. */
@@ -1722,6 +1758,7 @@ export const gameDataShape = z.object({
   editions: editionsSchema,
   achievements: z.array(achievementSchema),
   store: storeSchema,
+  garage: garageSchema,
   timing: timingSchema,
   logs: logsSchema,
   look: lookSchema,

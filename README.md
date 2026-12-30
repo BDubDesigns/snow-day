@@ -83,6 +83,12 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   through the glass. Its paint is one word, `paint` in `src/data/store.ts`. `src/core/storeDoor.ts` slides its doors open for
   anybody on foot, takes them in and brings them back out, `src/core/threshold.ts` keeps them walking as they go
   through, and `src/view/storeShell.ts` draws those doors and the walls round them
+- `src/data/garage.ts` home, and the garage every Career day starts in: how many tools go in the back of what they drive
+  (`holds.car.room` is the one to try first), which shovels always come along, and where each tool hangs. `src/core/garage.ts` has
+  the rules of loading, with no drawing, `src/view/garage/` builds the room and the words over it, `src/view/homeFront.ts` is the
+  house from outside with its big door, and `src/view/cargo.ts` says how each tool lies in the trunk or the truck bed. What's
+  swapped on the front of a truck belongs in there too: the floor along the right-hand wall is left clear for it. Opening `/?home`
+  starts in the garage, and it goes with `with` and `money` above
 - `src/view/input/` one file per way to play: touch, mouse and keyboard, game controller. Each turns
   into the same `Moves`, `src/view/controls.ts` adds them up, and the rules never know which it was
 - `src/view/input/wheel.ts` the wheel of tools: its button held opens it, on any of them. A quick tap goes back to the last

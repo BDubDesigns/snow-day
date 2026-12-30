@@ -1,11 +1,15 @@
 import * as THREE from 'three';
 import { CarShape } from '../core/carShape';
 import type { Motor } from '../core/drive';
-import type { GameData, Look, RideId } from '../data';
+import type { GameData, Look, RideId, ToolId } from '../data';
+import { openBoot } from './car/boot';
 import { Shell } from './car/body';
 import { modelled } from './car/carView';
 import { carMaterial, glassMaterial } from './car/paint';
 import { hubs, wheel } from './car/parts';
+import { cargoAt, packable, type Packed } from './cargo';
+import { hanging } from './gear/hanging';
+import { gearMaterial } from './gear/material';
 import { pickupModel } from './pickup/model';
 
 /** What something to drive looks like: its body, its windows, and wheels that turn. It faces +z. */
@@ -81,8 +85,21 @@ export class RideView {
   readonly #brake = { value: 0 };
   readonly #r: number;
   readonly #sign: THREE.Mesh | null;
+  readonly #data: GameData;
+  readonly #is: RideId;
+  readonly #noise: THREE.Texture;
+  /** Their tools, made as each first goes in the back. */
+  readonly #cargo = new Map<Packed, THREE.Mesh>();
+  #gear: THREE.MeshStandardMaterial | null = null;
+  #boot: THREE.Group | null = null;
+  #loaded = '';
+  #around: THREE.Texture | null = null;
+  #turned = 0;
 
   constructor(data: GameData, is: RideId, noise: THREE.Texture) {
+    this.#data = data;
+    this.#is = is;
+    this.#noise = noise;
     const model = modelOf(data, is, noise, this.#brake);
     const { skin, panes } = model;
     this.#r = model.tyreM;
@@ -106,6 +123,40 @@ export class RideView {
   /** Whether it has its sign up. */
   forSale(on: boolean): void {
     if (this.#sign) this.#sign.visible = on;
+  }
+
+  /** Puts these in the back of it. The car's only show with its boot up, and the truck's do all the time. */
+  load(load: readonly ToolId[], open: boolean): void {
+    const all = load.filter(packable);
+    const key = `${all.join()}${String(open)}`;
+    if (key === this.#loaded) return;
+    this.#loaded = key;
+    const car = this.#is === 'car';
+    if (car && open && !this.#boot) {
+      this.#boot = openBoot(this.#data);
+      this.#body.add(this.#boot);
+    }
+    if (this.#boot) this.#boot.visible = open;
+    for (const mesh of this.#cargo.values()) mesh.visible = false;
+    if (car && !open) return;
+    for (const id of all) {
+      const mesh = this.#cargo.get(id) ?? this.#pack(id);
+      mesh.visible = true;
+      mesh.matrix.copy(cargoAt(this.#is, id, all, mesh.geometry, this.#data));
+    }
+  }
+
+  #pack(id: Packed): THREE.Mesh {
+    if (!this.#gear) {
+      this.#gear = gearMaterial(this.#noise);
+      this.#gear.envMap = this.#around;
+      this.#gear.envMapRotation.y = this.#turned;
+    }
+    const mesh = new THREE.Mesh(hanging(id, this.#data), this.#gear);
+    mesh.matrixAutoUpdate = false;
+    this.#cargo.set(id, mesh);
+    this.#body.add(mesh);
+    return mesh;
   }
 
   /** What it throws on the snow: dark close in under it, and softer off to the side away from the sun. */
@@ -149,7 +200,9 @@ export class RideView {
 
   /** Takes on a new light: what's in the paint, and where the sun is over the town. */
   setLook(look: Look, around: THREE.Texture): void {
+    this.#around = around;
     for (const m of this.#shiny) m.envMap = around;
+    if (this.#gear) this.#gear.envMap = around;
     // The long side of the shadow falls away from the sun, about as far as the roof is high.
     const { x, y, z } = look.sun;
     const far = Math.min(1.1, 0.8 * (Math.hypot(x, z) / Math.max(0.2, y)));
@@ -160,7 +213,9 @@ export class RideView {
 
   /** How far the town is turned from the way things are drawn (radians), so what's in the paint turns with it. */
   turn(by: number): void {
+    this.#turned = by;
     for (const m of this.#shiny) m.envMapRotation.y = by;
+    if (this.#gear) this.#gear.envMapRotation.y = by;
   }
 
   /** Puts it where it is `ahead` seconds after the last tick. */

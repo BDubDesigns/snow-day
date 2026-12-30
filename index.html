@@ -2052,6 +2052,50 @@
       .ware button:disabled kbd {
         display: none;
       }
+      /* In the garage: a button for each tool along the top, lit while it's loaded, and one for whatever's next. */
+      .shed .pegs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 9px;
+        margin-top: 13px;
+      }
+      .shed .pegs[hidden] {
+        display: none;
+      }
+      #hud .shed .pegs button {
+        min-height: 40px;
+        padding: 0 13px;
+        font-size: 14px;
+      }
+      #hud .shed .pegs [aria-pressed='true'] {
+        background: var(--ink);
+        color: #fff;
+      }
+      .shed .go {
+        position: absolute;
+        right: max(20px, env(safe-area-inset-right));
+        bottom: max(26px, env(safe-area-inset-bottom));
+        min-height: 54px;
+        padding: 0 24px;
+        font-size: 21px;
+        visibility: hidden;
+      }
+      #hud .shed .go {
+        background: var(--ink);
+        color: #fff;
+      }
+      .shed .go.on {
+        visibility: visible;
+      }
+      .call .bring {
+        margin-top: 2px;
+      }
+      /* It's hanging on the wall at home. */
+      .call .bring em {
+        font-style: normal;
+        font-weight: 600;
+        color: var(--red);
+      }
       /* The yard's own buttons and hints wait outside, and a menu covers the store's. */
       .in-store
         :is(

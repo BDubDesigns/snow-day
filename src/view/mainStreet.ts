@@ -3,7 +3,8 @@ import { Bumps } from '../core/ground';
 import { Rng } from '../core/rng';
 import { FACES, parkedIn, type Place, rowOf } from '../core/town';
 import type { GameData, Town } from '../data';
-import { board, cut, PAINTED, quilt, type Slope, slab, type Spot } from './houseKit';
+import { board, cut, longRoof, PAINTED, quilt, type Slope, slab, type Spot } from './houseKit';
+import { homeFront } from './homeFront';
 import { words } from './lettering';
 import { BARK, type Glow, Pieces, PLANKS, SIDING, WHITE } from './propKit';
 import { storeFront } from './storeFront';
@@ -20,25 +21,6 @@ const WARM = 0xffcf87;
 
 type Landmark = Town['landmarks'][number];
 type Post = Landmark['posts'][number];
-
-/** Both sides of a roof whose ridge runs front to back, each with its snow. */
-function longRoof(
-  p: Pieces,
-  { w, d, eave, top, over, colour }: Record<'w' | 'd' | 'eave' | 'top' | 'over' | 'colour', number>,
-): void {
-  const drop = (over * (top - eave)) / (w / 2);
-  for (const s of [-1, 1]) {
-    const out = s * (w / 2 + over);
-    const slope: Slope = [
-      [0, top, d / 2],
-      [0, top, -d / 2],
-      [out, eave - drop, d / 2],
-      [out, eave - drop, -d / 2],
-    ];
-    slab(p, slope, 0.1, colour);
-    quilt(p, slope, { deep: 0.3, bare: 0.35, seed: 3 + s, ragged: 0.25 });
-  }
-}
 
 /** Pale letters, every stroke of them however far off it's drawn. */
 function sign(p: Pieces, text: string, at: Spot, tall: number, z: number, colour = 0xf4f0e4): void {
@@ -411,7 +393,7 @@ export function roadClosed(p: Pieces, lit: Pieces): void {
   for (const s of [-1, 1]) lit.ball(0.09, { colour: 0xffab3d, at: [s * 0.95, 1.9, 0.02] }, 8);
 }
 
-const BUILD = { bar, station, store: storeFront, welcome };
+const BUILD = { bar, station, welcome };
 
 /** Puts up one of the buildings, wherever the pieces' frame says. */
 export function landmark(
@@ -419,9 +401,11 @@ export function landmark(
   lit: Pieces,
   glows: Glow[],
   which: Landmark,
-  store: GameData['store'],
+  { store, garage }: Pick<GameData, 'store' | 'garage'>,
 ): void {
-  BUILD[which.id](p, lit, glows, which, store);
+  if (which.id === 'store') storeFront(p, lit, glows, which, store);
+  else if (which.id === 'home') homeFront(p, lit, glows, which, garage);
+  else BUILD[which.id](p, lit, glows, which);
 }
 
 /** A hydrant at the corner of the station's concrete. */

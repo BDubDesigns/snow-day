@@ -24,13 +24,36 @@ export const LIP = 9;
 export const PEGS = 10;
 /** Narrow planks overhead, running along the front of the store. */
 export const CEILING = 11;
+/** A poured floor, with a line sawn down the middle each way, and wet by the door. */
+export const CONCRETE = 12;
+
+/** A room for the material to be worked out for, in metres. */
+export interface RoomShape {
+  room: { w: number; h: number; d: number };
+  solids: readonly { x: number; z: number; w: number; d: number }[];
+  /** Where the green tiles go, if there are any. */
+  checked?: THREE.Vector4;
+  /** A door in the wall toward +z that lets the day in. */
+  day?: Daylight;
+}
+
+/** What comes in through a big door: from the sky and the snow outside, and from the sun itself. */
+export interface Daylight {
+  /** The middle of the opening, half of how wide it is, and how high. */
+  opening: THREE.IUniform<THREE.Vector3>;
+  sky: THREE.IUniform<THREE.Color>;
+  sun: THREE.IUniform<THREE.Color>;
+  /** Which way the sun is, in the room's own metres. */
+  to: THREE.IUniform<THREE.Vector3>;
+  /** What's parked in the way of it: its middle, half of how wide it is, and how high. */
+  parked: THREE.IUniform<THREE.Vector3>;
+}
 
 /**
  * One material for the whole room. Corners, and the floor round whatever stands on it, get darker the way
  * they do in a real room, worked out from the room's own sizes.
  */
 export function storeMaterial(noise: THREE.Texture, data: GameData): THREE.MeshStandardMaterial {
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, envMapIntensity: 0.7 });
   const { room, runs, solids: kept } = data.store;
   const [first] = runs;
   // Where the green tiles go: the aisle between the first run of shelves and the coolers.
@@ -40,12 +63,29 @@ export function storeMaterial(noise: THREE.Texture, data: GameData): THREE.MeshS
     kept.coffee.x - kept.coffee.w / 2,
     room.d / 2,
   );
-  const solids = onTheFloor(data).map((b) => new THREE.Vector4(b.x, b.z, b.w / 2, b.d / 2));
+  return roomMaterial(noise, { room, solids: onTheFloor(data), checked });
+}
+
+/** The same for any room indoors, whatever its size and whatever's standing in it. */
+export function roomMaterial(
+  noise: THREE.Texture,
+  { room, solids: kept, checked = new THREE.Vector4(), day }: RoomShape,
+): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, envMapIntensity: 0.7 });
+  const solids = kept.map((b) => new THREE.Vector4(b.x, b.z, b.w / 2, b.d / 2));
   mat.onBeforeCompile = (shader) => {
     shader.uniforms['uNoise'] = { value: noise };
     shader.uniforms['uRoom'] = { value: new THREE.Vector3(room.w / 2, room.h, room.d / 2) };
     shader.uniforms['uSolids'] = { value: solids };
     shader.uniforms['uChecked'] = { value: checked };
+    if (day)
+      Object.assign(shader.uniforms, {
+        uOpening: day.opening,
+        uDay: day.sky,
+        uSunlight: day.sun,
+        uSunTo: day.to,
+        uParked: day.parked,
+      });
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -62,6 +102,7 @@ export function storeMaterial(noise: THREE.Texture, data: GameData): THREE.MeshS
         varying vec2 vKind; varying vec3 vAt; varying vec3 vFace;
         uniform sampler2D uNoise; uniform vec3 uRoom; uniform vec4 uChecked;
         uniform vec4 uSolids[${String(solids.length)}];
+        ${day ? DAYLIGHT : ''}
         float hash(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
         float sRough; float sMetal; float sShade; vec3 sLean; vec3 sShine;
         /** Wood: long streaks, finer lines in them, and a darker one here and there. */
@@ -164,6 +205,20 @@ export function storeMaterial(noise: THREE.Texture, data: GameData): THREE.MeshS
           sShade = 1. - mix(.06, .62 * hole, 1. - smoothstep(.2, .6, px));
           diffuseColor.rgb *= .95 + .07 * soft.a;
           sRough = .55;
+        } else if (kind > 11.5) {
+          vec4 wide = texture2D(uNoise, vAt.xz * .13);
+          diffuseColor.rgb *= .8 + .2 * soft.a + .16 * wide.b + .07 * fine.a;
+          // Trowelled smooth, with a few cracks run across it, and a line sawn each way.
+          float px = fwidth(vAt.x) + fwidth(vAt.z);
+          float run = abs(texture2D(uNoise, vAt.xz * .21 + .3).r - .5 + (soft.g - .5) * .06);
+          float crack = smoothstep(.006 + px * .12, .001, run) * smoothstep(.5, .62, wide.g);
+          float cut = smoothstep(.005 + px, .003, min(abs(vAt.x - .15), abs(vAt.z + .1)));
+          sShade = 1. - .45 * crack - .5 * cut * (1. - smoothstep(.03, .16, px));
+          // Snow comes in on their boots and melts, and years of cars have dripped here and there.
+          float wet = smoothstep(uRoom.z - 2.1, uRoom.z - .2, vAt.z + (wide.a - .5) * 2.6 + (soft.r - .5) * .8);
+          float oil = smoothstep(.55, .1, length((vAt.xz - vec2(-.9, .7)) * vec2(1., .8)) + (soft.a - .5) * .5);
+          diffuseColor.rgb *= 1. - .34 * wet - .3 * oil;
+          sRough = mix(.62 + .2 * fine.a, .17, max(wet * .85, oil * .5));
         } else {
           float run = vAt.z / .13; float id = floor(run); float f = fract(run);
           float px = max(fwidth(run), .004);
@@ -200,7 +255,8 @@ export function storeMaterial(noise: THREE.Texture, data: GameData): THREE.MeshS
       )
       .replace(
         '#include <emissivemap_fragment>',
-        '#include <emissivemap_fragment>\ntotalEmissiveRadiance += sShine * held;',
+        `#include <emissivemap_fragment>
+        totalEmissiveRadiance += sShine * held${day ? ' + diffuseColor.rgb * daylight(vAt, fn) * mix(1., held, .5)' : ''};`,
       )
       .replace(
         '#include <aomap_fragment>',
@@ -208,6 +264,32 @@ export function storeMaterial(noise: THREE.Texture, data: GameData): THREE.MeshS
         reflectedLight.directDiffuse *= mix(1., held, .75);`,
       );
   };
-  mat.customProgramCacheKey = () => 'store';
+  mat.customProgramCacheKey = () => `room${String(solids.length)}${day ? 'day' : ''}`;
   return mat;
 }
+
+/**
+ * What a spot in there gets of the day. The sky's a big soft light the size of the door, so it falls off with how
+ * much of the door can be seen from there. The sun only gets to where a line to it goes out through the door, and
+ * over whatever's parked outside.
+ */
+const DAYLIGHT = /* glsl */ `
+  uniform vec3 uOpening; uniform vec3 uDay; uniform vec3 uSunlight; uniform vec3 uSunTo; uniform vec3 uParked;
+  vec3 daylight(vec3 at, vec3 n) {
+    vec3 to = vec3(uOpening.x, uOpening.z * .55, uRoom.z + .12) - at;
+    // The near side of it counts for more than its middle, for whatever's off to one side.
+    to.x -= clamp(to.x, -uOpening.y, uOpening.y) * .55;
+    float far2 = dot(to, to);
+    vec3 way = to / sqrt(far2);
+    float size = 2. * uOpening.y * uOpening.z;
+    float seen = size * max(way.z, 0.) * (max(dot(n, way), 0.) + .12) / (3.14 * far2 + size);
+    vec3 got = uDay * seen;
+    float t = (uRoom.z - at.z) / max(uSunTo.z, .02);
+    vec3 hit = at + uSunTo * t;
+    float soft = .012 + .012 * t;
+    float in1 = smoothstep(uOpening.y + soft, uOpening.y - soft, abs(hit.x - uOpening.x))
+      * smoothstep(uOpening.z + soft, uOpening.z - soft, hit.y);
+    vec3 past = hit + uSunTo * (1.1 / max(uSunTo.z, .02));
+    in1 *= 1. - smoothstep(uParked.y + .1, uParked.y - .1, abs(past.x - uParked.x)) * smoothstep(uParked.z + .1, uParked.z - .1, past.y);
+    return got + uSunlight * in1 * max(dot(n, uSunTo), 0.);
+  }`;
