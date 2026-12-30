@@ -6,7 +6,7 @@ import { toTown, toYard } from '../core/town';
 import type { GameData, Look, RideId, ToolId } from '../data';
 import { RideView, seen } from './rideView';
 import type { Burst } from './particles';
-import { Ruts } from './ruts';
+import { type High, Ruts } from './ruts';
 import type { Kit } from './yardView';
 
 /** How long it takes the view to swing out of their eyes and round behind the car (s). */
@@ -106,11 +106,13 @@ export class Driving {
     return smooth(this.#out);
   }
 
-  /** Moves it on by one frame, with whatever it throws up handed to `puff`. */
-  update(state: GameState, m: Motor, dt: number, puff: (b: Burst) => void): void {
+  /** Moves it on by one frame, with whatever it throws up handed to `puff`. `lies` is how high the snow is in town. */
+  update(state: GameState, m: Motor, dt: number, puff: (b: Burst) => void, lies: High): void {
     this.#out = Math.min(1, Math.max(0, this.#out + ((m.on ? 1 : -1) * dt) / SWING_S));
-    if (!m.on || !state.town) return;
+    if (!state.town) return;
     const { place } = state.town;
+    this.#ruts.settle(lies);
+    if (!m.on) return;
     const speed = Math.hypot(m.vx, m.vz);
     const { goes, w } = rideOf(this.#data, m.is);
     const { frontM, rearM } = goes;
@@ -134,8 +136,8 @@ export class Driving {
       // Nor does a road that's been scraped down to the asphalt.
       const scraped =
         high < 0.03 && (state.town?.snow.roads?.heightAt(spot.x, spot.z) ?? null) !== null;
-      const lies = state.snow.holds(there.x, there.z) || scraped ? null : high;
-      this.#ruts.roll(i, spot.x, spot.z, lies, dark);
+      const none = state.snow.holds(there.x, there.z) || scraped;
+      this.#ruts.roll(i, spot.x, spot.z, none ? null : lies, dark);
     });
 
     // Sliding tyres, spinning ones and deep snow all throw it about.

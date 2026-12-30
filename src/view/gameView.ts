@@ -1605,6 +1605,11 @@ export class GameView {
   #drive(state: GameState, dt: number): { x: number; z: number } | null {
     const { motor, town, player: p } = state;
     this.#rides(state, dt);
+    const lies = (x: number, z: number): number => {
+      const there = toYard(this.#at.place, { x, z });
+      return state.snow.heightAt(there.x, there.z);
+    };
+    this.#tracks.settle(lies);
     if (!motor || !town || !this.#driving) {
       this.#held.group.visible = true;
       if (this.#camera.fov !== this.#fov) {
@@ -1616,7 +1621,7 @@ export class GameView {
     const puff = (b: Burst): void => {
       this.#puff(b);
     };
-    this.#driving.update(state, motor, dt, puff);
+    this.#driving.update(state, motor, dt, puff, lies);
     this.#driving.idle(state, motor, dt, (b) => {
       this.#particles.burst(b);
     });
