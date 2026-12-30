@@ -1,6 +1,7 @@
 import { atHouse, houseOf } from './core/house';
 import { arcadeJob, arcadeRides, type Mode } from './core/recipe';
 import { behind, forSaleAt, type Motor, parkedOut, rideOf, takeOver } from './core/drive';
+import { backUp, comeBackWith, drives, type Homebody, stepGarage, wakeUp } from './core/garage';
 import { goTo, reached, stopAt } from './core/places';
 import { jobOn, sign as signJob } from './core/job';
 import { picks } from './core/picks';
@@ -15,7 +16,7 @@ import { SnowField } from './core/snowField';
 import { walkedIn, walkedOut, walkIn, walkOut } from './core/threshold';
 import { step } from './core/step';
 import { enterStore, type Shopper, stepStore } from './core/store';
-import { comeOut, leaveStore } from './core/storeDoor';
+import { comeOut, leaveStore, shutDoor } from './core/storeDoor';
 import { stormOf } from './core/storm';
 import { pastDrift, toTown } from './core/town';
 import { type Unplowed, unplowedFor } from './core/townSnow';
@@ -156,6 +157,9 @@ function start(): void {
   /** Them, while they're in the store. The yard waits outside. */
   let shopper: Shopper | null = null;
   let buying = false;
+  /** The same in the garage at home, and where what they drive was before it was backed up to the door. */
+  let homebody: Homebody | null = null;
+  let parked: Motor | null = null;
   const screen = new WideScreen(element('turn'), saved.full, coarse);
 
   /** What's being played, for the log. */
@@ -244,6 +248,18 @@ function start(): void {
     state.route = route;
     if (route && motor) startOut(state, route);
     else if (motor) hud.reached(house, false);
+    // Home's only somewhere to go in Career. In Arcade it's shut up, and everything's along already.
+    if (state.town) state.town.home = from === 'career' ? shutDoor() : null;
+    if (from === 'career') hud.reached('home', false);
+    parked = null;
+  };
+
+  /** Puts them back out of doors, as far as what's seen and heard goes. */
+  const outside = (): void => {
+    if (!homebody) return;
+    homebody = null;
+    view.stayHome(null);
+    sound.indoors(false, false);
   };
 
   /**
@@ -252,6 +268,7 @@ function start(): void {
    */
   const play = (from: Mode, job: Recipe, shared = false): void => {
     mode = from;
+    if (from === 'arcade') outside();
     const route = !shared && job.route !== undefined ? newRoute(data, job.route) : null;
     house = route?.route.house ?? job.house;
     const { icy, tools, hour, rides = [] } = job;
@@ -350,7 +367,50 @@ function start(): void {
     hour: (hour) => {
       view.setHour(hour);
     },
+    garage: (how) => {
+      if (how === 'wake' || how === 'pop' || how === 'in') {
+        const walked = how === 'in' ? walkedIn(state, data, 'home') : null;
+        const fresh = homebody === null || how === 'wake';
+        if (!homebody) sound.indoors(true, false);
+        if (fresh || !homebody) homebody = wakeUp(data);
+        // Whatever they drive is backed up to the door, however they got here.
+        parked ??= backUp(state, data);
+        if (how === 'in') parked = null;
+        if (walked) {
+          walkIn(homebody, data, walked, 'home');
+          controls.carryOn();
+        } else if (fresh) controls.clear();
+        if (walked || fresh) controls.face(homebody.yaw, homebody.pitch);
+        return;
+      }
+      const { along } = hud;
+      if (mode === 'career' && along.join() !== state.tools.join())
+        comeBackWith(state, here, along);
+      if (how === 'out') {
+        const walked = walkedOut(state, data, homebody, 'home');
+        comeOut(state, data, 'home');
+        if (walked) walkOut(state, data, walked, 'home');
+      } else if (parked) state.motor = parked;
+      parked = null;
+      outside();
+      controls.clear();
+      controls.face(state.player.yaw, state.player.pitch);
+    },
+    toDrive: (morning) => {
+      play('career', morning);
+      state.job.off = true;
+      backUp(state, data);
+      comeOut(state, data, 'home');
+      parked = null;
+      outside();
+      controls.clear();
+      controls.face(state.player.yaw, state.player.pitch);
+    },
+    stowed: () => {
+      sound.stow();
+    },
     store: (inside) => {
+      outside();
       // Their feet and eyes start fresh on either side of the door, unless they walked through it.
       const walked = inside ? walkedIn(state, data) : walkedOut(state, data, shopper);
       shopper = inside ? enterStore(data) : null;
@@ -367,6 +427,7 @@ function start(): void {
     },
     toLot: (morning) => {
       shopper = null;
+      outside();
       play('career', morning);
       // Nobody's waiting on them out here.
       state.job.off = true;
@@ -456,6 +517,8 @@ function start(): void {
   };
   install.onChange();
   hud.goHome();
+  // A link can start them off in the garage: ?home.
+  if (new URLSearchParams(location.search).has('home')) hud.wake();
   // Last, since a friend's link opens a panel of its own.
   company.watch();
   company.tellTests(() => state);
@@ -469,7 +532,15 @@ function start(): void {
   const scene = (): Scene => ({
     using: controls.using,
     ...(controls.using === 'pad' && { brand: controls.pad.brand }),
-    screen: menu ? 'menu' : screen.upright ? 'upright' : shopper ? 'store' : 'yard',
+    screen: menu
+      ? 'menu'
+      : screen.upright
+        ? 'upright'
+        : shopper
+          ? 'store'
+          : homebody
+            ? 'garage'
+            : 'yard',
     house,
     ...(mode && { mode }),
   });
@@ -483,6 +554,7 @@ function start(): void {
         ...scene(),
         ...(company.role && { company: company.role, together: company.together }),
         shopper,
+        homebody,
         words: hud.words(),
       }),
   });
@@ -512,7 +584,7 @@ function start(): void {
     // What they were holding a moment ago is as good as what they're holding now.
     // On glass, tipping a load out has buttons of its own.
     const tips = state.last.main && controls.using !== 'touch';
-    controls.picks = shopper ? [] : picks(state, data, tips);
+    controls.picks = shopper || homebody ? [] : picks(state, data, tips);
     // The controller is looked at even while a menu is up, since it can work the menu.
     const input = controls.read(dt);
     company.before();
@@ -527,12 +599,22 @@ function start(): void {
       hud.shopping(shopper.at, buy && !buying, dt);
       buying = buy;
       if (shopper.out) hud.walkOut();
+    } else if (homebody && !shopper) {
+      if (!controls.paused) {
+        stepGarage(homebody, input, dt, data);
+        if (homebody.trod) sound.tread(input.run ? 1.1 : 0.8);
+        const press =
+          input.grab || (input.main && controls.using !== 'touch' && !controls.catching);
+        hud.tidying(homebody.at, press && !buying, dt);
+        buying = press;
+        if (homebody.out) hud.leaveGarage(true);
+      }
     } else if (!shopper && (!controls.paused || company.together))
       // With somebody else in it the yard goes on behind a menu, and they only stand there.
       step(state, input, dt, here);
     // The view turns as smoothly as the screen does, however often the rules tick.
     if (state.motor?.on && !controls.paused) state.player.yaw = input.yaw;
-    const still = controls.paused || shopper !== null;
+    const still = controls.paused || shopper !== null || homebody !== null;
     const events = state.events.splice(0);
     for (const e of events)
       if (e.type === 'gotIn') {
@@ -543,9 +625,9 @@ function start(): void {
     view.react(events);
     const theirs = company.after(events);
     view.friend(company.friend, theirs, state, Math.min(dt, data.timing.maxStepS));
-    if (events.some((e) => e.type === 'wentIn')) hud.walkIn();
+    for (const e of events) if (e.type === 'wentIn') hud.walkIn(e.to);
     if (mode === 'career' && events.some((e) => e.type === 'opened')) desk.openLoop();
-    if (!shopper && !controls.paused) {
+    if (!shopper && !homebody && !controls.paused) {
       walkOn();
       if (state.motor?.on && state.town) {
         const { camera } = rideOf(data, state.motor.is).goes;
@@ -557,8 +639,22 @@ function start(): void {
     const { playing, waiting, share } = data.timing.readyMs;
     yards.work(
       state,
-      Math.max(controls.paused || shopper ? waiting : playing, share * Math.min(dt, 0.1) * 1000),
+      Math.max(
+        controls.paused || shopper || homebody ? waiting : playing,
+        share * Math.min(dt, 0.1) * 1000,
+      ),
     );
+    const { career } = desk;
+    view.carry(mode === 'career' ? career.load : null);
+    // Behind a menu it can be a moment before the garage is all there. On their feet in it, it has to be.
+    if (homebody && !shopper && (view.homeReady || !controls.paused))
+      view.stayHome({
+        homebody,
+        tools: career.tools,
+        load: career.load,
+        is: drives(data, career),
+        wanted: hud.wanted,
+      });
     view.render(state, Math.min(dt, data.timing.maxStepS));
     const hit = view.knocked();
     if (hit !== null) events.push({ type: 'knock', speed: hit, ...state.player });
@@ -577,7 +673,7 @@ function start(): void {
     sound.write(signed > wrote && signed < 1 && !controls.paused ? signed : null);
     wrote = signed;
     hud.react(events);
-    hud.signAt(due && !done && state.player.board && !shopper ? view.signAt() : null, dt);
+    hud.signAt(due && !done && state.player.board && !still ? view.signAt() : null, dt);
     if (wheel.update(controls.wheel, state)) sound.tick();
     hud.update(state, controls.using, controls.kept, input, still ? 0 : dt);
     notes.frame(state, events, scene(), still ? 0 : dt, {

@@ -13,6 +13,7 @@ import {
   type Offer,
   offers,
   openLoop,
+  paysFor,
   sleep,
   toSave,
   type Worked,
@@ -57,7 +58,15 @@ export class Desk {
 
   /** The job they're out on, until it's paid. */
   get out(): Offer | null {
-    return this.#out;
+    // Nobody's paid for a car they can't clear.
+    return this.#out && { ...this.#out, pays: paysFor(this.#data, this.#career, this.#out) };
+  }
+
+  /** Changes what's in the back of the car. That's kept, so it's still in there tomorrow. */
+  load(load: readonly ToolId[]): void {
+    this.#career = { ...this.#career, load };
+    this.#save();
+    this.#log.log('career.loaded', { load: load.join(), day: this.#career.day });
   }
 
   /** They haven't done a thing in it yet. */
@@ -106,7 +115,7 @@ export class Desk {
 
   /** Done there, or as good as: paid for whatever share of it (whole percent), less the ice melt they used (lb). */
   paid(percent: number, meltLb: number): Worked | null {
-    const offer = this.#out;
+    const offer = this.out;
     if (!offer) return null;
     this.#out = null;
     this.catchUp();

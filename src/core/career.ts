@@ -4,11 +4,13 @@ import type {
   Hour,
   Neighbor,
   Recipe,
+  RideId,
   Storm,
   ToolId,
   VehicleId,
   Ware,
 } from '../data';
+import { bestShovel, drives, loadFor, packs, takeHome } from './garage';
 import { houseOf } from './house';
 import { stormOf } from './storm';
 
@@ -30,6 +32,8 @@ export interface Career {
   /** Whole dollars. */
   money: number;
   tools: readonly ToolId[];
+  /** Which of those are loaded in the back of what they drive. The rest hang in the garage at home. */
+  load: readonly ToolId[];
   /** What they've bought to drive, the newest first. */
   rides: readonly VehicleId[];
   /** They've bought the plow, and it's on the first of those there's a mount for. */
@@ -57,6 +61,7 @@ export function newCareer(data: GameData): Career {
     day: 1,
     money: 0,
     tools: data.career.tools,
+    load: [bestShovel(data, data.career)],
     rides: [],
     plow: false,
     thrower: false,
@@ -140,7 +145,20 @@ export function fittedFor(data: GameData, career: Career, route?: string): Fitte
   return career[needs] ? needs : undefined;
 }
 
-/** The yard for one of today's jobs, with the tools they own. The newest shovel is the one in hand. */
+/** What an offer pays with what they've brought along. Nobody clears a car without the brush. */
+export function paysFor(data: GameData, { load }: Career, { pays, car }: Offer): number {
+  return car && !load.includes('brush') ? pays - data.career.carPays : pays;
+}
+
+/** What they come in. There's always the car, till they've something better. */
+const comeIn = (data: GameData, { rides }: Career, fitted?: Fitted): RideId[] =>
+  rides.length ? (fitted ? bladeFirst(data, rides) : [...rides]) : [drives(data, { rides })];
+
+/** What they have with them on a job. The shaker stays put when there's nothing to melt. */
+export const alongOn = ({ load }: Pick<Career, 'load'>, icy: boolean): ToolId[] =>
+  load.filter((t) => icy || t !== 'salt').reverse();
+
+/** The yard for one of today's jobs, with the tools they've loaded. The newest shovel is the one in hand. */
 export function careerJob(data: GameData, career: Career, { house, route }: Neighbor): Recipe {
   const fitted = fittedFor(data, career, route);
   const icy = icyJob(data, career, { route });
@@ -151,10 +169,9 @@ export function careerJob(data: GameData, career: Career, { house, route }: Neig
     ...(career.opened && { opened: true }),
     storm: lastNight(data, career).storm.id,
     icy,
-    // The shaker stays home when there's nothing to melt.
-    tools: career.tools.filter((t) => icy || t !== 'salt').reverse(),
+    tools: alongOn(career, icy),
     hour: hourOf(data, career),
-    rides: fitted ? bladeFirst(data, career.rides) : [...career.rides],
+    rides: comeIn(data, career, fitted),
   };
 }
 
@@ -207,7 +224,8 @@ export function affordable(data: GameData, career: Career): Ware | undefined {
 export function buy(data: GameData, career: Career, tool: ToolId): Career | null {
   const ware = wares(data, career).find((w) => w.tool === tool);
   if (!ware || ware.price > career.money || waitsFor(ware, career)) return null;
-  return { ...career, money: career.money - ware.price, tools: [...career.tools, ware.tool] };
+  const money = career.money - ware.price;
+  return takeHome(data, { ...career, money, tools: [...career.tools, ware.tool] }, ware.tool);
 }
 
 /** Everything in town that's for sale to drive, and isn't theirs. */
@@ -224,7 +242,9 @@ export function rideInReach(data: GameData, career: Career): VehicleId | undefin
 export function buyRide(data: GameData, career: Career, ride: VehicleId): Career | null {
   const { price } = data.vehicles[ride];
   if (career.rides.includes(ride) || price > career.money) return null;
-  return { ...career, money: career.money - price, rides: [ride, ...career.rides] };
+  const next = { ...career, money: career.money - price, rides: [ride, ...career.rides] };
+  // It's bigger than what they had, so everything they own goes in for as long as it fits.
+  return { ...next, load: loadFor(data, next, null) };
 }
 
 /** What's for sale for the front of a truck: the plow, and once that's theirs, the big blower. */
@@ -313,7 +333,7 @@ export function fromSave(data: GameData, text: string): Career | null {
   }
   if (typeof old !== 'object' || old?.['version'] !== VERSION) return null;
   // One from before there was anything to drive hasn't bought any of it, nor the plow, and hasn't been anywhere with it.
-  const { day, money, tools, worked, rides = [], plow = false, thrower = false } = old;
+  const { day, money, tools, load, worked, rides = [], plow = false, thrower = false } = old;
   // It used to be a pile that a plow could break up. Without the big blower, nobody's been through the drift.
   const opened = thrower === true && old['opened'] === true;
   const whole = (n: unknown, least: number): n is number =>
@@ -339,11 +359,16 @@ export function fromSave(data: GameData, text: string): Career | null {
       (w.melt === undefined || whole(w.melt, 1)),
   );
   if (!fits) return null;
+  const owns = { tools: tools as ToolId[], rides: rides as VehicleId[] };
   return {
     day,
     money,
-    tools: tools as ToolId[],
-    rides: rides as VehicleId[],
+    ...owns,
+    // One from before there was a garage has as much along as goes in, and so does one that couldn't be packed.
+    load:
+      Array.isArray(load) && packs(data, owns, load)
+        ? load
+        : loadFor(data, { ...owns, load: [] }, null),
     plow,
     thrower,
     opened,

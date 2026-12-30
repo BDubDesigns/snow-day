@@ -18,6 +18,8 @@ class Screen {
   /** Whether the store's been made ready, and how many yards had their snow by then. */
   storeReady = false;
   before = 0;
+  /** The same for the garage at home. */
+  homeReady = false;
   readonly #name = (at: unknown): string =>
     data.town.homes.find((h) => atHouse(data, h.house).yard === (at as Ground['data']).yard)
       ?.house ?? '';
@@ -36,6 +38,12 @@ class Screen {
     yield;
     this.before = this.spread_.length;
     this.storeReady = true;
+  }
+
+  *raiseHome(): Generator {
+    yield;
+    expect(this.raised).toEqual([]);
+    this.homeReady = true;
   }
 
   dawn(): void {
@@ -60,6 +68,7 @@ describe('getting the other yards ready', () => {
     expect(screen.spread_).toEqual([]);
     // With nothing else to do, that's the time for the store too.
     expect(screen.storeReady).toBe(true);
+    expect(screen.homeReady).toBe(true);
 
     letOut(state, atHouse(data, 'hall'), townOf(data));
     yards.begin('hall', { storm, icy, everyYard: false });

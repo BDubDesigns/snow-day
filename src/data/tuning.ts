@@ -650,5 +650,28 @@ export const tuning = {
         },
       ],
     },
+    {
+      name: 'Home',
+      dials: [
+        {
+          id: 'garage.holds.car.room',
+          name: 'Trunk space',
+          says: 'How many tools fit in the little car',
+          unit: '',
+          min: 1,
+          max: 5,
+          step: 1,
+        },
+        {
+          id: 'garage.stowS',
+          name: 'Loading time',
+          says: 'How long a tool takes from the wall to the trunk',
+          unit: ' s',
+          min: 0.1,
+          max: 2,
+          step: 0.1,
+        },
+      ],
+    },
   ],
 } satisfies GameDataInput['tuning'];

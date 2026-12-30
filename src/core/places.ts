@@ -34,10 +34,9 @@ export function stopAt(data: GameData, id: string, is: RideId = 'car'): Motor {
   const { halfM = 0 } = data.town.streets.find((s) => s.id === mark.street) ?? {};
   const at = mark.stop ?? { x: 0, z: mark.frontM - halfM + data.drive.parked.offM };
   const spot = toTown(place, at);
-  const nose = toTown(
-    place,
-    mark.stop?.noseIn ? { x: at.x, z: at.z - 1 } : { x: at.x - 1, z: at.z },
-  );
+  const ahead = { in: { x: 0, z: -1 }, out: { x: 0, z: 1 }, along: { x: -1, z: 0 } };
+  const way = ahead[mark.stop?.nose ?? 'along'];
+  const nose = toTown(place, { x: at.x + way.x, z: at.z + way.z });
   return standing(spot, Math.atan2(nose.x - spot.x, -(nose.z - spot.z)), is);
 }
 

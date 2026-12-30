@@ -8,6 +8,8 @@ import {
   type Offer,
   rideInReach,
 } from '../core/career';
+import { faceOf } from '../core/buttons';
+import { callsFor, leftHome } from '../core/garage';
 import type { GameData, Hour, WareId } from '../data';
 import { cardPicture } from './cardPictures';
 import type { Desk } from './desk';
@@ -63,6 +65,7 @@ export class JobBoard {
     hooks: {
       take: (offer: Offer) => void;
       store: () => void;
+      home: () => void;
       bed: () => void;
       over: () => void;
       back: () => void;
@@ -74,12 +77,13 @@ export class JobBoard {
     root.innerHTML = `<header><h2></h2><ol class="day"></ol><p class="purse"><b></b><small>saved</small></p></header>
       <p class="news"></p>
       <div class="calls"></div>
-      <footer><button class="out">Main screen</button><button class="over">Start over</button><button class="door">Visit the store</button><button class="bed">Go to sleep</button></footer>`;
+      <footer><button class="out">Main screen</button><button class="over">Start over</button><button class="shed">Garage</button><button class="door">Visit the store</button><button class="bed">Go to sleep</button></footer>`;
     const on = (sel: string, does: () => void): void => {
       root.querySelector(sel)?.addEventListener('click', does);
     };
     on('.out', hooks.back);
     on('.over', hooks.over);
+    on('.shed', hooks.home);
     on('.door', hooks.store);
     on('.bed', hooks.bed);
   }
@@ -132,7 +136,7 @@ export class JobBoard {
       const { neighbor, pays, car, icy } = offer;
       const el = document.createElement('button');
       el.className = 'call';
-      el.innerHTML = `<img src="${cardPicture(neighbor.route ?? neighbor.house, storm.id, hour) ?? ''}" alt=""><b>${plain(neighbor.name)}</b><i>${dollars(pays)}</i><small>${plain(neighbor.says)}${car ? '. Clear the car too' : ''}${icy ? '. Icy' : ''}</small>`;
+      el.innerHTML = `<img src="${cardPicture(neighbor.route ?? neighbor.house, storm.id, hour) ?? ''}" alt=""><b>${plain(neighbor.name)}</b><i>${dollars(pays)}</i><small>${plain(neighbor.says)}${car ? '. Clear the car too' : ''}${icy ? '. Icy' : ''}</small>${this.#bring(desk, offer)}`;
       el.addEventListener('click', () => {
         this.#hooks.take(offer);
       });
@@ -148,6 +152,17 @@ export class JobBoard {
     bed.classList.toggle('due', hour === 'evening');
     (this.#root.querySelector('.over') as HTMLElement).hidden = desk.fresh && career.money === 0;
     return this.#calls[0] ?? bed;
+  }
+
+  /** What to bring to it, for somebody who can't just bring the lot. What's still on the wall stands out. */
+  #bring({ career }: Desk, offer: Offer): string {
+    if (career.tools.every((t) => career.load.includes(t))) return '';
+    const left = leftHome(this.#data, career, offer);
+    const each = callsFor(this.#data, career, offer).map((t) => {
+      const name = plain(faceOf(t, this.#data).label);
+      return left.includes(t) ? `<em>${name}</em>` : name;
+    });
+    return each.length ? `<small class="bring">Bring: ${each.join(', ')}</small>` : '';
   }
 
   /** Puts some news up instead of the weather, until it's next drawn. */

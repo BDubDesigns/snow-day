@@ -6,7 +6,7 @@ import type { GameDataInput } from './schema';
 export const vehicles = {
   truck: {
     name: 'Old pickup',
-    says: "Runs good, heater works, ignore the rust. It gets through snow better than any car, and it's yours to take to every job.",
+    says: 'Runs good, heater works, ignore the rust. It gets through snow better than any car, and every tool you own fits in the back.',
     // Ten jobs in, with the pusher and the brush bought on the way: the fourth morning, for somebody who takes
     // the best paid calls. tests/career.test.ts keeps it there.
     price: 400,
