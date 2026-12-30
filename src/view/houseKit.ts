@@ -192,3 +192,22 @@ export function nosing(
     });
   }
 }
+
+/** Both sides of a roof whose ridge runs front to back, each with its snow. */
+export function longRoof(
+  p: Pieces,
+  { w, d, eave, top, over, colour }: Record<'w' | 'd' | 'eave' | 'top' | 'over' | 'colour', number>,
+): void {
+  const drop = (over * (top - eave)) / (w / 2);
+  for (const s of [-1, 1]) {
+    const out = s * (w / 2 + over);
+    const slope: Slope = [
+      [0, top, d / 2],
+      [0, top, -d / 2],
+      [out, eave - drop, d / 2],
+      [out, eave - drop, -d / 2],
+    ];
+    slab(p, slope, 0.1, colour);
+    quilt(p, slope, { deep: 0.3, bare: 0.35, seed: 3 + s, ragged: 0.25 });
+  }
+}

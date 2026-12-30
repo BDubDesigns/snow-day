@@ -1,0 +1,193 @@
+import type { GameData, RideId, ToolId } from '../data';
+import { belt, inHand } from './belt';
+import type { Career, Offer } from './career';
+import type { Motor } from './drive';
+import { lineOf } from './job';
+import { stopAt } from './places';
+import { begin } from './player';
+import type { GameState, Input } from './state';
+import { offView, standIn, type Walker, walkAbout } from './walkabout';
+
+// The garage at home: what hangs on its wall, what's loaded in the back of what they drive, and walking round in
+// there. Loading never changes a career in place. No drawing in here.
+
+/** What somebody in the garage can be looking at: a tool's peg, the back of the car, or the board with the calls on it. */
+export type Sight = ToolId | 'back' | 'calls';
+
+export interface Homebody extends Walker {
+  at: Sight | null;
+}
+
+type Owns = Pick<Career, 'tools' | 'rides'>;
+type Loads = Owns & Pick<Career, 'load'>;
+
+/** What they go to work in: the best they've bought, or else the car they've always had. */
+export const drives = ({ garage }: GameData, { rides }: Pick<Career, 'rides'>): RideId =>
+  rides[0] ?? garage.starts;
+
+/** What the back of that has room for, and what it's called. */
+export const backOf = (
+  data: GameData,
+  career: Pick<Career, 'rides'>,
+): GameData['garage']['holds']['car'] => data.garage.holds[drives(data, career)];
+
+const lifts = ({ garage }: GameData, tool: ToolId): boolean => garage.lifts.includes(tool);
+
+/** Everything of theirs that would go in the back at all, one at a time. */
+const goes = (data: GameData, career: Owns): ToolId[] =>
+  career.tools.filter((t) => !backOf(data, career).tooBig.includes(t));
+
+/** The best of their shovels that lift. One of those always comes along. */
+export const bestShovel = (data: GameData, { tools }: Pick<Career, 'tools'>): ToolId =>
+  data.garage.lifts.find((t) => tools.includes(t)) ?? (tools[0] as ToolId);
+
+/** What a job calls for, out of what they own, what matters most first. Its card says so. */
+export function callsFor(data: GameData, career: Owns, offer: Offer): ToolId[] {
+  const { neighbor, car, icy } = offer;
+  // A road's plowed from behind the wheel.
+  if (neighbor.route) return [];
+  const { needs } = neighbor;
+  const all: ToolId[] = [bestShovel(data, career)];
+  if (needs && needs !== 'plow') all.push(needs);
+  if (car) all.push('brush');
+  if (icy) all.push('salt');
+  return [...new Set(all)].filter((t) => career.tools.includes(t));
+}
+
+/** Which of those they'd be leaving at home, as it's loaded now. Any shovel that lifts will do for the shovel. */
+export function leftHome(data: GameData, career: Loads, offer: Offer): ToolId[] {
+  const { load } = career;
+  return callsFor(data, career, offer).filter(
+    (t) => !load.includes(t) && !(lifts(data, t) && load.some((l) => lifts(data, l))),
+  );
+}
+
+/**
+ * The load that suits a job best: what it calls for, then whatever's in there already, and then the rest of what
+ * they own for as long as there's room. Without a job it's just as much as will go in.
+ */
+export function loadFor(data: GameData, career: Loads, offer: Offer | null): ToolId[] {
+  const fits = goes(data, career);
+  const newest = [...career.tools].reverse();
+  const had = career.load.find((t) => lifts(data, t));
+  const calls = offer ? callsFor(data, career, offer) : [];
+  const wants = [
+    // The shovel they've picked will do, if there is one.
+    ...calls.map((t) => (lifts(data, t) && had ? had : t)),
+    had ?? bestShovel(data, career),
+    ...career.load,
+    // One that lifts is as many as anybody needs, so another only goes in once all the rest has.
+    ...newest.filter((t) => !lifts(data, t)),
+    ...newest,
+  ].filter((t) => fits.includes(t));
+  const picked = [...new Set(wants)].slice(0, backOf(data, career).room);
+  return inOrder(career, picked);
+}
+
+const inOrder = ({ tools }: Owns, load: readonly ToolId[]): ToolId[] =>
+  tools.filter((t) => load.includes(t));
+
+/** Why something can't go in, or come out. */
+export type No = 'full' | 'tooBig' | 'onlyShovel';
+
+/** Puts a tool in the back, or takes it out and hangs it up. */
+export function stow<C extends Loads>(data: GameData, career: C, tool: ToolId): C | No {
+  const { load } = career;
+  if (load.includes(tool)) {
+    const rest = load.filter((t) => t !== tool);
+    return rest.some((t) => lifts(data, t)) ? { ...career, load: rest } : 'onlyShovel';
+  }
+  if (!goes(data, career).includes(tool)) return 'tooBig';
+  const { room } = backOf(data, career);
+  if (load.length < room) return { ...career, load: inOrder(career, [...load, tool]) };
+  // A better shovel goes in place of the old one, since one's as many as anybody needs.
+  const other = load.find((t) => lifts(data, t));
+  if (!lifts(data, tool) || !other) return 'full';
+  return { ...career, load: inOrder(career, [...load.filter((t) => t !== other), tool]) };
+}
+
+/** Something new from the store goes straight in the back, if there's room for it. If not it goes on the wall at home. */
+export function takeHome<C extends Loads>(data: GameData, career: C, tool: ToolId): C {
+  const next = stow(data, career, tool);
+  return typeof next === 'string' ? career : next;
+}
+
+/** Whether a load is one they could have packed: all theirs, no more than fits, and a shovel in it. */
+export function packs(data: GameData, career: Owns, load: readonly unknown[]): load is ToolId[] {
+  const fits: readonly unknown[] = goes(data, career);
+  return (
+    load.length <= backOf(data, career).room &&
+    load.every((t, i) => fits.includes(t) && load.indexOf(t) === i) &&
+    load.some((t) => lifts(data, t as ToolId))
+  );
+}
+
+/**
+ * They've been home from a job and back, with this along now. Their hands come back empty but for the
+ * tool, and with the brush there (or gone) the car's on the clipboard (or off it).
+ */
+export function comeBackWith(state: GameState, data: GameData, tools: readonly ToolId[]): void {
+  const p = state.player;
+  state.tools = tools;
+  const ids = tools.filter((t) => t in data.tools.shovels) as GameState['shovels'][number]['id'][];
+  const lying = state.shovels.filter((s) => !s.held);
+  const { x, z, y, yaw } = p;
+  state.shovels = [
+    ...ids
+      .filter((id) => !lying.some((s) => s.id === id))
+      .map((id) => ({ id, x, z, y, yaw, held: true })),
+    ...lying,
+  ];
+  begin(p, 'none');
+  p.load = 0;
+  p.board = p.boardDue = p.dumpDue = false;
+  p.pickDue = null;
+  if (!belt(state).includes(inHand(state))) {
+    p.brush = p.salting = p.ball = false;
+    p.shovel = ids[0] ?? null;
+  }
+  if (p.hadTool && !tools.includes(p.hadTool)) p.hadTool = null;
+  const { job } = state;
+  const { car, lines } = data.jobs[job.index] ?? data.jobs[0];
+  if (!car || job.off || job.done) return;
+  const line = job.lines.find((l) => l.id === 'car');
+  if (tools.includes('brush')) {
+    if (!line) job.lines.unshift(lineOf('car', lines.car));
+  } else if (line && !line.checked) job.lines = job.lines.filter((l) => l !== line);
+}
+
+/** Backs what they drive up to the garage, wherever it was. Says where that was, for putting it back there. */
+export function backUp(state: GameState, data: GameData): Motor | null {
+  const was = state.motor;
+  if (was) state.motor = stopAt(data, 'home', was.is);
+  return was;
+}
+
+/** Into the garage from the house, first thing in the morning. */
+export const wakeUp = ({ garage }: GameData): Homebody => ({ ...standIn(garage.start), at: null });
+
+/** Where something in the garage is, and how near they have to be to see to it. */
+function spots({ garage }: GameData): { is: Sight; x: number; z: number }[] {
+  const { slots, wall, calls, solids, room } = garage;
+  const pegs = Object.entries(slots) as [keyof typeof slots, { z: number }][];
+  return [
+    ...pegs.map(([is, { z }]) => ({ is, x: wall.x, z })),
+    { is: 'back', x: solids.bay.x, z: solids.bay.z + 0.6 },
+    { is: 'calls', x: calls.x, z: -room.d / 2 },
+  ];
+}
+
+/** One frame in the garage. */
+export function stepGarage(s: Homebody, input: Input, dt: number, data: GameData): void {
+  const { room, door, solids, look } = data.garage;
+  walkAbout(s, input, dt, data, { room, door, solids: Object.values(solids) });
+  s.at = null;
+  let least = (look.withinDeg * Math.PI) / 180;
+  for (const { is, x, z } of spots(data)) {
+    if (Math.hypot(x - s.x, z - s.z) > look.reachM) continue;
+    const turn = offView(s, x, z);
+    if (turn > least) continue;
+    least = turn;
+    s.at = is;
+  }
+}

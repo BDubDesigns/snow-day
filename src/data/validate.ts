@@ -321,6 +321,23 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
   if (store.start.z >= store.room.d / 2 - store.door.leaveM) {
     issue(['store', 'start'], 'They would walk in and straight out again');
   }
+  const { garage } = data;
+  const home = data.town.landmarks.find((m) => m.id === 'home');
+  if (!home?.stop) issue(['town', 'landmarks'], 'There has to be a home, with somewhere to park');
+  for (const tool of career.tools.filter((t) => garage.lifts.includes(t)).slice(0, 1))
+    if (garage.holds.car.tooBig.includes(tool))
+      issue(['garage', 'holds'], 'The shovel they start with has to go in the car');
+  if (!career.tools.some((t) => garage.lifts.includes(t)))
+    issue(['garage', 'lifts'], 'They have to start with one of these');
+  for (const [id, { z, y }] of Object.entries(garage.slots))
+    if (z < garage.wall.from || z > garage.wall.to || y > garage.wall.high)
+      issue(['garage', 'slots', id], 'This peg is off the board');
+  for (const { tool } of career.shop)
+    if (!(tool in garage.slots)) issue(['garage', 'slots'], `There's no peg for ${tool}`);
+  if (garage.start.z >= garage.room.d / 2 - garage.door.leaveM)
+    issue(['garage', 'start'], 'They would wake up and go straight out');
+  if (Math.abs(garage.way.x - garage.room.x - garage.door.x) > 0.05)
+    issue(['garage', 'door'], "This door isn't where it is out front");
   // A blade narrower than two grid squares can miss every one of them.
   for (const [name, tool] of Object.entries({ hands: data.tools.hands, ...data.tools.shovels })) {
     if (Math.min(tool.bladeW, tool.bladeL) < data.snow.cellM * 2) {

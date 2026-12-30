@@ -1,10 +1,10 @@
 import type { GameData } from '../data';
 import type { GameState } from './state';
-import type { Shopper } from './store';
-import { storeIn } from './storeDoor';
+import { doorTo, type Inside, insideOf, storeIn } from './storeDoor';
 import { type Place, toTown, toYard } from './town';
+import type { Walker } from './walkabout';
 
-// Walking through the store's doors. Out on the highway and in the store are two places with their own metres,
+// Walking through the store's doors, or the garage's at home. Out in the town and in there are two places with their own metres,
 // so this carries somebody from one to the other without turning them or stopping them.
 
 /** Somebody on their way through the doors: how far off the middle of them, which way, and how fast. */
@@ -30,17 +30,29 @@ function carry(from: Place, to: Place, p: Omit<Through, 'aside'>): Omit<Through,
 }
 
 /** How they came in, for whoever walked in through the doors, so inside carries straight on from outside. */
-export function walkedIn(state: GameState, data: GameData): Through | null {
-  const store = storeIn(data);
-  if (!state.town?.door.inside || !store) return null;
+export function walkedIn(
+  state: GameState,
+  data: GameData,
+  which: Inside = 'store',
+): Through | null {
+  const store = storeIn(data, which);
+  if (!state.town || !doorTo(state, which)?.inside || !store) return null;
   const { place } = state.town;
   const at = toYard(store.place, toTown(place, state.player));
-  return { aside: at.x - data.store.way.x, ...carry(place, store.place, state.player) };
+  return {
+    aside: at.x - insideOf(data, which).way.x,
+    ...carry(place, store.place, state.player),
+  };
 }
 
 /** Puts somebody who walked in just inside the doors, still walking. */
-export function walkIn(shopper: Shopper, data: GameData, walked: Through): void {
-  const { door, room } = data.store;
+export function walkIn(
+  shopper: Walker,
+  data: GameData,
+  walked: Through,
+  which: Inside = 'store',
+): void {
+  const { door, room } = insideOf(data, which);
   const { aside, ...going } = walked;
   const x = door.x + within(door.w, data, aside);
   Object.assign(shopper, going, { x, z: room.d / 2 - door.leaveM - 0.05 });
@@ -49,16 +61,24 @@ export function walkIn(shopper: Shopper, data: GameData, walked: Through): void 
 /** How they went out, for whoever was walking when they did. */
 export const walkedOut = (
   state: GameState,
-  { store }: GameData,
-  s: Shopper | null,
+  data: GameData,
+  s: Walker | null,
+  which: Inside = 'store',
 ): Through | null =>
-  s?.out && state.town?.door.inside ? { ...s, aside: s.x - store.door.x } : null;
+  s?.out && doorTo(state, which)?.inside
+    ? { ...s, aside: s.x - insideOf(data, which).door.x }
+    : null;
 
 /** Puts them just outside the doors, still walking, once they've left the store. */
-export function walkOut(state: GameState, data: GameData, walked: Through): void {
-  const store = storeIn(data);
+export function walkOut(
+  state: GameState,
+  data: GameData,
+  walked: Through,
+  which: Inside = 'store',
+): void {
+  const store = storeIn(data, which);
   if (!state.town || !store) return;
-  const { way } = data.store;
+  const { way } = insideOf(data, which);
   const { place } = state.town;
   const x = way.x + within(way.w, data, walked.aside);
   const at = toYard(place, toTown(store.place, { x, z: store.frontM + way.throughM }));

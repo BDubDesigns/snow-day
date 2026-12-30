@@ -63,7 +63,13 @@ test('evening leads to bed, and the next morning brings every job back', async (
   const night = page.getByRole('region', { name: 'Good night' });
   await expect(night).toContainText('50% done');
   await picture(page, 'night');
+  // They wake up at home, and the calls are a press away.
   await night.getByRole('button', { name: 'Wake up' }).tap();
+  const garage = page.getByRole('region', { name: 'Garage' });
+  await expect(garage).toContainText('Good morning!');
+  await expect(board).toBeHidden();
+  await picture(page, 'waking-up');
+  await garage.getByRole('button', { name: 'See who called' }).tap();
   await expect(board.getByRole('heading')).toHaveText('Day 2');
   // All three from yesterday, and one of the ones who take turns.
   await expect(board.locator('.call')).toHaveCount(4);
@@ -176,7 +182,13 @@ test('an icy job pays more, and what they shake out comes off it', async ({ page
   await expect(first).toContainText('Icy');
   await expect(first).toContainText('$30');
   await picture(page, 'icy-morning');
+  // The trunk was full when they bought it, so it's still on the wall.
+  await expect(first).toContainText('Bring: Steel, Salt');
   await takeFirstJob(page);
+  const garage = page.getByRole('region', { name: 'Garage' });
+  await garage.getByRole('button', { name: 'Load what it needs' }).tap();
+  await garage.getByRole('button', { name: 'Head out' }).tap();
+  await expect(garage).toBeHidden();
   const body = page.locator('body');
   await expect(body).toHaveAttribute('data-main', 'Shovel');
   await expect(async () => {

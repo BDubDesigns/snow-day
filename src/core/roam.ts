@@ -33,6 +33,8 @@ export interface Around {
   readonly solids: Solids;
   /** The sliding doors out at the store. */
   readonly door: StoreDoor;
+  /** The garage door at home, while there's somebody whose home it is (Career). */
+  home: StoreDoor | null;
   /** The yards that are ready to walk into, but for the one they're in. */
   readonly kept: Map<string, Kept>;
   /** They've made a way through the pile that shut the loop off, since they came. */
@@ -95,6 +97,7 @@ export function letOut(
     snow,
     solids,
     door,
+    home: null,
     kept: new Map(),
     opened: false,
   };

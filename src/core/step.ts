@@ -23,6 +23,7 @@ export function tick(state: GameState, input: Input, data: GameData): void {
   }
   stepPlow(state, data, input, dt);
   stepStoreDoor(state, data, input, dt);
+  stepStoreDoor(state, data, input, dt, 'home');
   stepCar(state, data);
   stepBodies(state, data, dt);
   stepSnowman(state, data, dt);

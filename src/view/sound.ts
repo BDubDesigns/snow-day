@@ -336,8 +336,9 @@ export class Sound {
   }
 
   /** The bell over the store's door, on the way in and the way out. The wind stays outside. */
-  indoors(inside: boolean): void {
+  indoors(inside: boolean, bell = true): void {
     if (this.#ctx) this.#gusts?.gain.setTargetAtTime(inside ? 0.15 : 1, this.#ctx.currentTime, 0.2);
+    if (!bell) return;
     this.#ding(1980, 0.05, 1, 0.05);
     this.#ding(2230, 0.04, 0.9, 0.19);
     this.#ding(1980, 0.025, 0.8, 0.36);
@@ -349,6 +350,22 @@ export class Sound {
     this.#puff(open ? 520 : 640, 0.9, 0.075, 0.09, 0.62, 0, open ? 760 : 430);
     this.#puff(2600, 1.6, 0.012, 0.1, 0.55, 0.04);
     this.#puff(210, 1.2, open ? 0.07 : 0.12, 0.006, 0.1, 0.68, 120);
+  }
+
+  /** The big door at home: the opener's motor, the rollers clattering up the track, and a bump at the end. */
+  #rollDoor(open: boolean): void {
+    this.#tone(open ? 74 : 82, open ? 82 : 70, 0.05, 1.8, 'triangle');
+    this.#puff(340, 0.8, 0.07, 0.1, 1.7, 0, open ? 430 : 280);
+    for (let i = 0; i < 9; i++)
+      this.#puff(1500 + (i % 3) * 260, 2.2, 0.03, 0.004, 0.05, 0.1 + i * 0.19);
+    this.#puff(160, 1.1, open ? 0.1 : 0.2, 0.006, 0.16, 1.84, 90);
+  }
+
+  /** A tool going down in the back of the car, or up on its peg. */
+  stow(): void {
+    this.#puff(900, 1.4, 0.05, 0.08, 0.2, 0.05, 1500);
+    this.#puff(300, 1.2, 0.16, 0.004, 0.09, 0.56, 150);
+    this.#puff(2300, 3, 0.05, 0.002, 0.07, 0.57);
   }
 
   /** A sale: keys, the drawer, and its bell. */
@@ -446,6 +463,9 @@ export class Sound {
           break;
         case 'storeDoor':
           this.#slideDoor(e.open);
+          break;
+        case 'garageDoor':
+          this.#rollDoor(e.open);
           break;
         case 'step':
           this.#crunch(0.11 + Math.min(0.14, e.deep * 0.7), 950);

@@ -3,7 +3,7 @@ import { lookDir } from '../core/aim';
 import { type Motor, rideOf, WHEEL_IN_M } from '../core/drive';
 import type { GameState } from '../core/state';
 import { toTown, toYard } from '../core/town';
-import type { GameData, Look, RideId } from '../data';
+import type { GameData, Look, RideId, ToolId } from '../data';
 import { RideView, seen } from './rideView';
 import type { Burst } from './particles';
 import { Ruts } from './ruts';
@@ -88,6 +88,11 @@ export class Driving {
       ride.forSale(m.sign !== null);
       ride.update(m, m === motor ? state.spareS : 0, dt);
     }
+  }
+
+  /** What's in the back of one of them. `open` is with its boot up, for somebody loading it at home. */
+  load(is: RideId, load: readonly ToolId[], open: boolean): void {
+    this.#rides.get(is)?.load(load, open);
   }
 
   /** A new morning, with nobody's tracks in it. */

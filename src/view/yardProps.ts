@@ -90,7 +90,7 @@ function gable(p: Pieces, w: number, d: number, eave: number, rise: number, colo
   p.add(tri, { colour: TRIM, pattern: SIDING, at: [-w / 2, eave, 0], scale: [-1, 1, 1] });
 }
 
-function windowAt(
+export function windowAt(
   p: Pieces,
   lit: Pieces,
   x: number,

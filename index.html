@@ -1189,10 +1189,21 @@
         background: none;
         opacity: 0.6;
       }
-      /* On a phone held sideways the list goes two by two, so it's all there with nothing to scroll. */
+      /* On a phone held sideways the list goes two by two, and Close goes up beside the name, so it's all there with nothing to scroll. */
       @media (max-height: 520px) {
+        .goals {
+          display: grid;
+          grid-template-columns: 1fr auto;
+          gap: 0 8px;
+          align-content: start;
+          align-items: center;
+        }
         .goals h2 {
-          margin-bottom: 2px;
+          margin: 0;
+        }
+        .goals p,
+        .goals ul {
+          grid-column: 1 / -1;
         }
         .goals p {
           max-width: none;
@@ -1200,13 +1211,15 @@
         }
         .goals ul {
           grid-template-columns: 1fr 1fr;
-          margin: 6px 0;
+          gap: 3px 4px;
+          margin: 6px 0 0;
         }
         .goals li button {
           min-height: 31px;
         }
         .goals .acts {
-          margin-top: 4px;
+          grid-area: 1 / 2;
+          margin: 0;
         }
       }
       @media (max-width: 620px) {
@@ -2051,6 +2064,50 @@
       }
       .ware button:disabled kbd {
         display: none;
+      }
+      /* In the garage: a button for each tool along the top, lit while it's loaded, and one for whatever's next. */
+      .shed .pegs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 9px;
+        margin-top: 13px;
+      }
+      .shed .pegs[hidden] {
+        display: none;
+      }
+      #hud .shed .pegs button {
+        min-height: 40px;
+        padding: 0 13px;
+        font-size: 14px;
+      }
+      #hud .shed .pegs [aria-pressed='true'] {
+        background: var(--ink);
+        color: #fff;
+      }
+      .shed .go {
+        position: absolute;
+        right: max(20px, env(safe-area-inset-right));
+        bottom: max(26px, env(safe-area-inset-bottom));
+        min-height: 54px;
+        padding: 0 24px;
+        font-size: 21px;
+        visibility: hidden;
+      }
+      #hud .shed .go {
+        background: var(--ink);
+        color: #fff;
+      }
+      .shed .go.on {
+        visibility: visible;
+      }
+      .call .bring {
+        margin-top: 2px;
+      }
+      /* It's hanging on the wall at home. */
+      .call .bring em {
+        font-style: normal;
+        font-weight: 600;
+        color: var(--red);
       }
       /* The yard's own buttons and hints wait outside, and a menu covers the store's. */
       .in-store

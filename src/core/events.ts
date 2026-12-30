@@ -38,7 +38,9 @@ export type GameEvent =
   | { type: 'gotOut' }
   /** The store's doors have started to slide open, or shut again, and they've walked in through them. */
   | { type: 'storeDoor'; open: boolean }
-  | { type: 'wentIn' }
+  | { type: 'wentIn'; to: 'store' | 'home' }
+  /** The one on the garage at home has started to roll up, or back down. */
+  | { type: 'garageDoor'; open: boolean }
   | ({ type: 'step'; deep: number; run: boolean } & At)
   | ({ type: 'stab'; tool: string } & At)
   /** `firm` is how much of it a pusher had packed. */

@@ -2,8 +2,15 @@ import type { GameData } from '../data';
 import type { GameState, Input } from './state';
 import { lotAt, type Place, toTown, toYard } from './town';
 
-// The store's front doors. They slide open by themselves for anybody on foot, and walking on through them is
-// going in. What's inside is another place altogether (store.ts), so this is only the way there and back.
+// The store's front doors, and the garage door at home. They open by themselves for anybody who comes up to them, and walking
+// on through them is going in. What's inside is another place altogether (store.ts and garage.ts), so this is only the way there and back.
+
+/** The places in town they can go into. */
+export type Inside = 'store' | 'home';
+
+/** What there is to know about one of those: the way in from outside, and the room it opens on. */
+export const insideOf = (data: GameData, which: Inside): GameData['store'] | GameData['garage'] =>
+  which === 'store' ? data.store : data.garage;
 
 /** The doors, as they are right now. */
 export interface StoreDoor {
@@ -23,40 +30,56 @@ export const shutDoor = (): StoreDoor => ({
   justOut: false,
 });
 
-/** Where the store stands, and how far out in front of its middle the doors are. */
-export function storeIn({ town }: GameData): { place: Place; frontM: number } | null {
-  const mark = town.landmarks.find((m) => m.id === 'store');
+/** Where the store stands (or the house), and how far out in front of its middle the doors are. */
+export function storeIn(
+  { town }: GameData,
+  which: Inside = 'store',
+): { place: Place; frontM: number } | null {
+  const mark = town.landmarks.find((m) => m.id === which);
   return mark ? { place: lotAt(town, mark), frontM: mark.d / 2 } : null;
 }
 
-/** How far it is to the store from wherever they are (m). */
-export function storeAway(state: GameState, data: GameData): number {
-  const store = storeIn(data);
+/** How far it is to the store (or home) from wherever they are (m). */
+export function storeAway(state: GameState, data: GameData, which: Inside = 'store'): number {
+  const store = storeIn(data, which);
   if (!store || !state.town) return Infinity;
   const at = toTown(state.town.place, state.player);
   return Math.hypot(store.place.x - at.x, store.place.z - at.z);
 }
 
+/** The door to one of them, or null while there's no going in there. */
+export const doorTo = ({ town }: GameState, which: Inside): StoreDoor | null =>
+  (which === 'store' ? town?.door : town?.home) ?? null;
+
 /** One tick of the doors: opening for whoever's there, and letting them in. */
-export function stepStoreDoor(state: GameState, data: GameData, input: Input, dt: number): void {
+export function stepStoreDoor(
+  state: GameState,
+  data: GameData,
+  input: Input,
+  dt: number,
+  which: Inside = 'store',
+): void {
   const { town, player: p, motor } = state;
-  if (!town || town.door.inside) return;
-  const { door } = town;
-  const store = storeIn(data);
+  const door = doorTo(state, which);
+  if (!town || !door || town.door.inside || town.home?.inside) return;
+  const store = storeIn(data, which);
   if (!store) return;
-  const { x, w, senseM, slideS, passAt, inM } = data.store.way;
+  const { x, w, senseM, slideS, passAt, inM } = insideOf(data, which).way;
   const at = toYard(store.place, toTown(town.place, p));
   const [aside, ahead] = [Math.abs(at.x - x), at.z - store.frontM];
-  const there = !motor?.on && ahead > 0 && Math.hypot(aside, ahead) < senseM;
+  // There's a button for the one at home on the visor.
+  const comes = which === 'home' || !motor?.on;
+  const there = comes && ahead > 0 && Math.hypot(aside, ahead) < senseM;
   if (there !== door.opening) {
     door.opening = there;
-    state.events.push({ type: 'storeDoor', open: there });
+    state.events.push({ type: which === 'store' ? 'storeDoor' : 'garageDoor', open: there });
   }
   door.open = Math.min(1, Math.max(0, door.open + ((there ? 1 : -1) * dt) / slideS));
   if (Math.hypot(input.moveX, input.moveZ) < 0.1 || !there) door.justOut = false;
   if (
     door.justOut ||
     !there ||
+    motor?.on ||
     door.open < passAt ||
     ahead > inM ||
     aside > w / 2 ||
@@ -64,20 +87,21 @@ export function stepStoreDoor(state: GameState, data: GameData, input: Input, dt
   )
     return;
   door.inside = true;
-  state.events.push({ type: 'wentIn' });
+  state.events.push({ type: 'wentIn', to: which });
 }
 
 /** Back out through the doors, facing the lot, with everything out there as they left it. */
-export function leaveStore(state: GameState, data: GameData): void {
-  if (state.town?.door.inside) comeOut(state, data);
+export function leaveStore(state: GameState, data: GameData, which: Inside = 'store'): void {
+  if (doorTo(state, which)?.inside) comeOut(state, data, which);
 }
 
-/** Puts them out in front of the store's doors, wherever they were. */
-export function comeOut(state: GameState, data: GameData): void {
+/** Puts them out in front of the store's doors, or the garage's, wherever they were. */
+export function comeOut(state: GameState, data: GameData, which: Inside = 'store'): void {
   const { town, player: p } = state;
-  const store = storeIn(data);
-  if (!town || !store) return;
-  const { x, outM } = data.store.way;
+  const store = storeIn(data, which);
+  const door = doorTo(state, which);
+  if (!town || !store || !door) return;
+  const { x, outM } = insideOf(data, which).way;
   const [at, on] = [outM, outM + 1].map((out) =>
     toYard(town.place, toTown(store.place, { x, z: store.frontM + out })),
   ) as [{ x: number; z: number }, { x: number; z: number }];
@@ -85,5 +109,5 @@ export function comeOut(state: GameState, data: GameData): void {
   p.y = state.snow.heightAt(p.x, p.z, true);
   state.last = { ...state.last, yaw: p.yaw, pitch: 0 };
   // Still open behind them.
-  Object.assign(town.door, { open: 1, opening: true, inside: false, justOut: true });
+  Object.assign(door, { open: 1, opening: true, inside: false, justOut: true });
 }
