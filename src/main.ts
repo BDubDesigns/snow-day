@@ -36,6 +36,7 @@ import type { Scene } from './view/playLog';
 import { Playtest } from './view/playtest';
 import { Reports } from './view/report/reports';
 import { Sound } from './view/sound';
+import { Tour } from './view/tour';
 import { WheelView } from './view/wheelView';
 import { Tuning } from './view/tuning';
 import { WideScreen } from './view/wideScreen';
@@ -135,9 +136,11 @@ function start(): void {
   canvas.addEventListener('webglcontextlost', () => {
     reports.broke(new Error('The 3D view was lost'));
   });
+  // And the main screen can begin its look round town at any of its places: ?look=manor.
+  const look = new URLSearchParams(location.search).get('look') ?? undefined;
   const dots = host.clientWidth * host.clientHeight * window.devicePixelRatio ** 2;
   const graphics = new Graphics(data, storage, notes, coarse, dots);
-  const view = new GameView(canvas, here, state, graphics.tier);
+  const view = new GameView(canvas, here, state, graphics.tier, undefined, Tour.first(data, look));
   graphics.meet(view);
   const sound = new Sound();
   sound.muted = saved.muted;
@@ -162,7 +165,10 @@ function start(): void {
   /** What's being played, for the log. */
   let mode: Mode | undefined;
   let house = houseOf(data, saved.house).id;
-  const yards = new Yards(data, view, { data: here, snow: state.snow, car: state.car }, house);
+  const lean = data.tour.lean[coarse ? 'touch' : 'desk'];
+  const ground = { data: here, snow: state.snow, car: state.car };
+  const yards = new Yards(data, view, ground, house, lean);
+  const tour = new Tour(host, data, view, yards, look);
   const town = townOf(data);
   /** The same with last night's snow still on some of its roads, made the first time somebody's to plow them. */
   const towns = new Map<Unplowed, typeof town>([[false, town]]);
@@ -335,6 +341,10 @@ function start(): void {
   };
 
   const desk = new Desk(data, notes, edition);
+  yards.likely = desk
+    .offers()
+    .flatMap((o) => (o.neighbor.route ? [] : [o.neighbor.house]))
+    .slice(0, 1);
   const hud = new Hud(element('hud'), data, saved, desk, tuning, company.panel, reports, graphics, {
     sensitivity: (v) => {
       controls.sensitivity = v;
@@ -655,18 +665,21 @@ function start(): void {
         if (there) hud.reached(there, true);
       }
     }
+    tour.before(hud.touring && !company.role, dt, graphics.busy);
     const { playing, waiting, share } = data.timing.readyMs;
     yards.work(
       state,
-      Math.max(
-        controls.paused || shopper || homebody ? waiting : playing,
-        share * Math.min(dt, 0.1) * 1000,
-      ),
+      tour.workMs ??
+        Math.max(
+          controls.paused || shopper || homebody ? waiting : playing,
+          share * Math.min(dt, 0.1) * 1000,
+        ),
     );
     const { career } = desk;
     view.carry(mode === 'career' ? career.load : null);
     // Behind a menu it can be a moment before the garage is all there. On their feet in it, it has to be.
-    if (homebody && !shopper && (view.homeReady || !controls.paused))
+    if (tour.showing) view.stayHome(null);
+    else if (homebody && !shopper && (view.homeReady || !controls.paused))
       view.stayHome({
         homebody,
         tools: career.tools,
@@ -678,6 +691,7 @@ function start(): void {
     // A room's far quicker to draw than a yard, so nothing's worked out from one.
     graphics.before(idle && !shopper && !homebody, dt * 1000);
     view.render(state, Math.min(dt, data.timing.maxStepS));
+    tour.after();
     graphics.after();
     const hit = view.knocked();
     if (hit !== null) events.push({ type: 'knock', speed: hit, ...state.player });

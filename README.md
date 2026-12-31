@@ -260,6 +260,23 @@ presses Join.
 Both phones need the same build. `tests/coop.test.ts` plays two whole games against each other over a poor line,
 `tests/meeting.test.ts` is finding each other, and `e2e/coop.spec.ts` is two real pages.
 
+## The main screen's look round town
+
+Behind the main screen is a slow look round town: eight places there are to shovel or plow, from one evening round to the
+next. They're all in `src/data/tour.ts`, each with where the camera goes, what it looks at and the time of day. A new place
+is a new entry there. A link with `/?look=manor` (or any other `id`) begins at that one.
+
+- **There's never more than one place drawn.** The last frame of the old one is kept as a picture over the new one, and
+  melts away (`src/view/tour.ts`)
+- **Nothing's got ready while the view's moving**, since that would show as a hitch. It's done before it first sets off, and
+  then under each of those pictures, for the place after
+- **A phone lets go of a yard once it's out of sight** (`lean`), so it never holds more than two of them besides the one
+  they'd start in. A computer has room for them all
+- Whoever asks their device for less motion gets one place, and it stays still
+- It stops once a mode's picked. Behind the storm cards and the job board is the yard they're about to be in
+- `tools/shots/tour.ts` takes a picture of each place, and `tools/shots/tourrun.ts` goes round it and writes down memory and how
+  long things took
+
 ## Graphics levels
 
 Low, Medium, High and Ultra, in `src/data/graphics.ts`. They change only what's drawn, never the rules. Medium is what

@@ -49,14 +49,20 @@ class Screen {
   dawn(): void {
     this.mornings++;
   }
+
+  readonly forgot: string[] = [];
+  forget(house: string): void {
+    this.forgot.push(house);
+  }
 }
 
-function start(): { screen: Screen; yards: Yards; state: ReturnType<typeof newGame> } {
+function start(lean = false): { screen: Screen; yards: Yards; state: ReturnType<typeof newGame> } {
   const here = atHouse(data, 'hall');
   const state = newGame(here, 'yards', new SnowField(here), new CarSnow(here));
   const screen = new Screen();
   const ground = { data: here, snow: state.snow, car: state.car };
-  return { screen, state, yards: new Yards(data, screen as unknown as GameView, ground, 'hall') };
+  const yards = new Yards(data, screen as unknown as GameView, ground, 'hall', lean);
+  return { screen, state, yards };
 }
 
 describe('getting the other yards ready', () => {
@@ -84,6 +90,40 @@ describe('getting the other yards ready', () => {
     // Only the one they were sent to is anybody's job.
     expect([...(state.town?.kept.values() ?? [])].every((k) => k.job.off)).toBe(true);
   }, 60000);
+
+  it('has a yard there to be looked at before anyone has started, and on a phone lets go of it after', () => {
+    for (const lean of [true, false]) {
+      const { screen, yards, state } = start(lean);
+      yards.likely = ['short'];
+      yards.wanted = ['manor'];
+      expect(yards.shows('hall')).toBe(true);
+      expect(yards.shows('manor')).toBe(false);
+      for (let i = 0; i < 60 && !yards.shows('manor'); i++) yards.work(state, 20);
+      expect(yards.shows('manor')).toBe(true);
+      // It's what was asked for, so it came first.
+      expect(screen.raised).toEqual(['manor']);
+      expect(screen.spread_).toEqual(['manor']);
+      yards.wanted = ['ring'];
+      for (let i = 0; i < 80 && yards.busy; i++) yards.work(state, 50);
+      expect(yards.shows('ring')).toBe(true);
+      expect(yards.shows('manor')).toBe(!lean);
+      expect(screen.forgot).toEqual(lean ? ['manor'] : []);
+      const all = data.town.homes.map((h) => h.house).filter((h) => h !== 'hall');
+      expect([...screen.raised].sort()).toEqual(lean ? ['manor', 'ring', 'short'] : all.sort());
+
+      // And come morning there's new snow in every one of them, whatever was there to be looked at.
+      yards.wanted = [];
+      letOut(state, atHouse(data, 'hall'), townOf(data));
+      yards.begin('hall', { storm: state.snow.storm, icy: state.snow.icy, everyYard: false });
+      expect(yards.shows('ring')).toBe(false);
+    }
+  }, 60000);
+
+  it('does nothing in a frame that has no time for it', () => {
+    const { screen, yards, state } = start();
+    for (let i = 0; i < 50; i++) yards.work(state, 0);
+    expect(screen.homeReady).toBe(false);
+  });
 
   it('has the store ready before any yard, for somebody on their way there', () => {
     const { screen, yards, state } = start();
