@@ -36,6 +36,8 @@ export type GameEvent =
   /** There's a way through the drift for one car, and then for everybody, whether or not that's the job they're on. */
   | { type: 'through' }
   | { type: 'opened' }
+  /** It's been signed for, and what was left standing in the way in is coming down. */
+  | { type: 'fellIn' }
   | { type: 'gotIn'; is: RideId }
   /** They want to know about something with a sign on it. */
   | { type: 'forSale'; is: VehicleId }
@@ -167,4 +169,11 @@ export type GameEvent =
   | { type: 'ready'; wheel: boolean }
   /** The driveway's clear enough, but a car couldn't get out of it. */
   | { type: 'shut' }
-  | ({ type: 'swept'; volume: number; w: number; dir: { x: number; z: number } } & At);
+  /** `high` is how tall what's coming down there stood, if it's more than scraps (m). */
+  | ({
+      type: 'swept';
+      volume: number;
+      w: number;
+      dir: { x: number; z: number };
+      high?: number;
+    } & At);

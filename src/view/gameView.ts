@@ -847,6 +847,8 @@ export class GameView {
     (uniforms['uEye'] as THREE.IUniform<THREE.Vector3>).value.copy(eye);
   }
 
+  /** How far along clearing up a road was, last time anybody looked (s). */
+  #swept = 0;
   /** What they drive throws the sun's own shadow at this level, and has moved since that was drawn. */
   #rideDue = false;
   readonly #rideShade = new RideShade();
@@ -1319,6 +1321,19 @@ export class GameView {
           });
           break;
         case 'swept': {
+          if (e.high) {
+            // Not scraps, but a wall of it going over: it bursts out all the way up.
+            for (let i = 0; i < 5; i++) {
+              const off = (Math.random() - 0.5) * e.w;
+              const y = e.y + e.high * (0.15 + 0.75 * Math.random());
+              const at = { x: e.x - e.dir.z * off, y, z: e.z + e.dir.x * off };
+              const dir = { x: 0, y: 0.7, z: 0 };
+              this.#puff({ at, n: 5, dir, spread: 2.2, size: 0.05, life: 0.9 });
+              const cloud = { size: 0.9, life: 1.5, mist: 1, alpha: 0.34 };
+              this.#puff({ at, n: 1.5, dir, spread: 1.3, ...cloud });
+            }
+            break;
+          }
           // The gust: scraps and powder running up the walk ahead of it.
           for (let i = 0; i < 3; i++) {
             const off = (Math.random() - 0.5) * e.w;
@@ -1731,6 +1746,10 @@ export class GameView {
     const eye = toTown(this.#at.place, eyes);
     const seenM = Math.min(this.#data.town.seenM, this.#fog.far);
     if (town.snow.roads) roads?.update(town.snow.roads, town.snow.yards, eye, seenM);
+    // What comes down once a road's signed for takes its shadow with it.
+    const swept = state.route?.job.sweptS ?? 0;
+    if (swept !== this.#swept) this.#shadowDue = true;
+    this.#swept = swept;
     for (const [id, kept] of town.kept) {
       if (this.#frame % 2 && (plow?.takes || state.thrower?.flow)) break;
       const yard = kept.snow.plowed ? this.#yards.get(id) : undefined;

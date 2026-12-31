@@ -17,6 +17,8 @@ export interface Line {
   before: boolean;
   /** It's clear enough, but a car still couldn't get out to the road. */
   shut: boolean;
+  /** There's a way through, but it isn't wide enough to be done. */
+  thin?: boolean;
 }
 
 /** How the job is going. */

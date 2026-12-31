@@ -80,6 +80,34 @@ class Dig {
     return this.s - from;
   }
 
+  /** Backs out again with the blower up, and over in front of the next lane. */
+  out(x: number, next: number): this {
+    this.tap({ blade: true });
+    while (this.truck.z > -217) this.along(this.truck.z > -209 ? x : next, -1);
+    // Then up to the drift on the line of it.
+    while (this.truck.z > -226) this.along(next, -1);
+    return this.go(1.2, {}).tap({ blade: true }).go(1, {});
+  }
+
+  get percent(): number {
+    return jobOn(this.state).lines[0]?.percent ?? 0;
+  }
+
+  /** How high it stands at a spot of the town (m). */
+  high(x: number, z: number): number {
+    return shut.snow.at(this.state.snow.under, x, z).deep;
+  }
+
+  /** The most there is anywhere on the road through it (m). */
+  get left(): number {
+    let most = 0;
+    if (!pile) return most;
+    for (let x = 337.6; x <= 342.4; x += 0.2)
+      for (let z = pile.z - pile.d / 2; z <= pile.z + pile.d / 2; z += 0.5)
+        most = Math.max(most, this.high(x, z));
+    return most;
+  }
+
   has(type: GameEvent['type']): number {
     return this.events.filter((e) => e.type === type).length;
   }
@@ -131,6 +159,79 @@ describe('the truck blower', () => {
     expect(job.ready).toBe(true);
     dig.tap({ board: true });
     expect(job.done).toBe(true);
+  }, 60_000);
+
+  it('opens it just as well with two tunnels, and what is left between them comes down when they sign', () => {
+    for (const storm of ['powder', 'deep']) {
+      const dig = new Dig(storm);
+      dig.into(337.7, PAST);
+      expect(dig.has('through'), storm).toBe(1);
+      expect(dig.percent, storm).toBeGreaterThan(55);
+      expect(dig.percent, storm).toBeLessThan(75);
+      expect(jobOn(dig.state).lines[0]?.thin, storm).toBe(true);
+      dig.out(337.7, 342.2);
+      // Half of the second one is worth half of what was left.
+      dig.into(342.2, pile.z - newThrower(data, 'truck').aheadM);
+      dig.go(1, {});
+      expect(dig.percent, storm).toBeGreaterThan(75);
+      expect(dig.has('opened'), storm).toBe(0);
+      dig.into(342.2, PAST);
+      expect(dig.has('opened'), storm).toBe(1);
+      const job = jobOn(dig.state);
+      expect(job.ready, storm).toBe(true);
+      expect(job.lines[0]?.thin, storm).toBe(false);
+      // There's a wall between them till it's signed for, and the truck's still in there.
+      expect(dig.high(340, pile.z), storm).toBeGreaterThan(1.2);
+      const was = { ...dig.truck };
+      dig.tap({ board: true });
+      expect(job.done, storm).toBe(true);
+      expect(dig.high(340, pile.z), storm).toBeGreaterThan(1);
+      dig.go(data.jobs[0].sweepS + 0.1, {});
+      expect(dig.left, storm).toBeLessThan(0.05);
+      expect(dig.has('fellIn'), storm).toBe(1);
+      expect(dig.events.filter((e) => e.type === 'swept').length, storm).toBeGreaterThan(8);
+      // It stood where it was, and drives straight on over where the wall used to be.
+      expect(Math.hypot(dig.truck.x - was.x, dig.truck.z - was.z), storm).toBeLessThan(1.5);
+      expect(Math.abs(dig.truck.y - was.y), storm).toBeLessThan(0.15);
+      dig.tap({ blade: true });
+      for (let t = 0; t < 14; t += TICK) dig.along(340, -1);
+      expect(dig.truck.z, storm).toBeLessThan(pile.z);
+      expect(Math.abs(dig.truck.x - 340), storm).toBeLessThan(0.5);
+    }
+  }, 60_000);
+
+  it('clears the way in after one wide lane as well, wherever they parked', () => {
+    const dig = new Dig('fresh');
+    dig.into(338.9, PAST);
+    dig.out(338.9, 341).into(341, pile.z);
+    // Turned into the side of it, with its nose in what's still standing.
+    for (let t = 0; t < 5; t += TICK) dig.go(TICK, { gas: 1, moveX: -1 });
+    dig.into(341, PAST);
+    expect(jobOn(dig.state).ready).toBe(true);
+    dig.go(1, {});
+    dig.tap({ board: true }).go(2, {});
+    expect(dig.left).toBeLessThan(0.05);
+    const { x, z } = dig.truck;
+    for (let t = 0; t < 4; t += TICK) dig.along(340, -1);
+    expect(Math.hypot(dig.truck.x - x, dig.truck.z - z)).toBeGreaterThan(3);
+  }, 60_000);
+
+  it('counts a lane that wanders for what it is, and no slivers', () => {
+    const dig = new Dig('fresh');
+    const wander = (z: number): number => 340 + 1.1 * Math.sin(z / 7);
+    while (dig.truck.z < PAST && dig.s < 200) dig.along(wander(dig.truck.z + 5), 1);
+    expect(dig.has('through')).toBe(1);
+    expect(dig.has('opened')).toBe(0);
+    expect(dig.percent).toBeGreaterThan(55);
+    expect(dig.percent).toBeLessThan(80);
+    // Ruts half a metre wide, all the way through and as many as there's room for.
+    const thin = new Dig('fresh');
+    const { roads } = shut.snow;
+    if (!roads) throw new Error('No snow on the roads');
+    for (const x of [336.5, 337.75, 339, 340.25, 341.5, 342.75])
+      roads.wipe({ x, z: pile.z, w: 0.5, d: 60 }, 0.01, 99, () => 'road');
+    thin.go(3, {});
+    expect(thin.percent).toBeLessThan(25);
   }, 60_000);
 
   it('throws what it eats off to whichever side they swing the chute, and none of it is lost', () => {

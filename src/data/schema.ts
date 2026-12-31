@@ -793,6 +793,7 @@ export const routeSchema = z.object({
       label: z.string().min(1),
       wideM: positive,
       laneM: positive,
+      leastM: positive,
       overM: positive,
       doneShare: share,
     })

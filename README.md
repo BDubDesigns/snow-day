@@ -27,7 +27,8 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 - `src/core/route.ts` a road to clear as a job, done from behind the wheel, with the roads in `src/data/routes.ts`: one
   more is one more entry. Each `needs` something on the front of the truck, and that's put on before they set off
   (`fittedFor` in `src/core/career.ts`). It keeps track of which spots down the middle are clear. `src/core/drift.ts` is the
-  drift that shuts Rosewater Ln off, which only the blower gets through, and `src/view/closedBoard.ts` the sign in front of
+  drift that shuts Rosewater Ln off, which only the blower gets through, in one wide lane or a few narrow ones. What's left
+  standing comes down when it's signed for (`fall` in `route.ts`). `src/view/closedBoard.ts` is the sign in front of
   it. In Arcade they're picked under **Road job**, or with a link: `/?route=sides`, `/?route=drift` or `/?route=loop`. In
   Career they're neighbors' jobs (`route` in `src/data/career.ts`). The drift is only there once, and it stays gone for
   that career (`opened` in the save). `loop` there says who calls before that, and who after

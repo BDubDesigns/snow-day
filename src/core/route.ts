@@ -1,6 +1,6 @@
 import type { Box, GameData, LineId, Route } from '../data';
 import { standing } from './drive';
-import { dugShare } from './drift';
+import { dugShare, wayIn } from './drift';
 import { blankJob, type Job, lineOf, mark, sign } from './job';
 import { begin } from './player';
 import { whose } from './plow';
@@ -15,11 +15,20 @@ import { toTown, toYard } from './town';
 const EVERY = 2;
 
 /** A bit of the road, and which way that goes. */
-type Strip = Omit<Box, 'h'> & { along: { x: number; z: number } };
+type Strip = Omit<Box, 'h'> & {
+  along: { x: number; z: number };
+  /** How high what's still standing on it was, while that's coming down (m). */
+  high?: number;
+};
 
 /** Once it's signed for, the rest is cleared up in bits this long (m), and there's a gust to see this near to them. */
 const BIT_M = 2;
 const GUST_M = 45;
+
+/** What's left of the drift comes down a bit at a time, and each bit takes this long over it (s). */
+const FALLS_S = 0.35;
+/** Lower than this, nobody sees it go (m). */
+const LOW_M = 0.35;
 
 /** The job of clearing a road. */
 export interface RouteJob {
@@ -145,15 +154,81 @@ function restOf(
   return bits.sort((a, b) => far(b) - far(a));
 }
 
+/**
+ * Signed for, whatever they left standing in the way in comes down, from where they are outwards. That's only the drift.
+ * What fell on the road past it is still to plow, and that's another job.
+ */
+function fall(state: GameState, data: GameData, on: RouteJob, roads: RoadSnow, dt: number): void {
+  const { town, motor } = state;
+  if (!town) return;
+  const { job } = on;
+  const { sweepS } = data.jobs[0];
+  const at = motor ?? toTown(town.place, state.player);
+  on.rest ??= standingIn(data, on.route, roads, at);
+  const [was, now] = [job.sweptS, Math.min(sweepS, job.sweptS + dt)];
+  job.sweptS = now;
+  const { leavesM } = data.thrower;
+  const its = whose(state, data);
+  const many = on.rest.length;
+  const first = on.rest.findIndex(({ high = 0 }) => high >= LOW_M);
+  on.rest.forEach((bit, n) => {
+    const from = (n / many) * (sweepS - FALLS_S);
+    const [f0, f1] = [was, now].map((t) => (t - from) / FALLS_S) as [number, number];
+    if (f1 <= 0 || f0 >= 1) return;
+    // Every other bit gets every other tick, or it's a lot to do at once for a phone.
+    if (f0 > 0 && f1 < 1 && (state.ticks + n) % 2) return;
+    const { high = 0 } = bit;
+    const volume = roads.wipe(
+      bit,
+      Math.max(leavesM, high * (1 - Math.min(1, f1) ** 2)),
+      data.plow.off.cut,
+      its,
+    );
+    if (f0 > 0 || high < LOW_M || Math.hypot(bit.x - at.x, bit.z - at.z) > GUST_M) return;
+    if (n === first) state.events.push({ type: 'fellIn' });
+    const to = toYard(town.place, bit);
+    const ahead = toYard(town.place, { x: bit.x + bit.along.x, z: bit.z + bit.along.z });
+    const dir = { x: ahead.x - to.x, z: ahead.z - to.z };
+    state.events.push({ type: 'swept', ...to, y: 0.05, w: bit.w, dir, volume, high });
+  });
+}
+
+/** What's in the way in, in bits, the nearest first, and how high each of them stands. */
+function standingIn(
+  data: GameData,
+  route: Route,
+  roads: RoadSnow,
+  near: { x: number; z: number },
+): Strip[] {
+  const way = wayIn(data, roads, route);
+  if (!way) return [];
+  const down = way.d > way.w;
+  const long = down ? way.d : way.w;
+  const many = Math.ceil(long / BIT_M);
+  const { cell } = roads;
+  return Array.from({ length: many }, (_, n) => {
+    const v = ((n + 0.5) / many - 0.5) * long;
+    const bit: Strip = down
+      ? { ...{ x: way.x, z: way.z + v, w: way.w, d: long / many }, along: { x: 0, z: 1 } }
+      : { ...{ x: way.x + v, z: way.z, w: long / many, d: way.d }, along: { x: 1, z: 0 } };
+    let high = 0;
+    for (let i = Math.ceil((bit.x - bit.w / 2) / cell); i * cell <= bit.x + bit.w / 2; i++)
+      for (let j = Math.ceil((bit.z - bit.d / 2) / cell); j * cell <= bit.z + bit.d / 2; j++)
+        high = Math.max(high, roads.corner(i, j));
+    return { ...bit, high };
+  }).sort(
+    (a, b) => Math.hypot(a.x - near.x, a.z - near.z) - Math.hypot(b.x - near.x, b.z - near.z),
+  );
+}
+
 /** Signed for, the wind takes the rest of what's on it, and leaves the banks alone. */
 function sweep(state: GameState, data: GameData, on: RouteJob, roads: RoadSnow, dt: number): void {
   const { job, route } = on;
   const { town, motor } = state;
   const { sweepS } = data.jobs[0];
   if (!town || job.sweptS >= sweepS) return;
-  // With only a drift to dig through, the road's still to plow, and that's another job.
   if (!route.road) {
-    job.sweptS = sweepS;
+    fall(state, data, on, roads, dt);
     return;
   }
   const { wideM } = route.road;
@@ -215,6 +290,8 @@ export function stepRoute(state: GameState, data: GameData, input: Input, dt: nu
       }),
     };
     // Checked is checked. What slides back in after, or gets piled up on it, doesn't undo that.
+    for (const line of job.lines)
+      if (line.id === 'gate') line.thin = town.dig?.through === true && !town.opened;
     for (const line of job.lines) line.share = line.checked ? 1 : Math.min(1, share[line.id] ?? 0);
     mark(state, job, { doneShare: 1, eraseShare: 0 });
     for (const line of job.lines) {

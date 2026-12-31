@@ -607,6 +607,11 @@ export class Sound {
           this.#flump(420, 0.5, 0.5, 0.005, 0.5, 120);
           this.#puff(900, 0.6, 0.22, 0.12, 0.8, 0.12, 260);
           break;
+        case 'fellIn':
+          // A wall of it going over, and all the way along.
+          this.#flump(300, 0.5, 0.6, 0.02, 1.1, 90);
+          this.#puff(700, 0.5, 0.3, 0.15, 1.3, 0.1, 200);
+          break;
         case 'plough':
           this.#flump(360, 0.5, 0.2 + Math.min(0.3, e.speed * 0.02), 0.01, 0.4, 150);
           break;

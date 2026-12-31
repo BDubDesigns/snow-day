@@ -200,15 +200,15 @@ export const HINTS: readonly Hint[] = [
     done: (e) => e.type === 'progress' || e.type === 'spout',
   },
   {
-    id: 'other',
+    id: 'wider',
     at: 'wheel',
     say: {
-      touch: 'Tap Lift blower, back out, and take the other side',
-      keys: 'Q lifts the blower. Back out, and take the other side',
-      pad: '{tool} lifts the blower. Back out, and take the other side',
+      touch: 'Lift the blower to back out. Two tunnels are as good as one wide one',
+      keys: 'Q lifts the blower to back out. Two tunnels are as good as one wide one',
+      pad: '{tool} lifts the blower to back out. Two tunnels are as good as one wide one',
     },
     when: (e) => e.type === 'through',
-    done: (e) => e.type === 'intake',
+    done: (e) => e.type === 'opened',
   },
   {
     id: 'laps',

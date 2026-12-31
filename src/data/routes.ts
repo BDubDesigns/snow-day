@@ -28,7 +28,8 @@ export const routes = [
   },
   {
     // The drift across the way in to the loop out past the trees. No plow has been there all winter, and the town's left
-    // what it had there too. The truck blower chews through it: once in, back out, and once more to make it wide enough.
+    // what it had there too. The truck blower chews through it. Then they
+    // make that lane wider, or dig another one next to it. Whatever's left standing comes down when they sign.
     id: 'drift',
     name: 'Way in to Rosewater Ln',
     pick: 'The drift',
@@ -36,9 +37,9 @@ export const routes = [
     streets: ['spur'],
     house: 'drive',
     start: { x: 338.9, z: -217, yawDeg: 180 },
-    // It has to be `wideM` clear all the way through, with no more than `overM` lying on it, and it's a way through for one
-    // car at `laneM`.
-    gate: { label: 'The drift', wideM: 3.7, laneM: 1.7, overM: 0.3, doneShare: 0.94 },
+    // It has to be `wideM` clear all the way through, with no more than `overM` lying on it. That's one wide lane, or
+    // several that come to as much, and none counts till it's `leastM` across. It's a way through for one car at `laneM`.
+    gate: { label: 'The drift', wideM: 3.7, laneM: 1.7, leastM: 1, overM: 0.3, doneShare: 0.94 },
     everyTicks: 40,
     // THE NOTE FROM THE DEV goes between these quotes, in Brandon's own words and nobody else's. It's for whoever digs
     // through the drift by hand, with no truck. Nothing shows it yet: a shovel can't get into the snow out on the roads so

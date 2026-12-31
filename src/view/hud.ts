@@ -1832,12 +1832,19 @@ export class Hud {
       else if (e.type === 'carClear') this.#toast('Ready to roll!');
       else if (e.type === 'shut') this.#toast('Nearly! Now clear the car a way out');
       else if (e.type === 'ready')
-        this.#toast(e.wheel ? 'All checked! Sign whenever you like' : 'All checked. Time to sign!');
+        this.#toast(
+          this.#job?.lines.some((l) => l.id === 'gate')
+            ? "It's open! Sign, and the rest comes down"
+            : e.wheel
+              ? 'All checked! Sign whenever you like'
+              : 'All checked. Time to sign!',
+          this.#job?.lines.some((l) => l.id === 'gate') ? 2.4 : undefined,
+        );
       else if (e.type === 'noCar') this.#toast('Aim at the car to brush it');
       else if (e.type === 'noYard') this.#toast("Save it for somebody's yard");
       else if (e.type === 'notMine') this.#toast("This yard's not your job");
       else if (e.type === 'plowStuck') this.#toast('Too much snow! Lift the blade and back up');
-      else if (e.type === 'through') this.#toast("You're through! Once more to make it wider", 2.4);
+      else if (e.type === 'through') this.#toast("You're through! Go wider, or dig another", 2.4);
       else if (e.type === 'opened') this.#toast('Rosewater Ln is open!', 2);
       else if (e.type === 'tooDeep')
         this.#toast(

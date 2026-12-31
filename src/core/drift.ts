@@ -1,11 +1,11 @@
-import type { GameData, Route } from '../data';
+import type { Box, GameData, Route } from '../data';
 import type { RoadSnow } from './roadSnow';
 import type { GameState } from './state';
 import type { Spot } from './town';
 import { pileReach } from './townSnow';
 
-// The long drift that shuts the loop off. A blade can't shift it. The big blower chews a lane through it, once in and
-// once more beside that to make it wide enough, and this looks how they're getting on.
+// The long drift that shuts the loop off. A blade can't shift it. The big blower chews a lane through it, and then either
+// makes that wider or digs another, whichever they like. This looks how they're getting on.
 
 type Pile = GameData['town']['closed'][number];
 
@@ -20,6 +20,8 @@ const THROUGH = 0.995;
 export interface Dig {
   /** How wide the widest gap is in each row of it, one row for every corner of the road's snow (m). */
   readonly gaps: Float32Array;
+  /** And how wide all of them come to, if there's more than one. */
+  readonly sums: Float32Array;
   /** Which of those gets looked at next. */
   next: number;
   /** There's a way through for one car. */
@@ -44,41 +46,83 @@ export function newDig(data: GameData): Dig {
   const p = theDrift(data);
   const long = p ? (alongZ(p) ? p.d : p.w) : 0;
   const rows = Math.floor(long / data.plow.cellM) + 1;
-  return { gaps: new Float32Array(rows), next: 0, through: false, leansS: 0, was: null };
+  return {
+    ...{ gaps: new Float32Array(rows), sums: new Float32Array(rows) },
+    ...{ next: 0, through: false, leansS: 0, was: null },
+  };
 }
 
 const alongZ = ({ faces }: Pile): boolean => faces === 'north' || faces === 'south';
 
-/** The widest gap there is in one row of it, on the road (m). */
-function gapIn(p: Pile, roads: RoadSnow, row: number, halfM: number, overM: number): number {
+/** Every gap there is in one row of it, from one side to the other: where each is, off the middle of the road (m). */
+function gapsIn(p: Pile, roads: RoadSnow, row: number, halfM: number, overM: number): Gap[] {
   const { cell } = roads;
   const down = alongZ(p);
   const v = -(down ? p.d : p.w) / 2 + row * cell;
-  let [run, most] = [0, 0];
-  for (let u = -halfM; u <= halfM; u += cell) {
+  const all: Gap[] = [];
+  let on: Gap | null = null;
+  for (let u = -halfM; u <= halfM + 1e-6; u += cell) {
     const high = down ? roads.heightAt(p.x + u, p.z + v) : roads.heightAt(p.x + v, p.z + u);
-    run = high !== null && high < overM ? run + cell : 0;
-    most = Math.max(most, run);
+    if (high === null || high >= overM) on = null;
+    else if (on) on.to = u;
+    else all.push((on = { from: u, to: u }));
   }
-  return most;
+  return all;
 }
 
-/** How much of it is `wideM` clear, all the way through (0 to 1). */
-export function dugShare({ gaps }: Dig, wideM: number): number {
+interface Gap {
+  from: number;
+  to: number;
+}
+const wideOf = ({ from, to }: Gap, cell: number): number => to - from + cell;
+
+const shareOf = (all: Float32Array, wideM: number): number => {
   let sum = 0;
-  for (const gap of gaps) sum += Math.min(1, gap / wideM);
-  return gaps.length ? sum / gaps.length : 0;
-}
+  for (const gap of all) sum += Math.min(1, gap / wideM);
+  return all.length ? sum / all.length : 0;
+};
 
-/** How far to either side of the middle of the road it looks for a way through (m). */
-const LOOKS_M = 3.4;
+/** How much of it is `wideM` clear, all the way through, in one lane or in several put together (0 to 1). */
+export const dugShare = ({ sums }: Dig, wideM: number): number => shareOf(sums, wideM);
+
+/** How far to either side of the middle of the road there's room to dig, which is from one gatepost to the other (m). */
+const reachOf = ({ town }: GameData, { streets }: Route): number =>
+  (town.grounds.find((g) => streets.includes(g.street))?.gapM ?? 7) / 2;
+
+/** A truck that's stood in a lane swings out this far past the edge of it to turn (m). */
+const ELBOW_M = 0.6;
+
+/**
+ * What has to come down once it's signed for, so the way in is clear for a plow: the road, and out past the
+ * furthest lane on either side of it. Across the road, off the middle of the drift (m).
+ */
+export function wayIn(data: GameData, roads: RoadSnow, route: Route): (Box & Gap) | null {
+  const p = theDrift(data);
+  const { gate } = route;
+  const street = data.town.streets.find((s) => route.streets.includes(s.id));
+  if (!p || !gate || !street) return null;
+  let [from, to] = [-street.halfM, street.halfM];
+  const reach = reachOf(data, route);
+  for (let row = newDig(data).gaps.length - 1; row >= 0; row--)
+    for (const gap of gapsIn(p, roads, row, reach, gate.overM)) {
+      if (wideOf(gap, roads.cell) < gate.leastM) continue;
+      from = Math.max(-reach, Math.min(from, gap.from - ELBOW_M));
+      to = Math.min(reach, Math.max(to, gap.to + ELBOW_M));
+    }
+  const { x: px, z: pz } = pileReach(p);
+  const [mid, w] = [(from + to) / 2, to - from];
+  return alongZ(p)
+    ? { from, to, x: p.x + mid, z: p.z, w, d: pz * 2, h: p.h }
+    : { from, to, x: p.x, z: p.z + mid, w: px * 2, d: w, h: p.h };
+}
 
 /** One tick: looks at a few more rows of it, and says so when there's a way through, and when it's good and wide. */
 export function stepDrift(state: GameState, data: GameData, dt: number): void {
   const { town, motor, plow, thrower } = state;
   const roads = town?.snow.roads;
   const p = theDrift(data);
-  const gate = data.routes.find((r) => r.gate)?.gate;
+  const route = data.routes.find((r) => r.gate);
+  const gate = route?.gate;
   if (!town || !p || !gate || !town.snow.drifted || town.opened || !motor) return;
   const at = driftAt(data, motor);
   const dig = (town.dig ??= newDig(data));
@@ -90,12 +134,18 @@ export function stepDrift(state: GameState, data: GameData, dt: number): void {
   if (!thrower || !roads) return;
   const rows = dig.gaps.length;
   const { everyTicks } = data.routes[0] as Route;
+  const reach = reachOf(data, route);
   for (let n = Math.ceil(rows / everyTicks); n > 0; n--) {
-    dig.gaps[dig.next] = gapIn(p, roads, dig.next, LOOKS_M, gate.overM);
+    const wide = gapsIn(p, roads, dig.next, reach, gate.overM).map((g) => wideOf(g, roads.cell));
+    const most = Math.max(0, ...wide);
+    dig.gaps[dig.next] = most;
+    // A sliver's no use to anybody, however many of them there are.
+    const sum = wide.reduce((all, w) => all + (w < gate.leastM ? 0 : w), 0);
+    dig.sums[dig.next] = Math.max(most, sum);
     dig.next = (dig.next + 1) % rows;
   }
   if (state.ticks % everyTicks !== 0) return;
-  if (!dig.through && dugShare(dig, gate.laneM) >= THROUGH) {
+  if (!dig.through && shareOf(dig.gaps, gate.laneM) >= THROUGH) {
     dig.through = true;
     state.events.push({ type: 'through' });
   }
