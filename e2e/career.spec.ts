@@ -277,6 +277,42 @@ test('the yard waits behind a card about the snow, which comes once they have lo
   expect(JSON.parse(kept ?? '{}')).toMatchObject({ taught: ['few', 'gold', 'everybody', 'wet'] });
 });
 
+test("Mr. Linden's driveway waits for the snowblower, says what that's for, and gas comes off the pay", async ({
+  page,
+}) => {
+  const tools = ['red', 'pusher', 'brush', 'blower'];
+  await saved(page, {
+    ...{ version: 1, day: 7, money: 20, tools, load: tools, rides: ['truck'], worked: [] },
+    ...{ storm: 'fresh', night: 7, done: ['alder', 'hall'], calls: ['linden', 'birch', 'grange'] },
+    ...{ everybody: 2, taught: ['few', 'gold', 'everybody', 'store', 'longWalk', 'wet', 'deep'] },
+  });
+  await openMain(page, '/', true);
+  await page.getByRole('button', { name: 'Career' }).tap();
+  const first = boardOf(page).locator('.call').first();
+  await expect(first).toContainText('Pays double');
+  await expect(first).toContainText('The driveway. Bring the snowblower');
+  await picture(page, 'driveway-gold');
+  await takeFirstJob(page);
+  const news = newsOf(page);
+  await expect(news).toContainText('Time for the snowblower');
+  await picture(page, 'card-snowblower');
+  await news.getByRole('button', { name: 'Got it' }).tap();
+  await expect(news).toBeHidden();
+  // It's what they start with here, and it starts costing them once it's at work.
+  const body = page.locator('body');
+  await expect(body).toHaveAttribute('data-main', 'Blow');
+  const clipboard = page.getByRole('button', { name: /^Clipboard/ });
+  await expect(clipboard).not.toHaveAttribute('aria-label', /Gas/);
+  const button = await page.locator('#hud .main').boundingBox();
+  if (!button) throw new Error('The big button is not on the screen');
+  const touchPoints = [{ x: button.x + button.width / 2, y: button.y + button.height / 2 }];
+  const thumb = await page.context().newCDPSession(page);
+  await thumb.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints });
+  await expect(clipboard).toHaveAttribute('aria-label', /Gas -\$\d/);
+  await thumb.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await picture(page, 'gas-on-the-bill');
+});
+
 test('an icy job pays more, and what they shake out comes off it', async ({ page }) => {
   // The shaker's just been bought, and it froze overnight.
   await openMain(page, '/?with=salt');
@@ -285,7 +321,7 @@ test('an icy job pays more, and what they shake out comes off it', async ({ page
   await expect(board.locator('.news')).toContainText('it froze hard underneath');
   const first = board.locator('.call').first();
   await expect(first).toContainText('Icy');
-  await expect(first).toContainText('$45');
+  await expect(first).toContainText('$30');
   await picture(page, 'icy-morning');
   // The trunk was full when they bought it, so it's still on the wall.
   await expect(first).toContainText('Bring: Steel');
@@ -295,7 +331,7 @@ test('an icy job pays more, and what they shake out comes off it', async ({ page
   await garage.getByRole('button', { name: 'Head out' }).tap();
   await expect(garage).toBeHidden();
   const body = page.locator('body');
-  await expect(body).toHaveAttribute('data-main', 'Push');
+  await expect(body).toHaveAttribute('data-main', 'Shovel');
   await expect(async () => {
     await page.keyboard.press('KeyB');
     await expect(body).toHaveAttribute('data-main', 'Salt', { timeout: 1000 });

@@ -168,7 +168,7 @@ export class GarageView {
     const shape = new THREE.MeshStandardMaterial({ color: 0xe6dcc3, roughness: 0.7 });
     const off = wall.x + 0.026;
     for (const [id, { z, y }] of Object.entries(garage.slots) as [
-      Packed,
+      Exclude<Packed, 'blower'>,
       { z: number; y: number },
     ][]) {
       const geo = hanging(id, this.#data, this.#uses.shovel(id));
@@ -200,6 +200,22 @@ export class GarageView {
       this.#hung.push({ id, tool, tag: card, home, out: 0, gone: 0, waitS: 0, put: false });
       yield;
     }
+    // The snowblower has a spot on the floor, with its mouth to the door.
+    const { parks } = garage;
+    const machine = new THREE.Mesh(hanging('blower', this.#data), gear);
+    machine.castShadow = machine.receiveShadow = true;
+    scene.add(machine);
+    const ware = career.shop.find((w) => w.tool === 'blower');
+    const card = ware ? tag(wareName(this.#data, 'blower'), dollars(ware.price)) : null;
+    if (card) {
+      card.position.set(off + 0.012, 1.25, parks.z);
+      card.rotation.set(0, Math.PI / 2, 0.05);
+      scene.add(card);
+    }
+    const home = new THREE.Matrix4().makeTranslation(parks.x, 0, parks.z);
+    const still = { out: 0, gone: 0, waitS: 0, put: false };
+    this.#hung.push({ id: 'blower', tool: machine, tag: card, home, ...still });
+    yield;
     const shiny = [walls, gear, this.#paint];
     for (const m of shiny) this.#shiny.push([m, m.envMapIntensity]);
     yield* this.#readying.mirror(shiny, [0, 1.5, 0]);

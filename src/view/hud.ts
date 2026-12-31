@@ -4,13 +4,15 @@ import { buttonsFor, type ButtonIcon, faceOf } from '../core/buttons';
 import {
   affordable,
   gearCall,
+  costOf,
   gearWanted,
   hourOf,
+  NOTHING,
   type Offer,
-  meltCost,
   payFor,
   rideInReach,
   ridesFor,
+  type Used,
   weatherTold,
   type Worked,
 } from '../core/career';
@@ -48,7 +50,7 @@ import { AUTO, type Graphics } from './graphics';
 import type { DeviceKind } from './input/moves';
 import type { Nav, Pad, PadChanges } from './input/pad';
 import { AT, buttonName, capFor, noButton, type PadAction, yesButton } from './input/padLayout';
-import { dollars, JobBoard, NightScreen, toolName } from './jobBoard';
+import { dollars, JobBoard, NightScreen, toolName, usedUp } from './jobBoard';
 import { LessonCard } from './lessonCard';
 import { MainScreen } from './mainScreen';
 import { PadTest } from './padTest';
@@ -352,8 +354,8 @@ export class Hud {
   /** What each button does right now, in the order shovel, second, grab, source, swap, tip left, tip right, jump, opener. */
   #now: (Label | null)[] = [];
   #using: DeviceKind | null = null;
-  /** The salt they'd used when it last looked (lb). */
-  #saltLb = 0;
+  /** What they'd used up when it last looked. */
+  #used = NOTHING;
   #pad: Pad | null = null;
   #test: PadTest | null = null;
   /** The control a controller has picked in the open panel. */
@@ -726,7 +728,7 @@ export class Hud {
             : ware.tool === 'salt'
               ? '. It comes along whenever a job is icy.'
               : ware.tool === data.career.ice.needs
-                ? '. When it freezes hard, icy jobs will call.'
+                ? ". Icy jobs will call when it freezes hard. Your red one's on the wall at home."
                 : '. Try it out on the next job!';
         this.#bought = `The ${toolName(data, ware.tool)} is yours${next}`;
         this.#store.tell(this.#bought);
@@ -1244,11 +1246,13 @@ export class Hud {
     this.#stay();
   }
 
-  /** What so much ice melt (lb) puts on the clipboard. It only costs anything on a job in Career. */
-  readonly bill = (lb: number): string => {
+  /** What they've used up puts this on the clipboard. It only costs anything on a job in Career. */
+  readonly bill = (used: Used): string => {
     const pays = this.#desk.out?.pays;
-    const cost = pays === undefined ? 0 : meltCost(this.#data, lb, pays);
-    return cost ? `Ice melt -${dollars(cost)}` : '';
+    if (pays === undefined) return '';
+    const { melt, gas } = costOf(this.#data, used, pays);
+    if (!melt && !gas) return '';
+    return `${melt && gas ? 'Melt and gas' : melt ? 'Ice melt' : 'Gas'} -${dollars(melt + gas)}`;
   };
 
   /** How much of the job they're out on is done, as they'd be paid for it (whole percent). */
@@ -1538,14 +1542,15 @@ export class Hud {
       return;
     }
     const { quitPays } = this.#data.career;
-    const meltLb = this.#job?.saltLb ?? 0;
+    const used = this.#job ?? NOTHING;
     const earned = payFor(this.#data, out, percent);
-    const melt = meltCost(this.#data, meltLb, earned);
-    const pay = dollars(earned - melt);
+    const cost = costOf(this.#data, used, earned);
+    const pay = dollars(earned - cost.melt - cost.gas);
+    const less = usedUp(cost);
     if (this.#ready) {
       this.#put({
         title: 'Sign for it first?',
-        says: `Everything's checked off. Sign the clipboard and ${out.neighbor.name} pays the full ${dollars(out.pays)}${meltLb > 0 ? ', less your ice melt' : ''}.`,
+        says: `Everything's checked off. Sign the clipboard and ${out.neighbor.name} pays the full ${dollars(out.pays)}${less && `, less ${usedUp(costOf(this.#data, used, out.pays))}`}.`,
         yes: 'Sign it',
         no: 'Not yet',
         onYes: () => {
@@ -1566,11 +1571,11 @@ export class Hud {
       title: 'Quit this job?',
       says: whole
         ? `You're ${String(percent)}% of the way through. It's all or nothing, this one: ${dollars(out.pays)} once it's open, and by morning the wind will have filled it in.`
-        : `You've done ${String(percent)}% of a ${dollars(out.usual)} job.${out.pays > out.usual ? ` Finished, it's ${dollars(out.pays)}.` : ''} Leaving early pays ${String(quitPays * 100)}% of that share${melt ? `, less ${dollars(melt)} of ice melt` : ''}, so ${pay}. ${out.gold ? "It's still gold tomorrow" : `${name} won't need you again today`}.`,
+        : `You've done ${String(percent)}% of a ${dollars(out.usual)} job.${out.pays > out.usual ? ` Finished, it's ${dollars(out.pays)}.` : ''} Leaving early pays ${String(quitPays * 100)}% of that share${less && `, less ${less}`}, so ${pay}. ${out.gold ? "It's still gold tomorrow" : `${name} won't need you again today`}.`,
       yes: whole ? 'Quit' : `Quit for ${pay}`,
       no: route ? 'Keep going' : 'Keep shoveling',
       onYes: () => {
-        this.#desk.paid(percent, meltLb);
+        this.#desk.paid(percent, used);
         this.#openBoard();
       },
       onNo: () => {
@@ -2034,7 +2039,7 @@ export class Hud {
       if (e.type === 'cleared') {
         this.#finishIn = this.#data.jobs[0].sweepS;
         this.#double = this.#desk.out?.gold === true;
-        this.#paid = this.#mode === 'career' ? this.#desk.paid(100, this.#job?.saltLb ?? 0) : null;
+        this.#paid = this.#mode === 'career' ? this.#desk.paid(100, this.#job ?? NOTHING) : null;
       }
       // They get to say so before the card about the job comes up.
       if (e.type === 'thanked') {
@@ -2117,7 +2122,7 @@ export class Hud {
           : ' saved.';
     (box.querySelector('.more') as HTMLElement).textContent =
       paid && who
-        ? `${who} paid you ${dollars(paid.paid)}${this.#double ? ', double for the first time' : ''}${paid.melt ? ` after ${dollars(paid.melt)} of ice melt` : ''}. That's ${dollars(career.money)}${enough}`
+        ? `${who} paid you ${dollars(paid.paid)}${this.#double ? ', double for the first time' : ''}${usedUp(paid) && ` after ${usedUp(paid)}`}. That's ${dollars(career.money)}${enough}`
         : '';
     const m = Math.floor(job.workedS / 60);
     const s = String(Math.floor(job.workedS % 60)).padStart(2, '0');
@@ -2136,18 +2141,24 @@ export class Hud {
     this.#pick(null);
   }
 
-  /** Every so often, how much salt they've got through. In Career the clipboard says, so only once it's all gone. */
-  #salted(before: number, now: number): void {
+  /** Every so often, how much salt they've got through. In Career the clipboard says, so only once the pay's all gone. */
+  #spend(before: Used, now: Used): void {
     const pays = this.#desk.out?.pays;
     if (pays !== undefined) {
-      const cost = (lb: number): number => meltCost(this.#data, lb, pays);
+      const cost = (used: Used): number => {
+        const { melt, gas } = costOf(this.#data, used, pays);
+        return melt + gas;
+      };
       if (cost(now) >= pays && cost(before) < pays)
-        this.#toast(`That's all ${dollars(pays)} of your pay in ice melt!`);
+        this.#toast(
+          `That's your whole ${dollars(pays)}: ${usedUp(costOf(this.#data, now, pays))}!`,
+        );
       return;
     }
     const { tellLb } = this.#data.ice.salt;
-    const n = Math.floor(now / tellLb);
-    if (n > Math.floor(before / tellLb)) this.#toast(`${String(n * tellLb)} pounds of salt so far`);
+    const n = Math.floor(now.saltLb / tellLb);
+    if (n > Math.floor(before.saltLb / tellLb))
+      this.#toast(`${String(n * tellLb)} pounds of salt so far`);
   }
 
   /** A word over the yard about whoever's in it. */
@@ -2172,11 +2183,11 @@ export class Hud {
     const { main, second, grab, source, opener, tool, left, right, jump } = this.parts;
     // Off in a yard that's not the job, the job is still however they left it.
     const job = state.job.off && !state.route ? this.#job : jobOn(state);
-    if (job !== this.#job) this.#saltLb = job?.saltLb ?? 0;
+    const { saltLb, blownS } = job ?? NOTHING;
+    const used = { saltLb, blownS };
+    if (job === this.#job) this.#spend(this.#used, used);
     this.#job = job;
-    const salt = job?.saltLb ?? 0;
-    this.#salted(this.#saltLb, salt);
-    this.#saltLb = salt;
+    this.#used = used;
     const b = buttonsFor(state, this.#data);
     const hop = hops(state, this.#data);
     this.#tools = this.#hints.tools = state.tools;
@@ -2184,7 +2195,7 @@ export class Hud {
     this.#hints.holding(inHand(state));
     this.#done = job?.done ?? false;
     this.#ready = !!job && job.ready && !job.done;
-    if (job) this.#mini.update(job, p.board, this.bill(job.saltLb));
+    if (job) this.#mini.update(job, p.board, this.bill(job));
     const signs = using !== 'pad' || !!this.#pad?.binds().board.length;
     this.#mini.press(using === 'touch' || !signs ? '' : capFor(this.#name('board')));
     this.#root.classList.toggle('reading', p.board);

@@ -783,6 +783,9 @@ export const jobSchema = z.object({
   everyTicks: count,
   /** The orange markers along both edges: how far apart, how far out, how tall. */
   stakes: z.object({ everyM: positive, outM: z.number().min(0), highM: positive }),
+  /** Where they start on it, and where its icy patch is, if that isn't where the yard says. */
+  spawn: yardSchema.shape.spawn.optional(),
+  iceAt: patch.partial({ w: true, d: true }).optional(),
 });
 
 /** What can go on the front of a truck. Only one of them's on it at a time. */
@@ -842,6 +845,8 @@ export const recipeSchema = z.object({
   storm: stormId,
   icy: z.boolean(),
   tools: z.array(toolId).min(1),
+  /** It's only the front walk they're here for (houses.ts, `walk`), and not the driveway. */
+  walk: z.boolean().optional(),
   /** Nobody has plowed the roads yet, and there's something with a blade on it out front. */
   plow: z.boolean().optional(),
   /** What's on the front of what they drive, whatever the job is. The town plows for itself, all but the loop. */
@@ -893,6 +898,7 @@ export const careerSchema = z.object({
     by: z.array(hour.extract(['morning', 'midday'])).min(1),
   }),
   ice: z.object({ needs: toolId, everyDays: count, pays: count, meltPerLb: positive }),
+  gasPerMin: positive,
   neighbors: z
     .array(
       z.object({
@@ -902,6 +908,8 @@ export const careerSchema = z.object({
         house: z.string().min(1),
         /** It's this road they want plowed (routes.ts), and not a yard. The house is only the nearest one. */
         route: z.string().min(1).optional(),
+        /** They only want the front walk done, and not the driveway. */
+        walk: z.boolean().default(false),
         pays: count,
         /** It's no use to them any later in the day than this. */
         by: hour.extract(['morning', 'midday']).optional(),
@@ -909,6 +917,10 @@ export const careerSchema = z.object({
         steady: z.boolean().default(false),
         /** They only call somebody who has one of these. */
         needs: z.enum([...toolId.options, ...fitted.options]).optional(),
+        /** They only call till that's theirs, when there's something bigger to do at the same house. */
+        until: toolId.optional(),
+        /** They only call somebody who's finished this one. */
+        after: z.string().min(1).optional(),
         /** They only call before there's a way through to the loop, or only after. */
         loop: z.enum(['shut', 'open']).optional(),
         /** They pay when it's finished, and nothing at all for some of it. */
@@ -937,15 +949,13 @@ export const careerSchema = z.object({
     /** One that never falls till they own that. Till then it's one of the others. */
     waits: z.object({ storm: stormId, needs: toolId, meanwhile: z.array(stormId).min(2) }),
   }),
-  /** Tools that aren't for sale yet. */
-  later: z.array(toolId),
   shop: z.array(
     z.object({
       tool: z.enum([...shovelId.options, 'salt', 'brush']),
       says: z.string().min(1),
       price: count,
-      /** It's no use to them before they own this. */
-      needs: toolId.optional(),
+      /** It's no use to them before they own this: another tool, or something big enough to carry it. */
+      needs: z.enum([...toolId.options, ...vehicleId.options]).optional(),
     }),
   ),
 });
@@ -957,6 +967,7 @@ const lessonWhen = z.enum([
   'urgent',
   'firstTool',
   'longWalk',
+  'driveway',
   'storm',
 ]);
 
@@ -1077,6 +1088,8 @@ export const storeSchema = z.object({
   door: z.object({ x: z.number(), w: positive, leaveM: positive }),
   rack: z.object({ z: z.number() }),
   slots: z.tuple([slot]).rest(slot),
+  /** Where whatever's too big to hang stands instead. */
+  floor: z.object({ blower: spot.extend({ yawDeg: z.number() }) }),
   look: z.object({
     reachM: positive,
     withinDeg: positive,
@@ -1209,6 +1222,8 @@ export const houseSchema = z.object({
       line: z.string().min(1).optional(),
     })
     .optional(),
+  /** The front walk as a job of its own, at a house where the job's usually something else: where that starts and freezes. */
+  walk: jobSchema.pick({ spawn: true, iceAt: true }).required().optional(),
   /** Whether it's one to pick in Arcade. */
   arcade: z.boolean().default(true),
   /** Where its icy patch is, and how big, if it isn't the usual size. */

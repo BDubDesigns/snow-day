@@ -447,14 +447,14 @@ export class SnowField {
     return this.#storm;
   }
 
-  /** Lays down the morning's untouched snow, over whatever was there. */
-  fall(storm = this.#storm, icy = this.icy): void {
-    const rows = this.falling(storm, icy);
+  /** Lays down the morning's untouched snow, over whatever was there. Where it froze depends on which `job` of the yard's it is. */
+  fall(storm = this.#storm, icy = this.icy, job = 0): void {
+    const rows = this.falling(storm, icy, job);
     while (!rows.next().done);
   }
 
   /** The same a few rows at a time, for a yard that's got ready while they're busy in another. */
-  *falling(storm = this.#storm, icy = this.icy): Generator<void> {
+  *falling(storm = this.#storm, icy = this.icy, job = 0): Generator<void> {
     this.#storm = storm;
     this.icy = icy;
     this.#claim.fill(0);
@@ -544,7 +544,7 @@ export class SnowField {
       }
     }
     yield;
-    this.#freeze();
+    this.#freeze(job);
     this.#sliding.clear();
     this.#slid.fill(0);
     this.meets = this.plowed = false;
@@ -565,7 +565,7 @@ export class SnowField {
   }
 
   /** Lays the ice down, or takes it all away. */
-  #freeze(): void {
+  #freeze(job: number): void {
     const n = this.ice.length;
     if (this.#worked)
       for (const a of [this.salt, this.wet, this.broken, this.lift, this.#isSalted]) a.fill(0);
@@ -583,8 +583,10 @@ export class SnowField {
     this.#began = 0;
     this.plates.length = 0;
     if (!this.icy) return;
-    const { patch, plateM } = this.#data.ice;
-    const { area } = this.#data.jobs[0];
+    const { plateM } = this.#data.ice;
+    const { area, iceAt } = this.#data.jobs[job] ?? this.#data.jobs[0];
+    const usual = this.#data.ice.patch;
+    const patch = { ...usual, ...iceAt, w: iceAt?.w ?? usual.w, d: iceAt?.d ?? usual.d };
     const path = this.#data.yard[area === 'driveway' ? 'driveway' : 'path'];
     // Plates: one middle in each square of a coarse grid, nudged about so no two are the same shape.
     const rng = new Rng('ice');

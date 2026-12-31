@@ -66,7 +66,9 @@ test('a job that needs something off the wall is packed for in the garage, and h
   await expect(peg('Steel shovel')).toBeDisabled();
   await expect(peg('Steel shovel')).toHaveAttribute('aria-pressed', 'true');
   await peg('Steel shovel').tap({ force: true });
-  await expect(garage.locator('.news')).toContainText('One shovel always comes along');
+  await expect(garage.locator('.news')).toContainText(
+    'One shovel always comes along. To swap it, grab the little red shovel',
+  );
   await picture(page, 'why-not');
   // One press does all of it.
   await garage.getByRole('button', { name: 'Load what would help' }).tap();

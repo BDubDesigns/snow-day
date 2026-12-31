@@ -1,17 +1,20 @@
 import * as THREE from 'three';
 import type { GameData, ToolId } from '../../data';
+import { blowerGeometry } from './blower';
 import { brushGeometry } from './brush';
 import { saltGeometry } from './salt';
 import { shovelGeometry } from './shovel';
 
-/** A tool turned to hang from the top of its handle, showing its front to the room, clean and dry. */
+/**
+ * A tool turned to hang from the top of its handle, showing its front to the room, clean and dry. The snowblower stands on
+ * its wheels, with its mouth to the room.
+ */
 export function hanging(
   id: Exclude<ToolId, 'hands'>,
   data: GameData,
   made?: THREE.BufferGeometry,
 ): THREE.BufferGeometry {
-  // It'll want a place on the floor once it's for sale.
-  if (id === 'blower') throw new Error('A snowblower is too big to hang on the rack');
+  if (id === 'blower') return clean(standing(data));
   if (id === 'salt') return clean(saltGeometry());
   const g = made?.clone() ?? (id === 'brush' ? brushGeometry(data) : shovelGeometry(id, data));
   // Both are built lying along +z with the handle rising, so find which way that handle runs.
@@ -24,6 +27,14 @@ export function hanging(
   const box = g.boundingBox as THREE.Box3;
   g.translate(-(box.min.x + box.max.x) / 2, 0, 0);
   return clean(g);
+}
+
+/** The middle of it over the middle of where it stands. */
+function standing(data: GameData): THREE.BufferGeometry {
+  const g = blowerGeometry(data).rotateY(Math.PI);
+  g.computeBoundingBox();
+  const { min, max } = g.boundingBox as THREE.Box3;
+  return g.translate(0, -min.y, -(min.z + max.z) / 2);
 }
 
 /** Off the shelf, with no snow stuck to it. */

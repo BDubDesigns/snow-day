@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { belt, inHand } from '../src/core/belt';
 import { buttonsFor } from '../src/core/buttons';
 import { CarSnow } from '../src/core/carSnow';
-import { careerJob, justBought, offers } from '../src/core/career';
+import { type Career, careerJob, justBought, offers } from '../src/core/career';
 import { atHouse } from '../src/core/house';
 import { type Line, leftAreas } from '../src/core/job';
 import { distToBox, SnowField } from '../src/core/snowField';
@@ -13,7 +13,7 @@ import type { ToolId } from '../src/data';
 import { noteFor } from '../src/view/clipboard/sheet';
 import { Lit } from '../src/view/leftover';
 import { clearDrive } from './driver';
-import { data, morning, Script, stocked } from './play';
+import { data, Script } from './play';
 import { brushCar, clearWalk } from './walker';
 
 const { doneShare, eraseShare, signS, awayS } = data.jobs[0];
@@ -197,14 +197,13 @@ describe('a car on the job', () => {
   }, 20000);
 
   it('pays more in Career, starting the day they buy the brush', () => {
-    const bought = justBought(stocked, 'brush');
+    const bought = justBought(data, 'brush');
     if (!bought) throw new Error('No brush for sale');
     expect(bought.tools).toContain('brush');
-    // The only cars are on the driveways, and nobody with one of those calls till there's a snowblower.
-    const career = morning(bought, { tools: [...bought.tools, 'blower'] });
+    const career: Career = { ...bought, everybody: 0, calls: ['lindenWalk'] };
     const all = offers(data, career);
     const drive = all.find((o) => o.neighbor.house === 'drive');
-    const without = offers(data, { ...career, tools: ['red', 'pusher', 'blower'] });
+    const without = offers(data, { ...career, tools: ['red', 'pusher'] });
     const was = without.find((o) => o.neighbor.id === drive?.neighbor.id);
     expect(drive?.car).toBe(true);
     expect((drive?.pays ?? 0) - (was?.pays ?? 0)).toBe(data.career.carPays);

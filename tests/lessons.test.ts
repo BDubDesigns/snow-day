@@ -113,9 +113,9 @@ describe('the cards about something new', () => {
     };
     const done = ['alder', 'birch', 'pruitt'];
     const tools = ['red', 'pusher'] as Career['tools'];
-    // The town hall's new to them, so they still hear about that.
+    // The town hall's new to them, and so's a snowblower, so they still hear about those.
     expect([...old({ day: 12, night: 12, done, tools, load: tools }).taught].sort()).toEqual(
-      ids.filter((id) => id !== 'gold').sort(),
+      ids.filter((id) => id !== 'gold' && id !== 'driveway').sort(),
     );
     const third = old({ day: 3, night: 3, storm: 'wet', done: ['alder'] });
     for (const id of ['few', 'everybody']) expect(third.taught).toContain(id);

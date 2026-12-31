@@ -49,6 +49,8 @@ export interface Job {
   liftedM3: number;
   /** All the salt shaken out (lb). */
   saltLb: number;
+  /** How long the snowblower's been working (s), which is what burns its gas. */
+  blownS: number;
   /** What the other player lifted, when two shared the yard (m³). */
   helpedM3: number;
   /** How far the wind has got with the last scraps (s), once it's done. */
@@ -99,6 +101,7 @@ export function blankJob(name: string, lines: Line[]): Job {
     done: false,
     liftedM3: 0,
     saltLb: 0,
+    blownS: 0,
     helpedM3: 0,
     sweptS: 0,
     off: false,

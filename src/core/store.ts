@@ -17,16 +17,28 @@ export const enterStore = ({ store }: GameData): Shopper => ({
   at: null,
 });
 
+/** Whether it's too big to hang, and stands on the floor. */
+export const stands = ({ store }: GameData, id: WareId): id is 'blower' => id in store.floor;
+
 /** Which peg a tool hangs on. It keeps the same one whatever else has been bought. */
-export function slotOf({ store, career }: GameData, id: WareId): { x: number; y: number } {
-  const i = career.shop.findIndex((w) => w.tool === id);
-  return store.slots[i] ?? store.slots[0];
+export function slotOf(data: GameData, id: WareId): { x: number; y: number } {
+  const hung = data.career.shop.filter((w) => !stands(data, w.tool));
+  return data.store.slots[hung.findIndex((w) => w.tool === id)] ?? data.store.slots[0];
 }
+
+/** Where to look for something that's for sale. */
+const spotOf = (data: GameData, id: WareId): { x: number; z: number } =>
+  stands(data, id) ? data.store.floor[id] : { x: slotOf(data, id).x, z: data.store.rack.z };
+
+/** How much floor a snowblower takes up, side on (m). */
+const BLOWER = { w: 1.5, d: 0.66 };
 
 /** Everything on the floor to walk round. */
 export const onTheFloor = ({ store }: GameData): GameData['store']['runs'] => [
   ...Object.values(store.solids),
   ...store.runs,
+  // As long as it is whichever way it's turned, near enough.
+  { ...store.floor.blower, ...BLOWER },
 ];
 
 /** The nearest thing to the middle of their view, if they're close enough to be looking at it. */
@@ -37,10 +49,9 @@ function lookingAt(s: Shopper, data: GameData, left: readonly WareId[]): WareId 
   let best: WareId | null = null;
   let least = look.withinDeg * RAD;
   for (const id of left) {
-    const dx = slotOf(data, id).x - s.x;
-    const dz = rack.z - s.z;
-    if (Math.hypot(dx, dz) > look.reachM) continue;
-    const turn = offView(s, slotOf(data, id).x, rack.z);
+    const { x, z } = spotOf(data, id);
+    if (Math.hypot(x - s.x, z - s.z) > look.reachM) continue;
+    const turn = offView(s, x, z);
     if (turn > least) continue;
     least = turn;
     best = id;

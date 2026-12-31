@@ -30,7 +30,7 @@ export interface Sheet {
   /** How much of the name is written (0 to 1), and their own scrawl if they used a finger. */
   signed: number;
   scrawl: readonly Stroke[] | null;
-  /** What the ice melt they've used comes to, in pencil by the signature. Empty for none. */
+  /** What the ice melt and gas they've used come to, in pencil by the signature. Empty for none. */
   bill: string;
   /** Everything's checked, so the bottom of it is waiting. */
   ready: boolean;

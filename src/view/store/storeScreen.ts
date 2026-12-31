@@ -62,7 +62,11 @@ export class StoreScreen {
       looking
         ? 'Have a look round. In Arcade, all of it is yours already'
         : this.left.length
-          ? `Walk up to a tool for a closer look${more ? ". There's a truck for sale out front, too" : ''}`
+          ? more
+            ? "Walk up to a tool for a closer look. There's a truck for sale out front, too"
+            : this.left.includes('blower')
+              ? "Walk up to a tool for a closer look. The snowblower's in the front window"
+              : 'Walk up to a tool for a closer look'
           : more
             ? "You've bought it all! Except the truck out front"
             : "You've bought it all!",
@@ -114,7 +118,7 @@ export class StoreScreen {
       return;
     }
     const short = ware.price - money;
-    const first = waitsFor(ware, this.#desk.career) as WareId | undefined;
+    const first = waitsFor(ware, this.#desk.career);
     buy.disabled = this.#looking || waits || short > 0 || first !== undefined;
     buy.classList.toggle('short', short > 0 || first !== undefined);
     this.#get('.ware h3').textContent = wareName(this.#data, ware.tool);
@@ -123,7 +127,7 @@ export class StoreScreen {
     this.#get('.buy span').textContent = this.#looking
       ? 'Yours in Arcade'
       : first
-        ? `Get the ${toolName(this.#data, first)} first`
+        ? `Get the ${first in this.#data.vehicles ? first : toolName(this.#data, first as WareId)} first`
         : short > 0
           ? `${dollars(short)} more to go`
           : 'Buy it';
