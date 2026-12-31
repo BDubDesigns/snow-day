@@ -1950,9 +1950,19 @@
       }
       /* Nothing peeks out from behind it. */
       #hud:has(
-          :is(.storms, .home, .board, .night, .alarm, .ask, .lesson, .tuner, .coop, .report):not(
-            [hidden]
-          )
+          :is(
+            .storms,
+            .home,
+            .board,
+            .night,
+            .alarm,
+            .ask,
+            .lesson,
+            .lessons,
+            .tuner,
+            .coop,
+            .report
+          ):not([hidden])
         )
         :is(
           .hint,
@@ -2872,8 +2882,48 @@
         font-size: 19px;
         font-weight: 600;
       }
-      .lesson .ok > * {
+      .lesson .ok > :not(i),
+      .lesson .skip > :not(i) {
         position: relative;
+      }
+      /* The other way out, for somebody who's played before. It's on the first of them. */
+      .lesson .skip {
+        position: relative;
+        align-self: center;
+        min-height: 40px;
+        margin-top: 8px;
+        padding: 0 14px;
+        overflow: hidden;
+        border-radius: 14px;
+        background: none;
+        color: var(--ink);
+        font-size: 15px;
+        font-weight: 500;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      .lesson .skip:disabled {
+        opacity: 0.45;
+      }
+      .lesson .skip kbd:empty {
+        display: none;
+      }
+      /* Held, it fills up from the left, and let go of too soon it drains again. */
+      .lesson .hold i {
+        position: absolute;
+        inset: 0;
+        background: #ffb743;
+        opacity: 0.9;
+        transform: scaleX(0);
+        transform-origin: left;
+        transition: transform 0.15s ease-out;
+      }
+      .lesson .hold.held i {
+        transform: none;
+        transition: transform var(--hold) linear;
+      }
+      .lesson .ok.held {
+        color: var(--ink);
       }
       .lesson .ok b {
         font-variant-numeric: tabular-nums;
@@ -2929,6 +2979,172 @@
         }
         .lesson .words {
           padding: 0 6px 4px;
+        }
+      }
+      /* The list of them, to read again. */
+      .lessons ul {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+        gap: 8px;
+        margin: 12px 0 4px;
+        padding: 0;
+        list-style: none;
+      }
+      .lessons li button {
+        width: 100%;
+        min-height: 44px;
+        padding: 6px 14px;
+        border-radius: 14px 17px 13px 18px;
+        background: #dbe7f7;
+        font-size: 16px;
+        font-weight: 600;
+        text-align: left;
+      }
+      /* How to do the next thing: a line on a small strip of packed snow, right beside what it's about, which lights up. */
+      .coach {
+        position: absolute;
+        left: 0;
+        top: 0;
+        z-index: 2;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        width: max-content;
+        max-width: min(270px, 46vw);
+        padding: 6px 4px 7px 12px;
+        color: var(--ink);
+        font-size: 15px;
+        font-weight: 600;
+        line-height: 20px;
+        background: linear-gradient(var(--snow-top), var(--snow-low));
+        border-radius: 13px 16px 12px 17px / 15px 12px 16px 12px;
+        box-shadow:
+          inset -1.5px -2.5px 0 var(--snow-shade),
+          0 0 0 2px #ffb743,
+          0 4px 12px rgb(23 51 92 / 30%);
+        pointer-events: none;
+        animation: coach 0.25s ease-out;
+      }
+      .coach[hidden] {
+        display: none;
+      }
+      @keyframes coach {
+        from {
+          opacity: 0;
+        }
+      }
+      .coach p {
+        margin: 0;
+      }
+      .coach kbd {
+        margin: 0 3px;
+      }
+      .coach b {
+        font-weight: 700;
+        text-decoration: underline;
+        text-decoration-color: #ffb743;
+        text-decoration-thickness: 3px;
+        text-underline-offset: 3px;
+      }
+      /* It points at what it's about. */
+      .coach::after {
+        content: '';
+        position: absolute;
+        width: 9px;
+        height: 16px;
+        background: #ffb743;
+      }
+      .coach[data-side='']::after {
+        display: none;
+      }
+      .coach[data-side='left']::after {
+        left: calc(100% + 1px);
+        top: calc(50% - 8px);
+        clip-path: polygon(0 0, 100% 50%, 0 100%);
+      }
+      .coach[data-side='right']::after {
+        right: calc(100% + 1px);
+        top: calc(50% - 8px);
+        clip-path: polygon(100% 0, 0 50%, 100% 100%);
+      }
+      .coach[data-side='above']::after,
+      .coach[data-side='below']::after {
+        left: calc(50% - 8px);
+        width: 16px;
+        height: 9px;
+      }
+      .coach[data-side='above']::after {
+        top: calc(100% + 1px);
+        clip-path: polygon(0 0, 100% 0, 50% 100%);
+      }
+      .coach[data-side='below']::after {
+        bottom: calc(100% + 1px);
+        clip-path: polygon(50% 0, 100% 100%, 0 100%);
+      }
+      .coach .not-now {
+        position: relative;
+        flex: none;
+        min-width: 26px;
+        height: 26px;
+        padding: 0 5px;
+        background: none;
+        font-size: 13px;
+        font-weight: 500;
+        opacity: 0.75;
+      }
+      .coach .not-now[hidden] {
+        display: block;
+        visibility: hidden;
+        min-width: 4px;
+        padding: 0;
+      }
+      .touch .coach .not-now {
+        font-size: 19px;
+      }
+      :is(.keys, .pad) .coach .not-now span {
+        padding: 1px 5px;
+        border-radius: 6px;
+        box-shadow: inset 0 0 0 1px rgb(23 51 92 / 55%);
+      }
+      /* A finger needs more than that to hit. */
+      .coach .not-now::after {
+        content: '';
+        position: absolute;
+        inset: -10px;
+      }
+      .coach.well {
+        box-shadow:
+          inset -1.5px -2.5px 0 var(--snow-shade),
+          0 0 0 2px #3f9b5a,
+          0 4px 12px rgb(23 51 92 / 30%);
+      }
+      .coach.well::after {
+        background: #3f9b5a;
+      }
+      .coach.well p::after {
+        content: ' \2713';
+        color: #2c7d45;
+        font-weight: 700;
+      }
+      .coach.well .not-now {
+        visibility: hidden;
+      }
+      .look-here {
+        outline: 3px solid #ffb743 !important;
+        outline-offset: 3px;
+        animation: look-here 1.3s ease-in-out infinite;
+      }
+      /* That one's a spot with a ring round it. */
+      .stick.look-here {
+        outline: 0 !important;
+        opacity: 0.9;
+      }
+      .stick.look-here::before {
+        border-color: #ffb743;
+      }
+      @keyframes look-here {
+        50% {
+          outline-offset: 6px;
         }
       }
       .cards {

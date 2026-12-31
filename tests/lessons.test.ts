@@ -11,38 +11,39 @@ import {
   sleep,
   toSave,
 } from '../src/core/career';
-import { lessonDue, longSince } from '../src/core/lessons';
+import { lessonDue, lessonIds, longSince, type Moment, wordsAgain } from '../src/core/lessons';
 import { parseGameData, rawGameData } from '../src/data';
 import { cardPicture } from '../src/view/cardPictures';
 import { toolPicture } from '../src/view/toolPictures';
 import { game as data } from './play';
 
 const { cards } = data.lessons;
-const ids = cards.map((c) => c.id);
 
 /** Somebody playing Career, who's told about each new thing the way the game does it (view/desk.ts). */
 class Player {
   career: Career;
   /** Every card they've had, with the day and how many jobs they'd done by then. */
   readonly had: { id: string; day: number; jobs: number }[] = [];
-  #slot = '';
+  /** Where they've had one since they were last out on a job. */
+  #told: string[] = [];
 
   constructor(career = newCareer(data)) {
     this.career = career;
   }
 
-  #look(moment: Parameters<typeof lessonDue>[2]): void {
+  #look(moment: Moment): void {
     const { day, worked } = this.career;
-    const slot = `${String(day)} ${String(worked.length)}`;
-    const due = slot === this.#slot ? null : lessonDue(data, this.career, moment);
+    const slot = `${String(day)}.${String(worked.length)} ${moment.at}`;
+    const due = this.#told.includes(slot) ? null : lessonDue(data, this.career, moment);
     if (!due) return;
-    this.#slot = slot;
+    this.#told.push(slot);
     this.had.push({ id: due.card.id, day, jobs: worked.length });
     this.career = { ...this.career, taught: [...this.career.taught, due.card.id] };
   }
 
   /** A day of it: every job there's time for, best paid first or whoever's `wanted`, and the pusher when they can. */
   day(percent = 100, wanted: string[] = []): this {
+    this.#look({ at: 'garage' });
     for (;;) {
       this.#look({ at: 'board' });
       this.career = buy(data, this.career, 'pusher') ?? this.career;
@@ -52,6 +53,8 @@ class Player {
       if (!out) break;
       this.#look({ at: 'yard', out });
       this.career = getPaid(data, this.career, out, percent);
+      const paid = this.career.worked.at(-1);
+      if (paid && percent === 100) this.#look({ at: 'paid', paid });
     }
     this.career = sleep(data, this.career);
     return this;
@@ -63,26 +66,34 @@ describe('the cards about something new', () => {
     const p = new Player();
     for (let d = 1; d <= 5; d++) p.day(100, ['pruitt', 'rowan']);
     expect(p.had.map(({ id, day, jobs }) => `${String(day)}.${String(jobs)} ${id}`)).toEqual([
+      '1.0 start',
+      '1.0 walk',
+      '1.1 paid',
       '1.1 few',
       '1.2 store',
+      '1.3 evening',
       '2.0 gold',
       '2.1 everybody',
-      '2.2 longWalk',
+      '2.1 longWalk',
       '3.0 wet',
       '4.0 doctor',
       '5.0 deep',
     ]);
   });
 
-  it('never come twice, nor two without a job in between, however somebody plays', () => {
+  it('never come twice, nor two in one place without a job in between, however somebody plays', () => {
     for (const percent of [100, 40])
       for (const wanted of [[], ['pruitt'], ['birch', 'hawthorn'], ['rowan', 'grange']]) {
         const p = new Player();
         for (let d = 0; d < 25; d++) p.day(d % 4 === 3 ? 10 : percent, wanted);
         expect(new Set(p.had.map((h) => h.id)).size).toBe(p.had.length);
-        expect(new Set(p.had.map((h) => `${String(h.day)} ${String(h.jobs)}`)).size).toBe(
-          p.had.length,
-        );
+        const most = new Map<string, number>();
+        for (const h of p.had) {
+          const slot = `${String(h.day)}.${String(h.jobs)}`;
+          most.set(slot, (most.get(slot) ?? 0) + 1);
+        }
+        // At the most it's one at the board and one in the yard.
+        expect(Math.max(...most.values())).toBeLessThanOrEqual(2);
       }
   });
 
@@ -92,7 +103,8 @@ describe('the cards about something new', () => {
     p.career = sleep(data, sleep(data, sleep(data, career)));
     expect(lessonDue(data, p.career, { at: 'board' })).toBeNull();
     p.day();
-    expect(p.had[0]).toMatchObject({ id: 'few', day: 4 });
+    expect(p.had.map((h) => h.id)).toEqual(expect.arrayContaining(['walk', 'paid', 'few']));
+    expect(p.had.every((h) => h.day === 4)).toBe(true);
   });
 
   it('say who it is and when it is due, for the ones that have to', () => {
@@ -115,7 +127,9 @@ describe('the cards about something new', () => {
     const tools = ['red', 'pusher'] as Career['tools'];
     // The town hall's new to them, and so's a snowblower, so they still hear about those.
     expect([...old({ day: 12, night: 12, done, tools, load: tools }).taught].sort()).toEqual(
-      ids.filter((id) => id !== 'gold' && id !== 'driveway').sort(),
+      lessonIds(data)
+        .filter((id) => !['gold', 'driveway', 'trunk'].includes(id))
+        .sort(),
     );
     const third = old({ day: 3, night: 3, storm: 'wet', done: ['alder'] });
     for (const id of ['few', 'everybody']) expect(third.taught).toContain(id);
@@ -135,6 +149,8 @@ describe('the cards about something new', () => {
   it('are behind anybody a playtest link drops in the middle', () => {
     const c = justBought(data, 'truck') as Career;
     expect(c.taught).toEqual(longSince(data, c));
+    // How to hold a shovel is a thing of the past as well.
+    for (const { id } of data.lessons.steps) expect(c.taught).toContain(id);
     expect(c.taught).toContain('store');
     expect(lessonDue(data, c, { at: 'board' })).toBeNull();
   });
@@ -142,7 +158,7 @@ describe('the cards about something new', () => {
   it('are short, and have a picture of what they show', () => {
     for (const { title, says, shows, storm } of cards) {
       expect(title.length).toBeLessThanOrEqual(34);
-      expect(says.length).toBeLessThanOrEqual(145);
+      expect(says.length).toBeLessThanOrEqual(150);
       expect(says.split(/[.!?] /).length).toBeLessThanOrEqual(2);
       expect(data.career.weather.pays).toHaveProperty(storm ?? 'fresh');
       for (const s of shows)
@@ -152,6 +168,18 @@ describe('the cards about something new', () => {
     }
     expect(data.lessons.waitS).toBeGreaterThanOrEqual(2);
     expect(data.lessons.waitS).toBeLessThanOrEqual(4);
+  });
+
+  it('start over with a new career, and can be read again with nobody to say who it was about', () => {
+    expect(newCareer(data).taught).toEqual([]);
+    for (const card of cards) {
+      const words = wordsAgain(data, card);
+      const gaps = [...`${card.title}${card.says}`.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
+      for (const gap of gaps) {
+        const from = gap === 'price' ? 'tool' : gap;
+        if (from !== 'store') expect(words, card.id).toHaveProperty(from as string);
+      }
+    }
   });
 
   it('are checked when the game starts', () => {

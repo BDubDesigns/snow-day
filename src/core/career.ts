@@ -13,7 +13,7 @@ import type {
 } from '../data';
 import { bestShovel, drives, loadFor, packs, ridesOf, takeHome } from './garage';
 import { houseOf } from './house';
-import { longSince } from './lessons';
+import { lessonIds, longSince } from './lessons';
 import { Rng } from './rng';
 import { stormOf } from './storm';
 
@@ -822,7 +822,7 @@ function firstDays(
   old: Partial<Record<string, unknown>>,
 ): Pick<Career, 'everybody' | 'taught'> {
   const { everybody, taught } = old;
-  const known = data.lessons.cards.map((c) => c.id);
+  const known = lessonIds(data);
   const whole = typeof everybody === 'number' && Number.isSafeInteger(everybody);
   if (Array.isArray(taught) && (everybody === null || (whole && everybody >= 0)))
     return { everybody, taught: known.filter((id) => taught.includes(id)) };

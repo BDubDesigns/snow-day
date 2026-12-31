@@ -309,12 +309,18 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
       issue([...at, 'id'], 'Two cards share this id');
     if ((when === 'storm') !== (storm !== undefined))
       issue([...at, 'storm'], 'A card about the snow says which, and no other does');
-    if (/[{}]/.test(`${title}${says}`.replace(/\{(who|by|tool|price|store)\}/g, '')))
+    if (/[{}]/.test(`${title}${says}`.replace(/\{(who|by|tool|price|store|pay)\}/g, '')))
       issue(at, 'There is nothing to put in one of its gaps');
     shows.forEach((s, j) => {
       if ('yard' in s && !career.neighbors.some((n) => n.house === s.yard))
         issue([...at, 'shows', j], 'There is no job card of this yard');
     });
+  });
+  data.lessons.steps.forEach(({ id }, i) => {
+    const at = ['lessons', 'steps', i, 'id'];
+    if (data.lessons.steps.findIndex((s) => s.id === id) !== i)
+      issue(at, 'Two steps share this id');
+    if (data.lessons.cards.some((c) => c.id === id)) issue(at, 'A card has this id');
   });
   if (urgent.everyDays[0] > urgent.everyDays[1])
     issue(['career', 'urgent', 'everyDays'], 'The least is more than the most');
