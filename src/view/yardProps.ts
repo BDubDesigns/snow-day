@@ -19,12 +19,23 @@ import {
 } from './propKit';
 import { barrel, besideBrick, birdhouse, brickPorch, maple } from './brickPorch';
 import { fountain, lantern, manor, topiary } from './grandHouse';
+import { grange } from './grange';
 import { singleWide } from './singleWide';
 import type { Hoist } from './flag';
 import { trampoline } from './trampoline';
 import { birch, bush, flagpole, hoistOn, marker, townHall } from './townHall';
 import { Wire, wireFence, wireGate } from './wireFence';
-import { bench, boardGate, hedge, henhouse, oldMaple, sideDoor, woodpile } from './yardThings';
+import {
+  bench,
+  bins,
+  boardGate,
+  hedge,
+  henhouse,
+  oldMaple,
+  sideDoor,
+  woodpile,
+  woodshed,
+} from './yardThings';
 
 const PINE = 0x2c5240;
 const BARK_BROWN = 0x5a4638;
@@ -264,7 +275,7 @@ function porch(p: Pieces, lit: Pieces, box: Box, door: number, glows: Glow[], st
   glows.push({ x: 0.95, y: h + 1.6, z: back + 0.25, colour: 0xffb765, size: 1.7 });
 }
 
-/** Poured concrete steps, each with a worn lip, and an iron rail up one side. */
+/** Poured concrete steps, each with a worn lip, and an iron rail up one side, or up both. */
 function flight(p: Pieces, data: GameData, steps: Steps): void {
   const { rises, riseM, treadM } = steps;
   // The snow's squares are cut a little inside the edge, so the stone stands there too.
@@ -287,16 +298,12 @@ function flight(p: Pieces, data: GameData, steps: Steps): void {
       at: [0, top - 0.018, (front + back) / 2 + 0.006],
     });
   }
-  const [rail] = rails(data);
-  if (!rail) return;
   const iron = { colour: 0x23272d };
-  const x = rail.x - steps.x;
   const high = 0.86;
   // Posts at the bottom, where the slope ends, and against the porch.
   const at = [-0.08, -(rises - 1) * treadM - 0.12, -long + 0.06];
   const up = (z: number): number => Math.min(rises, Math.floor(-z / treadM + 1e-6) + 1) * riseM;
-  for (const z of at) p.post(0.02, 0.02, high, { ...iron, at: [x, up(z) + high / 2, z] }, 8);
-  const span = (a: number, b: number, drop: number): void => {
+  const span = (x: number, a: number, b: number, drop: number): void => {
     const [ya, yb] = [up(a) + high - drop, up(b) + high - drop];
     const len = Math.hypot(b - a, yb - ya);
     const turn: [number, number, number] = [Math.atan2(yb - ya, a - b), 0, 0];
@@ -306,9 +313,13 @@ function flight(p: Pieces, data: GameData, steps: Steps): void {
     p.soft(0.05, 0.05, len, 0.022, { colour: WHITE, at: [x, mid[1] + 0.028, mid[2]], turn }, 3);
   };
   const [low, bend, top] = at as [number, number, number];
-  for (const drop of [0, 0.42]) {
-    span(low, bend, drop);
-    span(bend, top, drop);
+  for (const rail of rails(data)) {
+    const x = rail.x - steps.x;
+    for (const z of at) p.post(0.02, 0.02, high, { ...iron, at: [x, up(z) + high / 2, z] }, 8);
+    for (const drop of [0, 0.42]) {
+      span(x, low, bend, drop);
+      span(x, bend, top, drop);
+    }
   }
 }
 
@@ -686,10 +697,33 @@ const FRONTS: Record<
     tree: { x: 1.9, y: 1.7 },
     shrubs: [-5.7, -4.7, -3.6],
   },
+  slate: {
+    look: { wall: 0x687683, door: 0xb8622c, roof: 0x393c44, seed: 'double', detail: true },
+    windows: [
+      [-3.9, 1.75, 2.1, 1.35],
+      [4.85, 1.75, 1.5, 1.35],
+      [-0.35, 1.9, 0.85, 1.15],
+      [2.75, 1.9, 0.85, 1.15],
+    ],
+    tree: { x: -3.9, y: 1.7 },
+    shrubs: [-10.2, -9.2, -8.1, -7, -0.4, 0.6, 1.4],
+    garage: 0x687683,
+  },
+  cedar: {
+    look: { wall: 0x8f6a4c, door: 0x2f5247, roof: 0x41433f, seed: 'shed', detail: true },
+    windows: [
+      [-3.8, 1.75, 1.9, 1.35],
+      [4.8, 1.75, 1.5, 1.35],
+      [-0.3, 1.9, 0.8, 1.15],
+      [2.7, 1.9, 0.8, 1.15],
+    ],
+    tree: { x: -3.8, y: 1.7 },
+    shrubs: [-9.2, -8.2, -7.1, -5.9, 0.6, 1.5],
+  },
 };
 
 /** The ones built whole from the yard's own numbers, steps, porch posts and all. */
-const WHOLE = { hall: townHall, brick: brickPorch, manor };
+const WHOLE = { hall: townHall, brick: brickPorch, manor, grange };
 
 const SINGLE_SHRUBS = [-9.3, -7.4, -6.6, -5.1];
 
@@ -792,8 +826,8 @@ export function buildYard(data: GameData, far = false): YardModels {
     at(place(stand.x, 0, stand.z), (own) => {
       porch(p, lit, stand, front.look.door, own, steps);
     });
-  // Those lay their own, in brick.
-  if (steps && !whole)
+  // The rest lay their own, in brick.
+  if (steps && (!whole || style === 'grange'))
     at(place(steps.x, 0, steps.z), () => {
       flight(p, data, steps);
     });
@@ -820,6 +854,14 @@ export function buildYard(data: GameData, far = false): YardModels {
     else if (b.is === 'coop')
       at(place(b.x, 0, b.z), (own) => {
         henhouse(p, lit, b, own);
+      });
+    else if (b.is === 'woodshed')
+      at(place(b.x, 0, b.z), (own) => {
+        woodshed(p, lit, b, own);
+      });
+    else if (b.is === 'bins')
+      at(place(b.x, 0, b.z), () => {
+        bins(p, b);
       });
     else if (b.is === 'woodpile')
       at(place(b.x, 0, b.z), () => {

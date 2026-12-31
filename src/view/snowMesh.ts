@@ -711,6 +711,23 @@ function runInto(leg: Rect, others: readonly Rect[]): Rect {
     : { ...leg, d: leg.d + longer, z: leg.z + shift };
 }
 
+interface IcePictures {
+  coldPx: Uint8Array;
+  cold: THREE.DataTexture;
+  /** The first one again, for sending bits of it. */
+  from: THREE.DataTexture;
+  cracksPx: Uint8Array;
+  cracks: THREE.DataTexture;
+}
+
+/** The flat sheets snow's drawn on. They're the same in every yard, so they're made once and kept. */
+const sheets = new Map<string, readonly THREE.BufferGeometry[]>();
+
+/** Lets go of one, unless other yards are drawn on it too. */
+function letGo(geo: THREE.BufferGeometry): void {
+  if (![...sheets.values()].some((all) => all.includes(geo))) geo.dispose();
+}
+
 /** Turns the snow rules' grid into something to look at. Reads the field, never changes it. */
 export class SnowMesh {
   readonly group = new THREE.Group();
@@ -719,17 +736,14 @@ export class SnowMesh {
   readonly #data: GameData;
   readonly #tex: THREE.DataTexture;
   readonly #px: Uint16Array;
-  readonly #cold: THREE.DataTexture;
-  readonly #coldPx: Uint8Array;
-  readonly #cracks: THREE.DataTexture;
-  readonly #cracksPx: Uint8Array;
+  /** The ice and what becomes of it, and the cracks in it. Most yards never have any, so they're made with the first. */
+  #ice: IcePictures | null = null;
   /** The ice was there last time, so its picture may need clearing. */
   #wasIcy = false;
   /** The whole picture still has to go to the graphics chip, so a part won't do. */
   #allDue = true;
-  /** The same two pictures again, only for sending bits of them: these never go to the chip themselves. */
+  /** The same picture again, only for sending bits of it: this one never goes to the chip itself. */
   readonly #from: THREE.DataTexture;
-  readonly #coldFrom: THREE.DataTexture;
   readonly #renderer: THREE.WebGLRenderer | null;
   /** Which bits have to be worked out again, and how high the snow lies in every square (m). */
   readonly #due: Blocks;
@@ -778,13 +792,6 @@ export class SnowMesh {
     this.#from = new THREE.DataTexture(this.#px, cols, rows, THREE.RGBAFormat, THREE.HalfFloatType);
     this.#due = new Blocks(cols, rows);
     this.#tops = new Float32Array(cols * rows);
-    this.#coldPx = new Uint8Array(cols * rows * 4);
-    this.#coldFrom = new THREE.DataTexture(this.#coldPx, cols, rows, THREE.RGBAFormat);
-    this.#cold = new THREE.DataTexture(this.#coldPx, cols, rows, THREE.RGBAFormat);
-    this.#cold.magFilter = this.#cold.minFilter = THREE.LinearFilter;
-    this.#cracksPx = new Uint8Array(cols * rows);
-    this.#cracks = new THREE.DataTexture(this.#cracksPx, cols, rows, THREE.RedFormat);
-    this.#cracks.magFilter = this.#cracks.minFilter = THREE.LinearFilter;
     this.#tiles = new Tiles(field, wideStep);
     const { on, cols: across, rows: down } = this.#tiles;
     this.#tilesTex = new THREE.DataTexture(on, across, down, THREE.RedFormat);
@@ -849,8 +856,8 @@ export class SnowMesh {
       uCarAt: {
         value: new THREE.Vector4(data.yard.noCar ? 1e4 : car.x, car.z, car.w / 2, car.d / 2),
       },
-      uCold: { value: this.#cold },
-      uCracks: { value: this.#cracks },
+      uCold: { value: null },
+      uCracks: { value: null },
       uPlates: { value: null },
       uPlateAt: { value: new THREE.Vector4(0, 0, 1, 1) },
       uIcy: { value: 0 },
@@ -862,7 +869,8 @@ export class SnowMesh {
     this.#piles = this.#tile();
     this.#blocks = this.#yard(wideStep);
     this.#fine = this.#patch();
-    this.#plain = this.#sheet(this.#wide(REST_STEP));
+    const [rest] = this.#shared('rest', () => [this.#wide(REST_STEP)]);
+    this.#plain = this.#sheet(rest as THREE.BufferGeometry);
     this.#plain.visible = this.#plain.castShadow = false;
     this.group.add(...this.#fine, this.#piles, ...this.#blocks, this.#plain);
     this.update();
@@ -874,7 +882,7 @@ export class SnowMesh {
     this.#step = step;
     for (const mesh of this.#blocks) {
       mesh.removeFromParent();
-      mesh.geometry.dispose();
+      letGo(mesh.geometry);
     }
     this.#blocks = this.#yard(step);
     this.group.add(...this.#blocks);
@@ -882,8 +890,17 @@ export class SnowMesh {
     this.#show(this.#detail);
   }
 
+  /** The sheet every yard shares that's cut like this, made the first time one's wanted. */
+  #shared(cut: string, make: () => THREE.BufferGeometry[]): readonly THREE.BufferGeometry[] {
+    const { cols, rows, cell, midZ } = this.#field;
+    const key = [cut, cols, rows, cell, midZ].join(' ');
+    const all = sheets.get(key) ?? make();
+    sheets.set(key, all);
+    return all;
+  }
+
   /** The wide sheet, a corner to every `step` squares. Its blocks all share the same corners. */
-  #yard(step: number): THREE.Mesh[] {
+  #blocksOf(step: number): THREE.BufferGeometry[] {
     const f = this.#field;
     const [xs, zs] = [every(f.cols, step), every(f.rows, step)];
     const corners = new Float32Array(xs.length * zs.length * 3);
@@ -894,7 +911,7 @@ export class SnowMesh {
     });
     const position = new THREE.BufferAttribute(corners, 3);
     const normal = new THREE.BufferAttribute(new Float32Array(corners.length).fill(1), 3);
-    const blocks: THREE.Mesh[] = [];
+    const blocks: THREE.BufferGeometry[] = [];
     for (const [a0, a1] of cuts(xs.length))
       for (const [b0, b1] of cuts(zs.length)) {
         const index: number[] = [];
@@ -906,8 +923,17 @@ export class SnowMesh {
         geo.setIndex(index);
         const at = (all: number[], n: number): number => all[n] as number;
         around(geo, f.xOf(at(xs, a0)), f.xOf(at(xs, a1)), f.zOf(at(zs, b0)), f.zOf(at(zs, b1)));
-        blocks.push(this.#sheet(geo));
+        blocks.push(geo);
       }
+    return blocks;
+  }
+
+  /** That, and the finer bit over any steps. */
+  #yard(step: number): THREE.Mesh[] {
+    const f = this.#field;
+    const blocks = this.#shared(`wide ${String(step)}`, () => this.#blocksOf(step)).map((geo) =>
+      this.#sheet(geo),
+    );
     const { steps } = this.#data.yard;
     if (steps) {
       // Its corners land on the wide sheet's, whichever of the two sizes that is.
@@ -1052,14 +1078,14 @@ export class SnowMesh {
     this.group.removeFromParent();
     const all = [...this.#fine, this.#piles, ...this.#blocks, this.#plain];
     for (const mesh of [...all, ...(this.#through ? [this.#through] : [])]) {
-      mesh.geometry.dispose();
+      letGo(mesh.geometry);
       (mesh.material as THREE.Material).dispose();
       mesh.customDepthMaterial?.dispose();
     }
     this.#tex.dispose();
     this.#tilesTex.dispose();
-    this.#cold.dispose();
-    this.#cracks.dispose();
+    this.#ice?.cold.dispose();
+    this.#ice?.cracks.dispose();
     (this.#uniforms['uPlates'] as THREE.IUniform<THREE.Texture | null>).value?.dispose();
   }
 
@@ -1192,12 +1218,12 @@ export class SnowMesh {
     }
     this.#tiles.changed([{ i0: 0, i1: f.cols - 1, j0: 0, j1: f.rows - 1 }]);
     this.#tex.needsUpdate = true;
-    if (cold) this.#cold.needsUpdate = true;
+    if (cold) this.#icePictures().cold.needsUpdate = true;
   }
 
   /** The pictures it's drawn from, to be sent to the graphics chip one by one. */
   get pictures(): THREE.Texture[] {
-    return [this.#tex, this.#cold, this.#cracks];
+    return [this.#tex, ...(this.#ice ? [this.#ice.cold, this.#ice.cracks] : [])];
   }
 
   /** Copies whatever part of the snow changed. Returns true if anything did. */
@@ -1267,6 +1293,20 @@ export class SnowMesh {
     );
   }
 
+  #icePictures(): IcePictures {
+    if (this.#ice) return this.#ice;
+    const { cols, rows } = this.#field;
+    const [coldPx, cracksPx] = [new Uint8Array(cols * rows * 4), new Uint8Array(cols * rows)];
+    const [cold, from] = [coldPx, coldPx].map(
+      (px) => new THREE.DataTexture(px, cols, rows, THREE.RGBAFormat),
+    ) as [THREE.DataTexture, THREE.DataTexture];
+    const cracks = new THREE.DataTexture(cracksPx, cols, rows, THREE.RedFormat);
+    for (const tex of [cold, cracks]) tex.magFilter = tex.minFilter = THREE.LinearFilter;
+    (this.#uniforms['uCold'] as THREE.IUniform).value = cold;
+    (this.#uniforms['uCracks'] as THREE.IUniform).value = cracks;
+    return (this.#ice = { coldPx, cold, from, cracksPx, cracks });
+  }
+
   #write(changed: readonly Patch[], cold: boolean): void {
     const { cols, rows } = this.#field;
     for (const p of changed) this.#due.mark(p, REDRAW);
@@ -1279,15 +1319,16 @@ export class SnowMesh {
     if (!this.#renderer || cells > (rows * cols) / 2) this.#allDue = true;
     if (this.#allDue) {
       this.#tex.needsUpdate = true;
-      if (cold) this.#cold.needsUpdate = true;
+      if (cold) this.#icePictures().cold.needsUpdate = true;
       return;
     }
     for (const p of due) {
       this.#box.min.set(p.i0, p.j0);
       this.#box.max.set(p.i1 + 1, p.j1 + 1);
       this.#renderer?.copyTextureToTexture(this.#from, this.#tex, this.#box, this.#box.min);
-      if (cold)
-        this.#renderer?.copyTextureToTexture(this.#coldFrom, this.#cold, this.#box, this.#box.min);
+      if (!cold) continue;
+      const ice = this.#icePictures();
+      this.#renderer?.copyTextureToTexture(ice.from, ice.cold, this.#box, this.#box.min);
     }
   }
   readonly #box = new THREE.Box2();
@@ -1306,6 +1347,7 @@ export class SnowMesh {
     const f = this.#field;
     const { cols, rows, solid, stepped, ground, amount, churn, ice, lift, mat } = f;
     const [px, tops] = [this.#px, this.#tops];
+    const icy = cold ? this.#icePictures() : null;
     const half = (v: number): number => THREE.DataUtils.toHalfFloat(v);
     const beside = AROUND.map(([di, dj]) => dj * cols + di);
     for (let j = j0; j <= j1; j++) {
@@ -1321,16 +1363,16 @@ export class SnowMesh {
           if (top > h && !solid[n]) above += top - h;
         }
         const sunk = (above / beside.length) * 3.4;
-        if (cold) {
-          this.#coldPx[k * 4] = Math.min(255, (f.ice[k] as number) * 255 * 30);
-          this.#coldPx[k * 4 + 1] = (f.wet[k] as number) * 255;
-          this.#coldPx[k * 4 + 2] = (f.broken[k] as number) * 255;
-          this.#coldPx[k * 4 + 3] = Math.min(1, f.salt[k] as number) * 255;
+        if (icy) {
+          icy.coldPx[k * 4] = Math.min(255, (f.ice[k] as number) * 255 * 30);
+          icy.coldPx[k * 4 + 1] = (f.wet[k] as number) * 255;
+          icy.coldPx[k * 4 + 2] = (f.broken[k] as number) * 255;
+          icy.coldPx[k * 4 + 3] = Math.min(1, f.salt[k] as number) * 255;
           // This one goes across whole, so it only goes when a crack has grown enough to see.
           const cracked = Math.round(f.cracked(k) * 15) * 17;
-          if (this.#cracksPx[k] !== cracked) {
-            this.#cracksPx[k] = cracked;
-            this.#cracks.needsUpdate = true;
+          if (icy.cracksPx[k] !== cracked) {
+            icy.cracksPx[k] = cracked;
+            icy.cracks.needsUpdate = true;
           }
         }
         // On a step, the last of the snow sinks into the stone, and the stone itself shows.

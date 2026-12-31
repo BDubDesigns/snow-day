@@ -50,11 +50,14 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   dear is painted where something else ends up hiding it. `src/quality/sharpness.ts` softens the picture a step when frames
   come late, and `src/view/mirror.ts` takes the pictures that shiny things reflect
 - `src/data/storms.ts` what can fall overnight, as what each storm changes. `src/data/houses.ts` the
-  houses to pick from, and `src/data/ice.ts` the icy patch. Each can be taken out by itself
+  houses to pick from, and `src/data/ice.ts` the icy patch. Each can be taken out by itself. In Arcade, `/?house=grange`
+  starts right there in fresh snow, and so does any other house by its id
+- `src/data/newNeighbors.ts` three neighbors who aren't on Career's job board yet. Its first lines say how to put them there
 - A yard's `blocks` are what else in it is solid, and `is` says what to draw there: a hedge, a gate, a bench.
   `src/view/yardThings.ts` builds those, and the old maple. Snow can't be thrown over anything taller than
   `tools.toss.overM`, which is what makes a tall hedge or a narrow passage play differently (`openWay` in `src/core/world.ts`).
-  No tool reaches through any of them either (`wayTo` in `src/core/aim.ts`)
+  No tool reaches through any of them either (`wayTo` in `src/core/aim.ts`). A leg of a walk with a
+  `line` gets a check of its own on the clipboard, like the ones to the woodshed and the bins
 - `src/core/hop.ts` getting off the ground: a small hop, and the trampoline, with their numbers under `hop` and `bounce` in
   `src/data/play.ts` (and sliders for them in live tuning). A hop only ever takes them up. What stops them and what they can
   climb goes by the same rules as walking, so it gets nobody over anything, and their hands wait till they're down. The one thing

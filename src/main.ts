@@ -519,6 +519,7 @@ function start(): void {
   const link = new URLSearchParams(location.search);
   if (link.has('home')) hud.wake();
   else if (link.has('bounce') && edition.arcade) toBounce();
+  else if (link.has('house') && edition.arcade) toHouse(link.get('house'));
   // Last, since a friend's link opens a panel of its own.
   company.watch();
   company.tellTests(() => state);
@@ -526,6 +527,12 @@ function start(): void {
     window.addEventListener(type, () => {
       sound.wake();
     });
+  }
+
+  /** Straight out to somebody's yard, with their shovel in hand, for a link that names it: ?house=grange. */
+  function toHouse(id: string | null): void {
+    if (data.houses.some((h) => h.id === id))
+      hud.start({ storm: 'fresh', icy: false, plow: false, house: id as string });
   }
 
   /** Out on a lawn, looking at the drift there's a trampoline under, for a link that starts there: ?bounce. */

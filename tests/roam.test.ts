@@ -86,13 +86,13 @@ describe('walking through the town', () => {
   });
 
   it('goes past every house on the main street, and all the way up to the bar', () => {
-    const w = new Walker('brick').ready('hall').ready('short').ready('steps');
+    const w = new Walker('brick').ready('hall').ready('short').ready('steps').ready('shed');
     w.to(-8.3, -14, 30);
     expect(w.to(-8.3, -100, 60)).toBeLessThan(45);
-    expect(w.been).toEqual(['short']);
-    // Off the end of the last yard they're still in that one, and it's a long way off.
-    expect(w.state.town?.house).toBe('short');
-    expect(yardsNear(w.state, w.data)[0]?.m).toBeGreaterThan(60);
+    expect(w.been).toEqual(['short', 'shed']);
+    // Off the end of the last yard they're still in that one, and the next is a long way off.
+    expect(w.state.town?.house).toBe('shed');
+    expect(yardsNear(w.state, w.data)[0]?.m).toBeGreaterThan(40);
     w.to(0, -126, 40);
     expect(w.to(-8.6, -154.5, 60)).toBeLessThan(50);
     // And not in through the front of it.
