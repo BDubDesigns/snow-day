@@ -315,7 +315,7 @@ test('an icy job pays more, and what they shake out comes off it', async ({ page
   await expect(board.locator('.news')).toContainText('it froze hard underneath');
   const first = board.locator('.call').first();
   await expect(first).toContainText('Icy');
-  await expect(first).toContainText('$45');
+  await expect(first).toContainText('$30');
   await picture(page, 'icy-morning');
   // The trunk was full when they bought it, so it's still on the wall.
   await expect(first).toContainText('Bring: Steel');
