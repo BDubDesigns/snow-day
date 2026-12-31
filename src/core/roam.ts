@@ -5,6 +5,9 @@ import type { Dig } from './drift';
 import { atHouse, houseIn } from './house';
 import { Solids } from './solids';
 import type { SnowField } from './snowField';
+import { type Gps, noGps } from './gps';
+import { fitCar } from './garage';
+import { type Job, newJob } from './job';
 import { type GameState, newGame } from './state';
 import { shutDoor, type StoreDoor } from './storeDoor';
 import { lotAt, type Place, placeOf, type Spot, toTown, toYard, turned } from './town';
@@ -43,6 +46,10 @@ export interface Around {
   opened: boolean;
   /** How they're doing at that, once they've been up to it. */
   dig: Dig | null;
+  /** Whose yard they've been asked to do, while that's one yard and not all of them (Career). */
+  asked: string | null;
+  /** The way to wherever they're off to. */
+  gps: Gps;
 }
 
 /** What's come of walking into another yard, for whatever holds on to where they are. */
@@ -105,6 +112,8 @@ export function letOut(
     kept: new Map(),
     opened: false,
     dig: null,
+    asked: null,
+    gps: noGps(),
   };
   open(state.snow, state.town, state.town.place);
   snow.dawn(state.snow.under);
@@ -146,12 +155,40 @@ export function ready(
   if (!town) return null;
   const { id } = houseIn(data);
   const fresh = theirs(newGame(data, `yard-${id}`, snow, car, state.tools));
-  fresh.job.off = !everyYard;
+  fresh.job.off = !everyYard && town.asked !== id;
   const kept = { ...fresh, data, visited: false };
   town.kept.set(id, kept);
   open(snow, town, placeOf(data, id));
   catchUp(town, placeOf(data, id), snow);
   return kept;
+}
+
+/**
+ * They've been asked to do this yard, and none of the others. It's wherever it is in the town, just as it lies, and its
+ * clipboard starts over. Nobody has to be anywhere near it yet, or have it ready.
+ */
+export function ask(state: GameState, data: GameData, house: string | null): void {
+  const { town } = state;
+  if (!town) return;
+  town.asked = house;
+  for (const yard of [state, ...town.kept.values()]) yard.job.off = true;
+  if (house === null) return;
+  const yard = town.house === house ? state : town.kept.get(house);
+  if (yard) yard.job = newJob(atHouse(data, house), state.tools);
+}
+
+/** The clipboard for the yard they were asked to do. Null till that's been got ready, or with nobody asking. */
+export function askedJob(state: GameState): Job | null {
+  const { town } = state;
+  if (!town?.asked) return null;
+  return town.asked === town.house ? state.job : (town.kept.get(town.asked)?.job ?? null);
+}
+
+/** What they have along has changed, so the car's on that clipboard, or off it. */
+export function refit(state: GameState, data: GameData): void {
+  const { town } = state;
+  const job = askedJob(state);
+  if (town?.asked && job) fitCar(job, atHouse(data, town.asked), state.tools);
 }
 
 /**

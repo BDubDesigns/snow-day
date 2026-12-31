@@ -47,6 +47,8 @@ export interface Moves {
   bladeRight: boolean;
   /** Tapped at the wheel: the garage door at home, up or down. */
   opener: boolean;
+  /** Tapped at the wheel: the GPS, on to the next of what it can show. */
+  gps: boolean;
 }
 
 export const STILL: Moves = {
@@ -75,6 +77,7 @@ export const STILL: Moves = {
   bladeLeft: false,
   bladeRight: false,
   opener: false,
+  gps: false,
 };
 
 export type DeviceKind = 'touch' | 'keys' | 'pad';

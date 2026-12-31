@@ -30,6 +30,7 @@ import {
   wakeUp,
 } from '../src/core/garage';
 import { buttonsFor } from '../src/core/buttons';
+import { rideOf, standing } from '../src/core/drive';
 import type { GameEvent } from '../src/core/events';
 import { atHouse } from '../src/core/house';
 import { stopAt } from '../src/core/places';
@@ -330,11 +331,79 @@ describe('the garage', () => {
     state.motor = { ...stopAt(data, 'home'), on: true };
     put(12);
     expect(buttonsFor(state, data).opener).toBe('Open the garage');
+    run(0.1);
     run(0.1, { grab: false, opener: true });
     expect(door.opening).toBe(true);
     expect(buttonsFor(state, data).opener).toBe('Shut the garage');
     put(60);
     expect(buttonsFor(state, data).opener).toBeUndefined();
+  });
+
+  it('rolls down behind them as they get in, and after them if they drive on', () => {
+    const { state, door, put, run } = outFront();
+    const car = stopAt(data, 'home');
+    state.motor = car;
+    put(7);
+    run(2.2, { grab: true });
+    expect(door.open).toBe(1);
+    car.on = true;
+    expect(run(data.garage.way.slideS + 0.2)).toContainEqual({ type: 'garageDoor', open: false });
+    expect(door.open).toBe(0);
+    // Stopped, they can open it from in there, and it stays up for them to get out.
+    run(2.2, { opener: true });
+    run(1);
+    expect(door.open).toBe(1);
+    expect(run(2, { gas: 1 })).toContainEqual({ type: 'garageDoor', open: false });
+    // It's no use to them on the move.
+    expect(buttonsFor(state, data).opener).toBeUndefined();
+  });
+
+  it("is as good as a wall to anything on wheels, open or not, and doesn't throw it about", () => {
+    const { state, here, door } = outFront();
+    const mark = data.town.landmarks.find((m) => m.id === 'home');
+    if (!mark || !state.town) throw new Error('No home');
+    const lot = lotAt(data.town, mark);
+    const frontM = mark.d / 2;
+    const { x } = data.garage.room;
+    for (const is of ['car', 'truck'] as const)
+      for (const [deg, mps] of [
+        [0, 21],
+        [0, 90],
+        [30, 8],
+        [-20, 14],
+        [180, 8],
+      ] as const) {
+        const turn = (Math.abs(deg) === 180 ? 0 : deg * Math.PI) / 180;
+        const from = toTown(lot, { x: x + Math.sin(turn) * 6, z: frontM + Math.cos(turn) * 6 });
+        const to = toTown(lot, { x, z: frontM });
+        const way = Math.atan2(to.x - from.x, -(to.z - from.z));
+        const back = deg === 180;
+        const m = standing(from, back ? way + Math.PI : way, is);
+        Object.assign(m, { on: true, vx: Math.sin(way) * mps, vz: -Math.cos(way) * mps });
+        state.motor = m;
+        Object.assign(door, { open: 1, opening: true, drives: true });
+        const { w, d } = rideOf(data, is);
+        for (let i = 0; i < 90; i++) {
+          tick(state, { ...IDLE, yaw: 0, gas: back ? -1 : 1 }, here);
+          state.events.length = 0;
+          const [s, c] = [Math.sin(m.yaw), Math.cos(m.yaw)];
+          for (const [a, b] of [
+            [1, 1],
+            [1, -1],
+            [-1, 1],
+            [-1, -1],
+          ] as const) {
+            const [ahead, aside] = [(a * d) / 2, (b * w) / 2];
+            const spot = { x: m.x + s * ahead + c * aside, z: m.z - c * ahead + s * aside };
+            const at = toYard(lot, spot);
+            // Off the end of the house it can go on by.
+            if (Math.abs(at.x - x) < data.garage.room.w / 2)
+              expect(at.z, is).toBeGreaterThan(frontM);
+          }
+          expect(Math.abs(m.spin)).toBeLessThan(2);
+        }
+        if (!turn) expect(Math.hypot(m.vx, m.vz)).toBeLessThan(1);
+      }
   });
 
   it('rolls up on the morning with them in there, and nobody walks out under it till it is up', () => {

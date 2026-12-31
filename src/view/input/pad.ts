@@ -126,6 +126,8 @@ export class Pad implements Device {
     board: false,
     left: false,
     right: false,
+    /** Down on the arrows: at the wheel that's the GPS, and the rest of the time whatever it's been given. */
+    gps: false,
     /** The button for tools also tips a load out to the left on this one, and it's been pressed. */
     both: false,
   };
@@ -280,7 +282,9 @@ export class Pad implements Device {
     this.#report(binds.report, dt);
     if (binds.grab.some((b) => this.#went(b))) this.#tapped.grab = true;
     if (binds.swap.some((b) => this.#went(b))) this.#tapped.swap = true;
-    if (binds.source.some((b) => this.#went(b))) this.#tapped.source = true;
+    const gps = this.gps(binds);
+    if (gps !== null && this.#went(gps)) this.#tapped.gps = true;
+    if (binds.source.some((b) => b !== gps && this.#went(b))) this.#tapped.source = true;
     if (binds.board.some((b) => this.#went(b))) this.#tapped.board = true;
     // The left arrow goes back through the tools. Anything else goes on.
     for (const b of binds.tool)
@@ -340,6 +344,16 @@ export class Pad implements Device {
     const { jump, ...jobs } = binds;
     const taken = Object.values(jobs).flat();
     return [...new Set([AT.bottom, AT.right, ...jump])].filter((b) => !taken.includes(b));
+  }
+
+  /**
+   * What goes through the GPS at the wheel: down on the arrows, unless they've given that a job of its own. On foot it's one
+   * of two that pick where snowballs come from, and in the car the other's still there for the garage door.
+   */
+  gps(binds = this.binds()): number | null {
+    const { source, ...rest } = binds;
+    if (Object.values(rest).flat().includes(AT.down)) return null;
+    return source.length === 1 && source.includes(AT.down) ? null : AT.down;
   }
 
   /** How far in the furthest of them is, 0 to 1. */
@@ -455,7 +469,7 @@ export class Pad implements Device {
   release(): void {
     this.#down.main = this.#down.second = this.#down.jump = false;
     this.#deaf = { main: true, second: true, jump: true };
-    this.#tapped.tool = this.#tapped.toolBack = false;
+    this.#tapped.tool = this.#tapped.toolBack = this.#tapped.gps = false;
     this.#tapped.grab = this.#tapped.swap = this.#tapped.source = false;
     this.#tapped.left = this.#tapped.right = this.#tapped.board = this.#tapped.both = false;
     this.#hold.drop();
@@ -510,11 +524,13 @@ export class Pad implements Device {
     this.#hardS = push > 0.95 ? this.#hardS + dt : 0;
     const swing = 1 + (c.pad.swing - 1) * Math.min(1, this.#hardS / c.pad.swingS);
     const k = push > 0 ? (push ** c.pad.curve / push) * dt : 0;
-    const { grab, source, tool, toolBack, board, right } = this.#tapped;
+    const { grab, tool, toolBack, board, right, gps } = this.#tapped;
+    const opener = this.#tapped.source;
+    const source = opener || (gps && binds.source.includes(AT.down));
     // The one press never does both: it only tips a load out when there's nothing to pick.
     const left = this.#tapped.left || (this.#tapped.both && !may);
     this.#tapped.left = this.#tapped.right = this.#tapped.board = this.#tapped.both = false;
-    this.#tapped.tool = this.#tapped.toolBack = false;
+    this.#tapped.tool = this.#tapped.toolBack = this.#tapped.gps = false;
     this.#tapped.grab = this.#tapped.swap = this.#tapped.source = false;
     return {
       ...walk(step.x, step.y, { ...c, stick: { ...c.stick, dead: 0 } }),
@@ -527,7 +543,8 @@ export class Pad implements Device {
       swap,
       wheel,
       source,
-      opener: source,
+      opener,
+      gps,
       tool,
       toolBack,
       dumpLeft: left,

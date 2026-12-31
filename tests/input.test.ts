@@ -276,6 +276,21 @@ describe('a game controller', () => {
     expect(p.press(AT.bottom).frame().jump).toBe(true);
   });
 
+  it('goes through the GPS with down on the arrows, and opens the garage with up', () => {
+    const p = onPc();
+    // The first press only says that there's a controller.
+    p.press(AT.left).frame();
+    p.press(AT.left, 0).frame();
+    expect(p.press(AT.down).frame()).toMatchObject({ gps: true, opener: false });
+    expect(p.frame().gps).toBe(false);
+    p.press(AT.down, 0).frame();
+    expect(p.press(AT.up).frame()).toMatchObject({ gps: false, opener: true });
+    p.press(AT.up, 0).frame();
+    // Given a job of its own, it's that and nothing else.
+    p.pad.bind('board', AT.down);
+    expect(p.press(AT.down).frame()).toMatchObject({ gps: false, board: true });
+  });
+
   it('finds jumping a button on one somebody had already set up their own way', () => {
     const old = { ...DEFAULT_BINDS, board: [AT.bottom] } as Partial<typeof DEFAULT_BINDS>;
     delete old.jump;

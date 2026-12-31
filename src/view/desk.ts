@@ -18,6 +18,8 @@ import {
   sleep,
   stillWaits,
   toSave,
+  wellTravelled,
+  wentTo,
   type Worked,
 } from '../core/career';
 import { earned, isOver } from '../core/editions';
@@ -41,7 +43,11 @@ export class Desk {
   /** Whether it's saved. One that a link has started is only for looking at, and leaves their own as it was. */
   readonly #keeps: boolean;
 
-  constructor(data: GameData, log: Log, edition: Edition) {
+  /** What was on their map before a career kept that for itself. */
+  readonly #mapped: readonly string[];
+
+  constructor(data: GameData, log: Log, edition: Edition, mapped: readonly string[] = []) {
+    this.#mapped = mapped;
     this.#data = data;
     this.#log = log;
     this.#edition = edition;
@@ -62,6 +68,28 @@ export class Desk {
 
   get career(): Career {
     return this.#career;
+  }
+
+  /** Which morning of which career it is. It changes whenever everything's snowed under again. */
+  get morning(): string {
+    const { day, night } = this.#career;
+    return [this.#starts, day, night].join();
+  }
+  #starts = 0;
+
+  /** The road somebody wants plowed today, if they've what it takes, so the town's left that one alone. */
+  get toPlow(): 'sides' | undefined {
+    const { calls } = this.#career;
+    return calls.includes('sides') ? 'sides' : undefined;
+  }
+
+  /** They've got to somewhere, so it's on their map. That's kept at once. Returns whether it's news. */
+  went(place: string): boolean {
+    if (this.#career.been.includes(place)) return false;
+    this.catchUp();
+    this.#career = wentTo(this.#career, place);
+    this.#save();
+    return true;
   }
 
   /** The job they're out on, until it's paid. */
@@ -114,6 +142,7 @@ export class Desk {
     }
     if (text === null || text === this.#text) return;
     this.#career = this.#load(this.#edition.save) ?? this.#career;
+    this.#starts++;
   }
 
   take(offer: Offer): Recipe {
@@ -209,6 +238,7 @@ export class Desk {
     this.#log.log('career.startOver', { day, money });
     this.#out = null;
     this.#career = newCareer(this.#data);
+    this.#starts++;
     this.#save();
   }
 
@@ -217,7 +247,7 @@ export class Desk {
       const text = storage.getItem(key);
       if (text === null) return null;
       if (key === this.#edition.save) this.#text = text;
-      const career = fromSave(this.#data, text);
+      const career = fromSave(this.#data, text, this.#mapped);
       if (career) {
         const { day, money, worked } = career;
         this.#log.log('career.load', { key, day, money, jobs: worked.length });
@@ -231,20 +261,20 @@ export class Desk {
 
   /**
    * For playtests: a new career opened with ?with=pusher starts the moment that's been bought, and one
-   * opened with ?money=65 starts with that much saved.
+   * opened with ?money=65 starts with that much saved. Either way they've been all over town by then.
    */
   #ahead(): Career | null {
     const ask = new URLSearchParams(location.search);
     const money = Number(ask.get('money'));
     if (Number.isSafeInteger(money) && money > 0) {
       this.#log.log('career.ahead', { money });
-      return { ...newCareer(this.#data), money };
+      return wellTravelled(this.#data, { ...newCareer(this.#data), money });
     }
     const tool = ask.get('with');
     if (!tool) return null;
     const career = justBought(this.#data, tool as ToolId | VehicleId | Fitted | 'loop');
     if (career) this.#log.log('career.ahead', { tool, jobs: career.worked.length });
-    return career;
+    return career && wellTravelled(this.#data, career);
   }
 
   /**

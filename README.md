@@ -40,6 +40,10 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 - `src/data/vehicles.ts` everything else to drive, one entry each: the old pickup's price, where it's for sale, its size
   and how it goes, in the same numbers the car has. One more is one more entry. `src/view/rideView.ts` draws any of them,
   and `src/view/pickup/` is what a pickup is built of: its panels, its paint and rust, and the signs on it
+- `src/data/gps.ts` the way to the job: how far off the line counts as lost, how the path on the road looks, and what the
+  button goes through. `src/core/gps.ts` finds the way by road and follows them along it, `src/view/dye.ts` puts it on the
+  snow and `src/view/map/navMap.ts` draws the small map. In Career they drive to everywhere once (`been` in the save), and
+  from then on they can skip it (`#setOff` in `src/view/hud.ts`)
 - `src/core/places.ts` everywhere on the map, and where the car stops for it. `src/view/map/` is the map itself. Its
   picture is taken from the game by `tools/shots/map.ts` and `map.py`, so retake it when the town changes
 - `src/core/` the rules, with no drawing code: the snow grid, digging, sliding, throwing, hits. They

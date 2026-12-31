@@ -1,0 +1,38 @@
+import type { GameDataInput } from './schema';
+
+// The GPS in whatever they drive: the way to the job, on a small map and along the road itself.
+export const gps = {
+  /** The way there is made of spots this far apart (m). */
+  stepM: 0.8,
+  // It keeps to their own side of the road: this much of the way from the middle to the edge, and never more than `asideM`.
+  // Corners are cut from `roundM` before them, and it eases onto the first road and off the last over `joinM`.
+  asideShare: 0.42,
+  asideM: 1.9,
+  roundM: 7,
+  joinM: 9,
+  /** Further off it than this (m) they've gone some other way, and it looks for a new one, no oftener than this (s). */
+  offM: 9,
+  againS: 0.6,
+  /** A road nobody has plowed counts for this many times its length. */
+  slow: 4,
+  /** They're there once they're this near where they'd pull up (m), and going no faster than this (m/s). */
+  thereM: 14,
+  stillMps: 2,
+  /** Anywhere they weren't off to only counts as somewhere they've been once they've stopped there (m/s). */
+  stopMps: 0.4,
+  /** Somewhere has a way to it if there's an open road that comes this near (m). */
+  nearM: 40,
+  // On the road it's like the blue dye they mark a ski run with: this wide (m), and this far ahead (m), fading out over the
+  // last of that. It starts a little ahead of the bumper.
+  dye: { wideM: 1.05, aheadM: 78, fadeM: 34, fromM: 3.4, colour: 0x1550ad, strong: 0.9 },
+  // The small map shows this much of the town across (m), with the car this far down it (a share), and is drawn this often
+  // a second.
+  small: { acrossM: 150, downShare: 0.68, hz: 24 },
+  /** What it can show, in the order the button goes through them. The first is how it starts. */
+  shows: [
+    { id: 'both', name: 'GPS: map and road', map: true, road: true },
+    { id: 'map', name: 'GPS: small map only', map: true, road: false },
+    { id: 'road', name: 'GPS: on the road only', map: false, road: true },
+    { id: 'off', name: 'GPS off', map: false, road: false },
+  ],
+} satisfies GameDataInput['gps'];

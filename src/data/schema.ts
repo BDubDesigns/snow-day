@@ -1073,7 +1073,14 @@ export const garageSchema = z.object({
   way: storeSchema.shape.way,
   room: storeSchema.shape.room,
   opening: z.object({ x: z.number(), w: positive }),
-  button: z.object({ reachM: positive, openerM: positive, shutM: positive, wakeS: positive }),
+  button: z.object({
+    reachM: positive,
+    openerM: positive,
+    stopMps: positive,
+    shutM: positive,
+    wakeS: positive,
+  }),
+  bumperM: positive,
   start: storeSchema.shape.start,
   door: storeSchema.shape.door,
   wall: z.object({
@@ -1424,6 +1431,41 @@ export const vehicleSchema = z.object({
   size: z.object({ w: positive, d: positive }),
   body: pickupSchema,
   drive: goesSchema,
+});
+
+/** The way to wherever they're off to, on a small map and on the road (gps.ts). */
+const gpsSchema = z.object({
+  stepM: positive,
+  asideShare: share,
+  asideM: positive,
+  roundM: positive,
+  joinM: positive,
+  offM: positive,
+  againS: positive,
+  slow: z.number().min(1),
+  thereM: positive,
+  stillMps: positive,
+  stopMps: positive,
+  nearM: positive,
+  dye: z.object({
+    wideM: positive,
+    aheadM: positive,
+    fadeM: positive,
+    fromM: positive,
+    colour,
+    strong: share,
+  }),
+  small: z.object({ acrossM: positive, downShare: share, hz: positive }),
+  shows: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        name: z.string().min(1),
+        map: z.boolean(),
+        road: z.boolean(),
+      }),
+    )
+    .min(1),
 });
 
 /** Live tuning (src/tuning): what can be turned while the game runs, and how a change gets here. */
@@ -2047,6 +2089,7 @@ export const gameDataShape = z.object({
   timing: timingSchema,
   logs: logsSchema,
   look: lookSchema,
+  gps: gpsSchema,
   graphics: graphicsSchema,
   tour: tourSchema,
   controls: controlsSchema,

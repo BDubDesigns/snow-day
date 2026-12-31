@@ -2,7 +2,7 @@ import type { GameData, RideId, ToolId } from '../data';
 import { belt, inHand } from './belt';
 import type { Career, Offer } from './career';
 import type { Motor } from './drive';
-import { lineOf } from './job';
+import { type Job, lineOf } from './job';
 import { stopAt } from './places';
 import { begin } from './player';
 import type { GameState, Input } from './state';
@@ -157,7 +157,11 @@ export function comeBackWith(state: GameState, data: GameData, tools: readonly T
     p.shovel = ids[0] ?? null;
   }
   if (p.hadTool && !tools.includes(p.hadTool)) p.hadTool = null;
-  const { job } = state;
+  fitCar(state.job, data, tools);
+}
+
+/** With the brush along the car's on the clipboard, and without it it isn't. */
+export function fitCar(job: Job, data: GameData, tools: readonly ToolId[]): void {
   const { car, lines } = data.jobs[job.index] ?? data.jobs[0];
   if (!car || job.off || job.done) return;
   const line = job.lines.find((l) => l.id === 'car');

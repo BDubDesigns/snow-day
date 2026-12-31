@@ -34,7 +34,10 @@ export const garage = {
   opening: { x: -0.1, w: 4.88 },
   // The button for it is on the wall beside it, and there's an opener on the visor of whatever they drive. Left open,
   // it's rolled down again once they're `shutM` off. In the morning it goes up by itself, `wakeS` after they're in.
-  button: { reachM: 4.2, openerM: 17, shutM: 24, wakeS: 0.7 },
+  // At the wheel it rolls down behind them, and it only goes up again for somebody who's stopped (`stopMps`, m/s).
+  button: { reachM: 4.2, openerM: 17, stopMps: 1, shutM: 24, wakeS: 0.7 },
+  /** Nothing with wheels gets nearer the garage than this, open or not, so no corner of it's ever through the door. */
+  bumperM: 0.46,
   /** On the step inside the door from the kitchen, with the tools ahead of them and the day out past those. */
   start: { x: 1.9, z: -2.35, yawDeg: -133, pitchDeg: -5 },
   door: { x: 1.25, w: 2.1, leaveM: 0.32 },

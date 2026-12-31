@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { apart, getUp, openMain, scoopAndThrow, takeFirstJob } from './yard';
+import { apart, beenAround, getUp, openMain, scoopAndThrow, takeFirstJob } from './yard';
 
 const picture = async (page: Page, name: string): Promise<void> => {
   await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
@@ -8,6 +8,7 @@ const picture = async (page: Page, name: string): Promise<void> => {
 test('Career starts with only the red shovel, and Settings leads back to the main screen', async ({
   page,
 }) => {
+  await beenAround(page);
   await openMain(page);
   const main = page.getByRole('region', { name: 'Main screen' });
   const stay = main.getByRole('button', { name: 'Keep shoveling' });

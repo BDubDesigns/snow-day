@@ -1,5 +1,13 @@
 import { expect, type Page, test } from '@playwright/test';
-import { getUp, openMain, scoopAndThrow, takeFirstJob } from './yard';
+import {
+  beenAround,
+  everywhere,
+  getUp,
+  openMain,
+  scoopAndThrow,
+  skipDrive,
+  takeFirstJob,
+} from './yard';
 
 const picture = async (page: Page, name: string): Promise<void> => {
   await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
@@ -8,6 +16,7 @@ const picture = async (page: Page, name: string): Promise<void> => {
 const boardOf = (page: Page) => page.getByRole('region', { name: 'Job board' });
 
 test('quitting a job early says what it pays, pays it, and saves it', async ({ page }) => {
+  await beenAround(page);
   await openMain(page);
   await getUp(page);
   const board = boardOf(page);
@@ -40,11 +49,14 @@ test('quitting a job early says what it pays, pays it, and saves it', async ({ p
   expect(JSON.parse(saved ?? '{}')).toMatchObject({ day: 1, worked: [{ neighbor: 'alder' }] });
 });
 
-/** A career as the game would have saved it. */
+/** A career as the game would have saved it, for somebody who's driven everywhere already. */
 async function saved(page: Page, career: object): Promise<void> {
-  await page.addInitScript((text) => {
-    if (!localStorage.getItem('snow-day-career')) localStorage.setItem('snow-day-career', text);
-  }, JSON.stringify(career));
+  await page.addInitScript(
+    (text) => {
+      if (!localStorage.getItem('snow-day-career')) localStorage.setItem('snow-day-career', text);
+    },
+    JSON.stringify({ been: everywhere, ...career }),
+  );
 }
 
 test('evening leads to bed, and the next morning brings every job back', async ({ page }) => {
@@ -138,7 +150,7 @@ test('two jobs buy the wide pusher, and it is still theirs after closing the pag
   await expect(page.locator('.toast')).toContainText('The wide pusher is yours');
   await expect(board).toBeHidden();
   await picture(page, 'lot');
-  await page.getByRole('button', { name: 'Job board' }).tap();
+  await page.getByRole('button', { name: 'Go home', exact: true }).tap();
   await expect(board).toBeVisible();
   // The driveway that wants it calls in the morning. There's time for one more walk today.
   await expect(board.locator('.call')).toHaveCount(2);
@@ -160,6 +172,7 @@ test('a playtest can start with the pusher just bought, on the driveway', async 
   await expect(drive).toContainText('$60');
   await drive.tap();
   await expect(board).toBeHidden();
+  await skipDrive(page);
   await expect(page.locator('body')).toHaveAttribute('data-main', 'Push');
   await expect(page.getByLabel(/^Driveway cleared/)).toBeAttached();
   await picture(page, 'driveway');
@@ -172,6 +185,7 @@ test('with the brush, a driveway comes with a car to clear, and pays more', asyn
   await expect(drive).toContainText('$75');
   await expect(drive).toContainText('Clear the car too');
   await drive.tap();
+  await skipDrive(page);
   await expect(page.getByRole('button', { name: 'Clipboard: Car 0%, Driveway 0%' })).toBeVisible();
   await picture(page, 'car-job');
 });
@@ -188,11 +202,12 @@ test('an icy job pays more, and what they shake out comes off it', async ({ page
   await picture(page, 'icy-morning');
   // The trunk was full when they bought it, so it's still on the wall.
   await expect(first).toContainText('Bring: Steel');
-  await takeFirstJob(page);
+  await first.tap();
   const garage = page.getByRole('region', { name: 'Garage' });
   await garage.getByRole('button', { name: 'Load what would help' }).tap();
   await garage.getByRole('button', { name: 'Head out' }).tap();
   await expect(garage).toBeHidden();
+  await skipDrive(page);
   const body = page.locator('body');
   await expect(body).toHaveAttribute('data-main', 'Shovel');
   await expect(async () => {
@@ -221,6 +236,7 @@ test('the shaker waits for the steel shovel', async ({ page }) => {
 });
 
 test('the store says how much more to save', async ({ page }) => {
+  await beenAround(page);
   await openMain(page);
   await getUp(page);
   await boardOf(page).getByRole('button', { name: 'Visit the store' }).tap();

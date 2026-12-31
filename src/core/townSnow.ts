@@ -23,6 +23,15 @@ export type Unplowed = boolean | 'loop' | 'open' | 'done' | 'loop+sides' | 'open
 export const unplowedFor = (opened: boolean, route?: string): Unplowed =>
   `${opened ? 'open' : 'loop'}${route === 'sides' ? '+sides' : ''}`;
 
+/**
+ * Whether a job can be done on the roads as they've been since this morning. `plowed` is with the loop done already today,
+ * which is all that a house in there asks for.
+ */
+export function suits(now: Unplowed, wants: Unplowed, plowed: boolean): boolean {
+  if (now === wants || now === `${String(wants)}+sides`) return true;
+  return wants === 'done' && plowed && (now === 'open' || now === 'open+sides');
+}
+
 /** The drift is still there. */
 export const shutBy = (unplowed: Unplowed): boolean =>
   !(['open', 'done', 'open+sides'] as Unplowed[]).includes(unplowed);

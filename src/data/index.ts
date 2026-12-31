@@ -7,6 +7,7 @@ import { coop } from './coop';
 import { drive } from './drive';
 import { achievements, editions } from './editions';
 import { garage } from './garage';
+import { gps } from './gps';
 import { graphics } from './graphics';
 import { houses } from './houses';
 import { ice } from './ice';
@@ -62,6 +63,7 @@ export const rawGameData: GameDataInput = {
   tuning,
   timing,
   look,
+  gps,
   graphics,
   tour,
   controls,

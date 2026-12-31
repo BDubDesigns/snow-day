@@ -7,6 +7,7 @@ import type { GameData, Look, RideId, ToolId } from '../data';
 import { RideView, seen } from './rideView';
 import type { Burst } from './particles';
 import { type High, Ruts } from './ruts';
+import { Dye } from './dye';
 import type { Kit } from './yardView';
 
 /** How long it takes the view to swing out of their eyes and round behind the car (s). */
@@ -29,6 +30,8 @@ export class Driving {
   /** What's in the paint and the glass: the sky, and the snow and roofs round about. */
   #around: THREE.WebGLRenderTarget | null = null;
   readonly #ruts: Ruts;
+  /** The way to wherever they're off to. */
+  readonly #dye: Dye;
   readonly #data: GameData;
   /** 0 is their own eyes, and 1 is all the way out behind the car. */
   #out = 0;
@@ -42,7 +45,8 @@ export class Driving {
     this.#kit = kit;
     this.#ruts = new Ruts(kit.noise);
     this.#backM = data.drive.camera.backM;
-    this.group.add(this.#ruts.mesh);
+    this.#dye = new Dye(data, kit.noise);
+    this.group.add(this.#ruts.mesh, this.#dye.mesh);
   }
 
   /** Takes on a new light. `look` has the sun where it is over the town. */
@@ -128,6 +132,8 @@ export class Driving {
     if (!state.town) return;
     const { place } = state.town;
     this.#ruts.settle(lies);
+    const { gps } = state.town;
+    this.#dye.lay(m.on && gps.onRoad && gps.to !== null ? gps : null, m, lies);
     if (!m.on) return;
     const speed = Math.hypot(m.vx, m.vz);
     const { goes, w } = rideOf(this.#data, m.is);
