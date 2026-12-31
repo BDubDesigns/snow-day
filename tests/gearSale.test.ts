@@ -67,6 +67,16 @@ describe.each([
     expect(buttonsFor(s.state, data).grab ?? '').not.toContain(name);
   });
 
+  it('stands to one side of the lot, with room for two cars to come in past it', () => {
+    const lot = data.town.pads.find((p) => p.heapM > 0);
+    if (!lot) throw new Error('No lot');
+    // The road's to the east of it, so the way in is as wide as the lot goes north to south.
+    const { z } = gearStand(data, what);
+    const out = Math.hypot(size.w, size.d) / 2;
+    const room = Math.max(z - out - (lot.z - lot.d / 2), lot.z + lot.d / 2 - z - out);
+    expect(room).toBeGreaterThan(5.5);
+  });
+
   it("stands clear of where they pull in, and a truck can't be driven through it", () => {
     const { x, z, yaw } = gearStand(data, what);
     expect(offBox(gearStand(data, what), size, stopAt(data, 'bar'))).toBeGreaterThan(5);

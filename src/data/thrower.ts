@@ -43,6 +43,6 @@ export const thrower = {
     name: 'Truck blower',
     says: "Your plow is no good in the big drifts. This eats them. It's got its own engine, and it goes on the front of your truck in place of the plow.",
     price: 800,
-    stands: { at: 'bar', x: 15.3, z: 5.2, noseDeg: -24 },
+    stands: { at: 'bar', x: 11.8, z: 4.2, noseDeg: 18 },
   },
 } satisfies GameDataInput['thrower'];

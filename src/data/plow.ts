@@ -56,6 +56,6 @@ export const plow = {
     name: 'Snowplow',
     says: 'The old guy at the Plowed Inn cleared this town with it for thirty winters. He says it still throws snow just fine, and he will help you bolt it on.',
     price: 500,
-    stands: { at: 'bar', x: 15.3, z: 5.2, noseDeg: -24 },
+    stands: { at: 'bar', x: 11.5, z: 4.2, noseDeg: 18 },
   },
 } satisfies GameDataInput['plow'];
