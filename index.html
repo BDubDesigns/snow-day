@@ -1258,46 +1258,6 @@
       .menu p {
         margin: 6px 0;
       }
-      /* How much is drawn, in the desktop app. */
-      .graphics {
-        padding: 6px 0;
-      }
-      .levels {
-        display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        gap: 6px;
-        margin-top: 6px;
-      }
-      .levels button {
-        min-height: 40px;
-        border-radius: 12px;
-        background: rgb(23 51 92 / 9%);
-        font-size: 15px;
-        font-weight: 600;
-      }
-      /* Auto has a row to itself, with room for what it's picked, so nothing moves when it changes its mind. */
-      .levels button:first-child {
-        grid-column: 1 / -1;
-      }
-      .levels span {
-        font-weight: 500;
-        opacity: 0.8;
-      }
-      .levels [aria-pressed='true'] {
-        background: var(--ink);
-        color: #fff;
-      }
-      .settings {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-        gap: 14px 30px;
-        width: min(740px, calc(100% - 32px));
-      }
-      @media (max-width: 620px) {
-        .settings {
-          display: block;
-        }
-      }
       /* The map: the town from above, and beside it everywhere they can go. */
       .chart {
         display: grid;
@@ -1515,43 +1475,8 @@
           grid-template-columns: 1fr 1fr;
         }
       }
-      .guide {
-        font-size: 14px;
-      }
-      .guide h3 {
-        margin: 6px 0 4px;
-        font-size: 15px;
-        font-weight: 600;
-      }
-      .guide h3:not(:first-child) {
-        margin-top: 12px;
-      }
-      .guide.log {
-        margin-top: 14px;
-      }
-      .log-said {
-        min-height: 1.3em;
-        font-weight: 600;
-      }
       .acts button:disabled {
         opacity: 0.5;
-      }
-      .guide ul {
-        margin: 0;
-        padding: 0;
-        list-style: none;
-      }
-      .guide li {
-        padding: 1.5px 0;
-      }
-      .presses li {
-        display: flex;
-        justify-content: space-between;
-        gap: 12px;
-      }
-      .presses b {
-        font-weight: 600;
-        text-align: right;
       }
       /* Live tuning: the sign that it's on, with this device's code, and word of what's just changed. */
       .tune-sign {
@@ -3127,29 +3052,6 @@
       .lamps .lit {
         background: var(--red);
         color: #fff;
-      }
-      .jobs {
-        margin: 12px 0 6px;
-        padding: 0;
-        list-style: none;
-      }
-      .jobs li {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        min-height: 48px;
-      }
-      .jobs span {
-        flex: 1;
-      }
-      .jobs button {
-        min-width: 84px;
-        min-height: 44px;
-        padding: 0 12px;
-        border-radius: 22px;
-        background: #dbe7f7;
-        font-weight: 600;
-        font-size: 14px;
       }
       .raw {
         overflow-wrap: anywhere;

@@ -3,6 +3,7 @@ import type { ToolId } from '../src/data';
 import { walk } from '../src/view/input/moves';
 import { Pad, type PadChanges } from '../src/view/input/pad';
 import {
+  ACTIONS,
   AT,
   brandOf,
   buttonName,
@@ -10,7 +11,9 @@ import {
   capFor,
   DEFAULT_BINDS,
   fillBinds,
+  jobOf,
   type RawPad,
+  rebind,
   Stick,
 } from '../src/view/input/padLayout';
 import { data, Script } from './play';
@@ -485,6 +488,53 @@ describe('a game controller', () => {
     expect(c.pad.asked()).toBeNull();
     c.press(AT.l).frame();
     expect(c.pad.asked()).toBe('down');
+  });
+
+  it('turns a page with the shoulder buttons, once for a trigger that a phone tells twice', () => {
+    const c = onPhone();
+    c.press(AT.l).frame();
+    c.press(AT.l, 0).frame();
+    c.pad.navs();
+    c.press(AT.r).press(AT.zr).frame();
+    c.press(AT.r, 0).frame();
+    expect(c.pad.navs()).toEqual(['on']);
+    c.press(AT.zr, 0).frame();
+    c.press(AT.zl).frame();
+    // The other one after it, with that still held, is the same press come late.
+    c.press(AT.l).frame();
+    expect(c.pad.navs()).toEqual(['back']);
+  });
+
+  it('says what a button does already, and puts them all back to how they were', () => {
+    const c = onPhone();
+    c.press(AT.zr).frame();
+    expect(c.pad.changed).toBe(false);
+    const was = c.pad.binds();
+    expect(jobOf(was, AT.top, 'jump')).toBe('swap');
+    expect(jobOf(was, AT.bottom, 'jump')).toBeNull();
+    expect(jobOf(was, AT.stickL, 'jump')).toBeNull();
+    // What it says would happen is what does.
+    const next = rebind(was, 'jump', AT.top);
+    expect(next).toMatchObject({ jump: [AT.top], swap: [AT.bottom] });
+    c.pad.bind('jump', AT.top);
+    expect(c.pad.binds()).toEqual(next);
+    expect(c.pad.changed).toBe(true);
+    // It's the same record that's saved, so it's gone from there as well.
+    c.pad.putBack();
+    expect(c.pad.binds()).toEqual(was);
+    expect(c.pad.changed).toBe(false);
+    expect(Object.values(c.changes)).toEqual([{}]);
+  });
+
+  it('never leaves a job without a button, whichever they change', () => {
+    for (const { id } of ACTIONS)
+      for (let b = 0; b <= AT.dpadRight; b++) {
+        const next = rebind(DEFAULT_BINDS, id, b);
+        expect(next[id]).toEqual([b]);
+        const all = Object.values(next);
+        expect(all.every((has) => has.length > 0)).toBe(true);
+        expect(new Set(all.flat()).size).toBe(all.flat().length);
+      }
   });
 
   it('calls buttons what is printed on them', () => {

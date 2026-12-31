@@ -1845,6 +1845,16 @@ export const lookSchema = z.object({
     labelUses: z.number().int().min(1),
     labelS: positive,
   }),
+  pages: z.object({
+    /** How long a page in Settings takes to slide over, and how far behind the one before it sets off (s). */
+    slideS: positive,
+    fanS: z.number().min(0),
+    /** A swipe past this share of the way turns the page, and so does a shorter one at this speed (px a ms). */
+    turnAt: share,
+    flickPxPerMs: positive,
+    /** How long a controller's button that's being changed waits for a press (s). */
+    learnS: positive,
+  }),
 });
 
 export const controlsSchema = z.object({

@@ -156,6 +156,21 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 
 Everything you see and hear is made in code, except the shape of the hands (see `CREDITS.md`).
 
+## Settings
+
+Pages that slide over each other like banks of snow, with the edge of every one always showing. All of it is in
+`src/view/settings/`: `deck.ts` slides them (swipe, tap an edge, Q and E, L and R), and `settings.css` is how they look.
+How long that takes, and how far a swipe has to go, is `pages` in `src/data/look.ts`.
+
+- **A new row** goes in the file for its page: `gamePage.ts`, `graphicsPage.ts`, `controlsPage.ts` or `helpPage.ts`. For
+  something to switch on or off that's one `Switch`, and for a button one `button` (`rows.ts`)
+- **A new page** is a file like those, and one more in the list in `settings.ts`
+- **The ways out** along the bottom are there on every page. Which of them there are is `ways`, called from the HUD
+- **Changing what a button does** is `padButtons.ts`, for a controller. The same for the keyboard would be one more in
+  `#change` in `controlsPage.ts`
+
+What's picked is kept with everything else the game saves (`Saved` in `src/view/hud.ts`), so moving a row loses nothing.
+
 ## Playtest log
 
 The game keeps a log on the player's own device: which controls, each scoop and throw, how far along
@@ -179,7 +194,7 @@ CLOUDFLARE_API_TOKEN=… CLOUDFLARE_ACCOUNT_ID=… LOGS_NAMESPACE_ID=… npx qc-
 ## Report a problem
 
 A small button by Settings, P on a keyboard, or the right stick held in on a controller (it can be given another
-button in the controller test). It takes the picture first, then puts up a small panel with room for a few words and
+button on the Controls page in Settings). It takes the picture first, then puts up a small panel with room for a few words and
 **Send**. There's a button for it in Settings too.
 
 - **What goes:** the picture (only the 3D, without the buttons and words over it, so those go as text), the newest of the

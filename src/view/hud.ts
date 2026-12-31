@@ -47,7 +47,7 @@ import type { ControlParts } from './controls';
 import type { CoopPanel } from './coop/panel';
 import type { Desk } from './desk';
 import { type Came, GarageScreen, leftBehind } from './garage/garageScreen';
-import { AUTO, type Graphics } from './graphics';
+import type { Graphics } from './graphics';
 import type { DeviceKind } from './input/moves';
 import type { Nav, Pad, PadChanges } from './input/pad';
 import { AT, buttonName, capFor, noButton, type PadAction, yesButton } from './input/padLayout';
@@ -62,6 +62,8 @@ import { type Hint, Hints, hintsWith, type Label, type Learned, Labels, RingTime
 import { Ring } from './ring';
 import { StormPicker, type Morning } from './stormPicker';
 import type { Reports } from './report/reports';
+import type { Press } from './settings/controlsPage';
+import { Settings, type SettingsSaved } from './settings/settings';
 import { StoreScreen } from './store/storeScreen';
 import type { Tuning } from './tuning';
 
@@ -222,6 +224,8 @@ export interface MenuHooks {
   /** They want full screen, or they've had enough of it. */
   full: (v: boolean) => void;
   install: () => void;
+  /** They've gone to another page in Settings. */
+  turned: (page: string) => void;
   /** Saves the playtest log to a file, and says how it went. */
   saveLog: () => Promise<string>;
   /** Sends it to the game's own site, and says how that went. */
@@ -244,16 +248,7 @@ export interface MenuHooks {
   goTo: (id: string) => void;
 }
 
-export interface Saved {
-  sensitivity: number;
-  muted: boolean;
-  fps: boolean;
-  /** Whether live tuning is on. */
-  tuning: boolean;
-  /** Whether the little clipboard stays at the side of the screen. */
-  mini: boolean;
-  /** Whether a tap (or a click) takes the page full screen. */
-  full: boolean;
+export interface Saved extends SettingsSaved {
   /** What they've changed on each controller. */
   pads: PadChanges;
   /** Hints they've had, and button labels they know by now. */
@@ -294,7 +289,6 @@ export class Hud {
     | 'pips'
     | 'sourceName'
     | 'tips'
-    | 'guide'
     | 'test'
     | 'lost'
     | 'storms'
@@ -314,6 +308,7 @@ export class Hud {
     | 'toBoard',
     HTMLElement
   >;
+  readonly #settings: Settings;
   readonly #storms: StormPicker;
   readonly #map: TownMap;
   readonly #nav: NavMap;
@@ -414,7 +409,6 @@ export class Hud {
     this.#tuning = tuning;
     this.#coop = coop;
     this.#reports = reports;
-    const { min, max } = data.controls.sensitivity;
     root.innerHTML = `
       <div class="aim"><i></i></div>
       <p class="toast" role="status"></p>
@@ -443,31 +437,7 @@ export class Hud {
       <button class="round tip left" hidden></button>
       <button class="round tip right" hidden></button>
       <ul class="tips"></ul>
-      <section class="menu settings" hidden aria-label="Settings">
-        <div class="set">
-          <h2>Settings</h2>
-          <label>Look speed<input type="range" id="speed" min="${min}" max="${max}" step="0.05" value="${saved.sensitivity}" /></label>
-          <label class="row"><input type="checkbox" id="sound" ${saved.muted ? '' : 'checked'} /> Sound</label>
-          <label class="row full-row"><input type="checkbox" id="full" ${saved.full ? 'checked' : ''} /> Full screen</label>
-          <div class="graphics"><span>Graphics</span><div class="levels" role="group" aria-label="Graphics">${[{ id: AUTO, name: 'Auto' }, ...data.graphics.levels].map((l) => `<button data-level="${l.id}">${l.name}${l.id === AUTO ? '<span></span>' : ''}</button>`).join('')}</div></div>
-          <label class="row"><input type="checkbox" id="mini" ${saved.mini ? 'checked' : ''} /> Little clipboard</label>
-          <label class="row"><input type="checkbox" id="rate" ${saved.fps ? 'checked' : ''} /> Show frame rate</label>
-          <label class="row"${desk.edition.workshop ? '' : ' hidden'}><input type="checkbox" id="tuning" ${saved.tuning ? 'checked' : ''} /> Live tuning</label>
-          <div class="acts to-tuner"><button>${data.tuning.title}</button></div>
-          <p class="share" hidden>To install it, tap your browser's Share button, then Add to Home Screen.</p>
-          <div class="acts"><button class="testing">Controller test</button><button class="install" hidden>Install</button><button class="to-home">Main screen</button></div>
-          <div class="acts"><button class="fresh">New storm</button><button class="see-map" hidden>Map</button><button class="pop-home" hidden>Go home for a tool</button><button class="back">Back to the yard</button></div>
-        </div>
-        <div>
-          <div class="guide"></div>
-          <div class="guide log">
-            <h3>Playtest log</h3>
-            <p>Times, scoops, frame rate and what kind of device this is. It stays here unless you send or save it. Sent logs are deleted after ${data.logs.upload.keepDays} days.${reports.preview ? ' This is a test link, so it also sends a report by itself when the game stutters badly or breaks, and tells you.' : ''}</p>
-            <div class="acts"><button class="tell">Report a problem</button><button class="send-log">Send it</button><button class="save-log">Save to a file</button></div>
-            <p class="log-said" role="status"></p>
-          </div>
-        </div>
-      </section>
+      <section class="menu settings" hidden aria-label="Settings"></section>
       <section class="menu chart" hidden aria-label="Map"></section>
       <section class="menu tuner" hidden aria-label="${data.tuning.title}"></section>
       <section class="menu coop" hidden aria-label="Two players"></section>
@@ -527,7 +497,6 @@ export class Hud {
       pips: get('.pips'),
       sourceName: get('.source .name'),
       tips: get('.tips'),
-      guide: get('.guide'),
       test: get('.test'),
       lost: get('.lost'),
       storms: get('.storms'),
@@ -548,7 +517,6 @@ export class Hud {
     };
     this.#el.fps.hidden = !saved.fps;
     const save = (): void => {
-      saved.sensitivity = Number(get('#speed').getAttribute('data-v') ?? saved.sensitivity);
       try {
         storage.setItem('snow-day-settings', JSON.stringify(saved));
       } catch {
@@ -559,8 +527,60 @@ export class Hud {
     this.#hooks = hooks;
     this.#save = save;
     const { menu, test, home } = this.#el;
-    get('.testing').addEventListener('click', () => {
-      this.#show(test);
+    const tuned = (): void => {
+      tuning.on = saved.tuning;
+      // The list of buttons has a couple more.
+      this.#shown = '';
+      root.classList.toggle('tuning', saved.tuning);
+    };
+    tuned();
+    const may = { tune: desk.edition.workshop, preview: reports.preview };
+    this.#settings = new Settings(menu, data, saved, may, graphics, {
+      save,
+      sensitivity: hooks.sensitivity,
+      muted: hooks.muted,
+      mini: (on) => {
+        root.classList.toggle('no-mini', !on);
+      },
+      full: hooks.full,
+      fps: (on) => {
+        this.#el.fps.hidden = !on;
+      },
+      tuning: tuned,
+      install: hooks.install,
+      saveLog: hooks.saveLog,
+      sendLog: hooks.sendLog,
+      report: () => {
+        this.report();
+      },
+      tuner: () => {
+        this.#show(this.#el.tuner);
+        this.#pick(tuning.opened());
+      },
+      test: () => {
+        this.#show(test);
+      },
+      back: () => {
+        this.#leave();
+      },
+      home: () => {
+        this.goHome();
+      },
+      fresh: () => {
+        this.#again();
+      },
+      // A controller has no button of its own for it, so it's in here too.
+      map: () => {
+        this.#show(null);
+        this.#toggleMap();
+      },
+      pop: () => {
+        this.#goHomeFor('job');
+      },
+      turned: hooks.turned,
+      pick: (el) => {
+        this.#pick(this.#using === 'touch' ? null : el);
+      },
     });
     get('.tested').addEventListener('click', () => {
       this.#show(menu);
@@ -596,23 +616,12 @@ export class Hud {
     get('.to-board').addEventListener('click', () => {
       this.#openBoard();
     });
-    // A controller has no button of its own for it, so it's in Settings too.
-    get('.see-map').addEventListener('click', () => {
-      this.#show(null);
-      this.#toggleMap();
-    });
-    get('.pop-home').addEventListener('click', () => {
-      this.#goHomeFor('job');
-    });
     get('.shut').addEventListener('click', () => {
       this.#leave();
     });
     get('.gear').addEventListener('click', () => {
       if (menu.hidden) this.#show(menu);
       else this.#leave();
-    });
-    get('.back').addEventListener('click', () => {
-      this.#leave();
     });
     tuning.mount(this.#el.tuner, {
       open: () => {
@@ -638,13 +647,8 @@ export class Hud {
     reports.mount(this.#el.report, () => {
       this.#leave();
     });
-    for (const sel of ['.problem', '.tell'])
-      get(sel).addEventListener('click', () => {
-        this.report();
-      });
-    get('.to-tuner button').addEventListener('click', () => {
-      this.#show(this.#el.tuner);
-      this.#pick(tuning.opened());
+    get('.problem').addEventListener('click', () => {
+      this.report();
     });
     // First, so a menu covers it.
     this.#scrawl = new Scrawl({ draw: hooks.scrawl, signed: hooks.sign });
@@ -807,12 +811,6 @@ export class Hud {
       ['--dawn', data.opening.dawnS],
     ] as const)
       root.style.setProperty(name, `${String(s)}s`);
-    get('.to-home').addEventListener('click', () => {
-      this.goHome();
-    });
-    get('.fresh').addEventListener('click', () => {
-      this.#again();
-    });
     get('.again').addEventListener('click', () => {
       this.#again();
     });
@@ -848,10 +846,11 @@ export class Hud {
       if (e.code === 'KeyR' && !front && !this.#indoors) this.#again();
       if (!panel && this.#inStore && e.code === 'Escape') this.leaveStore();
       else if (!panel && this.#inGarage && e.code === 'Escape') this.#garage.leave();
-      else if (app && e.code === 'Escape' && panel === this.#el.menu) this.#leave();
+      else if (e.code === 'Escape' && panel === this.#el.menu) this.#leave();
       else if (e.code === 'Escape') this.pause();
       if (e.code === `Key${HIDE_KEY}` && !panel) this.#hints.dismiss();
       if (e.code === 'Enter' && this.asking) this.closeFinish();
+      if (panel === this.#el.menu) this.#settingsKey(e);
       if (!panel || !front) return;
       if (panel === home) this.#main.key(e);
       else if (panel === storms) this.#storms.key(e);
@@ -871,81 +870,10 @@ export class Hud {
       )[e.code];
       if (step) this.nav([step]);
     });
-    get('#speed').addEventListener('input', (e) => {
-      const v = Number((e.target as HTMLInputElement).value);
-      get('#speed').setAttribute('data-v', String(v));
-      hooks.sensitivity(v);
-      save();
-    });
-    get('#sound').addEventListener('change', (e) => {
-      saved.muted = !(e.target as HTMLInputElement).checked;
-      hooks.muted(saved.muted);
-      save();
-    });
-    get('#rate').addEventListener('change', (e) => {
-      saved.fps = (e.target as HTMLInputElement).checked;
-      this.#el.fps.hidden = !saved.fps;
-      save();
-    });
-    const tune = (): void => {
-      tuning.on = saved.tuning;
-      // The list of buttons has a couple more.
-      this.#shown = '';
-      get('.to-tuner').hidden = !saved.tuning;
-      root.classList.toggle('tuning', saved.tuning);
-    };
-    tune();
-    get('#tuning').addEventListener('change', (e) => {
-      saved.tuning = (e.target as HTMLInputElement).checked;
-      tune();
-      save();
-    });
-    get('#mini').addEventListener('change', (e) => {
-      saved.mini = (e.target as HTMLInputElement).checked;
-      root.classList.toggle('no-mini', !saved.mini);
-      save();
-    });
-    get('#full').addEventListener('change', (e) => {
-      saved.full = (e.target as HTMLInputElement).checked;
-      hooks.full(saved.full);
-      save();
-    });
-    const levels = [...root.querySelectorAll<HTMLButtonElement>('.levels button')];
-    const level = (): void => {
-      const { pick, name } = graphics;
-      for (const el of levels)
-        el.setAttribute('aria-pressed', String(el.dataset['level'] === pick));
-      // What it's picked, right there on the button.
-      get(`[data-level='${AUTO}'] span`).textContent = pick === AUTO ? ` (${name})` : '';
-    };
-    level();
-    graphics.onChange = level;
-    for (const el of levels)
-      el.addEventListener('click', () => {
-        graphics.pick = el.dataset['level'] ?? AUTO;
-        level();
-      });
     app?.onFill((on) => {
       saved.full = on;
-      (get('#full') as HTMLInputElement).checked = on;
+      this.#settings.filled(on);
       save();
-    });
-    get('.install').addEventListener('click', hooks.install);
-    const said = get('.log-said');
-    const send = get('.send-log') as HTMLButtonElement;
-    get('.save-log').addEventListener('click', () => {
-      void hooks.saveLog().then((how) => {
-        said.textContent = how;
-      });
-    });
-    send.addEventListener('click', () => {
-      send.disabled = true;
-      said.textContent = 'Sending\u2026';
-      void hooks.sendLog().then((how) => {
-        send.disabled = false;
-        said.textContent = how;
-        said.scrollIntoView({ block: 'nearest' });
-      });
     });
   }
 
@@ -1027,16 +955,14 @@ export class Hud {
 
   /** Shows only what this device can do: go full screen, and be installed (and how). */
   offers(canFill: boolean, install: 'ask' | 'share' | null): void {
-    const { menu } = this.#el;
-    (menu.querySelector('.full-row') as HTMLElement).hidden = !canFill;
-    (menu.querySelector('.share') as HTMLElement).hidden = install !== 'share';
-    (menu.querySelector('.install') as HTMLElement).hidden = install !== 'ask';
+    this.#settings.offers(canFill, install);
   }
 
   /** The controller, once the controls exist, for its button names and the test. */
   meet(pad: Pad): void {
     this.#pad = pad;
-    this.#test = new PadTest(this.#root.querySelector('.bench') as HTMLElement, pad, this.#save);
+    this.#test = new PadTest(this.#root.querySelector('.bench') as HTMLElement, pad);
+    this.#settings.meet(pad);
   }
 
   #panels(): HTMLElement[] {
@@ -1062,7 +988,7 @@ export class Hud {
 
   /** Puts one panel up and the rest away, or all of them away for the yard. */
   #show(panel: HTMLElement | null): void {
-    const { menu, tuner, home, storms, board, night, alarm, lesson } = this.#el;
+    const { tuner, home, storms, board, night, alarm, lesson } = this.#el;
     if (panel === home) this.#front = true;
     // Behind any of these is the yard they're about to be in, so that's ready by the time they've picked.
     else if (!panel || [storms, board, night, alarm, lesson].includes(panel)) this.#front = false;
@@ -1072,32 +998,53 @@ export class Hud {
       p.hidden = p !== panel && !behind;
       p.inert = behind;
     }
-    const only = (sel: string, on: boolean): void => {
-      (menu.querySelector(sel) as HTMLElement).hidden = !on;
-    };
     // From in the store, the way on is back out of it.
     const inYard = !this.#atHome && !this.#indoors;
-    only('.to-home', inYard);
-    // In a friend's yard, what's next is up to them.
-    only('.fresh', inYard && this.#company !== 'friend');
-    only('.see-map', inYard && !this.#el.toMap.hidden);
-    only('.pop-home', inYard && this.#onJob);
-    (menu.querySelector('.fresh') as HTMLElement).textContent = this.#desk.out
+    const next = this.#desk.out
       ? this.#percent() > 0
         ? 'Quit this job'
         : 'Pick another job'
       : this.#next();
-    (menu.querySelector('.back') as HTMLElement).textContent = this.#inStore
-      ? 'Back to the store'
-      : this.#inGarage
-        ? 'Back to the garage'
-        : this.#atHome
-          ? 'Back'
-          : 'Back to the yard';
-    this.#test?.close();
+    this.#settings.ways({
+      home: inYard,
+      // In a friend's yard, what's next is up to them.
+      fresh: inYard && this.#company !== 'friend' ? next : null,
+      map: inYard && !this.#el.toMap.hidden,
+      pop: inYard && this.#onJob,
+      back: this.#inStore
+        ? 'Back to the store'
+        : this.#inGarage
+          ? 'Back to the garage'
+          : this.#atHome
+            ? 'Back'
+            : 'Back to the yard',
+    });
     this.#pick(null);
-    (menu.querySelector('.log-said') as HTMLElement).textContent = '';
     this.#hooks.opened(panel !== null);
+  }
+
+  /** A key in Settings: the arrows and Enter go about it the way a controller does, and two of them turn the page. */
+  #settingsKey(e: KeyboardEvent): void {
+    const step =
+      this.#settings.key(e.code) ??
+      (
+        {
+          ...{ ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' },
+          ...{ Enter: 'yes', Space: 'yes' },
+        } as Partial<Record<string, Nav>>
+      )[e.code];
+    if (!step) return;
+    const { menu } = this.#el;
+    const on = document.activeElement;
+    // Something they've clicked or tabbed to has its own way with some of those, and the rest go on from there.
+    if (on instanceof HTMLElement && menu.contains(on)) {
+      const slides = on instanceof HTMLInputElement && on.type === 'range';
+      if (step === 'yes' || (slides && (step === 'left' || step === 'right'))) return;
+      on.blur();
+      if (!this.#picked) this.#pick(on);
+    }
+    e.preventDefault();
+    this.nav([step]);
   }
 
   /** The map, up or away. There's only one with a car to go places in. */
@@ -1857,6 +1804,11 @@ export class Hud {
   nav(steps: readonly Nav[]): void {
     for (const step of steps) {
       const panel = this.#panel();
+      if (panel === this.#el.menu) {
+        const to = this.#settings.step(this.#picked, step);
+        if (to) this.#pick(to);
+        if (to || step === 'back' || step === 'on') continue;
+      } else if (step === 'back' || step === 'on') continue;
       if (panel === this.#el.alarm) {
         this.#shutOff();
         continue;
@@ -2022,7 +1974,7 @@ export class Hud {
   }
 
   /** Everything a button does, for the list in Settings. */
-  #guide(): [string, string][] {
+  #guide(): Press[] {
     const hide: [string, string] = ['Hide a hint', this.#hideWith()];
     const { putsDown } = this.#data.tools;
     if (this.#using === 'pad' && this.#pad) {
@@ -2031,9 +1983,9 @@ export class Hud {
         ['Walk', 'Left stick'],
         ['Run', 'Left stick, all the way'],
         ['Look', 'Right stick'],
-        ...this.#pad.jobs().map(({ id, name, buttons }): [string, string] => {
+        ...this.#pad.jobs().map(({ id, name, buttons }): Press => {
           const keys = buttons.map((b) => buttonName(brand, b)).join(' or ') || 'None';
-          return [name, id === 'shovel' || id === 'report' ? `Hold ${keys}` : keys];
+          return [name, keys, id];
         }),
         ['Tip a load left', this.#side('left')],
         ['Tip a load right', this.#side('right')],
@@ -2108,7 +2060,7 @@ export class Hud {
 
   /** Everything that names a button, brought up to date when they pick up something else. */
   #relabel(): void {
-    const { finish, guide } = this.#el;
+    const { finish } = this.#el;
     const pad = this.#using === 'pad' && this.#pad;
     const next = this.#next();
     const arcade = this.#mode === 'arcade';
@@ -2139,16 +2091,6 @@ export class Hud {
           : pad
             ? `${cap('Left')}${cap('Right')} to choose ${yes} to pick`
             : `${yes} to stay here ${cap('R')} ${arcade ? 'for a new storm' : 'to go home'}`;
-    const rows = this.#guide()
-      .filter(([, press]) => press)
-      .map(([does, press]) => `<li><span>${does}</span><b>${press}</b></li>`);
-    const hints = hintsWith(this.#tools)
-      .filter((h) => !h.quiet)
-      .map((h) => `<li>${this.#words(h.say)}</li>`);
-    const more =
-      this.#using === 'touch'
-        ? '<li>A game controller works too: pair it, then press any button on it</li>'
-        : '';
     const stop = this.#el.alarm.querySelector('kbd') as HTMLElement;
     stop.textContent = pad
       ? capFor(buttonName(pad.brand, yesButton(pad.brand)))
@@ -2163,7 +2105,19 @@ export class Hud {
           : '',
     );
     this.#board.press(pad ? capFor(buttonName(pad.brand, yesButton(pad.brand))) : '');
-    guide.innerHTML = `<h3>Buttons</h3><ul class="presses">${rows.join('')}</ul><h3>Hints</h3><ul>${hints.join('')}${more}</ul>`;
+    const hints = hintsWith(this.#tools)
+      .filter((h) => !h.quiet)
+      .map((h) => this.#words(h.say));
+    this.#settings.words(
+      this.#using ?? 'touch',
+      this.#guide(),
+      hints,
+      pad
+        ? [buttonName(pad.brand, AT.l), buttonName(pad.brand, AT.r)]
+        : this.#using === 'keys'
+          ? ['Q', 'E']
+          : ['', ''],
+    );
     // Without a button for it, a controller would have no way into Settings.
     this.#root.classList.toggle('no-menu', !!pad && pad.binds().menu.length === 0);
   }

@@ -56,6 +56,18 @@ export async function openMain(page: Page, url = '/', cards = false): Promise<vo
   await expect(page.getByRole('region', { name: 'Main screen' })).toBeVisible();
 }
 
+/** Turns Settings to one of its pages, by its edge, and waits till it's slid over. */
+export async function turnTo(
+  page: Page,
+  name: 'Game' | 'Graphics' | 'Controls' | 'Help',
+): Promise<Locator> {
+  const settings = page.getByRole('region', { name: 'Settings' });
+  await settings.getByRole('button', { name, exact: true }).tap();
+  const there = settings.getByRole('region', { name, exact: true });
+  await expect(there).toBeVisible();
+  return there;
+}
+
 /** Waits till the game's drawn again. Drawn in software, a key can be down and up before it's seen a menu close. */
 export async function nextFrame(page: Page): Promise<void> {
   await page.evaluate(

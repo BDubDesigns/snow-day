@@ -600,6 +600,10 @@ function start(): void {
     install: () => {
       void install.ask();
     },
+    turned: (page) => {
+      sound.page();
+      notes.log('settings.page', { page });
+    },
     saveLog: () => notes.save(),
     sendLog: () => notes.send(),
     goOn: () => {

@@ -74,6 +74,26 @@ export function fillBinds(mine: Partial<PadBinds> = {}): PadBinds {
   return out;
 }
 
+/**
+ * The same with a job given to another button, taken off whatever else had it. If that was all the other one had, it gets
+ * the button this one did, so there's always a way to do everything.
+ */
+export function rebind(binds: PadBinds, action: PadAction, button: number): PadBinds {
+  const next = { ...binds };
+  const had = next[action].filter((b) => b !== button);
+  for (const key of Object.keys(next) as PadAction[]) {
+    if (key === action || !next[key].includes(button)) continue;
+    next[key] = next[key].filter((b) => b !== button);
+    if (!next[key].length) next[key] = had.splice(0, 1);
+  }
+  next[action] = [button];
+  return next;
+}
+
+/** What a button does already, apart from this. Null when it's free. */
+export const jobOf = (binds: PadBinds, button: number, but: PadAction): PadAction | null =>
+  (Object.keys(binds) as PadAction[]).find((a) => a !== but && binds[a].includes(button)) ?? null;
+
 export type Brand = 'nintendo' | 'xbox' | 'playstation';
 
 export function brandOf(id: string): Brand {

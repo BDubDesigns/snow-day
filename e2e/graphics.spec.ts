@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { apart, openMain } from './yard';
+import { apart, openMain, turnTo } from './yard';
 
 const kept = (page: Page): Promise<{ pick?: string; found?: { level: number } }> =>
   page.evaluate(
@@ -26,6 +26,7 @@ test('every level can be picked in Settings, there and then, and is remembered',
   const wrong = troubles(page);
   await openMain(page);
   await page.getByRole('button', { name: 'Settings' }).tap();
+  await turnTo(page, 'Graphics');
   const levels = page.getByRole('group', { name: 'Graphics' });
   const buttons = levels.getByRole('button');
   await expect(buttons).toHaveText(['Auto', 'Low', 'Medium', 'High', 'Ultra']);
@@ -55,6 +56,7 @@ test('left to itself, a machine with no graphics chip finds out what it can do',
   const level = ['low', 'medium', 'high'][(await kept(page)).found?.level ?? -1];
   await expect(page.locator('body')).toHaveAttribute('data-graphics', level ?? '');
   await page.getByRole('button', { name: 'Settings' }).tap();
+  await turnTo(page, 'Graphics');
   // And says so, right on the button.
   const auto = page.getByRole('group', { name: 'Graphics' }).getByRole('button').first();
   await expect(auto).toHaveText(new RegExp(`^Auto \\(${level ?? ''}\\)$`, 'i'));
