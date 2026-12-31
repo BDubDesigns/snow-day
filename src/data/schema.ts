@@ -1059,6 +1059,8 @@ export const storeSchema = z.object({
 
 /** What one of the things they drive has room for. */
 const holds = z.object({
+  /** What it's called on the button for picking it. */
+  of: z.string().min(1),
   room: count,
   /** What the back of it is called. */
   name: z.string().min(1),

@@ -18,18 +18,23 @@ export interface Homebody extends Walker {
   at: Sight | null;
 }
 
-type Owns = Pick<Career, 'tools' | 'rides'>;
+type Rides = Pick<Career, 'rides' | 'takes'>;
+type Owns = Rides & Pick<Career, 'tools'>;
 type Loads = Owns & Pick<Career, 'load'>;
 
-/** What they go to work in: the best they've bought, or else the car they've always had. */
-export const drives = ({ garage }: GameData, { rides }: Pick<Career, 'rides'>): RideId =>
-  rides[0] ?? garage.starts;
+/** Everything they could go to work in, with what they're taking first. The car they've always had never goes anywhere. */
+export function ridesOf({ garage }: GameData, { rides, takes }: Rides): RideId[] {
+  const all: RideId[] = [...rides, garage.starts];
+  return takes && all.includes(takes) ? [takes, ...all.filter((r) => r !== takes)] : all;
+}
+
+/** What they're taking to work: whatever they picked, and till they have, the best they've bought. */
+export const drives = (data: GameData, career: Rides): RideId =>
+  ridesOf(data, career)[0] ?? data.garage.starts;
 
 /** What the back of that has room for, and what it's called. */
-export const backOf = (
-  data: GameData,
-  career: Pick<Career, 'rides'>,
-): GameData['garage']['holds']['car'] => data.garage.holds[drives(data, career)];
+export const backOf = (data: GameData, career: Rides): GameData['garage']['holds']['car'] =>
+  data.garage.holds[drives(data, career)];
 
 const lifts = ({ garage }: GameData, tool: ToolId): boolean => garage.lifts.includes(tool);
 

@@ -8,10 +8,11 @@ import {
   missed,
   missionsOn,
   type Offer,
+  rideFor,
   rideInReach,
 } from '../core/career';
 import { faceOf } from '../core/buttons';
-import { extrasFor, leftHome, needsFor } from '../core/garage';
+import { drives, extrasFor, leftHome, needsFor } from '../core/garage';
 import type { GameData, Hour, WareId } from '../data';
 import { cardPicture } from './cardPictures';
 import type { Desk } from './desk';
@@ -215,6 +216,9 @@ export class JobBoard {
 
   /** What to bring to it, for somebody who can't just bring the lot: what it needs, and then what's only worth having. */
   #bring({ career }: Desk, offer: Offer): string {
+    const only = rideFor(this.#data, offer.neighbor);
+    if (only && only !== drives(this.#data, career))
+      return `<small class="bring">Only the ${this.#data.garage.holds[only].of.toLowerCase()} can do it</small>`;
     if (career.tools.every((t) => career.load.includes(t))) return '';
     const left = leftHome(this.#data, career, offer);
     const needs = needsFor(this.#data, career, offer).map(

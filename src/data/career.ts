@@ -88,7 +88,7 @@ export const career = {
       // these three pay is a PLACEHOLDER till Brandon has settled it, like the prices (plow.ts, thrower.ts).
       id: 'sides',
       name: 'The town office',
-      says: 'Two side streets. Bring the plow',
+      says: 'Two side streets. Bring the truck and plow',
       house: 'drive',
       route: 'sides',
       pays: 100,
@@ -100,7 +100,7 @@ export const career = {
       // The big blower's own job, and it's only there once. After that there's a way in.
       id: 'drift',
       name: 'Rosewater Ln',
-      says: 'Buried! Bring the truck blower',
+      says: 'Buried! Bring the truck and its blower',
       house: 'drive',
       route: 'drift',
       pays: 300,
@@ -113,7 +113,7 @@ export const career = {
     {
       id: 'loop',
       name: 'Rosewater Ln',
-      says: 'All the way round. Bring the plow',
+      says: 'All the way round. Bring the truck and plow',
       house: 'drive',
       route: 'loop',
       pays: 150,

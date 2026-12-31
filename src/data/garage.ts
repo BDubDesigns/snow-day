@@ -6,8 +6,8 @@ export const garage = {
   // THE NUMBER TO TRY FIRST: how many tools go along. The car's boot is what makes them choose, and the truck's bed
   // takes the lot. One of what goes is always a shovel that lifts. `tooBig` needs something bigger to go in.
   holds: {
-    car: { room: 3, name: 'Trunk', tooBig: ['blower'] },
-    truck: { room: 8, name: 'Truck bed', tooBig: [] },
+    car: { of: 'Car', room: 3, name: 'Trunk', tooBig: ['blower'] },
+    truck: { of: 'Truck', room: 8, name: 'Truck bed', tooBig: [] },
   },
   /** One of these always comes along, the best of them first, so nobody's ever stuck without one. */
   lifts: ['steel', 'red'],

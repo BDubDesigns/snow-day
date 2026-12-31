@@ -1,7 +1,7 @@
 import { type Alarm, newAlarm, stepAlarm } from './core/alarm';
 import { atHouse, houseOf } from './core/house';
 import { arcadeJob, arcadeRides, type Mode } from './core/recipe';
-import { behind, forSaleAt, type Motor, parkedOut, rideOf, takeOver } from './core/drive';
+import { behind, forSaleAt, type Motor, parkedAt, parkedOut, rideOf, takeOver } from './core/drive';
 import { backUp, comeBackWith, drives, type Homebody, stepGarage, wakeUp } from './core/garage';
 import { headFor, pathFor, pulledUp, pullUp, townCosts } from './core/gps';
 import { goTo, landIn, reached, spareAtHome, stopAt } from './core/places';
@@ -161,6 +161,8 @@ function start(): void {
   /** Them, while they're in the store. The yard waits outside. */
   let shopper: Shopper | null = null;
   let buying = false;
+  /** The same for the button that has them take the truck or the car. */
+  let swapping = false;
   /** The same in the garage at home, and where what they drive was before it was backed up to the door. */
   let homebody: Homebody | null = null;
   let parked: Motor | null = null;
@@ -527,6 +529,17 @@ function start(): void {
       controls.clear();
       controls.face(state.player.yaw, state.player.pitch);
     },
+    swapped: (is) => {
+      const { motor } = state;
+      if (mode !== 'career' || !motor || motor.is === is) return;
+      const other = state.others.find((m) => m.is === is && !m.sign);
+      if (!other) return;
+      state.others = [spareAtHome(data, motor.is, 1), ...state.others.filter((m) => m !== other)];
+      state.motor = stopAt(data, 'home', is);
+      // Back at a job they'd only popped home from, it's this that's out front.
+      if (parked) parked = popped ? parkedAt(data, house, is) : state.motor;
+      sound.stow();
+    },
     stowed: () => {
       sound.stow();
     },
@@ -780,6 +793,8 @@ function start(): void {
         if (door) rollHome(door, data, dt);
         stepGarage(homebody, input, dt, data, !isUp(door, data));
         if (homebody.trod) sound.tread(input.run ? 1.1 : 0.8);
+        if (input.source && !swapping) hud.swapRide();
+        swapping = input.source;
         const press =
           input.grab || (input.main && controls.using !== 'touch' && !controls.catching);
         const pressed = press && !buying;
@@ -800,6 +815,10 @@ function start(): void {
         controls.settle();
         tuning.drove();
         hud.drove(e.is);
+        if (hud.tookOver(e.is)) {
+          comeBackWith(state, here, hud.along);
+          refit(state, data);
+        }
       }
     view.react(events);
     const theirs = company.after(events);
