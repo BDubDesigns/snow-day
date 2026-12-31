@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { getUp, newsOf, openMain, scoopAndThrow, takeFirstJob } from './yard';
+import { getUp, newsOf, nextFrame, openMain, scoopAndThrow, takeFirstJob } from './yard';
 
 const picture = async (page: Page, name: string): Promise<void> => {
   await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
@@ -91,15 +91,21 @@ async function walkUpTo(page: Page, tool: string): Promise<void> {
   await page.keyboard.up('KeyW');
 }
 
-/** From in front of the pusher on up to the rack, and along it to the left a step at a time, till they're looking at something. */
+/**
+ * From in front of the pusher on up to the rack, then along it to the left a step at a time, till they're looking at
+ * something. On a slow machine a step's a long one, so they turn back once they must have gone by it.
+ */
 async function stepAlongTo(page: Page, tool: string): Promise<void> {
   const store = page.getByRole('region', { name: 'Store' });
   await page.keyboard.down('KeyW');
-  await expect(async () => {
-    await page.keyboard.press('KeyA', { delay: 100 });
-    await expect(store).toHaveAttribute('data-at', tool, { timeout: 500 });
-  }).toPass();
+  await page.waitForTimeout(1500);
+  for (let i = 0; i < 12; i++) await nextFrame(page);
   await page.keyboard.up('KeyW');
+  let steps = 0;
+  await expect(async () => {
+    await page.keyboard.press(steps++ % 24 < 12 ? 'KeyA' : 'KeyD', { delay: 100 });
+    await expect(store).toHaveAttribute('data-at', tool, { timeout: 500 });
+  }).toPass({ intervals: [100] });
 }
 
 test('two jobs buy the wide pusher, and it is still theirs after closing the page', async ({
