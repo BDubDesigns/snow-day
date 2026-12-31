@@ -4,7 +4,7 @@ import type { GameDataInput } from './schema';
 // what they load into the car or the truck is what they'll have with them on the job.
 export const garage = {
   // THE NUMBER TO TRY FIRST: how many tools go along. The car's boot is what makes them choose, and the truck's bed
-  // takes the lot. One of what goes is always a shovel that lifts. `tooBig` needs something bigger to go in.
+  // takes the lot. One of what goes is always a shovel that lifts, and there's never two of those. `tooBig` needs something bigger to go in.
   holds: {
     car: { room: 3, name: 'Trunk', tooBig: ['blower'] },
     truck: { room: 8, name: 'Truck bed', tooBig: [] },

@@ -305,7 +305,9 @@ describe('the woodshed and the bins', () => {
 
 describe('the neighbors at the three newest yards', () => {
   const { career } = game;
-  const theirs = career.neighbors.filter((n) => ['grange', 'shed', 'double'].includes(n.house));
+  const theirs = career.neighbors.filter(
+    (n) => !n.walk && ['grange', 'shed', 'double'].includes(n.house),
+  );
 
   it('each have a job card picture for every snowfall and hour', () => {
     expect(theirs).toHaveLength(3);

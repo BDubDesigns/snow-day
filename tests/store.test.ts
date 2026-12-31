@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { enterStore, onTheFloor, type Shopper, slotOf, stepStore } from '../src/core/store';
+import { enterStore, onTheFloor, type Shopper, slotOf, stands, stepStore } from '../src/core/store';
 import { IDLE, type Input } from '../src/core/state';
 import { GameDataError, loadGameData, parseGameData, rawGameData, type WareId } from '../src/data';
 
@@ -25,15 +25,26 @@ describe('the store', () => {
   });
 
   it('can look at each thing it sells, from right in front of it', () => {
-    for (const id of all) {
+    for (const id of all.filter((w) => !stands(data, w))) {
       const s = enterStore(data);
       Object.assign(s, { x: slotOf(data, id).x, z: store.rack.z + 1.9 });
       expect(go(s, 0.1).at).toBe(id);
       // Not with their back to it, and not once it's been bought.
-      expect(go(s, 0.1, { yaw: Math.PI }).at).toBeNull();
+      expect(go(s, 0.1, { yaw: Math.PI }).at).not.toBe(id);
       const others = all.filter((other) => other !== id);
       expect(go(s, 0.1, { yaw: 0 }, others).at).not.toBe(id);
     }
+  });
+
+  it('has the snowblower standing on the floor, to look at and to walk round', () => {
+    const { x, z } = store.floor.blower;
+    const s = Object.assign(enterStore(data), { x, z: z - 1.6, yaw: Math.PI });
+    expect(go(s, 0.1, { yaw: Math.PI }).at).toBe('blower');
+    go(s, 3, { moveZ: 1, yaw: Math.PI });
+    expect(z - s.z).toBeGreaterThan(0.4);
+    // And there's still room between it and everything else there.
+    for (const b of onTheFloor(data).slice(0, -1))
+      expect(Math.abs(b.x - x) > b.w / 2 + 0.7 || Math.abs(b.z - z) > b.d / 2 + 0.3).toBe(true);
   });
 
   it('lets them out by the door, walking backward or forward', () => {

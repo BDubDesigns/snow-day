@@ -40,7 +40,7 @@ import { tick } from '../src/core/step';
 import { comeOut, isUp, rollHome, shutDoor, type StoreDoor } from '../src/core/storeDoor';
 import { lotAt, toTown, toYard } from '../src/core/town';
 import type { GameData, ToolId } from '../src/data';
-import { game as data, morning, stocked } from './play';
+import { game as data, morning } from './play';
 
 const start = newCareer(data);
 const { car, truck } = data.garage.holds;
@@ -75,21 +75,37 @@ describe('what goes along', () => {
   it('always has a shovel in it that lifts', () => {
     expect(loaded(start, 'red')).toBe('onlyShovel');
     expect(loaded(owner, 'steel')).toBe('onlyShovel');
-    // The other one takes its place, though, even with the trunk full.
+  });
+
+  it('has only ever the one: loading the other hangs that one up, in the car or the truck', () => {
     expect(loaded(owner, 'red')).toEqual(['red', 'pusher', 'brush']);
+    const lone: Career = { ...trucker, load: ['steel'] };
+    expect(loaded(lone, 'red')).toEqual(['red']);
+    expect(loaded({ ...lone, load: ['red'] }, 'steel')).toEqual(['steel']);
+    for (const c of [owner, trucker])
+      for (const had of ['red', 'steel'] as const) {
+        // Whichever they've picked, it's that one that's called for, and nothing packs them both.
+        const picked: Career = { ...c, load: [had] };
+        const load = loadFor(data, picked, null);
+        expect(load.filter((t) => data.garage.lifts.includes(t))).toEqual([had]);
+        for (const o of offers(data, picked))
+          if (!o.neighbor.route) expect(needsFor(data, picked, o)[0]).toBe(had);
+      }
+    expect(packs(data, trucker, ['red', 'steel'])).toBe(false);
   });
 
   it('is everything they own, once they have the truck', () => {
     expect(truck.room).toBeGreaterThanOrEqual(Object.keys(data.tools.shovels).length + 2);
     const bought = buyRide(data, { ...owner, money: 5000 }, 'truck') as Career;
-    expect([...bought.load].sort()).toEqual([...all].sort());
+    // But for the red shovel, since only the one that lifts ever comes along.
+    expect(bought.load).toEqual(all.filter((t) => t !== 'red'));
     for (const o of offers(data, trucker))
       expect(leftHome(data, bought, o), o.neighbor.id).toEqual([]);
   });
 
   it('makes room for something new from the store, or leaves it on the wall', () => {
     let c: Career = { ...start, money: 1000 };
-    for (const tool of ['pusher', 'brush', 'steel'] as const) c = buy(stocked, c, tool) as Career;
+    for (const tool of ['pusher', 'brush', 'steel'] as const) c = buy(data, c, tool) as Career;
     // The steel shovel goes in where the red one was.
     expect(c.load).toEqual(['pusher', 'brush', 'steel']);
     c = buy(data, c, 'salt') as Career;
@@ -112,7 +128,7 @@ describe('what goes along', () => {
 
   it('can always be packed for whoever calls, with one press', () => {
     for (const tool of data.career.shop.map((w) => w.tool)) {
-      let c = justBought(stocked, tool) as Career;
+      let c = justBought(data, tool) as Career;
       for (let day = 0; day < 7; day++, c = sleep(data, c))
         for (const o of offers(data, c)) {
           const load = loadFor(data, c, o);
@@ -129,7 +145,8 @@ describe('what goes along', () => {
   it('knows what a job needs from what would only help, and all of that is worth packing', () => {
     let both = 0;
     // With a snowblower at home too, there are cars to clear.
-    const c0 = morning(owner, { tools: [...all, 'blower'], rides: ['truck'] });
+    const done = ['alder', 'hall', 'linden'];
+    const c0 = morning(owner, { tools: [...all, 'blower'], rides: ['truck'], done });
     for (let c = c0, day = 0; day < 7; day++, c = sleep(data, c))
       for (const o of offers(data, c)) {
         const [needs, extras] = [needsFor(data, c, o), extrasFor(c, o)];
@@ -159,6 +176,7 @@ describe('what goes along', () => {
     const blows = morning(trucker, {
       tools: [...all, 'blower'],
       load: ['steel', 'brush', 'blower'],
+      done: ['alder', 'hall'],
     });
     const linden = from(blows, 'linden');
     expect(linden.car).toBe(true);
@@ -192,6 +210,15 @@ describe('going home for a tool', () => {
     comeBackWith(state, here, ['red']);
     expect(lines(state)).toEqual(before);
     expect(inHand(state)).toBe('red');
+  });
+
+  it('starts a job with what it needs, but leaves their hands alone halfway through one', () => {
+    const state = play(['steel', 'pusher']);
+    comeBackWith(state, here, ['pusher', 'steel']);
+    expect(inHand(state)).toBe('pusher');
+    tick(state, IDLE, here);
+    comeBackWith(state, here, ['steel', 'pusher']);
+    expect(inHand(state)).toBe('pusher');
   });
 
   it('carries on just the same afterwards', () => {

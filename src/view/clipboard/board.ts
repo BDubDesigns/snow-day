@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Used } from '../../core/career';
 import { type Job, jobOn } from '../../core/job';
 import type { GameState } from '../../core/state';
 import { asGear, joinGear, METAL, NYLON, PLASTIC } from '../gear/material';
@@ -90,7 +91,7 @@ function pageGeometry(): THREE.BufferGeometry {
 export interface Title {
   who: string;
   what: string;
-  bill: (saltLb: number) => string;
+  bill: (used: Used) => string;
 }
 
 /** What the pencil is doing to one line. */
@@ -108,7 +109,7 @@ interface Mark {
 export class Board {
   readonly group = new THREE.Group();
   readonly pencil: THREE.Mesh;
-  /** Who the job's for, what's written at the foot of the page, and what so much ice melt (lb) puts on the bill. */
+  /** Who the job's for, what's written at the foot of the page, and what they've used up puts on the bill. */
   title: Title = { who: '', what: '', bill: () => '' };
   /** What they've signed with a finger, as strokes on the paper. */
   scrawl: readonly Stroke[] | null = null;
@@ -260,7 +261,7 @@ export class Board {
     const sheet: Sheet = {
       who,
       what,
-      bill: bill(job.saltLb),
+      bill: bill(job),
       rows,
       signed: this.#signed,
       scrawl: this.scrawl,

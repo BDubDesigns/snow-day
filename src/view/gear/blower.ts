@@ -382,6 +382,17 @@ function wheelsGeometry(): THREE.BufferGeometry {
   return joinGear(parts);
 }
 
+/** All of it in one piece, standing still, for wherever it's kept. */
+export function blowerGeometry(data: GameData): THREE.BufferGeometry {
+  const { bladeW, blow } = data.tools.shovels.blower;
+  return joinGear([
+    bodyGeometry(bladeW),
+    augerGeometry(bladeW).translate(0, AUGER.y, AUGER.z),
+    chuteGeometry(blow?.chute.upM ?? 1).translate(0, 0, blow?.chute.backM ?? 0.4),
+    wheelsGeometry().translate(0, WHEEL.y, WHEEL.z),
+  ]);
+}
+
 /** The snowblower they walk behind. It's placed by its mouth, with the handles toward them. */
 export class BlowerView {
   readonly group = new THREE.Group();

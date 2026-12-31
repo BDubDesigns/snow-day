@@ -61,6 +61,14 @@ export const lessons = {
       shows: [{ yard: 'side' }],
     },
     {
+      id: 'driveway',
+      at: 'yard',
+      when: 'driveway',
+      title: 'Time for the snowblower',
+      says: 'Walk it down the driveway, and swing the chute so the snow lands on the lawn. The gas comes off your pay, so save it for the big jobs.',
+      shows: [{ tool: 'blower' }],
+    },
+    {
       id: 'wet',
       at: 'yard',
       when: 'storm',

@@ -38,7 +38,7 @@ export class Mini {
     el.classList.toggle('mark', /^[^a-z0-9]$/i.test(this.#press));
   }
 
-  /** `bill` is what their ice melt comes to so far, or nothing. */
+  /** `bill` is what they've used up comes to so far, or nothing. */
   update(job: Job, up: boolean, bill = ''): void {
     this.el.classList.toggle('up', up);
     if (job !== this.#job) {

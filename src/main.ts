@@ -1,5 +1,5 @@
 import { type Alarm, newAlarm, stepAlarm } from './core/alarm';
-import { atHouse, houseOf } from './core/house';
+import { atHouse, houseOf, jobIndex } from './core/house';
 import { arcadeJob, arcadeRides, type Mode } from './core/recipe';
 import { behind, forSaleAt, type Motor, parkedOut, rideOf, takeOver } from './core/drive';
 import { backUp, comeBackWith, drives, type Homebody, stepGarage, wakeUp } from './core/garage';
@@ -298,13 +298,14 @@ function start(): void {
     view.setHour(hour);
     const storm = stormOf(data, job.storm);
     const next = atHouse(data, house);
+    const which = route ? 0 : jobIndex(job);
     if (next.yard !== here.yard) {
       const { snow, car, data: at } = yards.take(house, storm);
       here = at;
       snow.snowedIn = plow;
-      snow.fall(storm, icy);
+      snow.fall(storm, icy, which);
       car.fall(storm);
-      Object.assign(state, newGame(here, 'snow-day', snow, car, tools));
+      Object.assign(state, newGame(here, 'snow-day', snow, car, tools, which));
       view.move(state, here);
     }
     // Nothing to lay down again if they haven't touched the one that's there.
@@ -312,9 +313,10 @@ function start(): void {
       storm === state.snow.storm &&
       icy === state.snow.icy &&
       plow === state.snow.snowedIn &&
+      which === state.job.index &&
       tools.join() === state.tools.join();
     state.snow.snowedIn = plow;
-    if (!same || state.ticks > 0) restart(state, here, 'snow-day', storm, icy, tools);
+    if (!same || state.ticks > 0) restart(state, here, 'snow-day', storm, icy, tools, which);
     if (shared) {
       state.town = state.snow.beyond = state.motor = state.route = state.sale = null;
       state.plow = state.thrower = null;
@@ -671,7 +673,9 @@ function start(): void {
           if (door.opening) state.events.push({ type: 'garageDoor', open: true });
         }
         if (door) rollHome(door, data, dt);
-        stepGarage(homebody, input, dt, data, !isUp(door, data));
+        const { tools: theirs, load } = desk.career;
+        const parked = theirs.includes('blower') && !load.includes('blower');
+        stepGarage(homebody, input, dt, data, !isUp(door, data), parked);
         if (homebody.trod) sound.tread(input.run ? 1.1 : 0.8);
         const press =
           input.grab || (input.main && controls.using !== 'touch' && !controls.catching);

@@ -1,5 +1,5 @@
 import type { GameData, Hour, Lesson, LessonWhen } from '../data';
-import { affordable, type Career, lastNight, missionsOn, type Offer, offers } from './career';
+import { affordable, type Career, lastNight, type Offer, offers } from './career';
 
 // Which card about something new is due, if any (src/data/lessons.ts has the cards themselves). No drawing in here.
 
@@ -35,7 +35,8 @@ const RULES: Record<LessonWhen, Rule> = {
       const offer = offers(data, career).find((o) => o.gold && o.by);
       return offer ? { who: offer.neighbor.name, by: offer.by } : null;
     },
-    past: (data, career) => !missionsOn(data, career).length,
+    past: ({ career: { missions, neighbors } }, { done }) =>
+      neighbors.every((n) => !n.by || !missions.list.includes(n.id) || done.includes(n.id)),
   },
   everybodyCalls: {
     due: (data, career) => (career.everybody && offers(data, career).length > 1 ? {} : null),
@@ -66,6 +67,14 @@ const RULES: Record<LessonWhen, Rule> = {
         : null,
     past: (data, { tools, done }) =>
       tools.includes('pusher') && data.career.firstDays.longWalks.some((id) => done.includes(id)),
+  },
+  // The first job that nothing but the snowblower will do.
+  driveway: {
+    due: (_, __, ___, moment) =>
+      moment.at === 'yard' && moment.out.neighbor.needs === 'blower' ? {} : null,
+    past: (data, { tools, done }) =>
+      tools.includes('blower') &&
+      data.career.neighbors.some((n) => n.needs === 'blower' && done.includes(n.id)),
   },
   storm: {
     due: (data, career, card, moment) =>

@@ -1,6 +1,6 @@
 import type { Log } from '@qcfailed/kit/logs';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { type Career, newCareer, toSave } from '../src/core/career';
+import { type Career, newCareer, NOTHING, toSave } from '../src/core/career';
 import { Desk } from '../src/view/desk';
 import { game as data, morning } from './play';
 
@@ -57,7 +57,7 @@ describe('the desk', () => {
       const [first] = desk.offers();
       if (!first) throw new Error('Nobody called');
       desk.take(first);
-      expect(desk.paid(100, 0)?.paid).toBe(first.pays);
+      expect(desk.paid(100, NOTHING)?.paid).toBe(first.pays);
       desk.sleep();
       expect(kept.get(edition.save)).toBe(theirs);
     }
@@ -70,7 +70,7 @@ describe('the desk', () => {
     const pays = takeOut(desk, 'drift');
     desk.openLoop();
     expect(desk.offers().some((o) => o.neighbor.id === 'drift')).toBe(false);
-    expect(desk.paid(100, 0)?.paid).toBe(pays);
+    expect(desk.paid(100, NOTHING)?.paid).toBe(pays);
     expect(desk.career.money).toBe(40 + pays);
     // And the road in there is somebody's job the same day.
     expect(desk.offers().map((o) => o.neighbor.id)).toContain('loop');
@@ -81,9 +81,9 @@ describe('the desk', () => {
     const pays = takeOut(one, 'drift');
     takeOut(two, 'drift');
     one.openLoop();
-    expect(one.paid(100, 0)?.paid).toBe(pays);
+    expect(one.paid(100, NOTHING)?.paid).toBe(pays);
     two.openLoop();
-    expect(two.paid(100, 0)).toBeNull();
+    expect(two.paid(100, NOTHING)).toBeNull();
     expect(two.career.money).toBe(40 + pays);
   });
 

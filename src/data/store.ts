@@ -50,6 +50,8 @@ export const store = {
     { x: 2.75, y: 1.8 },
     { x: 2.13, y: 1.86 },
   ],
+  // Too big to hang. It's in the front window, on the way round the coffee bar.
+  floor: { blower: { x: 1.62, z: 6, yawDeg: 90 } },
   // What's being looked at: near enough, and near enough to the middle of the view.
   look: { reachM: 3.5, withinDeg: 18, outM: 0.12, easeS: 0.12 },
   /** How long something bought takes to come off its peg and into their hands. */

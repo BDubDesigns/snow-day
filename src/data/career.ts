@@ -20,7 +20,8 @@ export const career = {
   dueBy: { morning: '9 AM', midday: '1 PM' },
   // The gold ones on the board, in order, and only so many of them at once. Finished for the first time, each pays this
   // many times over, and then it's one of the regular jobs. Missed, or quit, it's back the next morning. None ever runs out.
-  missions: { atOnce: 1, pays: 2, list: ['alder', 'hall'] },
+  // The last of them waits till there's a snowblower to do it with.
+  missions: { atOnce: 1, pays: 2, list: ['alder', 'hall', 'linden'] },
   // The first days bring everything in a bit at a time. While a gold one's waiting it has the board to itself. After the very
   // first there are only the `few`, which between them pay for the pusher. Going out to the one that `opens` the board,
   // finished or not, is when everybody starts calling, but for whoever comes `after`, who waits for one job more. The
@@ -39,6 +40,9 @@ export const career = {
   // After that every so many days it freezes hard, and everybody's job has some and pays this much more.
   // Ice melt is charged by the pound (dollars), out of what the job pays and never out of what they've saved.
   ice: { needs: 'steel', everyDays: 3, pays: 10, meltPerLb: 2 },
+  // Gas for the snowblower is charged the same way, by how long it's been eating snow (dollars a minute). Mr. Linden's
+  // driveway burns about $13 of it and the Sorrels' about $20, so those still pay well. The littlest walk pays more by hand.
+  gasPerMin: 5,
   // The usual pay for a walk, by about how long it takes with the red shovel. On the first morning there's only the first
   // of the missions, and what the first two jobs come to is enough for the first upgrade. Anybody who `needs` a tool waits to call until it's theirs, and then they're ahead of the rest. The
   // `steady` ones call every day they can, and everybody else takes turns.
@@ -82,11 +86,21 @@ export const career = {
       pays: 45,
     },
     {
-      // Way too much for a shovel, and no fun with the pusher either (Brandon's playtest, Dec 31), so driveways wait for a
-      // snowblower, which nobody sells yet (`later`).
+      // Only the front walk, for as long as they've no snowblower. A driveway's way too much for a shovel, and no fun with
+      // the pusher either (Brandon's playtest, Dec 31).
+      id: 'lindenWalk',
+      name: 'Mr. Linden',
+      says: 'Just the front walk, for now',
+      house: 'drive',
+      walk: true,
+      pays: 25,
+      until: 'blower',
+    },
+    {
+      // What the snowblower's for, and the first job they'll do with it.
       id: 'linden',
       name: 'Mr. Linden',
-      says: 'A driveway. Bring the snowblower',
+      says: 'The driveway. Bring the snowblower',
       house: 'drive',
       pays: 60,
       needs: 'blower',
@@ -186,13 +200,23 @@ export const career = {
       comes: { notAfter: ['deep'] },
     },
     {
-      // Room for two cars is even more of it, so they wait as well, and never call when it's heavy.
+      id: 'sorrelWalk',
+      name: 'The Sorrels',
+      says: 'Just the walk to the porch, for now',
+      house: 'double',
+      walk: true,
+      pays: 25,
+      until: 'blower',
+    },
+    {
+      // Room for two cars, so it's even more of it. They let Mr. Linden go first, and never call when it's heavy.
       id: 'sorrel',
       name: 'The Sorrels',
       says: 'Room for two cars. Bring the snowblower',
       house: 'double',
       pays: 90,
       needs: 'blower',
+      after: 'linden',
       comes: { notAfter: ['wet', 'deep'] },
     },
   ],
@@ -245,9 +269,6 @@ export const career = {
     // Nobody has to face the worst of it with only the red shovel. Till they own this it's one of the others that falls.
     waits: { storm: 'deep', needs: 'pusher', meanwhile: ['powder', 'fresh', 'wet'] },
   },
-  // What nobody sells yet, so whoever needs one doesn't call. There's a price for the brush, but the only cars to clear
-  // are on the driveways, and those wait for the snowblower.
-  later: ['blower', 'brush'],
   // What the shop sells, in order. Each is bought once and theirs for good, and one that `needs` another is
   // no use without it, so it waits till that's theirs. The name and the model are the
   // tool's own, so one more thing to buy is one more line here.
@@ -266,6 +287,13 @@ export const career = {
       tool: 'steel',
       says: 'Breaks up ice in half the time. Own it and icy jobs start calling, for $10 more.',
       price: 60,
+    },
+    {
+      // A PLACEHOLDER price, till Brandon's played it. It won't go in a car, so it waits for the truck.
+      tool: 'blower',
+      says: "Eats deep snow and throws it clear. It can't climb steps, and gas comes off the pay.",
+      price: 300,
+      needs: 'truck',
     },
     {
       tool: 'salt',

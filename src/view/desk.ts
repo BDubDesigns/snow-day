@@ -18,6 +18,7 @@ import {
   sleep,
   stillWaits,
   toSave,
+  type Used,
   type Worked,
 } from '../core/career';
 import { earned, isOver } from '../core/editions';
@@ -127,8 +128,8 @@ export class Desk {
     this.#out = null;
   }
 
-  /** Done there, or as good as: paid for whatever share of it (whole percent), less the ice melt they used (lb). */
-  paid(percent: number, meltLb: number): Worked | null {
+  /** Done there, or as good as: paid for whatever share of it (whole percent), less what they used up. */
+  paid(percent: number, used: Used): Worked | null {
     const offer = this.out;
     if (!offer) return null;
     this.#out = null;
@@ -136,7 +137,7 @@ export class Desk {
     // Paid for already, or that day's over, somewhere else.
     if (!stillWaits(this.#data, this.#career, offer)) return null;
     const hour = hourOf(this.#data, this.#career);
-    this.#career = getPaid(this.#data, this.#career, offer, percent, meltLb);
+    this.#career = getPaid(this.#data, this.#career, offer, percent, used);
     this.#save();
     const { day, money, worked } = this.#career;
     const last = worked.at(-1) as Worked;

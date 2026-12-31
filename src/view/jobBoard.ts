@@ -9,11 +9,12 @@ import {
   missionsOn,
   type Offer,
   rideInReach,
+  type Worked,
 } from '../core/career';
 import { faceOf } from '../core/buttons';
-import { extrasFor, leftHome, needsFor } from '../core/garage';
+import { extrasFor, leavesAny, leftHome, needsFor } from '../core/garage';
 import type { GameData, Hour, WareId } from '../data';
-import { cardPicture } from './cardPictures';
+import { cardPicture, pictureOf } from './cardPictures';
 import type { Desk } from './desk';
 
 const HOURS: Record<Hour, { name: string; icon: string }> = {
@@ -50,6 +51,13 @@ export const wareName = (data: GameData, id: WareId): string =>
 export const toolName = (data: GameData, id: WareId): string => wareName(data, id).toLowerCase();
 
 export const dollars = (n: number): string => `$${n.toLocaleString('en-US')}`;
+
+/** What was used up on a job and came off the pay for it, as "$3 of ice melt and $5 of gas". Nothing for nothing. */
+export const usedUp = ({ melt, gas }: Pick<Worked, 'melt' | 'gas'>): string =>
+  [
+    ...(melt ? [`${dollars(melt)} of ice melt`] : []),
+    ...(gas ? [`${dollars(gas)} of gas`] : []),
+  ].join(' and ');
 
 /** Any text that goes into markup. The data is ours, and this keeps an ampersand in a name harmless. */
 const plain = (s: string): string => s.replace(/[&<>"]/g, (c) => `&#${String(c.charCodeAt(0))};`);
@@ -142,7 +150,7 @@ export class JobBoard {
         : '';
       // What picks it, on whatever they're using: its number, or the button that says yes to the one that's lit.
       const caps = `<kbd class="number">${String(i + 1)}</kbd><kbd class="yes">${this.#yes}</kbd>`;
-      el.innerHTML = `<img src="${cardPicture(neighbor.route ?? neighbor.house, storm.id, hour) ?? ''}" alt="">${tag}${caps}<b>${plain(neighbor.name)}</b><i>${dollars(pays)}</i><small>${plain(neighbor.says)}${car && !bring ? '. Clear the car too' : ''}${icy ? '. Icy' : ''}</small>${bring}`;
+      el.innerHTML = `<img src="${cardPicture(pictureOf(neighbor), storm.id, hour) ?? ''}" alt="">${tag}${caps}<b>${plain(neighbor.name)}</b><i>${dollars(pays)}</i><small>${plain(neighbor.says)}${car && !bring ? '. Clear the car too' : ''}${icy ? '. Icy' : ''}</small>${bring}`;
       el.addEventListener('click', () => {
         this.#hooks.take(offer);
       });
@@ -220,7 +228,7 @@ export class JobBoard {
 
   /** What to bring to it, for somebody who can't just bring the lot: what it needs, and then what's only worth having. */
   #bring({ career }: Desk, offer: Offer): string {
-    if (career.tools.every((t) => career.load.includes(t))) return '';
+    if (!leavesAny(this.#data, career)) return '';
     const left = leftHome(this.#data, career, offer);
     const needs = needsFor(this.#data, career, offer).map(
       (t) => plain(faceOf(t, this.#data).label) + (left.includes(t) ? ' (at home)' : ''),
@@ -270,11 +278,11 @@ export class NightScreen {
     const line = (what: string, how: string, sum: string): string =>
       `<li><span>${what}</span><small>${how}</small><b>${sum}</b></li>`;
     (this.#root.querySelector('ul') as HTMLElement).innerHTML = [
-      ...worked.map(({ neighbor, percent, paid, melt }) => {
+      ...worked.map(({ neighbor, percent, paid, ...used }) => {
         const name = this.#data.career.neighbors.find((n) => n.id === neighbor)?.name ?? '';
         return line(
           plain(name),
-          `${percent >= 100 ? 'All clear' : `${String(percent)}% done`}${melt ? `, less ${dollars(melt)} of ice melt` : ''}`,
+          `${percent >= 100 ? 'All clear' : `${String(percent)}% done`}${usedUp(used) && `, less ${usedUp(used)}`}`,
           dollars(paid),
         );
       }),
