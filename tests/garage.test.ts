@@ -18,10 +18,12 @@ import {
   backOf,
   backUp,
   callsFor,
+  extrasFor,
   comeBackWith,
   drives,
   leftHome,
   loadFor,
+  needsFor,
   packs,
   stepGarage,
   stow,
@@ -120,6 +122,25 @@ describe('what goes along', () => {
             expect(leftHome(data, { ...c, load }, o)).toEqual([]);
         }
     }
+  });
+
+  it('knows what a job needs from what would only help, and all of that is worth packing', () => {
+    let both = 0;
+    for (let c = owner, day = 0; day < 7; day++, c = sleep(c))
+      for (const o of offers(data, c)) {
+        const [needs, extras] = [needsFor(data, c, o), extrasFor(c, o)];
+        expect(callsFor(data, c, o)).toEqual([...needs, ...extras]);
+        expect(needs).not.toContain('brush');
+        expect(needs).not.toContain('salt');
+        if (!o.neighbor.route) expect(needs).toContain('steel');
+        expect(extras.includes('brush')).toBe(o.car);
+        expect(extras.includes('salt')).toBe(o.icy);
+        if (extras.length === 2) both++;
+      }
+    expect(both).toBeGreaterThan(0);
+    // Nobody without a brush or a shaker's told they'd help.
+    const [first] = offers(data, start) as [Offer];
+    expect(extrasFor(start, { ...first, car: true, icy: true })).toEqual([]);
   });
 
   it('is what they have on the job, with no salt when there is no ice', () => {

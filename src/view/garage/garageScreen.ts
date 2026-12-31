@@ -1,5 +1,14 @@
 import { alongOn, icyToday, type Offer } from '../../core/career';
-import { backOf, callsFor, leftHome, loadFor, type No, type Sight, stow } from '../../core/garage';
+import {
+  backOf,
+  extrasFor,
+  leftHome,
+  loadFor,
+  needsFor,
+  type No,
+  type Sight,
+  stow,
+} from '../../core/garage';
 import type { GameData, ToolId } from '../../data';
 import type { Desk } from '../desk';
 import { dollars, toolName, wareName } from '../jobBoard';
@@ -93,10 +102,13 @@ export class GarageScreen {
     const { career } = this.#desk;
     const back = backOf(this.#data, career).name.toLowerCase();
     if (offer) {
-      const wants = callsFor(this.#data, career, offer).map((t) =>
-        toolName(this.#data, t as Named),
+      const named = (tools: ToolId[]): string =>
+        list(tools.map((t) => toolName(this.#data, t as Named)));
+      const extras = extrasFor(career, offer);
+      const more = extras.length ? `. The ${named(extras)} would help` : '';
+      this.tell(
+        `${offer.neighbor.name}: bring the ${named(needsFor(this.#data, career, offer))}${more}`,
       );
-      this.tell(`${offer.neighbor.name}: bring the ${list(wants)}`);
     } else
       this.tell(
         career.tools.length > 1
@@ -198,9 +210,25 @@ export class GarageScreen {
     this.#card(at, next, keys.press);
   }
 
+  /** Whether this job could be done without it. */
+  #extra(tool: ToolId): boolean {
+    const offer = this.#offer;
+    return offer !== null && extrasFor(this.#desk.career, offer).includes(tool);
+  }
+
+  /** What an extra's good for on this job. */
+  #helps(tool: ToolId): string {
+    return tool === 'brush'
+      ? `You don't need it, but the car's worth ${dollars(this.#data.career.carPays)}.`
+      : "You don't need it, but it melts the ice.";
+  }
+
   /** What the big button does right now. */
   #says(): string {
-    if (this.#pack) return 'Load what it needs';
+    if (this.#pack)
+      return this.wanted.every((t) => this.#extra(t))
+        ? 'Load what would help'
+        : 'Load what it needs';
     if (this.#offer) return this.#came === 'job' ? 'Back to the job' : 'Head out';
     return this.#came === 'lot' ? 'Go outside' : 'See who called';
   }
@@ -267,7 +295,9 @@ export class GarageScreen {
           (inIt
             ? `It's in the ${back.name.toLowerCase()}.`
             : wants
-              ? 'This job needs it.'
+              ? this.#extra(at)
+                ? this.#helps(at)
+                : 'This job needs it.'
               : 'On its peg.'),
         inIt ? 'Take it out' : 'Load it',
         why === '',

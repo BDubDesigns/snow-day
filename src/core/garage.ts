@@ -41,18 +41,28 @@ const goes = (data: GameData, career: Owns): ToolId[] =>
 export const bestShovel = (data: GameData, { tools }: Pick<Career, 'tools'>): ToolId =>
   data.garage.lifts.find((t) => tools.includes(t)) ?? (tools[0] as ToolId);
 
-/** What a job calls for, out of what they own, what matters most first. Its card says so. */
-export function callsFor(data: GameData, career: Owns, offer: Offer): ToolId[] {
-  const { neighbor, car, icy } = offer;
+/** What a job can't be done without, out of what they own. */
+export function needsFor(data: GameData, career: Owns, { neighbor }: Offer): ToolId[] {
   // A road's plowed from behind the wheel.
   if (neighbor.route) return [];
   const { needs } = neighbor;
   const all: ToolId[] = [bestShovel(data, career)];
   if (needs && needs !== 'plow' && needs !== 'thrower') all.push(needs);
-  if (car) all.push('brush');
-  if (icy) all.push('salt');
   return [...new Set(all)].filter((t) => career.tools.includes(t));
 }
+
+/** What's worth having along for it too, though it can be done without: the brush for a car, the ice melt for ice. */
+export function extrasFor(career: Owns, { neighbor, car, icy }: Offer): ToolId[] {
+  if (neighbor.route) return [];
+  const all: ToolId[] = [...(car ? ['brush' as const] : []), ...(icy ? ['salt' as const] : [])];
+  return all.filter((t) => career.tools.includes(t));
+}
+
+/** Everything a job calls for, what matters most first. */
+export const callsFor = (data: GameData, career: Owns, offer: Offer): ToolId[] => [
+  ...needsFor(data, career, offer),
+  ...extrasFor(career, offer),
+];
 
 /** Which of those they'd be leaving at home, as it's loaded now. Any shovel that lifts will do for the shovel. */
 export function leftHome(data: GameData, career: Loads, offer: Offer): ToolId[] {

@@ -213,17 +213,7 @@ export function* buildGarage({ garage }: GameData): Generator<undefined, Room> {
 
     // On top: a vise, coffee cans of screws, a mug, a radio, and a thermos ready to go.
     const y = top;
-    const iron = { colour: 0x3d5a78, pattern: PAINT };
-    p.box(0.13, 0.1, 0.2, { ...iron, at: at(-0.66, y + 0.05, 0.22) });
-    p.box(0.17, 0.09, 0.055, { ...iron, at: at(-0.66, y + 0.14, 0.14) });
-    p.box(0.17, 0.09, 0.055, { ...iron, at: at(-0.66, y + 0.14, 0.29) });
-    p.post(0.014, 0.014, 0.17, {
-      colour: STEEL,
-      pattern: IRON,
-      at: at(-0.66, y + 0.1, 0.42),
-      turn: [Math.PI / 2, 0, 0],
-    });
-    p.post(0.008, 0.008, 0.2, { colour: STEEL, pattern: IRON, at: at(-0.66, y + 0.1, 0.5) });
+    vise(at(-0.66, y, 0.14));
     for (const [a, b, colour] of [
       [-0.33, -0.22, 0x9c2f27],
       [-0.18, -0.24, 0x2c5f86],
@@ -293,19 +283,9 @@ export function* buildGarage({ garage }: GameData): Generator<undefined, Room> {
       { colour: STEEL, pattern: IRON, at: at(0.25, y + 0.36, -0.26), turn: [0, 0, -0.4] },
       5,
     );
-    // Gloves, where they were dropped last night, and a tape measure.
-    for (const [a, b, t] of [
-      [-0.02, 0.2, 0.4],
-      [0.09, 0.23, -0.5],
-    ] as const)
-      p.soft(
-        0.11,
-        0.035,
-        0.19,
-        0.017,
-        { colour: 0xb98a4a, pattern: CLOTH, at: at(a, y + 0.018, b), turn: [0, t, 0] },
-        4,
-      );
+    // Gloves, side by side where they were dropped last night, and a tape measure.
+    glove(at(-0.07, y, 0.16), 0.28, 1);
+    glove(at(0.12, y, 0.19), -0.42, -1);
     p.soft(
       0.07,
       0.065,
@@ -384,6 +364,82 @@ export function* buildGarage({ garage }: GameData): Generator<undefined, Room> {
       p.box(0.055, 0.5, 0.022, { colour: 0xc9a227, pattern: PAINT, at: [x0, y0 - 0.24, z0] });
       bright.box(0.02, 0.05, 0.024, { colour: 0xa9d94b, at: [x0, y0 - 0.24, z0] });
     });
+  }
+
+  /** A bench vise, cast and painted blue: the jaw that stays put, the one that slides, and the screw that shuts it. */
+  function vise(at: At): void {
+    p.frame = new THREE.Matrix4().makeTranslation(...at);
+    const iron = { colour: 0x3d5a78, pattern: PAINT };
+    const steel = { colour: STEEL, pattern: IRON };
+    const ahead: At = [Math.PI / 2, 0, 0];
+    // What it turns on, bolted down.
+    p.post(0.078, 0.072, 0.022, { ...iron, at: [0, 0.011, 0.01] }, 18);
+    p.post(0.05, 0.056, 0.03, { ...iron, at: [0, 0.036, 0.01] }, 16);
+    for (const s of [-1, 1])
+      p.post(0.011, 0.011, 0.012, { ...steel, at: [s * 0.06, 0.026, 0.01] }, 6);
+    // The body, with a flat on the back of it for hammering on, and the bar that slides through.
+    p.soft(0.092, 0.08, 0.17, 0.034, { ...iron, at: [0, 0.086, -0.005] }, 4);
+    p.soft(0.062, 0.026, 0.07, 0.01, { ...steel, at: [0, 0.121, -0.048] }, 3);
+    p.box(0.044, 0.04, 0.15, { ...steel, at: [0, 0.084, 0.1] });
+    p.soft(0.082, 0.082, 0.062, 0.028, { ...iron, at: [0, 0.09, 0.142] }, 4);
+    // Both jaws, with a steel face on each.
+    for (const [z, face] of [
+      [0.032, 0.0265],
+      [0.122, -0.0265],
+    ] as const) {
+      p.soft(0.15, 0.058, 0.048, 0.017, { ...iron, at: [0, 0.137, z] }, 4);
+      p.box(0.138, 0.03, 0.008, { ...steel, at: [0, 0.146, z + face] });
+    }
+    // The screw, and the bar that turns it, left wherever it stopped.
+    p.post(0.021, 0.021, 0.03, { ...steel, at: [0, 0.086, 0.187], turn: ahead }, 14);
+    p.post(0.014, 0.014, 0.04, { ...steel, at: [0, 0.086, 0.215], turn: ahead }, 12);
+    p.post(0.0065, 0.0065, 0.18, { ...steel, at: [0, 0.086, 0.218], turn: [0, 0, 0.5] }, 8);
+    for (const s of [-1, 1])
+      p.ball(
+        0.0125,
+        { ...steel, at: [-s * Math.sin(0.5) * 0.09, 0.086 + s * Math.cos(0.5) * 0.09, 0.218] },
+        8,
+      );
+    p.frame = new THREE.Matrix4();
+  }
+
+  /** One leather work glove, laid flat. Its thumb's on the side they say. */
+  function glove(at: At, turn: number, thumb: 1 | -1): void {
+    p.frame = new THREE.Matrix4().makeRotationY(turn).setPosition(...at);
+    const hide = { colour: 0xb98a4a, pattern: CLOTH };
+    p.soft(0.084, 0.026, 0.088, 0.012, { ...hide, at: [0, 0.014, 0] }, 3);
+    for (const [i, long] of [0.062, 0.074, 0.07, 0.054].entries())
+      p.soft(
+        0.02,
+        0.021,
+        long,
+        0.0095,
+        {
+          ...hide,
+          at: [thumb * (0.0325 - i * 0.0215), 0.0125, -0.036 - long / 2],
+          turn: [0, thumb * (i - 1.5) * 0.07, 0],
+        },
+        3,
+      );
+    p.soft(
+      0.022,
+      0.022,
+      0.064,
+      0.01,
+      { ...hide, at: [thumb * 0.05, 0.013, -0.012], turn: [0, thumb * -0.6, 0] },
+      3,
+    );
+    // The cuff's canvas, with a stripe round it.
+    p.soft(
+      0.096,
+      0.03,
+      0.06,
+      0.012,
+      { colour: 0xd8cdb2, pattern: CLOTH, at: [0, 0.016, 0.066] },
+      3,
+    );
+    p.soft(0.0975, 0.0315, 0.012, 0.005, { colour: RED, pattern: CLOTH, at: [0, 0.016, 0.07] }, 2);
+    p.frame = new THREE.Matrix4();
   }
 
   /** The door from the kitchen: its step, its frame, and a mat, with their coat and boots beside it. */

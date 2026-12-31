@@ -183,10 +183,10 @@ test('an icy job pays more, and what they shake out comes off it', async ({ page
   await expect(first).toContainText('$30');
   await picture(page, 'icy-morning');
   // The trunk was full when they bought it, so it's still on the wall.
-  await expect(first).toContainText('Bring: Steel, Salt');
+  await expect(first).toContainText('Bring: Steel');
   await takeFirstJob(page);
   const garage = page.getByRole('region', { name: 'Garage' });
-  await garage.getByRole('button', { name: 'Load what it needs' }).tap();
+  await garage.getByRole('button', { name: 'Load what would help' }).tap();
   await garage.getByRole('button', { name: 'Head out' }).tap();
   await expect(garage).toBeHidden();
   const body = page.locator('body');

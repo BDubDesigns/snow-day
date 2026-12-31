@@ -25,13 +25,16 @@ test('a job that needs something off the wall is packed for in the garage, and h
   await openMain(page, '/?with=salt');
   await page.getByRole('button', { name: 'Career' }).tap();
   const board = boardOf(page);
-  await expect(board.locator('.call').first()).toContainText('Bring: Steel, Salt');
+  await expect(board.locator('.call').first()).toContainText('Bring: Steel');
+  await expect(board.locator('.call').first()).toContainText('Extra: ice melt');
   await picture(page, 'what-to-bring');
   await board.locator('.call').first().tap();
   const garage = garageOf(page);
   await expect(garage).toBeVisible();
   await expect(garage.locator('.purse')).toContainText('3 of 3');
-  await expect(garage.locator('.news')).toContainText('bring the steel shovel and ice melt shaker');
+  await expect(garage.locator('.news')).toContainText(
+    'bring the steel shovel. The ice melt shaker would help',
+  );
   await picture(page, 'packing');
   // Picking the job leaves them facing their tools, the way they were.
   await hold(page, ['KeyW'], async () => {
@@ -53,7 +56,7 @@ test('a job that needs something off the wall is packed for in the garage, and h
   await expect(garage.locator('.news')).toContainText('One shovel always comes along');
   await picture(page, 'why-not');
   // One press does all of it.
-  await garage.getByRole('button', { name: 'Load what it needs' }).tap();
+  await garage.getByRole('button', { name: 'Load what would help' }).tap();
   await expect(garage).toHaveAttribute('data-load', /steel.*salt/);
   await page.waitForTimeout(1500);
   await picture(page, 'packed');

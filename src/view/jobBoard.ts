@@ -9,7 +9,7 @@ import {
   rideInReach,
 } from '../core/career';
 import { faceOf } from '../core/buttons';
-import { callsFor, leftHome } from '../core/garage';
+import { extrasFor, leftHome, needsFor } from '../core/garage';
 import type { GameData, Hour, WareId } from '../data';
 import { cardPicture } from './cardPictures';
 import type { Desk } from './desk';
@@ -134,9 +134,10 @@ export class JobBoard {
     calls.innerHTML = '';
     this.#calls = waiting.map((offer) => {
       const { neighbor, pays, car, icy } = offer;
+      const bring = this.#bring(desk, offer);
       const el = document.createElement('button');
       el.className = 'call';
-      el.innerHTML = `<img src="${cardPicture(neighbor.route ?? neighbor.house, storm.id, hour) ?? ''}" alt=""><b>${plain(neighbor.name)}</b><i>${dollars(pays)}</i><small>${plain(neighbor.says)}${car ? '. Clear the car too' : ''}${icy ? '. Icy' : ''}</small>${this.#bring(desk, offer)}`;
+      el.innerHTML = `<img src="${cardPicture(neighbor.route ?? neighbor.house, storm.id, hour) ?? ''}" alt=""><b>${plain(neighbor.name)}</b><i>${dollars(pays)}</i><small>${plain(neighbor.says)}${car && !bring ? '. Clear the car too' : ''}${icy ? '. Icy' : ''}</small>${bring}`;
       el.addEventListener('click', () => {
         this.#hooks.take(offer);
       });
@@ -154,15 +155,21 @@ export class JobBoard {
     return this.#calls[0] ?? bed;
   }
 
-  /** What to bring to it, for somebody who can't just bring the lot. What's still on the wall stands out. */
+  /** What to bring to it, for somebody who can't just bring the lot: what it needs, and then what's only worth having. */
   #bring({ career }: Desk, offer: Offer): string {
     if (career.tools.every((t) => career.load.includes(t))) return '';
     const left = leftHome(this.#data, career, offer);
-    const each = callsFor(this.#data, career, offer).map((t) => {
-      const name = plain(faceOf(t, this.#data).label);
-      return left.includes(t) ? `<em>${name}</em>` : name;
-    });
-    return each.length ? `<small class="bring">Bring: ${each.join(', ')}</small>` : '';
+    const needs = needsFor(this.#data, career, offer).map(
+      (t) => plain(faceOf(t, this.#data).label) + (left.includes(t) ? ' (at home)' : ''),
+    );
+    if (!needs.length) return '';
+    const extras = extrasFor(career, offer).map((t) =>
+      t === 'brush'
+        ? `brush for the car (worth ${dollars(this.#data.career.carPays)})`
+        : 'ice melt',
+    );
+    const more = extras.length ? `<br>Extra: ${extras.join(', ')}` : '';
+    return `<small class="bring">Bring: ${needs.join(', ')}${more}</small>`;
   }
 
   /** Puts some news up instead of the weather, until it's next drawn. */
