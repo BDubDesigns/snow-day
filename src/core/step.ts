@@ -12,12 +12,13 @@ import { stepPlow } from './plow';
 import { stepGearSale } from './gearSale';
 import { stepDrift } from './drift';
 import { stepThrower } from './thrower';
-import { stepStoreDoor } from './storeDoor';
+import { stepGarageDoor, stepStoreDoor } from './storeDoor';
 import { stepStuck } from './stuckPiles';
 
 /** One tick of the rules. */
 export function tick(state: GameState, input: Input, data: GameData): void {
   const dt = data.timing.tickS;
+  stepGarageDoor(state, data, input);
   if (!drive(state, data, input, dt)) {
     stepGearSale(state, data, input);
     walk(state, data, input, dt);

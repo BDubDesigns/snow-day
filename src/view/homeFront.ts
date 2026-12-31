@@ -19,6 +19,8 @@ const WARM = 0xffc877;
 /** The garage walls are this thick (m), and the door runs this far in from the room's front wall. */
 const THICK = 0.25;
 const TRACK = 0.05;
+/** How far the walls outside keep clear of what's drawn inside (m). */
+const HAIR = 0.012;
 /** Where the garage roof starts. */
 const EAVE = 2.95;
 
@@ -201,31 +203,33 @@ function bits(p: Pieces, w: number, Z: number, end: number): void {
   p.soft(0.52, 0.24, 2, 0.1, { colour: WHITE, at: [end + 0.28, 0.86, -0.74] }, 5);
 }
 
-/** The garage walls, with the opening in the front one, and enough of what's in there to be seen from outside. */
+/**
+ * The garage walls, with the opening in the front one. What's in there is the real room (garage/room.ts), drawn through the
+ * opening whenever the door's up. They stop a hair short of it on every side, so the two never flicker.
+ */
 function walls(p: Pieces, lit: Pieces, glows: Glow[], { d }: Landmark, garage: Garage): void {
-  const { room, opening, way, wall, slots, solids } = garage;
+  const { room, opening, way } = garage;
   const [x0, x1] = sides(garage);
   const Z = d / 2;
-  const o0 = room.x + opening.x - opening.w / 2;
-  const o1 = o0 + opening.w;
+  const o0 = room.x + opening.x - opening.w / 2 - HAIR;
+  const o1 = o0 + opening.w + HAIR * 2;
+  const top = way.h + HAIR;
+  const thick = THICK - HAIR * 3;
   const clad = { colour: SAGE, pattern: SIDING };
-  p.box(THICK, EAVE, d, { ...clad, at: [x1 - THICK / 2, EAVE / 2, 0] });
-  p.box(THICK, EAVE, d, { ...clad, at: [x0 + THICK / 2, EAVE / 2, 0] });
-  p.box(x1 - x0, EAVE, THICK, { ...clad, at: [(x0 + x1) / 2, EAVE / 2, -Z + THICK / 2] });
-  const front = Z - THICK / 2;
+  p.box(thick, EAVE, d, { ...clad, at: [x1 - thick / 2, EAVE / 2, 0] });
+  p.box(thick, EAVE, d, { ...clad, at: [x0 + thick / 2, EAVE / 2, 0] });
+  p.box(x1 - x0, EAVE, thick, { ...clad, at: [(x0 + x1) / 2, EAVE / 2, -Z + thick / 2] });
+  const front = Z - thick / 2;
   for (const [a, b] of [
     [x0, o0],
     [o1, x1],
   ] as const)
-    p.box(b - a, EAVE, THICK, { ...clad, at: [(a + b) / 2, EAVE / 2, front] });
-  p.box(o1 - o0, EAVE - way.h, THICK, {
-    ...clad,
-    at: [(o0 + o1) / 2, (EAVE + way.h) / 2, front],
-  });
+    p.box(b - a, EAVE, thick, { ...clad, at: [(a + b) / 2, EAVE / 2, front] });
+  p.box(o1 - o0, EAVE - top, thick, { ...clad, at: [(o0 + o1) / 2, (EAVE + top) / 2, front] });
   // White boards round the opening and down the corners.
   for (const x of [o0 - 0.07, o1 + 0.07])
-    p.box(0.14, way.h + 0.14, 0.05, { colour: TRIM, at: [x, (way.h + 0.14) / 2, Z + 0.02] });
-  p.box(o1 - o0 + 0.28, 0.14, 0.05, { colour: TRIM, at: [(o0 + o1) / 2, way.h + 0.07, Z + 0.02] });
+    p.box(0.14, top + 0.14, 0.05, { colour: TRIM, at: [x, (top + 0.14) / 2, Z + 0.02] });
+  p.box(o1 - o0 + 0.28, 0.14, 0.05, { colour: TRIM, at: [(o0 + o1) / 2, top + 0.07, Z + 0.02] });
   for (const x of [x0 + 0.07, x1 - 0.07])
     p.box(0.14, EAVE, 0.04, { colour: TRIM, at: [x, EAVE / 2, Z + 0.01] });
   // A lamp either side.
@@ -234,41 +238,6 @@ function walls(p: Pieces, lit: Pieces, glows: Glow[], { d }: Landmark, garage: G
     lit.box(0.08, 0.16, 0.1, { colour: 0xffd9a0, at: [x, 1.98, Z + 0.11] });
     glows.push({ x, y: 1.98, z: Z + 0.2, colour: 0xffb765, size: 1.4 });
   }
-  // Inside, plainly: the floor, the walls and the ceiling with its lights, the bench, and the tools in a row.
-  const keep = true;
-  const box = (
-    at: { x: number; z: number; w: number; d: number },
-    low: number,
-    high: number,
-    colour: number,
-  ): void => {
-    lit.box(at.w, high - low, at.d, {
-      ...{ colour, keep },
-      at: [room.x + at.x, (low + high) / 2, at.z],
-    });
-  };
-  const [hw, hd] = [room.w / 2, room.d / 2];
-  box({ x: 0, z: 0, w: room.w, d: room.d }, 0, 0.03, 0x8b8880);
-  box({ x: 0, z: 0, w: room.w, d: room.d }, room.h, room.h + 0.02, 0xa8a396);
-  box({ x: 0, z: -hd, w: room.w, d: 0.02 }, 0, room.h, 0xb7b0a0);
-  for (const s of [-1, 1]) box({ x: s * hw, z: 0, w: 0.02, d: room.d }, 0, room.h, 0xaaa394);
-  for (const x of [-1.4, 1.5]) box({ x, z: 0.2, w: 0.14, d: 2.4 }, room.h - 0.06, room.h, 0xfff6de);
-  box(
-    { x: wall.x + 0.03, z: (wall.from + wall.to) / 2, w: 0.03, d: wall.to - wall.from },
-    wall.low,
-    wall.high,
-    0x9a7a52,
-  );
-  for (const [id, { y, z }] of Object.entries(slots)) {
-    box({ x: wall.x + 0.07, z, w: 0.03, d: 0.04 }, y - 1.1, y, 0xc7a066);
-    const head = id === 'pusher' ? 0.7 : 0.38;
-    box({ x: wall.x + 0.09, z, w: 0.05, d: head }, y - 1.36, y - 1, id === 'red' ? RED : 0x3f658c);
-  }
-  box(solids.bench, 0.78, 0.86, 0xa57c4c);
-  box(solids.bench, 0, 0.78, 0x5a4a38);
-  box(solids.shelves, 0, 1.9, 0x7d746a);
-  box(solids.step, 0, 0.2, 0x8d6d49);
-  box({ x: garage.start.x, z: -hd + 0.04, w: 0.92, d: 0.04 }, 0.2, 2.24, CREAM);
 }
 
 /** One panel of the big door, its middle at the origin. The top one's glass goes in the second. */
@@ -295,15 +264,21 @@ const PANELS = 4;
 /** How tight a turn it takes at the top (m). */
 const BEND = 0.24;
 
+/** How far up the bottom of it is (m). It starts and stops gently. */
+export const upTo = (open: number, { way }: Garage): number =>
+  open * open * (3 - 2 * open) * (way.h + 0.1);
+
 /** The big door: its panels go straight up, round the bend, and in along the ceiling. */
 export class RollDoor {
   readonly group = new THREE.Group();
   readonly #panels: THREE.InstancedMesh;
   readonly #glass: THREE.InstancedMesh;
+  readonly #garage: Garage;
   readonly #high: number;
   #open = -1;
 
   constructor(garage: Garage, solid: THREE.Material, shine: THREE.Material) {
+    this.#garage = garage;
     this.#high = garage.way.h;
     const { plain, glazed } = panels(garage);
     this.#panels = new THREE.InstancedMesh(plain, solid, PANELS);
@@ -318,7 +293,7 @@ export class RollDoor {
   slide(open: number): boolean {
     if (open === this.#open) return false;
     this.#open = open;
-    const up = open * open * (3 - 2 * open) * (this.#high + 0.1);
+    const up = upTo(open, this.#garage);
     const turn = (BEND * Math.PI) / 2;
     for (let i = 0; i < PANELS; i++) {
       const along = ((i + 0.5) * this.#high) / PANELS + up;
@@ -362,7 +337,8 @@ export class HomeShell {
     );
   }
 
-  slide(open: number): void {
-    this.#door.slide(open);
+  /** True if it moved. */
+  slide(open: number): boolean {
+    return this.#door.slide(open);
   }
 }

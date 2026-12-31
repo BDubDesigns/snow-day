@@ -2,6 +2,7 @@ import type { GameData, Goes, RideId, VehicleId } from '../data';
 import { besideGear } from './gearSale';
 import { onFoot } from './hop';
 import type { GameState, Input } from './state';
+import { atGarage } from './storeDoor';
 import { lotAt, type Place, placeOf, type Spot, toTown, toYard } from './town';
 
 /**
@@ -173,7 +174,8 @@ export function atDoor(
   if (!town) return null;
   if (motor?.on)
     return Math.hypot(motor.vx, motor.vz) < data.drive.outMps ? { way: 'out', motor } : null;
-  if (p.act.kind !== 'none' || p.load > 0 || p.board) return null;
+  // What's backed up to the garage is right beside its door. Facing that, it's the door they mean.
+  if (p.act.kind !== 'none' || p.load > 0 || p.board || atGarage(state, data)) return null;
   const at = toTown(town.place, p);
   let near: { motor: Motor; far: number } | null = null;
   for (const m of motor ? [motor, ...others] : others) {

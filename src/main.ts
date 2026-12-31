@@ -16,7 +16,7 @@ import { SnowField } from './core/snowField';
 import { walkedIn, walkedOut, walkIn, walkOut } from './core/threshold';
 import { step } from './core/step';
 import { enterStore, type Shopper, stepStore } from './core/store';
-import { comeOut, leaveStore, shutDoor } from './core/storeDoor';
+import { comeOut, isUp, leaveStore, rollHome, shutDoor, type StoreDoor } from './core/storeDoor';
 import { stormOf } from './core/storm';
 import { pastDrift, toTown } from './core/town';
 import { type Unplowed, unplowedFor } from './core/townSnow';
@@ -157,6 +157,8 @@ function start(): void {
   /** The same in the garage at home, and where what they drive was before it was backed up to the door. */
   let homebody: Homebody | null = null;
   let parked: Motor | null = null;
+  /** How long till the garage door goes up by itself, first thing in the morning (s). 0 once it has. */
+  let risesIn = 0;
   const screen = new WideScreen(element('turn'), saved.full, coarse);
 
   /** What's being played, for the log. */
@@ -230,6 +232,7 @@ function start(): void {
     rides: readonly RideId[],
     fitted?: Fitted,
     route: RouteJob | null = null,
+    door: StoreDoor | null = null,
   ): void => {
     const [motor = null, ...rest] = parkedOut(data, house, rides, fitted !== undefined);
     state.motor = motor;
@@ -246,7 +249,7 @@ function start(): void {
     if (route && motor) startOut(state, route);
     else if (motor) hud.reached(house, false);
     // Home's only somewhere to go in Career. In Arcade it's shut up, and everything's along already.
-    if (state.town) state.town.home = from === 'career' ? shutDoor() : null;
+    if (state.town) state.town.home = from === 'career' ? (door ?? shutDoor()) : null;
     if (from === 'career') hud.reached('home', false);
     parked = null;
   };
@@ -266,6 +269,8 @@ function start(): void {
   const play = (from: Mode, job: Recipe, shared = false): void => {
     mode = from;
     if (from === 'arcade') outside();
+    // A job laid out while they're in the garage leaves its door however it is.
+    const door = homebody && state.town?.home;
     const route = !shared && job.route !== undefined ? newRoute(data, job.route) : null;
     house = route?.route.house ?? job.house;
     const { icy, tools, hour, rides = [] } = job;
@@ -307,7 +312,7 @@ function start(): void {
       state.others = [];
     } else {
       letOut(state, here, townWith(unplowed));
-      bring(from, rides, fitted, route);
+      bring(from, rides, fitted, route, door);
       // Nobody's asked for any of the yards.
       state.job.off = route !== null;
     }
@@ -370,6 +375,13 @@ function start(): void {
         const fresh = homebody === null || how === 'wake';
         if (!homebody) sound.indoors(true, false);
         if (fresh || !homebody) homebody = wakeUp(data);
+        // The door goes up on the morning. Any other time it's up already.
+        const door = state.town?.home;
+        if (fresh && door && !walked) {
+          const wakes = how === 'wake';
+          Object.assign(door, shutDoor(), wakes ? {} : { open: 1, opening: true });
+          risesIn = wakes ? data.garage.button.wakeS : 0;
+        }
         // Whatever they drive is backed up to the door, however they got here.
         parked ??= backUp(state, data);
         if (how === 'in') parked = null;
@@ -618,7 +630,14 @@ function start(): void {
       if (shopper.out) hud.walkOut();
     } else if (homebody && !shopper) {
       if (!controls.paused) {
-        stepGarage(homebody, input, dt, data);
+        const door = state.town?.home;
+        if (door && risesIn > 0) {
+          risesIn = Math.max(0, risesIn - dt);
+          door.opening = risesIn === 0;
+          if (door.opening) state.events.push({ type: 'garageDoor', open: true });
+        }
+        if (door) rollHome(door, data, dt);
+        stepGarage(homebody, input, dt, data, !isUp(door, data));
         if (homebody.trod) sound.tread(input.run ? 1.1 : 0.8);
         const press =
           input.grab || (input.main && controls.using !== 'touch' && !controls.catching);
@@ -664,7 +683,7 @@ function start(): void {
       ),
     );
     const { career } = desk;
-    view.carry(mode === 'career' ? career.load : null);
+    view.carry(mode === 'career' ? career : null);
     // Behind a menu it can be a moment before the garage is all there. On their feet in it, it has to be.
     if (homebody && !shopper && (view.homeReady || !controls.paused))
       view.stayHome({
@@ -673,6 +692,9 @@ function start(): void {
         load: career.load,
         is: drives(data, career),
         wanted: hud.wanted,
+        open: state.town?.home?.open ?? 1,
+        // Hardly on till the day's in.
+        lit: 0.12 + 0.88 * (state.town?.home?.open ?? 1),
       });
     const idle = controls.paused && !company.together;
     // A room's far quicker to draw than a yard, so nothing's worked out from one.

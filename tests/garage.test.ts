@@ -29,15 +29,17 @@ import {
   stow,
   wakeUp,
 } from '../src/core/garage';
+import { buttonsFor } from '../src/core/buttons';
+import type { GameEvent } from '../src/core/events';
 import { atHouse } from '../src/core/house';
 import { stopAt } from '../src/core/places';
 import { letOut, townOf } from '../src/core/roam';
 import { SnowField } from '../src/core/snowField';
-import { IDLE, newGame } from '../src/core/state';
+import { type GameState, IDLE, type Input, newGame } from '../src/core/state';
 import { tick } from '../src/core/step';
-import { comeOut, shutDoor } from '../src/core/storeDoor';
+import { comeOut, isUp, rollHome, shutDoor, type StoreDoor } from '../src/core/storeDoor';
 import { lotAt, toTown, toYard } from '../src/core/town';
-import type { ToolId } from '../src/data';
+import type { GameData, ToolId } from '../src/data';
 import { game as data } from './play';
 
 const start = newCareer(data);
@@ -239,32 +241,111 @@ describe('the garage', () => {
     for (const yaw of [0, 90, -90]) expect(walk(yaw, 3).out).toBe(false);
   });
 
-  it('opens its door for whoever comes home, and lets them walk in', () => {
+  /** Out in front of their own garage, so far from it, looking at it. */
+  const outFront = (): {
+    state: GameState;
+    here: GameData;
+    yaw: number;
+    door: StoreDoor;
+    put: (z: number) => void;
+    run: (s: number, input?: Partial<Input>) => GameEvent[];
+  } => {
     const here = atHouse(data, 'single');
     const state = newGame(here, 'home', new SnowField(here));
     letOut(state, here, townOf(data));
     const { town } = state;
-    if (!town) throw new Error('No town');
-    town.home = shutDoor();
-    comeOut(state, data, 'home');
-    const yaw = state.player.yaw + Math.PI;
-    expect(state.town?.home?.open).toBe(1);
     const mark = data.town.landmarks.find((m) => m.id === 'home');
-    if (!mark) throw new Error('No home');
+    if (!town || !mark) throw new Error('No home');
+    const door = (town.home = shutDoor());
+    comeOut(state, data, 'home');
+    Object.assign(door, shutDoor());
+    const yaw = state.player.yaw + Math.PI;
     const lot = lotAt(data.town, mark);
     const put = (z: number): void => {
       Object.assign(state.player, toYard(town.place, toTown(lot, { x: data.garage.way.x, z })));
+      state.player.yaw = yaw;
     };
-    // A good way off it shuts itself.
-    put(24);
-    for (let i = 0; i < 300; i++) tick(state, IDLE, here);
-    expect(town.home.open).toBe(0);
-    put(9);
-    let went = false;
-    for (let i = 0; i < 400 && !went; i++) {
-      tick(state, { ...IDLE, yaw, moveZ: 1 }, here);
-      went = state.events.splice(0).some((e) => e.type === 'wentIn' && e.to === 'home');
+    const run = (s: number, input: Partial<Input> = {}): GameEvent[] => {
+      const all: GameEvent[] = [];
+      for (let i = 0; i < s * 60; i++) {
+        tick(state, { ...IDLE, yaw, ...input }, here);
+        all.push(...state.events.splice(0));
+      }
+      return all;
+    };
+    return { state, here, yaw, door, put, run };
+  };
+
+  it('keeps its door shut till they press the button, and then lets them walk in', () => {
+    const { state, door, put, run } = outFront();
+    put(7);
+    run(3);
+    expect(door.open).toBe(0);
+    expect(buttonsFor(state, data).grab).toBe('Open the garage');
+    // Held, it's still only the one press, and nothing else comes of it.
+    const shovel = state.player.shovel;
+    const heard = run(data.garage.way.slideS + 0.2, { grab: true });
+    expect(heard.filter((e) => e.type === 'garageDoor')).toEqual([
+      { type: 'garageDoor', open: true },
+    ]);
+    expect(door.open).toBe(1);
+    expect(state.player.shovel).toBe(shovel);
+    expect(run(4, { moveZ: 1 })).toContainEqual({ type: 'wentIn', to: 'home' });
+  });
+
+  it('shuts at another press, or by itself once they have gone off', () => {
+    const { door, put, run } = outFront();
+    put(7);
+    run(2.2, { grab: true });
+    run(0.1);
+    run(2.2, { grab: true });
+    expect(door.open).toBe(0);
+    run(0.1);
+    run(2.2, { grab: true });
+    expect(door.open).toBe(1);
+    put(40);
+    run(2.2);
+    expect(door.open).toBe(0);
+  });
+
+  it('is only for whoever is facing it, close up, with their hands free', () => {
+    const { state, yaw, put } = outFront();
+    const says = (): string | null => buttonsFor(state, data).grab;
+    put(7);
+    expect(says()).toBe('Open the garage');
+    state.player.yaw = yaw + Math.PI;
+    expect(says()).not.toBe('Open the garage');
+    put(7);
+    state.player.load = 0.01;
+    expect(says()).not.toBe('Open the garage');
+    state.player.load = 0;
+    put(12);
+    expect(says()).not.toBe('Open the garage');
+  });
+
+  it('has an opener on the visor', () => {
+    const { state, door, put, run } = outFront();
+    state.motor = { ...stopAt(data, 'home'), on: true };
+    put(12);
+    expect(buttonsFor(state, data).opener).toBe('Open the garage');
+    run(0.1, { grab: false, opener: true });
+    expect(door.opening).toBe(true);
+    expect(buttonsFor(state, data).opener).toBe('Shut the garage');
+    put(60);
+    expect(buttonsFor(state, data).opener).toBeUndefined();
+  });
+
+  it('rolls up on the morning with them in there, and nobody walks out under it till it is up', () => {
+    const door = { ...shutDoor(), opening: true };
+    const body = Object.assign(wakeUp(data), { x: data.garage.door.x, z: 0 });
+    const walk = { ...IDLE, yaw: Math.PI, moveZ: 1, run: true };
+    let s = 0;
+    while (!body.out && s < 10) {
+      rollHome(door, data, 1 / 60);
+      stepGarage(body, walk, 1 / 60, data, !isUp(door, data));
+      s += 1 / 60;
     }
-    expect(went).toBe(true);
+    expect(body.out).toBe(true);
+    expect(s).toBeGreaterThan(data.garage.way.slideS * data.garage.way.passAt);
   });
 });

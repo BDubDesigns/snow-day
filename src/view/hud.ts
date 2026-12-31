@@ -162,8 +162,11 @@ const KEY_NAMES: Record<Exclude<PadAction, 'menu'>, string> = {
   report: 'P',
 };
 
-/** Standing by a shovel or something to drive is news every time, so those never fade. */
-const NEWS = /^(Grab|Get in|For sale)/;
+/** Standing by a shovel, something to drive or the garage is news every time, so those never fade. */
+const NEWS = /^(Grab|Get in|For sale|Open the garage)/;
+
+/** The key for the garage door's opener, at the wheel. */
+const OPENER_KEY = 'F';
 
 /** The key that waves a hint away. */
 const HIDE_KEY = 'X';
@@ -334,7 +337,7 @@ export class Hud {
   /** Where they were when it came up. */
   #openAt: { x: number; z: number } | null = null;
   #shown = '';
-  /** What each button does right now, in the order shovel, second, grab, source, swap, tip left, tip right. */
+  /** What each button does right now, in the order shovel, second, grab, source, swap, tip left, tip right, jump, opener. */
   #now: (Label | null)[] = [];
   #using: DeviceKind | null = null;
   /** The salt they'd used when it last looked (lb). */
@@ -400,6 +403,7 @@ export class Hud {
       <output class="fps" hidden></output>
       <button class="pill source"><small>Snow from</small><span class="name"></span><span class="pips">${'<i></i>'.repeat(data.throwing.pocket)}</span></button>
       <button class="pill grab"></button>
+      <button class="pill opener" hidden></button>
       <button class="round tool"></button>
       <button class="round second"></button>
       <button class="round main"></button>
@@ -463,6 +467,7 @@ export class Hud {
       main: get('.main'),
       second: get('.second'),
       grab: get('.grab'),
+      opener: get('.opener'),
       source: get('.source'),
       tool: get('.tool'),
       jump: get('.jump'),
@@ -1750,6 +1755,10 @@ export class Hud {
         ['Tip a load left', this.#side('left')],
         ['Tip a load right', this.#side('right')],
         ['Swing the chute, still holding', 'The same two'],
+        [
+          'Open or shut the garage',
+          `${this.#name('grab')}, or ${this.#name('source')} at the wheel`,
+        ],
         ...(this.#tuning.on
           ? ([['Load the latest tuning', 'Both sticks, pressed in']] as [string, string][])
           : []),
@@ -1773,6 +1782,7 @@ export class Hud {
         ['Snow from near you or pockets', 'C'],
         ['Clipboard', 'T'],
         ['Get in or out of the car or truck', 'E'],
+        ['Open or shut the garage', `E, or ${OPENER_KEY} at the wheel`],
         ['Map', 'M'],
         [this.#next(), 'R'],
         ...(this.#tuning.on
@@ -1802,6 +1812,7 @@ export class Hud {
       ['Next tool', 'Tap the same one'],
       ['Scoop by hand, or chop ice', 'Small button'],
       ['Clipboard', 'Tap the little one'],
+      ['Open or shut the garage', 'A button for it comes up near the door'],
       ['Report a problem', 'Small button by Settings'],
       ['Hide a hint', 'Tap it'],
     ];
@@ -1988,7 +1999,7 @@ export class Hud {
     this.#el.toMap.hidden = !state.motor;
     this.#el.toBoard.hidden = this.#mode !== 'career' || this.#desk.out !== null;
     const p = state.player;
-    const { main, second, grab, source, tool, left, right, jump } = this.parts;
+    const { main, second, grab, source, opener, tool, left, right, jump } = this.parts;
     // Off in a yard that's not the job, the job is still however they left it.
     const job = state.job.off && !state.route ? this.#job : jobOn(state);
     if (job !== this.#job) this.#saltLb = job?.saltLb ?? 0;
@@ -2031,6 +2042,7 @@ export class Hud {
                 ? ['Z', 'C']
                 : [this.#side('left'), this.#side('right')]),
             this.#name('jump'),
+            using === 'keys' ? OPENER_KEY : this.#name('source'),
           ];
     // On glass a tap goes on to the next tool. A button for it goes back to the last one.
     const swaps =
@@ -2080,13 +2092,26 @@ export class Hud {
       grab.hidden = !b.grab;
       grab.textContent = b.grab ?? '';
       grab.classList.toggle('near', !!b.grab && NEWS.test(b.grab));
+      opener.hidden = !b.opener;
+      opener.textContent = b.opener ?? '';
+      opener.classList.toggle('near', !!b.opener && NEWS.test(b.opener));
       source.hidden = !b.source;
       this.#el.sourceName.textContent = b.source === 'carried' ? 'pockets' : 'near me';
       [...this.#el.pips.children].forEach((pip, i) => {
         pip.classList.toggle('full', i < p.pocket);
       });
       document.body.dataset['main'] = b.main.label;
-      const press = names || ['Big', 'Small', 'Pill', 'Snow', 'Tool', 'Left', 'Right', 'Jump'];
+      const press = names || [
+        'Big',
+        'Small',
+        'Pill',
+        'Snow',
+        'Tool',
+        'Left',
+        'Right',
+        'Jump',
+        'Opener',
+      ];
       const label = (i: number, does: string | undefined): Label | null =>
         does ? { press: press[i] ?? '', does } : null;
       this.#root.classList.toggle('driving', !!b.drives);
@@ -2112,6 +2137,7 @@ export class Hud {
         label(5, b.tip ? 'Tip left' : sides?.left && swings ? `${swings} left` : undefined),
         label(6, b.tip ? 'Tip right' : sides?.right && swings ? `${swings} right` : undefined),
         label(7, hop ? 'Jump' : undefined),
+        label(8, b.opener),
       ];
       this.#el.tips.replaceChildren(
         ...this.#now.map((l) => {
@@ -2140,6 +2166,7 @@ export class Hud {
         b.drives ? input.bladeLeft : b.sides ? input.chuteLeft : input.dumpLeft,
         b.drives ? input.bladeRight : b.sides ? input.chuteRight : input.dumpRight,
         input.jump,
+        input.opener,
       ],
       dt,
     );
@@ -2147,7 +2174,10 @@ export class Hud {
       // Standing by a shovel is news every time.
       const known = !!l && !NEWS.test(l.does) && this.#labels.known(l);
       this.#el.tips.children[i]?.classList.toggle('known', known);
-      [main, second, grab, null, tool, left, right, jump][i]?.classList.toggle('known', known);
+      [main, second, grab, null, tool, left, right, jump, opener][i]?.classList.toggle(
+        'known',
+        known,
+      );
     });
     const holding = bladeOf(state, this.#data);
     const winding = p.act.kind === 'wind';

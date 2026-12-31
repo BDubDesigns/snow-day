@@ -32,10 +32,13 @@ const drive = (is: RideId): void => {
   r.state.motor = stopAt(r.data, 'home', is);
 };
 town.home = shutDoor();
-for (const open of [0.45, 1]) {
+r.view.carry({ tools: ['red', 'pusher', 'steel', 'brush'], load: ['red'] });
+for (const open of [0, 0.3, 0.5, 1]) {
   town.home.open = open;
   from(`4door${String(open)}`, [5.4, 1.65, 9.5], [5, 1.3, 2], 62);
+  from(`7road${String(open)}`, [1.5, 1.7, 18], [4, 1.4, 0], 55);
 }
+from('8in', [6.3, 1.65, 6.2], [4.6, 1.2, -2], 70);
 drive('car');
 from('5car', [9.5, 1.65, 13], [4, 1.2, 4], 55);
 drive('truck');

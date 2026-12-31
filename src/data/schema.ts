@@ -998,6 +998,7 @@ export const garageSchema = z.object({
   way: storeSchema.shape.way,
   room: storeSchema.shape.room,
   opening: z.object({ x: z.number(), w: positive }),
+  button: z.object({ reachM: positive, openerM: positive, shutM: positive, wakeS: positive }),
   start: storeSchema.shape.start,
   door: storeSchema.shape.door,
   wall: z.object({

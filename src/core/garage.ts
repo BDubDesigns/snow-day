@@ -187,10 +187,20 @@ function spots({ garage }: GameData): { is: Sight; x: number; z: number }[] {
   ];
 }
 
-/** One frame in the garage. */
-export function stepGarage(s: Homebody, input: Input, dt: number, data: GameData): void {
-  const { room, door, solids, look } = data.garage;
-  walkAbout(s, input, dt, data, { room, door, solids: Object.values(solids) });
+/** One frame in the garage. With the big door `shut` there's no walking out by it. */
+export function stepGarage(
+  s: Homebody,
+  input: Input,
+  dt: number,
+  data: GameData,
+  shut = false,
+): void {
+  const { room, door, opening, solids, look } = data.garage;
+  const across = { x: opening.x, z: room.d / 2, w: opening.w, d: door.leaveM * 2 + 0.1 };
+  walkAbout(s, input, dt, data, {
+    ...{ room, door },
+    solids: [...Object.values(solids), ...(shut ? [across] : [])],
+  });
   s.at = null;
   let least = (look.withinDeg * Math.PI) / 180;
   for (const { is, x, z } of spots(data)) {

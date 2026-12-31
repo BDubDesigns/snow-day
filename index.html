@@ -287,7 +287,14 @@
       .finish:not([hidden]) ~ :is(.grab, .jump) {
         visibility: hidden;
       }
-      .grab.near {
+      .opener {
+        right: var(--gap);
+        bottom: calc(var(--low) + 172px);
+      }
+      .opener.known {
+        opacity: 0.6;
+      }
+      :is(.grab, .opener).near {
         background: var(--red);
         color: #fff;
         animation: nudge 1.3s infinite;
@@ -337,9 +344,12 @@
         .grab {
           bottom: calc(var(--low) + 160px);
         }
+        .opener {
+          bottom: calc(var(--low) + 216px);
+        }
       }
       /* With a mouse or a controller in use, the buttons make way for a list of what to press. */
-      #hud:not(.touch) :is(.main, .second, .tool, .jump, .tip, .grab, .source, .stick),
+      #hud:not(.touch) :is(.main, .second, .tool, .jump, .tip, .grab, .opener, .source, .stick),
       .touch .tips,
       .pad:not(.no-menu) :is(.gear, .problem) {
         display: none;
@@ -1785,6 +1795,7 @@
           .tips,
           .round,
           .grab,
+          .opener,
           .source,
           .stick,
           .aim,
@@ -2232,6 +2243,7 @@
           .round:not(.gear, .problem),
           .to-board,
           .grab,
+          .opener,
           .source,
           .finish,
           .ring,
