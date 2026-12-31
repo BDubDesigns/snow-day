@@ -5,9 +5,9 @@ import type { GameData, RideId, ToolId } from '../data';
 // know where to put one down, and the car or the truck to draw it there.
 
 /** Anything that can go in the back. */
-export type Packed = Exclude<ToolId, 'hands' | 'blower'>;
+export type Packed = Exclude<ToolId, 'hands'>;
 
-export const packable = (id: ToolId): id is Packed => id !== 'hands' && id !== 'blower';
+export const packable = (id: ToolId): id is Packed => id !== 'hands';
 
 /** Where the end of its blade is, and which way it lies (degrees): how far its handle goes down, round, and over. */
 interface Lies {
@@ -18,13 +18,17 @@ interface Lies {
 }
 
 /** In the truck their handles are down by the cab, and their blades are up over the tailgate for anybody to see. */
-const BED: Record<Packed, Lies> = {
+const BED: Record<Exclude<Packed, 'blower'>, Lies> = {
+  // Only one of these two ever comes along, so they've the same place.
   red: { at: [-0.5, 1.5, -2.72], down: 24, round: -4, over: 7 },
-  steel: { at: [0.5, 1.5, -2.7], down: 24, round: 5, over: -6 },
+  steel: { at: [-0.5, 1.5, -2.7], down: 24, round: -5, over: 6 },
   pusher: { at: [0, 1.43, -2.82], down: 17, round: 1 },
   brush: { at: [-0.12, 1.72, -2.55], down: 31, round: -9, over: 4 },
   salt: { at: [0.3, 0.86, -1.0], down: -90, round: 25 },
 };
+
+/** The snowblower stands to one side of the bed with its mouth to the cab, and everything else moves over for it. */
+const ROLLED = { x: 0.42, z: -1.62, over: -0.34 };
 
 /** They stick up out of the car's boot side by side, as far apart as there's room for. */
 const BOOT = { wideM: 0.8, y: 1.34, z: -2.66, down: 36, saltAt: [0.36, 0.93, -1.76] as const };
@@ -35,9 +39,11 @@ export function cargoAt(
   id: Packed,
   load: readonly ToolId[],
   geo: THREE.BufferGeometry,
-  { garage }: GameData,
+  { garage, vehicles }: GameData,
 ): THREE.Matrix4 {
-  const lies = is === 'car' ? inBoot(id, load, garage.holds.car.room) : BED[id];
+  if (id === 'blower')
+    return new THREE.Matrix4().makeTranslation(ROLLED.x, vehicles.truck.body.bed.floorM, ROLLED.z);
+  const lies = is === 'car' ? inBoot(id, load, garage.holds.car.room) : inBed(id, load);
   geo.computeBoundingBox();
   const box = geo.boundingBox as THREE.Box3;
   const rad = Math.PI / 180;
@@ -56,6 +62,13 @@ export function cargoAt(
     .makeTranslation(...lies.at)
     .multiply(turn)
     .multiply(new THREE.Matrix4().makeTranslation(0, -box.min.y, -(box.min.z + box.max.z) / 2));
+}
+
+function inBed(id: Exclude<Packed, 'blower'>, load: readonly ToolId[]): Lies {
+  const lies = BED[id];
+  if (!load.includes('blower')) return lies;
+  const [x, y, z] = lies.at;
+  return { ...lies, at: [Math.max(-0.52, x + ROLLED.over), y, z] };
 }
 
 function inBoot(id: Packed, load: readonly ToolId[], room: number): Lies {

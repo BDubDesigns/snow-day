@@ -1,7 +1,51 @@
 import { expect, type Locator, type Page } from '@playwright/test';
+import { routes } from '../src/data/routes';
+import { town } from '../src/data/town';
+
+/** Everywhere there is to drive to. */
+export const everywhere = [
+  ...town.homes.map((h) => h.house),
+  ...town.landmarks.flatMap((m) => ('name' in m ? [m.id] : [])),
+  ...routes.map((r) => r.id),
+];
+
+/** Before the page opens: a career that hasn't begun, for somebody who's driven all over town already. */
+export async function beenAround(page: Page): Promise<void> {
+  await page.addInitScript(
+    (text) => {
+      if (!localStorage.getItem('snow-day-career')) localStorage.setItem('snow-day-career', text);
+    },
+    JSON.stringify({
+      ...{ version: 1, day: 1, money: 0, worked: [] },
+      ...{ tools: ['red'], been: everywhere },
+    }),
+  );
+}
+
+/** One of the places on the map, by its name. */
+export const placeOn = (map: Locator, name: string): Locator =>
+  map.getByRole('button', { name: new RegExp(`^\\d+\\s*${name}`) });
+
+/** The map's up with a job they've just taken on it, and they skip the drive there. */
+export async function skipDrive(page: Page): Promise<void> {
+  const map = page.getByRole('region', { name: 'Map' });
+  await map.getByRole('button', { name: 'Fast travel' }).tap();
+  await expect(map).toBeHidden();
+}
+
+/** The card about something new in Career, whichever it is. */
+export const newsOf = (page: Page): Locator => page.getByRole('region', { name: 'Something new' });
+
+/** Reads and puts away any of those that comes up, whenever it does, for a test that's about something else. */
+export async function readCards(page: Page): Promise<void> {
+  await page.addLocatorHandler(newsOf(page), async (card) => {
+    await card.getByRole('button', { name: 'Got it' }).tap();
+  });
+}
 
 /** Opens the page as a fresh player, and waits for the main screen. */
-export async function openMain(page: Page, url = '/'): Promise<void> {
+export async function openMain(page: Page, url = '/', cards = false): Promise<void> {
+  if (!cards) await readCards(page);
   // Without going full screen on the first touch, so the page keeps its size.
   await page.addInitScript(() => {
     if (!localStorage.getItem('snow-day-settings'))
@@ -36,12 +80,25 @@ export async function openYard(page: Page): Promise<void> {
   await expect(storms).toBeHidden();
 }
 
-/** Into Career's yard, by the first neighbor on the board. */
+/** The very first morning of Career: the alarm, and then what's waiting on the board. */
+export async function getUp(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Career' }).tap();
+  await page
+    .getByRole('region', { name: 'Alarm' })
+    .getByRole('button', { name: 'Shut it off' })
+    .tap();
+  const garage = page.getByRole('region', { name: 'Garage' });
+  await expect(garage).toContainText('a plastic red shovel and a dream');
+  await garage.getByRole('button', { name: 'See who called' }).tap();
+}
+
+/** Into Career's yard, by the first neighbor on the board. It's somewhere they've been, so they can skip the drive. */
 export async function takeFirstJob(page: Page): Promise<void> {
   const board = page.getByRole('region', { name: 'Job board' });
   await expect(board).toBeVisible();
   await board.locator('.call').first().tap();
   await expect(board).toBeHidden();
+  await skipDrive(page);
 }
 
 /**
@@ -77,4 +134,14 @@ export async function apart(a: Locator, b: Locator): Promise<void> {
     one.y + one.height <= two.y ||
     two.y + two.height <= one.y;
   expect(clear).toBe(true);
+}
+
+/**
+ * Puts a small picture of the page in the log on GitHub, as text, for whoever can only read that. The full ones are in the
+ * report. It's a line for each: its name, and then the picture itself (JPEG, base64).
+ */
+export async function logPicture(page: Page, name: string): Promise<void> {
+  if (!process.env['CI']) return;
+  const small = await page.screenshot({ type: 'jpeg', quality: 45, scale: 'css' });
+  console.log(`PICTURE ${name.replace(/\W+/g, '-')} ${small.toString('base64')}`);
 }

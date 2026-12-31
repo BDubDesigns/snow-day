@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { inHand } from '../src/core/belt';
 import {
+  asLoaded,
   buy,
   buyRide,
   type Career,
@@ -10,8 +11,9 @@ import {
   newCareer,
   type Offer,
   offers,
-  paysFor,
+  rideFor,
   sleep,
+  takeRide,
   toSave,
 } from '../src/core/career';
 import {
@@ -25,25 +27,29 @@ import {
   loadFor,
   needsFor,
   packs,
+  ridesOf,
   stepGarage,
   stow,
   wakeUp,
 } from '../src/core/garage';
+import { buttonsFor } from '../src/core/buttons';
+import { rideOf, standing } from '../src/core/drive';
+import type { GameEvent } from '../src/core/events';
 import { atHouse } from '../src/core/house';
 import { stopAt } from '../src/core/places';
 import { letOut, townOf } from '../src/core/roam';
 import { SnowField } from '../src/core/snowField';
-import { IDLE, newGame } from '../src/core/state';
+import { type GameState, IDLE, type Input, newGame } from '../src/core/state';
 import { tick } from '../src/core/step';
-import { comeOut, shutDoor } from '../src/core/storeDoor';
+import { comeOut, isUp, rollHome, shutDoor, type StoreDoor } from '../src/core/storeDoor';
 import { lotAt, toTown, toYard } from '../src/core/town';
-import type { ToolId } from '../src/data';
-import { game as data } from './play';
+import type { GameData, ToolId } from '../src/data';
+import { game as data, morning } from './play';
 
 const start = newCareer(data);
 const { car, truck } = data.garage.holds;
 const all: ToolId[] = ['red', 'pusher', 'steel', 'brush', 'salt'];
-const owner: Career = { ...start, day: 3, tools: all, load: ['pusher', 'steel', 'brush'] };
+const owner = morning(start, { day: 3, tools: all, load: ['pusher', 'steel', 'brush'] });
 const trucker: Career = { ...owner, rides: ['truck'] };
 const from = (c: Career, id: string): Offer => {
   const found = offers(data, c).find((o) => o.neighbor.id === id);
@@ -73,14 +79,30 @@ describe('what goes along', () => {
   it('always has a shovel in it that lifts', () => {
     expect(loaded(start, 'red')).toBe('onlyShovel');
     expect(loaded(owner, 'steel')).toBe('onlyShovel');
-    // The other one takes its place, though, even with the trunk full.
+  });
+
+  it('has only ever the one: loading the other hangs that one up, in the car or the truck', () => {
     expect(loaded(owner, 'red')).toEqual(['red', 'pusher', 'brush']);
+    const lone: Career = { ...trucker, load: ['steel'] };
+    expect(loaded(lone, 'red')).toEqual(['red']);
+    expect(loaded({ ...lone, load: ['red'] }, 'steel')).toEqual(['steel']);
+    for (const c of [owner, trucker])
+      for (const had of ['red', 'steel'] as const) {
+        // Whichever they've picked, it's that one that's called for, and nothing packs them both.
+        const picked: Career = { ...c, load: [had] };
+        const load = loadFor(data, picked, null);
+        expect(load.filter((t) => data.garage.lifts.includes(t))).toEqual([had]);
+        for (const o of offers(data, picked))
+          if (!o.neighbor.route) expect(needsFor(data, picked, o)[0]).toBe(had);
+      }
+    expect(packs(data, trucker, ['red', 'steel'])).toBe(false);
   });
 
   it('is everything they own, once they have the truck', () => {
     expect(truck.room).toBeGreaterThanOrEqual(Object.keys(data.tools.shovels).length + 2);
     const bought = buyRide(data, { ...owner, money: 5000 }, 'truck') as Career;
-    expect([...bought.load].sort()).toEqual([...all].sort());
+    // But for the red shovel, since only the one that lifts ever comes along.
+    expect(bought.load).toEqual(all.filter((t) => t !== 'red'));
     for (const o of offers(data, trucker))
       expect(leftHome(data, bought, o), o.neighbor.id).toEqual([]);
   });
@@ -97,7 +119,7 @@ describe('what goes along', () => {
 
   it('is kept from day to day, and an old save is packed for them', () => {
     expect(fromSave(data, toSave(owner))).toEqual({ ...owner, load: owner.load });
-    expect(sleep(owner).load).toEqual(owner.load);
+    expect(sleep(data, owner).load).toEqual(owner.load);
     const old = JSON.parse(toSave(owner)) as Record<string, unknown>;
     for (const load of [undefined, 'red', [], ['pusher'], ['red', 'red'], all, ['blower', 'red']]) {
       const back = fromSave(data, JSON.stringify({ ...old, load })) as Career;
@@ -111,7 +133,7 @@ describe('what goes along', () => {
   it('can always be packed for whoever calls, with one press', () => {
     for (const tool of data.career.shop.map((w) => w.tool)) {
       let c = justBought(data, tool) as Career;
-      for (let day = 0; day < 7; day++, c = sleep(c))
+      for (let day = 0; day < 7; day++, c = sleep(data, c))
         for (const o of offers(data, c)) {
           const load = loadFor(data, c, o);
           expect(packs(data, c, load), o.neighbor.id).toBe(true);
@@ -126,7 +148,10 @@ describe('what goes along', () => {
 
   it('knows what a job needs from what would only help, and all of that is worth packing', () => {
     let both = 0;
-    for (let c = owner, day = 0; day < 7; day++, c = sleep(c))
+    // With a snowblower at home too, there are cars to clear.
+    const done = ['alder', 'hall', 'linden'];
+    const c0 = morning(owner, { tools: [...all, 'blower'], rides: ['truck'], done });
+    for (let c = c0, day = 0; day < 7; day++, c = sleep(data, c))
       for (const o of offers(data, c)) {
         const [needs, extras] = [needsFor(data, c, o), extrasFor(c, o)];
         expect(callsFor(data, c, o)).toEqual([...needs, ...extras]);
@@ -148,15 +173,22 @@ describe('what goes along', () => {
     const [offer] = offers(data, icy) as [Offer];
     expect(offer.icy).toBe(true);
     expect(careerJob(data, icy, offer.neighbor).tools).toEqual(['salt', 'steel']);
-    expect(careerJob(data, sleep(icy), offer.neighbor).tools).toEqual(['steel']);
+    expect(careerJob(data, sleep(data, icy), offer.neighbor).tools).toEqual(['steel']);
   });
 
   it('pays for the car only if the brush is there to clear it with', () => {
-    const linden = from(owner, 'linden');
+    const blows = morning(trucker, {
+      tools: [...all, 'blower'],
+      load: ['steel', 'brush', 'blower'],
+      done: ['alder', 'hall'],
+    });
+    const linden = from(blows, 'linden');
     expect(linden.car).toBe(true);
-    expect(paysFor(data, owner, linden)).toBe(linden.pays);
-    const without = { ...owner, load: ['steel', 'pusher'] as ToolId[] };
-    expect(paysFor(data, without, linden)).toBe(linden.pays - data.career.carPays);
+    expect(asLoaded(data, blows, linden)).toEqual(linden);
+    const without = { ...blows, load: ['steel', 'blower'] as ToolId[] };
+    const less = asLoaded(data, without, linden);
+    expect(less.pays).toBe(linden.pays - data.career.carPays);
+    expect(less.usual).toBe(linden.usual - data.career.carPays);
   });
 });
 
@@ -184,6 +216,15 @@ describe('going home for a tool', () => {
     expect(inHand(state)).toBe('red');
   });
 
+  it('starts a job with what it needs, but leaves their hands alone halfway through one', () => {
+    const state = play(['steel', 'pusher']);
+    comeBackWith(state, here, ['pusher', 'steel']);
+    expect(inHand(state)).toBe('pusher');
+    tick(state, IDLE, here);
+    comeBackWith(state, here, ['steel', 'pusher']);
+    expect(inHand(state)).toBe('pusher');
+  });
+
   it('carries on just the same afterwards', () => {
     const state = play(['steel']);
     for (let i = 0; i < 30; i++) tick(state, IDLE, here);
@@ -203,6 +244,79 @@ describe('going home for a tool', () => {
     expect(at.x).toBeCloseTo(mark.stop.x);
     expect(at.z).toBeCloseTo(mark.stop.z);
     expect(state.motor.is).toBe('truck');
+  });
+});
+
+describe('the car and the truck', () => {
+  const packed: Career = { ...trucker, load: all.filter((t) => t !== 'red') };
+  const inCar = takeRide(data, packed, 'car') as Career;
+
+  it('are both theirs once the truck is bought, and the truck is what they take till they say', () => {
+    expect(ridesOf(data, start)).toEqual(['car']);
+    expect(ridesOf(data, trucker)).toEqual(['truck', 'car']);
+    expect(drives(data, trucker)).toBe('truck');
+    const [first] = offers(data, trucker) as [Offer];
+    // What stays at home is there too, so there's always the other one to get into.
+    expect(careerJob(data, trucker, first.neighbor).rides).toEqual(['truck', 'car']);
+    expect(careerJob(data, inCar, first.neighbor).rides).toEqual(['car', 'truck']);
+    // A save with only the truck in it is from before there was a choice, and it has the car as well.
+    const old = fromSave(data, toSave(trucker)) as Career;
+    expect(ridesOf(data, old)).toEqual(['truck', 'car']);
+  });
+
+  it('keep what they picked, and never one that is not theirs', () => {
+    expect(drives(data, inCar)).toBe('car');
+    expect(fromSave(data, toSave(inCar))).toEqual(inCar);
+    expect(drives(data, sleep(data, inCar))).toBe('car');
+    expect(takeRide(data, owner, 'truck')).toBeNull();
+    const text = (change: object): string =>
+      JSON.stringify({ ...JSON.parse(toSave(owner)), ...change });
+    for (const takes of ['truck', 'tank', 3, null])
+      expect(drives(data, fromSave(data, text({ takes })) as Career)).toBe('car');
+    // Something new is what they'll want to drive.
+    const bought = buyRide(data, { ...owner, money: 999, takes: 'car' }, 'truck') as Career;
+    expect(drives(data, bought)).toBe('truck');
+  });
+
+  it('share out the tools by how much room there is, and lose none of them', () => {
+    expect(inCar.load).toHaveLength(car.room);
+    expect(inCar.tools).toEqual(packed.tools);
+    // The better shovel goes, and only that one.
+    expect(inCar.load).toEqual(['pusher', 'steel', 'brush']);
+    const back = takeRide(data, inCar, 'truck') as Career;
+    expect(back.takes).toBeUndefined();
+    // All of it goes in the truck, but only ever the one shovel that lifts.
+    expect([...back.load].sort()).toEqual(all.filter((t) => t !== 'red').sort());
+    // With a job on, what that needs goes in the trunk first.
+    const long = offers(data, { ...packed, calls: ['pruitt'] }).find(
+      (o) => o.neighbor.id === 'pruitt',
+    );
+    if (!long) throw new Error('Nobody wants a long walk cleared');
+    const forJob = takeRide(data, packed, 'car', long) as Career;
+    expect(
+      leftHome(data, forJob, long).filter((t) => needsFor(data, forJob, long).includes(t)),
+    ).toEqual([]);
+  });
+
+  it('leave the snowblower at home with the car, and bring it again with the truck', () => {
+    const tools: ToolId[] = ['red', 'pusher', 'blower'];
+    const trucker = { ...packed, tools, load: tools };
+    const small = takeRide(data, trucker, 'car') as Career;
+    expect(small.load).toEqual(['red', 'pusher']);
+    expect(packs(data, small, small.load)).toBe(true);
+    expect((takeRide(data, small, 'truck') as Career).load).toEqual(tools);
+  });
+
+  it('say which jobs only the truck can do', () => {
+    const { neighbors } = data.career;
+    for (const n of neighbors) {
+      const big = n.needs === 'plow' || n.needs === 'thrower';
+      expect(rideFor(data, n), n.id).toBe(big || n.needs === 'blower' ? 'truck' : undefined);
+      if (big) expect(n.says).toContain('Bring the truck');
+    }
+    // The walk-behind one doesn't go in a trunk.
+    expect(rideFor(data, { needs: 'blower' })).toBe('truck');
+    expect(rideFor(data, { needs: 'pusher' })).toBeUndefined();
   });
 });
 
@@ -239,32 +353,179 @@ describe('the garage', () => {
     for (const yaw of [0, 90, -90]) expect(walk(yaw, 3).out).toBe(false);
   });
 
-  it('opens its door for whoever comes home, and lets them walk in', () => {
+  /** Out in front of their own garage, so far from it, looking at it. */
+  const outFront = (): {
+    state: GameState;
+    here: GameData;
+    yaw: number;
+    door: StoreDoor;
+    put: (z: number) => void;
+    run: (s: number, input?: Partial<Input>) => GameEvent[];
+  } => {
     const here = atHouse(data, 'single');
     const state = newGame(here, 'home', new SnowField(here));
     letOut(state, here, townOf(data));
     const { town } = state;
-    if (!town) throw new Error('No town');
-    town.home = shutDoor();
-    comeOut(state, data, 'home');
-    const yaw = state.player.yaw + Math.PI;
-    expect(state.town?.home?.open).toBe(1);
     const mark = data.town.landmarks.find((m) => m.id === 'home');
-    if (!mark) throw new Error('No home');
+    if (!town || !mark) throw new Error('No home');
+    const door = (town.home = shutDoor());
+    comeOut(state, data, 'home');
+    Object.assign(door, shutDoor());
+    const yaw = state.player.yaw + Math.PI;
     const lot = lotAt(data.town, mark);
     const put = (z: number): void => {
       Object.assign(state.player, toYard(town.place, toTown(lot, { x: data.garage.way.x, z })));
+      state.player.yaw = yaw;
     };
-    // A good way off it shuts itself.
-    put(24);
-    for (let i = 0; i < 300; i++) tick(state, IDLE, here);
-    expect(town.home.open).toBe(0);
-    put(9);
-    let went = false;
-    for (let i = 0; i < 400 && !went; i++) {
-      tick(state, { ...IDLE, yaw, moveZ: 1 }, here);
-      went = state.events.splice(0).some((e) => e.type === 'wentIn' && e.to === 'home');
+    const run = (s: number, input: Partial<Input> = {}): GameEvent[] => {
+      const all: GameEvent[] = [];
+      for (let i = 0; i < s * 60; i++) {
+        tick(state, { ...IDLE, yaw, ...input }, here);
+        all.push(...state.events.splice(0));
+      }
+      return all;
+    };
+    return { state, here, yaw, door, put, run };
+  };
+
+  it('keeps its door shut till they press the button, and then lets them walk in', () => {
+    const { state, door, put, run } = outFront();
+    put(7);
+    run(3);
+    expect(door.open).toBe(0);
+    expect(buttonsFor(state, data).grab).toBe('Open the garage');
+    // Held, it's still only the one press, and nothing else comes of it.
+    const shovel = state.player.shovel;
+    const heard = run(data.garage.way.slideS + 0.2, { grab: true });
+    expect(heard.filter((e) => e.type === 'garageDoor')).toEqual([
+      { type: 'garageDoor', open: true },
+    ]);
+    expect(door.open).toBe(1);
+    expect(state.player.shovel).toBe(shovel);
+    expect(run(4, { moveZ: 1 })).toContainEqual({ type: 'wentIn', to: 'home' });
+  });
+
+  it('shuts at another press, or by itself once they have gone off', () => {
+    const { door, put, run } = outFront();
+    put(7);
+    run(2.2, { grab: true });
+    run(0.1);
+    run(2.2, { grab: true });
+    expect(door.open).toBe(0);
+    run(0.1);
+    run(2.2, { grab: true });
+    expect(door.open).toBe(1);
+    put(40);
+    run(2.2);
+    expect(door.open).toBe(0);
+  });
+
+  it('is only for whoever is facing it, close up, with their hands free', () => {
+    const { state, yaw, put } = outFront();
+    const says = (): string | null => buttonsFor(state, data).grab;
+    put(7);
+    expect(says()).toBe('Open the garage');
+    state.player.yaw = yaw + Math.PI;
+    expect(says()).not.toBe('Open the garage');
+    put(7);
+    state.player.load = 0.01;
+    expect(says()).not.toBe('Open the garage');
+    state.player.load = 0;
+    put(12);
+    expect(says()).not.toBe('Open the garage');
+  });
+
+  it('has an opener on the visor', () => {
+    const { state, door, put, run } = outFront();
+    state.motor = { ...stopAt(data, 'home'), on: true };
+    put(12);
+    expect(buttonsFor(state, data).opener).toBe('Open the garage');
+    run(0.1);
+    run(0.1, { grab: false, opener: true });
+    expect(door.opening).toBe(true);
+    expect(buttonsFor(state, data).opener).toBe('Shut the garage');
+    put(60);
+    expect(buttonsFor(state, data).opener).toBeUndefined();
+  });
+
+  it('rolls down behind them as they get in, and after them if they drive on', () => {
+    const { state, door, put, run } = outFront();
+    const car = stopAt(data, 'home');
+    state.motor = car;
+    put(7);
+    run(2.2, { grab: true });
+    expect(door.open).toBe(1);
+    car.on = true;
+    expect(run(data.garage.way.slideS + 0.2)).toContainEqual({ type: 'garageDoor', open: false });
+    expect(door.open).toBe(0);
+    // Stopped, they can open it from in there, and it stays up for them to get out.
+    run(2.2, { opener: true });
+    run(1);
+    expect(door.open).toBe(1);
+    expect(run(2, { gas: 1 })).toContainEqual({ type: 'garageDoor', open: false });
+    // It's no use to them on the move.
+    expect(buttonsFor(state, data).opener).toBeUndefined();
+  });
+
+  it("is as good as a wall to anything on wheels, open or not, and doesn't throw it about", () => {
+    const { state, here, door } = outFront();
+    const mark = data.town.landmarks.find((m) => m.id === 'home');
+    if (!mark || !state.town) throw new Error('No home');
+    const lot = lotAt(data.town, mark);
+    const frontM = mark.d / 2;
+    const { x } = data.garage.room;
+    for (const is of ['car', 'truck'] as const)
+      for (const [deg, mps] of [
+        [0, 21],
+        [0, 90],
+        [30, 8],
+        [-20, 14],
+        [180, 8],
+      ] as const) {
+        const turn = (Math.abs(deg) === 180 ? 0 : deg * Math.PI) / 180;
+        const from = toTown(lot, { x: x + Math.sin(turn) * 6, z: frontM + Math.cos(turn) * 6 });
+        const to = toTown(lot, { x, z: frontM });
+        const way = Math.atan2(to.x - from.x, -(to.z - from.z));
+        const back = deg === 180;
+        const m = standing(from, back ? way + Math.PI : way, is);
+        Object.assign(m, { on: true, vx: Math.sin(way) * mps, vz: -Math.cos(way) * mps });
+        state.motor = m;
+        Object.assign(door, { open: 1, opening: true, drives: true });
+        const { w, d } = rideOf(data, is);
+        for (let i = 0; i < 90; i++) {
+          tick(state, { ...IDLE, yaw: 0, gas: back ? -1 : 1 }, here);
+          state.events.length = 0;
+          const [s, c] = [Math.sin(m.yaw), Math.cos(m.yaw)];
+          for (const [a, b] of [
+            [1, 1],
+            [1, -1],
+            [-1, 1],
+            [-1, -1],
+          ] as const) {
+            const [ahead, aside] = [(a * d) / 2, (b * w) / 2];
+            const spot = { x: m.x + s * ahead + c * aside, z: m.z - c * ahead + s * aside };
+            const at = toYard(lot, spot);
+            // Off the end of the house it can go on by.
+            if (Math.abs(at.x - x) < data.garage.room.w / 2)
+              expect(at.z, is).toBeGreaterThan(frontM);
+          }
+          expect(Math.abs(m.spin)).toBeLessThan(2);
+        }
+        if (!turn) expect(Math.hypot(m.vx, m.vz)).toBeLessThan(1);
+      }
+  });
+
+  it('rolls up on the morning with them in there, and nobody walks out under it till it is up', () => {
+    const door = { ...shutDoor(), opening: true };
+    const body = Object.assign(wakeUp(data), { x: data.garage.door.x, z: 0 });
+    const walk = { ...IDLE, yaw: Math.PI, moveZ: 1, run: true };
+    let s = 0;
+    while (!body.out && s < 10) {
+      rollHome(door, data, 1 / 60);
+      stepGarage(body, walk, 1 / 60, data, !isUp(door, data));
+      s += 1 / 60;
     }
-    expect(went).toBe(true);
+    expect(body.out).toBe(true);
+    expect(s).toBeGreaterThan(data.garage.way.slideS * data.garage.way.passAt);
   });
 });

@@ -7,12 +7,15 @@ import { coop } from './coop';
 import { drive } from './drive';
 import { achievements, editions } from './editions';
 import { garage } from './garage';
+import { gps } from './gps';
 import { graphics } from './graphics';
 import { houses } from './houses';
 import { ice } from './ice';
 import { jobs } from './jobs';
+import { lessons } from './lessons';
 import { logs } from './logs';
 import { controls, look } from './look';
+import { opening } from './opening';
 import { people } from './people';
 import { player, snowman, throwing, timing, tools } from './play';
 import { plow } from './plow';
@@ -21,6 +24,7 @@ import type { GameData, GameDataInput } from './schema';
 import { snow } from './snow';
 import { store } from './store';
 import { storms } from './storms';
+import { tour } from './tour';
 import { town } from './town';
 import { thrower } from './thrower';
 import { tuning } from './tuning';
@@ -47,6 +51,8 @@ export const rawGameData: GameDataInput = {
   jobs,
   routes,
   career,
+  lessons,
+  opening,
   people,
   editions,
   achievements,
@@ -59,7 +65,9 @@ export const rawGameData: GameDataInput = {
   tuning,
   timing,
   look,
+  gps,
   graphics,
+  tour,
   controls,
   logs,
   coop,

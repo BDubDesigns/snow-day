@@ -24,7 +24,20 @@ describe('game data', () => {
     };
     says({ neighbors: [{ ...first, house: 'gone' }, ...rest] }, /no house with this id/);
     says({ neighbors: [first, first, ...rest] }, /share this id/);
-    says({ neighbors: [first] }, /Nobody would have a job/);
+    says({ neighbors: career.neighbors.slice(0, 3) }, /Too few of them can call/);
+    says({ missions: { ...career.missions, list: ['gone'] } }, /no neighbor with this id/);
+    says(
+      { missions: { ...career.missions, list: ['alder', 'linden', 'hall'] } },
+      /the rest wait for it/,
+    );
+    says({ urgent: { ...career.urgent, who: ['alder'] } }, /a mission already/);
+    says({ urgent: { ...career.urgent, everyDays: [5, 2] } }, /more than the most/);
+    says({ spare: 5 }, /than there is room for/);
+    const { waits } = career.weather;
+    says(
+      { weather: { ...career.weather, waits: { ...waits, meanwhile: ['deep', 'wet'] } } },
+      /falls while it is meant to wait/,
+    );
     says({ neighbors: [{ ...first, needs: 'hands' }, ...rest] }, /no way to get this tool/i);
     says({ tools: ['pusher'] }, /a shovel that lifts/);
     const [ware] = career.shop;

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { belt, inHand } from '../src/core/belt';
 import { buttonsFor } from '../src/core/buttons';
 import { CarSnow } from '../src/core/carSnow';
-import { careerJob, justBought, offers } from '../src/core/career';
+import { type Career, careerJob, justBought, offers } from '../src/core/career';
 import { atHouse } from '../src/core/house';
 import { type Line, leftAreas } from '../src/core/job';
 import { distToBox, SnowField } from '../src/core/snowField';
@@ -197,9 +197,10 @@ describe('a car on the job', () => {
   }, 20000);
 
   it('pays more in Career, starting the day they buy the brush', () => {
-    const career = justBought(data, 'brush');
-    if (!career) throw new Error('No brush for sale');
-    expect(career.tools).toContain('brush');
+    const bought = justBought(data, 'brush');
+    if (!bought) throw new Error('No brush for sale');
+    expect(bought.tools).toContain('brush');
+    const career: Career = { ...bought, everybody: 0, calls: ['lindenWalk'] };
     const all = offers(data, career);
     const drive = all.find((o) => o.neighbor.house === 'drive');
     const without = offers(data, { ...career, tools: ['red', 'pusher'] });

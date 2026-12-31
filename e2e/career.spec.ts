@@ -1,5 +1,16 @@
 import { expect, type Page, test } from '@playwright/test';
-import { openMain, scoopAndThrow, takeFirstJob } from './yard';
+import {
+  beenAround,
+  everywhere,
+  getUp,
+  logPicture,
+  newsOf,
+  nextFrame,
+  openMain,
+  scoopAndThrow,
+  skipDrive,
+  takeFirstJob,
+} from './yard';
 
 const picture = async (page: Page, name: string): Promise<void> => {
   await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
@@ -8,11 +19,14 @@ const picture = async (page: Page, name: string): Promise<void> => {
 const boardOf = (page: Page) => page.getByRole('region', { name: 'Job board' });
 
 test('quitting a job early says what it pays, pays it, and saves it', async ({ page }) => {
+  await beenAround(page);
   await openMain(page);
-  await page.getByRole('button', { name: 'Career' }).tap();
+  await getUp(page);
   const board = boardOf(page);
   await expect(board.locator('.call')).toHaveCount(1);
   await expect(board.locator('.purse')).toContainText('$0');
+  await expect(board.locator('.call')).toContainText('$30');
+  await expect(board.locator('.call')).toContainText('Pays double');
   // Its picture is there, and not a broken link.
   await expect
     .poll(() => board.locator('.call img').evaluate((el: HTMLImageElement) => el.naturalWidth))
@@ -32,17 +46,21 @@ test('quitting a job early says what it pays, pays it, and saves it', async ({ p
   await page.keyboard.press('r');
   await ask.getByRole('button', { name: /^Quit for/ }).tap();
   await expect(board.locator('[aria-current]')).toHaveText('Midday');
-  await expect(board.locator('.call')).toContainText('$30');
+  // Only a couple of them so far. Everybody else waits till they've met the town hall.
+  await expect(board.locator('.call')).toHaveCount(2);
   // Saved the moment they're paid, so closing the page loses nothing. The next test opens a save.
   const saved = await page.evaluate(() => localStorage.getItem('snow-day-career'));
   expect(JSON.parse(saved ?? '{}')).toMatchObject({ day: 1, worked: [{ neighbor: 'alder' }] });
 });
 
-/** A career as the game would have saved it. */
+/** A career as the game would have saved it, for somebody who's driven everywhere already. */
 async function saved(page: Page, career: object): Promise<void> {
-  await page.addInitScript((text) => {
-    if (!localStorage.getItem('snow-day-career')) localStorage.setItem('snow-day-career', text);
-  }, JSON.stringify(career));
+  await page.addInitScript(
+    (text) => {
+      if (!localStorage.getItem('snow-day-career')) localStorage.setItem('snow-day-career', text);
+    },
+    JSON.stringify({ been: everywhere, ...career }),
+  );
 }
 
 test('evening leads to bed, and the next morning brings every job back', async ({ page }) => {
@@ -71,8 +89,10 @@ test('evening leads to bed, and the next morning brings every job back', async (
   await picture(page, 'waking-up');
   await garage.getByRole('button', { name: 'See who called' }).tap();
   await expect(board.getByRole('heading')).toHaveText('Day 2');
-  // All three from yesterday, and one of the ones who take turns.
-  await expect(board.locator('.call')).toHaveCount(4);
+  // Every yard's snowed under again, and one of them has to be done this morning.
+  await expect(board.locator('.call')).toHaveCount(5);
+  await expect(board.locator('.call').first()).toContainText('Town hall');
+  await expect(board.locator('.call').first()).toContainText('Due by 9 AM');
   await expect(board.locator('.purse')).toContainText('$71');
   await picture(page, 'second-morning');
 });
@@ -86,15 +106,21 @@ async function walkUpTo(page: Page, tool: string): Promise<void> {
   await page.keyboard.up('KeyW');
 }
 
-/** From in front of the pusher on up to the rack, and along it to the left a step at a time, till they're looking at something. */
+/**
+ * From in front of the pusher on up to the rack, then along it to the left a step at a time, till they're looking at
+ * something. On a slow machine a step's a long one, so they turn back once they must have gone by it.
+ */
 async function stepAlongTo(page: Page, tool: string): Promise<void> {
   const store = page.getByRole('region', { name: 'Store' });
   await page.keyboard.down('KeyW');
-  await expect(async () => {
-    await page.keyboard.press('KeyA', { delay: 100 });
-    await expect(store).toHaveAttribute('data-at', tool, { timeout: 500 });
-  }).toPass();
+  await page.waitForTimeout(1500);
+  for (let i = 0; i < 12; i++) await nextFrame(page);
   await page.keyboard.up('KeyW');
+  let steps = 0;
+  await expect(async () => {
+    await page.keyboard.press(steps++ % 24 < 12 ? 'KeyA' : 'KeyD', { delay: 100 });
+    await expect(store).toHaveAttribute('data-at', tool, { timeout: 500 });
+  }).toPass({ intervals: [100] });
 }
 
 test('two jobs buy the wide pusher, and it is still theirs after closing the page', async ({
@@ -134,9 +160,9 @@ test('two jobs buy the wide pusher, and it is still theirs after closing the pag
   await expect(page.locator('.toast')).toContainText('The wide pusher is yours');
   await expect(board).toBeHidden();
   await picture(page, 'lot');
-  await page.getByRole('button', { name: 'Job board' }).tap();
+  await page.getByRole('button', { name: 'Go home', exact: true }).tap();
   await expect(board).toBeVisible();
-  // And somebody with a driveway has heard about it.
+  // The long walk that wants it calls in the morning. There's time for one more walk today.
   await expect(board.locator('.call')).toHaveCount(2);
   await expect(board.locator('.purse')).toContainText('$0');
   await picture(page, 'bought');
@@ -148,28 +174,161 @@ test('two jobs buy the wide pusher, and it is still theirs after closing the pag
   await picture(page, 'third-job');
 });
 
-test('a playtest can start with the pusher just bought, on the driveway', async ({ page }) => {
-  await openMain(page, '/?with=pusher');
+test('a playtest can start with the pusher just bought, and the first long walk says what it is for', async ({
+  page,
+}) => {
+  await openMain(page, '/?with=pusher', true);
   await page.getByRole('button', { name: 'Career' }).tap();
   const board = boardOf(page);
-  const drive = board.locator('.call').filter({ hasText: 'Mr. Linden' });
-  await expect(drive).toContainText('$60');
-  await drive.tap();
-  await expect(board).toBeHidden();
+  const news = newsOf(page);
+  // The town hall's new to them as well.
+  await expect(news).toContainText('The town hall needs you');
+  await news.getByRole('button', { name: 'Got it' }).tap();
+  await expect(news).toBeHidden();
+  await board.locator('.call').filter({ hasText: 'Town hall' }).tap();
+  await skipDrive(page);
   await expect(page.locator('body')).toHaveAttribute('data-main', 'Push');
-  await expect(page.getByLabel(/^Driveway cleared/)).toBeAttached();
-  await picture(page, 'driveway');
+  await page.getByRole('button', { name: 'Settings' }).tap();
+  await page.getByRole('button', { name: 'Pick another job' }).tap();
+  const long = board.locator('.call').filter({ hasText: 'Mr. Pruitt' });
+  await expect(long).toContainText('$50');
+  await long.tap();
+  await expect(board).toBeHidden();
+  await skipDrive(page);
+  await expect(page.locator('body')).toHaveAttribute('data-main', 'Push');
 });
 
-test('with the brush, a driveway comes with a car to clear, and pays more', async ({ page }) => {
-  await openMain(page, '/?with=brush');
+test('something new comes up on a card that has to be read before it can be put away', async ({
+  page,
+}) => {
+  // Drawn in software, three seconds can be gone before the first key's down, so here they last till they're let go.
+  await page.addInitScript(() => {
+    const held: (() => void)[] = [];
+    const real = window.setTimeout.bind(window);
+    window.setTimeout = ((does: () => void, ms = 0) => {
+      if (![1000, 2000, 3000].includes(ms)) return real(does, ms);
+      held.push(does);
+      return -1;
+    }) as typeof setTimeout;
+    Object.assign(window, {
+      letGo: () => {
+        for (const does of held.splice(0).reverse()) does();
+      },
+    });
+  });
+  await saved(page, {
+    ...{ version: 1, day: 2, money: 20, tools: ['red'], load: ['red'], worked: [] },
+    ...{ storm: 'fresh', night: 2, done: ['alder', 'birch'], calls: ['hall', 'birch', 'grange'] },
+    ...{ everybody: null, taught: ['few'] },
+  });
+  await openMain(page, '/', true);
   await page.getByRole('button', { name: 'Career' }).tap();
-  const drive = boardOf(page).locator('.call').filter({ hasText: 'Mr. Linden' });
-  await expect(drive).toContainText('$75');
-  await expect(drive).toContainText('Clear the car too');
-  await drive.tap();
-  await expect(page.getByRole('button', { name: 'Clipboard: Car 0%, Driveway 0%' })).toBeVisible();
-  await picture(page, 'car-job');
+  const [board, news] = [boardOf(page), newsOf(page)];
+  await expect(news).toBeVisible();
+  const ok = news.getByRole('button', { name: 'Got it' });
+  // Whatever they press meanwhile, and wherever, it stays put, and so does what's behind it.
+  await expect(ok).toBeDisabled();
+  for (const key of ['Enter', 'Escape', 'Space', 'KeyE', 'KeyR', 'KeyM', 'Digit1'])
+    await page.keyboard.press(key);
+  await page.touchscreen.tap(8, 8);
+  await expect(news).toBeVisible();
+  await expect(news).toContainText('Gold jobs pay double');
+  await expect(news).toContainText('done by 9 AM');
+  await picture(page, 'card-waits');
+  await page.evaluate(() => {
+    (window as unknown as { letGo: () => void }).letGo();
+  });
+  await expect(ok).toBeEnabled();
+  // Its picture is there, and it all fits on any phone.
+  await expect
+    .poll(() => news.locator('img').evaluate((el: HTMLImageElement) => el.naturalWidth))
+    .toBeGreaterThan(0);
+  for (const [width, height] of [
+    [960, 432],
+    [740, 360],
+    [568, 320],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    const size = `${String(width)} by ${String(height)}`;
+    const box = await news.locator('article').boundingBox();
+    if (!box) throw new Error('No card');
+    expect.soft(box.y, size).toBeGreaterThanOrEqual(0);
+    expect.soft(box.y + box.height, size).toBeLessThanOrEqual(height);
+    expect.soft(box.x + box.width, size).toBeLessThanOrEqual(width);
+    expect.soft((await ok.boundingBox())?.height, size).toBeGreaterThanOrEqual(44);
+    await picture(page, `card, ${size}`);
+    if (width === 740) await logPicture(page, 'card');
+  }
+  await ok.tap();
+  await expect(news).toBeHidden();
+  // The board's as it was, with the town hall on it all by itself, and nobody's told twice.
+  await expect(board.locator('.call')).toHaveCount(1);
+  await expect(board.locator('.call')).toContainText('Town hall');
+  await picture(page, 'by-itself');
+  await board.getByRole('button', { name: 'Main screen' }).tap();
+  await page.getByRole('button', { name: 'Career' }).tap();
+  await expect(board).toBeVisible();
+  await expect(news).toBeHidden();
+});
+
+test('the yard waits behind a card about the snow, which comes once they have looked round', async ({
+  page,
+}) => {
+  await saved(page, {
+    ...{ version: 1, day: 3, money: 20, tools: ['red'], load: ['red'], worked: [] },
+    ...{ storm: 'wet', night: 3, done: ['alder', 'hall'], calls: ['birch', 'hawthorn', 'grange'] },
+    ...{ everybody: 2, taught: ['few', 'gold', 'everybody'] },
+  });
+  await openMain(page, '/', true);
+  await page.getByRole('button', { name: 'Career' }).tap();
+  const news = newsOf(page);
+  await takeFirstJob(page);
+  await expect(news).toContainText('Wet snow is heavy');
+  await picture(page, 'card-in-yard');
+  await expect(news.getByRole('button', { name: 'Got it' })).toBeEnabled();
+  // A key does as well as a finger. The card said it, so nobody has to say it again.
+  await page.keyboard.press('Enter');
+  await expect(news).toBeHidden();
+  await expect(page.locator('body')).toHaveAttribute('data-main', 'Shovel');
+  await expect(page.locator('.toast')).not.toContainText('heavy stuff');
+  const kept = await page.evaluate(() => localStorage.getItem('snow-day-career'));
+  expect(JSON.parse(kept ?? '{}')).toMatchObject({ taught: ['few', 'gold', 'everybody', 'wet'] });
+});
+
+test("Mr. Linden's driveway waits for the snowblower, says what that's for, and gas comes off the pay", async ({
+  page,
+}) => {
+  const tools = ['red', 'pusher', 'brush', 'blower'];
+  await saved(page, {
+    ...{ version: 1, day: 7, money: 20, tools, load: tools, rides: ['truck'], worked: [] },
+    ...{ storm: 'fresh', night: 7, done: ['alder', 'hall'], calls: ['linden', 'birch', 'grange'] },
+    ...{ everybody: 2, taught: ['few', 'gold', 'everybody', 'store', 'longWalk', 'wet', 'deep'] },
+  });
+  await openMain(page, '/', true);
+  await page.getByRole('button', { name: 'Career' }).tap();
+  const first = boardOf(page).locator('.call').first();
+  await expect(first).toContainText('Pays double');
+  await expect(first).toContainText('The driveway. Bring the snowblower');
+  await picture(page, 'driveway-gold');
+  await takeFirstJob(page);
+  const news = newsOf(page);
+  await expect(news).toContainText('Time for the snowblower');
+  await picture(page, 'card-snowblower');
+  await news.getByRole('button', { name: 'Got it' }).tap();
+  await expect(news).toBeHidden();
+  // It's what they start with here, and it starts costing them once it's at work.
+  const body = page.locator('body');
+  await expect(body).toHaveAttribute('data-main', 'Blow');
+  const clipboard = page.getByRole('button', { name: /^Clipboard/ });
+  await expect(clipboard).not.toHaveAttribute('aria-label', /Gas/);
+  const button = await page.locator('#hud .main').boundingBox();
+  if (!button) throw new Error('The big button is not on the screen');
+  const touchPoints = [{ x: button.x + button.width / 2, y: button.y + button.height / 2 }];
+  const thumb = await page.context().newCDPSession(page);
+  await thumb.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints });
+  await expect(clipboard).toHaveAttribute('aria-label', /Gas -\$\d/);
+  await thumb.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await picture(page, 'gas-on-the-bill');
 });
 
 test('an icy job pays more, and what they shake out comes off it', async ({ page }) => {
@@ -184,11 +343,12 @@ test('an icy job pays more, and what they shake out comes off it', async ({ page
   await picture(page, 'icy-morning');
   // The trunk was full when they bought it, so it's still on the wall.
   await expect(first).toContainText('Bring: Steel');
-  await takeFirstJob(page);
+  await first.tap();
   const garage = page.getByRole('region', { name: 'Garage' });
   await garage.getByRole('button', { name: 'Load what would help' }).tap();
   await garage.getByRole('button', { name: 'Head out' }).tap();
   await expect(garage).toBeHidden();
+  await skipDrive(page);
   const body = page.locator('body');
   await expect(body).toHaveAttribute('data-main', 'Shovel');
   await expect(async () => {
@@ -217,19 +377,20 @@ test('the shaker waits for the steel shovel', async ({ page }) => {
 });
 
 test('the store says how much more to save', async ({ page }) => {
+  await beenAround(page);
   await openMain(page);
-  await page.getByRole('button', { name: 'Career' }).tap();
+  await getUp(page);
   await boardOf(page).getByRole('button', { name: 'Visit the store' }).tap();
   const store = page.getByRole('region', { name: 'Store' });
   await walkUpTo(page, 'pusher');
   await expect(store.getByRole('button', { name: '$45 more to go' })).toBeDisabled();
   // Pressing the key for it anyway changes nothing.
   await page.keyboard.press('KeyE');
-  // The brush hangs to the left of it. It says what it's for, and that it opens up better paid jobs.
-  await stepAlongTo(page, 'brush');
-  await expect(store).toContainText('Jobs with a car pay $15 more');
+  // The steel shovel hangs to the left of it. It says what it's for, and that it opens up better paid jobs.
+  await stepAlongTo(page, 'steel');
+  await expect(store).toContainText('icy jobs start calling, for $10 more');
   await expect(store.locator('.purse')).toContainText('$0');
-  await picture(page, 'store-brush');
+  await picture(page, 'store-steel');
 });
 
 test('sleeping through a day and starting over are both asked about first', async ({ page }) => {
@@ -243,6 +404,9 @@ test('sleeping through a day and starting over are both asked about first', asyn
   await expect(board.getByRole('heading')).toHaveText('Day 2');
   await board.getByRole('button', { name: 'Start over' }).tap();
   await ask.getByRole('button', { name: 'Start over' }).tap();
+  // Right back to the alarm, and no answering it by accident on the way.
+  await page.getByRole('button', { name: 'Shut it off' }).tap();
+  await page.getByRole('button', { name: 'See who called' }).tap();
   await expect(board.getByRole('heading')).toHaveText('Day 1');
   await expect(board.locator('.purse')).toContainText('$0');
   await expect(board.locator('.call')).toHaveCount(1);

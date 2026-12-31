@@ -38,6 +38,18 @@ describe('the wide pusher', () => {
     });
   });
 
+  it('is no trouble to carry in from the road, over the bank along the curb', () => {
+    for (const id of storms) {
+      const s = new Script('test', atHouse(game, 'hall'));
+      restart(s.state, atHouse(game, 'hall'), 'test', stormOf(game, id));
+      s.tap('tool');
+      expect(s.state.player.shovel).toBe('pusher');
+      Object.assign(s.state.player, { x: -5, z: 12.6 });
+      s.run(6, { yaw: 0, moveZ: 1 });
+      expect(s.state.player.z, id).toBeLessThan(9.2);
+    }
+  });
+
   it('clears a lane as wide as itself, and every bit of the snow is still there', () => {
     const s = pushing();
     const { state } = s;

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { openYard } from './yard';
+import { openYard, placeOn } from './yard';
 
 test('driving to the store, walking in through its doors, and back out to the car', async ({
   page,
@@ -18,7 +18,8 @@ test('driving to the store, walking in through its doors, and back out to the ca
   await expect(page.getByRole('button', { name: 'Map' })).toBeVisible();
   await page.keyboard.press('KeyM');
   const map = page.getByRole('region', { name: 'Map' });
-  await map.getByRole('button', { name: 'Store' }).tap();
+  await placeOn(map, 'Store').tap();
+  await map.getByRole('button', { name: 'Fast travel' }).tap();
   await expect(map).toBeHidden();
   await expect(body).toHaveAttribute('data-main', 'Drift');
   await picture('parked');

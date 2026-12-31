@@ -10,16 +10,14 @@ import { stormOf } from '../../src/core/storm';
 import { type GameData, loadGameData } from '../../src/data';
 import { GameView } from '../../src/view/gameView';
 import { plowing } from '../cards/road';
-import { VIEWS } from '../cards/views';
+import { VIEWS, yardOf } from '../cards/views';
 
 const [house = 'short', only] = process.argv.slice(2);
 const [w, h] = [1200, 640];
 const data = loadGameData();
 const seen = VIEWS[house];
 if (!seen) throw new Error(`Say where to stand for "${house}"`);
-const storms = [...new Set(data.career.nights.map((n) => n.storm))].filter(
-  (s) => !only || s === only,
-);
+const storms = Object.keys(data.career.weather.pays).filter((s) => !only || s === only);
 mkdirSync('/tmp/shots', { recursive: true });
 const canvas = createCanvas(w, h) as unknown as HTMLCanvasElement;
 const gl = canvas.getContext('webgl2', { antialias: true }) as WebGL2RenderingContext;
@@ -36,13 +34,14 @@ function* shots(): Generator<Shot> {
     for (const storm of storms) yield { ...plowing(data, house, storm, seen.plows, draw), storm };
     return;
   }
-  const at = atHouse(data, house);
+  const { house: yard, which } = yardOf(house);
+  const at = atHouse(data, yard);
   const state = newGame(at, 'snow-day', new SnowField(at, stormOf(at, storms[0])));
   const view = draw(at, state);
   for (const storm of storms) {
     state.snow.fall(stormOf(at, storm), false);
     state.car.fall(stormOf(at, storm));
-    const { area } = at.jobs[0];
+    const { area } = at.jobs[which] ?? at.jobs[0];
     for (const part of area === 'path' ? walkLegs(at.yard) : [at.yard[area]]) state.snow.wipe(part);
     yield { state, view, spot: ([x = 0, y = 0, z = 0]) => ({ x, y, z }), storm };
   }

@@ -1,6 +1,7 @@
 import type { Goal } from '../../core/places';
 import { pastDrift } from '../../core/town';
 import type { GameData } from '../../data';
+import { wayColour } from './navMap';
 import picture from './town.webp';
 
 /** Where they are when they open it, in the town's own metres, and where they've driven to so far. */
@@ -12,20 +13,52 @@ export interface Here {
   been: readonly string[];
   /** The drift's still there, so there's no getting to anywhere past it. */
   shut: boolean;
+  /** Where the GPS is taking them, and the way there. */
+  to: string | null;
+  way: readonly { x: number; z: number }[];
 }
 
-/** The town from above, and everywhere in it. A place can be picked once they've driven there. */
+/** What they can say about a trip they've made before. */
+interface Choice {
+  drive: () => void;
+  skip: () => void;
+  /** Which of those is ready to press. */
+  first: 'drive' | 'skip';
+  /** They were only looking, so they can close the map on it. */
+  closes?: boolean;
+}
+
+interface Hooks {
+  /** They've picked somewhere. */
+  pick: (id: string) => void;
+}
+
+/** The town from above, and everywhere in it. The GPS will take them to any of it, and once they've been they can skip the drive. */
 export class TownMap {
   readonly #data: GameData;
   readonly #you: HTMLElement;
-  readonly #places: { goal: Goal; dot: HTMLElement; go: HTMLButtonElement }[];
+  readonly #root: HTMLElement;
+  readonly #places: {
+    goal: Goal;
+    dot: HTMLElement;
+    go: HTMLButtonElement;
+  }[];
+  #choice: Choice | null = null;
 
-  constructor(root: HTMLElement, data: GameData, goals: readonly Goal[], go: (id: string) => void) {
+  constructor(root: HTMLElement, data: GameData, goals: readonly Goal[], hooks: Hooks) {
     this.#data = data;
-    root.innerHTML = `<div class="above"><img src="${picture}" alt="The town from above" decoding="async" /></div>
-      <div class="goals"><h2>${data.town.name}</h2><p>Drive somewhere once, and then you can pick it here.</p><ul></ul>
+    this.#root = root;
+    const { sideM } = data.town.map;
+    root.innerHTML = `<div class="above"><div class="town"><img src="${picture}" alt="The town from above" decoding="async" /><svg viewBox="0 0 ${String(sideM)} ${String(sideM)}" aria-hidden="true"><polyline class="edge"/><polyline stroke="${wayColour(data)}"/></svg></div></div>
+      <div class="goals"><h2></h2><p></p><ul></ul>
+      <div class="acts pick"><button class="skip">Fast travel</button><button class="drive">Drive there</button></div>
       <div class="acts"><button class="shut">Close</button></div></div>`;
-    const above = root.querySelector('.above') as HTMLElement;
+    const on = (sel: string, does: () => void): void => {
+      root.querySelector(sel)?.addEventListener('click', does);
+    };
+    on('.skip', () => this.#choice?.skip());
+    on('.drive', () => this.#choice?.drive());
+    const above = root.querySelector('.town') as HTMLElement;
     const list = root.querySelector('ul') as HTMLElement;
     this.#places = goals.map((goal, i) => {
       const dot = document.createElement('i');
@@ -39,7 +72,7 @@ export class TownMap {
       name.textContent = goal.name;
       button.append(n, name);
       button.addEventListener('click', () => {
-        go(goal.id);
+        hooks.pick(goal.id);
       });
       const li = document.createElement('li');
       li.append(button);
@@ -58,16 +91,90 @@ export class TownMap {
     above.append(this.#you);
   }
 
-  /** Brings it up to date, and returns the first place they can go. */
-  draw({ x, z, yaw, been, shut }: Here): HTMLButtonElement | null {
+  /**
+   * Brings it up to date, and returns the first place they can go. With a `choice` it's about one place, the one they're off
+   * to, and whether they'll drive or skip the trip.
+   */
+  draw(
+    { x, z, yaw, been, shut, to, way }: Here,
+    name = '',
+    choice: Choice | null = null,
+  ): HTMLButtonElement | null {
+    this.#choice = choice;
+    this.#root.classList.toggle('choosing', choice !== null);
+    this.#root.classList.toggle('closes', choice?.closes === true);
+    const set = (sel: string, text: string): void => {
+      (this.#root.querySelector(sel) as HTMLElement).textContent = text;
+    };
+    set('h2', choice ? name : this.#data.town.name);
+    set(
+      'p',
+      choice
+        ? "You've been there before, so you can skip the drive."
+        : "Pick a place. You can skip the drive once you've been.",
+    );
+    const { minX, minZ } = this.#data.town.map;
+    // Every other metre or so is plenty from up here.
+    const line = way
+      .filter((_, i) => i % 4 === 0 || i === way.length - 1)
+      .map((p) => `${(p.x - minX).toFixed(1)},${(p.z - minZ).toFixed(1)}`)
+      .join(' ');
+    for (const el of this.#root.querySelectorAll('polyline')) el.setAttribute('points', line);
     this.#put(this.#you, { x, z });
+    this.#near(choice ? [{ x, z }, ...way] : []);
     this.#you.style.rotate = `${String(yaw)}rad`;
     for (const { goal, dot, go } of this.#places) {
-      const known = been.includes(goal.id) && !(shut && pastDrift(this.#data.town, goal.id));
+      const closed = shut && pastDrift(this.#data.town, goal.id);
+      const known = been.includes(goal.id) && !closed;
+      dot.classList.toggle('to', goal.id === to);
       dot.classList.toggle('known', known);
-      go.disabled = !known;
+      go.classList.toggle('known', known);
+      go.disabled = closed;
     }
+    if (choice) return this.#root.querySelector(`.${choice.first}`);
     return this.#places.find((p) => !p.go.disabled)?.go ?? null;
+  }
+
+  /** One step from the button a controller has picked: down the places, and on to what's under them. */
+  step(from: HTMLElement | null, way: 'up' | 'down' | 'left' | 'right'): HTMLElement | null {
+    const rows: HTMLElement[][] = [];
+    if (this.#choice) rows.push(this.#acts('.pick'));
+    else for (const { go } of this.#places) rows.push([go]);
+    rows.push(this.#acts('.acts:not(.pick)'));
+    const can = rows
+      .map((row) => row.filter((el) => !(el as HTMLButtonElement).disabled))
+      .filter((row) => row.length);
+    const at = can.findIndex((row) => from !== null && row.includes(from));
+    if (at < 0 || !from) return can[0]?.[0] ?? null;
+    const row = can[at] as HTMLElement[];
+    const n = row.indexOf(from);
+    if (way === 'left' || way === 'right') return row[n + (way === 'right' ? 1 : -1)] ?? from;
+    return can[at + (way === 'down' ? 1 : -1)]?.[0] ?? from;
+  }
+
+  #acts(sel: string): HTMLElement[] {
+    return [...this.#root.querySelectorAll<HTMLElement>(`${sel} button`)];
+  }
+
+  /** Goes in close on all of these, so a short trip's more than a speck on it. With none of them it's the whole town. */
+  #near(spots: readonly { x: number; z: number }[]): void {
+    const { minX, minZ, sideM } = this.#data.town.map;
+    const town = this.#root.querySelector('.town') as HTMLElement;
+    const across = spots.map((p) => (p.x - minX) / sideM);
+    const down = spots.map((p) => (p.z - minZ) / sideM);
+    const [from, to] = [Math.min, Math.max].map((of) => [of(...across), of(...down)]) as [
+      [number, number],
+      [number, number],
+    ];
+    const wide = Math.max(to[0] - from[0], to[1] - from[1]);
+    // Any closer and the picture's only a blur.
+    const times = spots.length ? Math.min(4, Math.max(1, 0.62 / wide)) : 1;
+    const start = (n: 0 | 1): string => {
+      const middle = spots.length ? ((from[n] + to[n]) / 2) * times - 0.5 : 0;
+      return `${(-100 * Math.min(times - 1, Math.max(0, middle))).toFixed(1)}%`;
+    };
+    town.style.width = town.style.height = `${(times * 100).toFixed(1)}%`;
+    [town.style.left, town.style.top] = [start(0), start(1)];
   }
 
   #put(el: HTMLElement, { x, z }: { x: number; z: number }): void {

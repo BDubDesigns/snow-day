@@ -7,7 +7,7 @@ import type { Done } from '../coop/talk';
 import type { GameEvent } from '../core/events';
 import type { GameState, Player } from '../core/state';
 import { type Motor, rideOf } from '../core/drive';
-import type { Plow } from '../core/plow';
+import { newPlow, type Plow } from '../core/plow';
 import type { Shopper } from '../core/store';
 import { type Inside, insideOf, storeIn } from '../core/storeDoor';
 import { inHand } from '../core/belt';
@@ -16,18 +16,7 @@ import type { Crossed } from '../core/roam';
 import { lookUnder, snowUnder } from '../core/storm';
 import { lotAt, toTown, turned, toYard } from '../core/town';
 import { shutBy, type Unplowed } from '../core/townSnow';
-import type {
-  GameData,
-  Hour,
-  House,
-  Look,
-  Porch,
-  ShovelId,
-  Storm,
-  Tier,
-  ToolId,
-  WareId,
-} from '../data';
+import type { GameData, House, Look, Porch, ShovelId, SkyHour, Storm, Tier, WareId } from '../data';
 import type { Stroke } from './clipboard/pencil';
 import type { Spot } from './clipboard/scrawl';
 import { asGear, gearMaterial, SNOW } from './gear/material';
@@ -58,6 +47,8 @@ import { propMaterial, TOWN_FRAME, type Walls } from './propKit';
 import { dressSky, makeSky, type Sky } from './sky';
 import { lumpyBall } from './snowmanView';
 import { type AtHome, GarageView } from './garage/garageView';
+import { Bedside } from './opening/bedside';
+import type { Alarm } from '../core/alarm';
 import type { Uses } from './store/readying';
 import { FarShade } from '../quality/farShade';
 import { Finish } from '../quality/finish';
@@ -69,6 +60,7 @@ import { HAZE } from './haze';
 import { Hills } from './hills';
 import { townFrame, TownView } from './townView';
 import { Tracks } from './tracks';
+import type { Vista } from './vista';
 import { type Kit, type Lies, YardView } from './yardView';
 
 const MAX_BALLS = 24;
@@ -104,6 +96,8 @@ const OFF_M = 3;
 const PORCH_M = 2.5;
 /** And how far the garage's does at home (m). */
 const EAVES_M = 0.45;
+/** How wide the view is from the pillow (degrees). */
+const BED_DEG = 40;
 /** How many times a second the shadows are drawn again while snow's only melting. */
 const MELT_HZ = 6;
 /** How far the shadows go at a time in the car (m). */
@@ -219,7 +213,7 @@ export class GameView {
   /** How it looks under that, with the sun where it is over the town. */
   #look: Look;
   /** The time of day in Career. Arcade hasn't one. */
-  #hour: Hour | undefined;
+  #hour: SkyHour | undefined;
   #fall = 1;
   #drift = 0;
   #ratio = 1;
@@ -236,8 +230,11 @@ export class GameView {
     state: GameState,
     tier: Tier,
     context?: WebGL2RenderingContext,
+    /** The first thing it's to show, if that isn't what they'd see themselves. */
+    from: Vista | null = null,
   ) {
     this.#data = data;
+    this.#vista = from;
     this.#tier = tier;
     this.#smooth = tier.antialias;
     snowDetail.set(tier.snow);
@@ -461,14 +458,15 @@ export class GameView {
   /** A yard close up, drawn the first time it's wanted. */
   #yardOf(data: GameData): YardView {
     const { id } = houseIn(data);
-    let yard = this.#yards.get(id);
-    if (!yard) {
-      yard = new YardView(data, this.#kit);
-      yard.show(false, null);
-      this.#yards.set(id, yard);
-      this.#town.group.add(yard.group);
-      this.#scale();
-    }
+    return this.#yards.get(id) ?? this.#adds(new YardView(data, this.#kit));
+  }
+
+  /** Another yard in town, out of sight for now. */
+  #adds(yard: YardView): YardView {
+    yard.show(false, null);
+    this.#yards.set(yard.id, yard);
+    this.#town.group.add(yard.group);
+    this.#scale();
     return yard;
   }
 
@@ -499,7 +497,8 @@ export class GameView {
    * and its car are drawn with.
    */
   *raise(data: GameData, lies: Pick<Lies, 'snow' | 'car'>): Generator {
-    const yard = this.#yardOf(data);
+    const yard =
+      this.#yards.get(houseIn(data).id) ?? this.#adds(yield* YardView.making(data, this.#kit));
     yield;
     yield* yard.raising(lies);
     if (this.#compiled.has(yard.id)) return;
@@ -601,8 +600,11 @@ export class GameView {
     this.#shadowDue = true;
   }
 
-  /** Shows each yard as finely as it's worth from here, and the town's own snow and houses wherever it isn't. */
-  #sight(eye: THREE.Vector3): void {
+  /**
+   * Shows each yard as finely as it's worth from here, and the town's own snow and houses wherever it isn't. With
+   * nobody there, only the ones that are `near` are close up.
+   */
+  #sight(eye: THREE.Vector3, near: readonly string[] | null = null): void {
     const at = toTown(this.#at.place, eye);
     // There's no use in drawing what the haze hides.
     const seenM = Math.min(this.#data.town.seenM, this.#fog.far);
@@ -614,16 +616,18 @@ export class GameView {
       const laid = mine || this.#laid.has(yard.id);
       const { props, snow } = yard.shown;
       // It takes a little further to go back, so standing on the line doesn't flicker.
-      const close = laid && off < CLOSE_M + (props ? 2 : 0);
-      const fine = (mine || yard.trodden) && off < FINE_M + (snow ? 1 : 0);
-      const how = mine && off < OFF_M ? 'full' : fine ? 'near' : 'rest';
+      const close = laid && (near ? near.includes(yard.id) : off < CLOSE_M + (props ? 2 : 0));
+      const fine = near ? close : (mine || yard.trodden) && off < FINE_M + (snow ? 1 : 0);
+      const how = !near && mine && off < OFF_M ? 'full' : fine ? 'near' : 'rest';
       // Its own snow has banks and drifts the town's hasn't, so it's there before anyone can tell.
-      const show = laid && (close || mine || yard.trodden || off < LAID_M + (snow ? 2 : 0));
+      const show =
+        laid && (close || (mine && !near) || yard.trodden || off < LAID_M + (snow ? 2 : 0));
       if (close !== props || (show !== snow && off < CLOSE_M)) this.#shadowDue = true;
       yard.show(close, show ? how : null, off < seenM);
       this.#town.closeUp(yard.id, close);
       this.#ground.uncover(yard.id, show);
-      if (yard.setEye(new THREE.Vector3(there.x, eye.y, there.z)) && mine) this.#shadowDue = true;
+      const moved = yard.setEye(new THREE.Vector3(there.x, eye.y, there.z));
+      if (moved && mine && !near) this.#shadowDue = true;
     }
     this.#town.seenFrom(at, seenM);
   }
@@ -640,6 +644,19 @@ export class GameView {
     if (this.#compiled.has(id)) return;
     this.#compiled.add(id);
     void this.#warm(group);
+  }
+
+  /** Lets go of a yard they're not in, and of all it was drawn with. It can be got ready again. */
+  forget(house: House['id']): void {
+    const yard = this.#yards.get(house);
+    if (!yard || yard === this.#at) return;
+    this.#yards.delete(house);
+    this.#laid.delete(house);
+    this.#compiled.delete(house);
+    this.#restep.delete(yard);
+    this.#town.closeUp(house, false);
+    this.#ground.uncover(house, false);
+    yard.dispose();
   }
 
   /** They've walked into another yard. Nothing moves but what everything's measured from. */
@@ -749,18 +766,156 @@ export class GameView {
     }
     const { room } = insideOf(this.#data, from);
     const eaves = from === 'store' ? PORCH_M : EAVES_M;
-    this.#fromStore
-      .copy(this.#town.group.matrix)
-      .multiply(townFrame(lotAt(this.#data.town, mark)))
-      .multiply(
-        // Its floor's a hair over the ground outside, so the two never flicker.
-        new THREE.Matrix4().makeTranslation(room.x, 0.02, mark.d / 2 - THICK - room.d / 2),
-      );
+    this.#fromStore.copy(this.#roomIn(from, mark));
     roof.value.copy(this.#fromStore).invert();
     to.value.set(
       from === 'store' ? mark.w / 2 - room.x + eaves : room.w / 2 + THICK + eaves,
       room.d / 2 + THICK + eaves,
     );
+  }
+
+  /** Looks at the town from there from now on, with nobody in it, or through their own eyes again with null. */
+  set from(vista: Vista | null) {
+    const was = this.#vista;
+    this.#vista = vista;
+    // The light's put on again before the next frame, if that's another hour of the day.
+    if (was ? was.hour !== vista?.hour : vista && vista.hour !== this.#hour) this.#storm = null;
+    if (was && !vista) {
+      this.#camera.fov = this.#fov;
+      this.#camera.updateProjectionMatrix();
+      this.#scale();
+    }
+    if (!was !== !vista) this.#shadowDue = true;
+    if (was || !vista) return;
+    // Nothing's marked out for anybody.
+    this.#at.snow?.setSpot(null, 0);
+    this.#at.snow?.light([], 0);
+    this.#at.car?.light(0);
+  }
+  #vista: Vista | null = null;
+
+  /** One frame of that. The yard stays as they left it, but for whatever goes on by itself. */
+  #lookOver(v: Vista, state: GameState, dt: number, draw: boolean): void {
+    // First, since the flakes and the smoke go by this storm's look.
+    this.#dress(state.snow.storm);
+    const cam = this.#camera;
+    const { place } = this.#at;
+    const here = ({ x, y, z }: THREE.Vector3Like): THREE.Vector3 => {
+      const at = toYard(place, { x, z });
+      return new THREE.Vector3(at.x, y, at.z);
+    };
+    cam.position.copy(here(v.eye));
+    cam.lookAt(here(v.to));
+    if (cam.fov !== v.fovDeg) {
+      cam.fov = v.fovDeg;
+      cam.updateProjectionMatrix();
+      this.#scale(v.fovDeg);
+    }
+    // Turned a little, so what it's about is in the middle of what the menu leaves.
+    cam.rotateY(Math.atan(Math.tan((v.fovDeg * Math.PI) / 360) * cam.aspect * v.aside));
+    cam.updateMatrixWorld();
+    this.#held.group.visible = false;
+    this.#time += dt;
+    this.#placeShovels(state);
+    this.#placeBodies(state);
+    if (this.#at.update(state, this.#company, dt)) this.#shadowDue = true;
+    this.#sight(cam.position, v.near);
+    this.#shade(here(v.shade), SHADE.stepM);
+    this.#over.position.set(cam.position.x, 0, cam.position.z);
+    const [near] = v.near.flatMap((id) => this.#yards.get(id) ?? []);
+    if (near) this.#smokes(dt, near);
+    const parked = this.#parked(v, state, cam.position);
+    this.#rides(parked, dt);
+    this.#plows(parked, dt, cam.position);
+    this.#throws(parked, dt);
+    this.#porches(state, dt);
+    for (const yard of this.#yards.values()) yard.blow(dt);
+    // Nobody's about, so whatever was open is shut.
+    this.#peeks = false;
+    this.#town.storeDoors(0);
+    if (this.#town.garageDoor(0)) this.#shadowDue = true;
+    this.#town.update(dt);
+    this.#particles.update(dt);
+    this.#snowfall(dt, cam.position);
+    this.#frame++;
+    this.#castShadows(dt);
+    if (draw) this.#paint(cam);
+  }
+
+  /** The same yard with nothing in town to drive but the truck in this view, if there's one. */
+  #parked({ truck }: Vista, state: GameState, { x, z }: Flat): GameState {
+    const { place } = this.#at;
+    const bare = { roads: null, yards: () => null, at: () => ({ deep: 0, road: 1, swept: true }) };
+    const town = { place, kept: new Map(), snow: bare } as unknown as GameState['town'];
+    const plow = truck ? (this.#blade ??= newPlow(this.#data, 'truck')) : null;
+    return {
+      ...{ ...state, motor: truck, others: [], sale: null, route: null, thrower: null, plow, town },
+      player: { ...state.player, x, z },
+    };
+  }
+  #blade: Plow | null = null;
+
+  /** From the store's own metres to the yard's, or the garage's. */
+  #roomIn(which: Inside, mark: GameData['town']['landmarks'][number]): THREE.Matrix4 {
+    const { room } = insideOf(this.#data, which);
+    return this.#town.group.matrix
+      .clone()
+      .multiply(townFrame(lotAt(this.#data.town, mark)))
+      .multiply(
+        // Its floor's a hair over the ground outside, so the two never flicker.
+        new THREE.Matrix4().makeTranslation(room.x, 0.02, mark.d / 2 - THICK - room.d / 2),
+      );
+  }
+
+  /** The garage at home shows through its big door this frame, and its shadows have to be drawn again when it does. */
+  #peeks = false;
+  #peekShade = true;
+  /** It's been drawn from out here once, so the first time the door goes up holds nothing up. */
+  #peeked = false;
+
+  /**
+   * Whether the garage shows through its big door from here, with the eyes put where theirs would be in there if so.
+   * It's the real room, the one they walk into, and only as much of it as the door lets them see is ever painted.
+   */
+  #peek(state: GameState, cam: THREE.PerspectiveCamera): boolean {
+    const door = state.town?.home;
+    const mark = this.#data.town.landmarks.find((m) => m.id === 'home');
+    if (!door || !mark || !this.#theirs) return false;
+    const garage = this.#garageView();
+    const { room, button } = this.#data.garage;
+    const eyes = this.#eyes;
+    eyes.matrixAutoUpdate = false;
+    eyes.matrix.copy(this.#roomIn('home', mark).invert()).multiply(cam.matrixWorld);
+    eyes.matrix.decompose(eyes.position, eyes.quaternion, eyes.scale);
+    eyes.projectionMatrix.copy(cam.projectionMatrix);
+    eyes.projectionMatrixInverse.copy(cam.projectionMatrixInverse);
+    eyes.updateMatrixWorld(true);
+    const { x, z } = eyes.position;
+    const ahead = z - room.d / 2;
+    // The view from behind the car can be from in there.
+    const within = ahead < 0 && z > -room.d / 2 && Math.abs(x) < room.w / 2;
+    const near = Math.hypot(Math.max(0, Math.abs(x) - room.w / 2), ahead) < button.openerM;
+    const first = near && garage.ready && !this.#peeked;
+    if (!door.open && !within && !first) return false;
+    if (!garage.ready) garage.rush();
+    this.#peekShade ||= garage.fromStreet({ ...this.#theirs, open: door.open });
+    this.#lightHome(state);
+    if (!within && !first && !(ahead > 0 && garage.seesOut(eyes))) return false;
+    this.#peeked = true;
+    return true;
+  }
+
+  /** The day as it is in the garage at home. The sun's as it is over the town, turned the way the house is. */
+  #lightHome({ motor, others }: GameState): void {
+    const home = storeIn(this.#data, 'home');
+    if (!home) return;
+    const { x, z } = turned(home.place, this.#look.sun);
+    const { stop } = this.#data.town.landmarks.find((m) => m.id === 'home') ?? {};
+    const parked = [motor, ...others].some((m) => {
+      const at = m && toYard(home.place, m);
+      return at && stop && Math.hypot(at.x - stop.x, at.z - stop.z) < 2.5;
+    });
+    this.#garage?.setLook(this.#look, new THREE.Vector3(x, this.#look.sun.y, z), parked);
   }
 
   /** One frame in the store. The yard stays as they left it. */
@@ -773,7 +928,7 @@ export class GameView {
       cam.updateProjectionMatrix();
     }
     const store = visit.in === 'store' ? this.#storeView() : this.#garageView();
-    if (this.#into(visit, dt, cam)) this.#shadowDue = true;
+    if (this.#into(visit, state, dt, cam)) this.#shadowDue = true;
     this.#frame++;
     this.#time += dt;
     this.#castShadows(dt);
@@ -804,15 +959,11 @@ export class GameView {
   }
 
   /** Moves on whichever room it is, and puts the eyes in it. True if its shadows have to be drawn again. */
-  #into(visit: Visit, dt: number, cam: THREE.PerspectiveCamera): boolean {
+  #into(visit: Visit, state: GameState, dt: number, cam: THREE.PerspectiveCamera): boolean {
     if (visit.in === 'store') return this.#storeView().update(visit.shopper, visit.left, dt, cam);
     const garage = this.#garageView();
-    // The sun's as it is over the town, turned the way the house is.
-    const home = storeIn(this.#data, 'home');
-    if (home) {
-      const { x, z } = turned(home.place, this.#look.sun);
-      garage.setLook(this.#look, new THREE.Vector3(x, this.#look.sun.y, z));
-    }
+    this.#lightHome(state);
+    this.#peekShade = true;
     return garage.update(visit.home, dt, cam);
   }
 
@@ -896,7 +1047,7 @@ export class GameView {
   }
 
   /** Moves the sun on to another time of day, or to Arcade's own with none. */
-  setHour(hour: Hour | undefined): void {
+  setHour(hour: SkyHour | undefined): void {
     if (hour === this.#hour) return;
     this.#hour = hour;
     this.#storm = null;
@@ -906,7 +1057,7 @@ export class GameView {
   #dress(storm: Storm): void {
     if (storm === this.#storm) return;
     this.#storm = storm;
-    const look = lookUnder(this.#data, storm, this.#hour);
+    const look = lookUnder(this.#data, storm, this.#vista ? this.#vista.hour : this.#hour);
     this.#look = look;
     this.#aimSun();
     this.#farShade.afresh();
@@ -994,8 +1145,8 @@ export class GameView {
   }
 
   /** Tells everything drawn as dots how big a metre is on the screen. */
-  #scale(): void {
-    const pxPerM = (this.#size.h * this.#ratio) / 2 / Math.tan((this.#fov * Math.PI) / 360);
+  #scale(fovDeg = this.#vista?.fovDeg ?? this.#fov): void {
+    const pxPerM = (this.#size.h * this.#ratio) / 2 / Math.tan((fovDeg * Math.PI) / 360);
     this.#particles.setScale(pxPerM);
     const glows = [...this.#yards.values()].map((y) => y.glows);
     for (const p of [this.#flakes, ...glows, ...this.#town.glows]) {
@@ -1008,12 +1159,11 @@ export class GameView {
    * What's on the canvas, scaled down onto one of its own. Only straight after a render, in the same breath: a
    * browser wipes the canvas once it's shown it. Nothing's read back here, so it costs next to nothing.
    */
-  copy(longPx: number): HTMLCanvasElement | null {
+  copy(longPx: number, to = document.createElement('canvas')): HTMLCanvasElement | null {
     const from = this.#renderer.domElement;
     const long = Math.max(from.width, from.height);
     if (long < 2 || this.#renderer.getContext().isContextLost()) return null;
     const by = Math.min(1, longPx / long);
-    const to = document.createElement('canvas');
     to.width = Math.round(from.width * by);
     to.height = Math.round(from.height * by);
     const flat = to.getContext('2d');
@@ -1501,6 +1651,9 @@ export class GameView {
   render(state: GameState, dt: number, draw = true): void {
     const timing = this.#timing;
     this.#timing = false;
+    const vista = this.#vista;
+    // The last one had more in it than there usually is, so that's out of the way first.
+    if (timing && vista) this.#wait();
     const since = performance.now();
     this.#changeOver(dt);
     this.#sharpen();
@@ -1508,15 +1661,63 @@ export class GameView {
     if (timing) this.#shadeS = Infinity;
     this.#shadowDue ||= timing;
     this.#finish.busy = timing;
-    this.#draw(state, dt, draw);
+    // The view of town is far quicker to draw than a yard is, so it's what they'd see in there that's timed. Nobody sees
+    // that, since the other's painted over it before the frame's out.
+    if (timing && vista) {
+      this.#vista = null;
+      this.#scale();
+      this.#draw(state, 0, true);
+    } else this.#draw(state, dt, draw);
     if (!timing) return;
-    // Asking for a dot of the picture back is the one thing that waits for the graphics chip on every device.
+    this.#wait();
+    this.#tookMs = performance.now() - since;
+    if (!vista) return;
+    this.#finish.busy = false;
+    this.#vista = vista;
+    this.#draw(state, dt, draw);
+  }
+
+  /** Asking for a dot of the picture back is the one thing that waits for the graphics chip on every device. */
+  #wait(): void {
     const gl = this.#renderer.getContext();
     gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
-    this.#tookMs = performance.now() - since;
+  }
+
+  /** Has them in bed with an alarm about to go off, or up and about with null. */
+  sleepBy(alarm: Alarm | null): void {
+    this.#alarm = alarm;
+    if (alarm) this.#bedside ??= new Bedside(this.#data, this.#noise);
+    else {
+      this.#bedside?.dispose();
+      this.#bedside = null;
+    }
+  }
+  #alarm: Alarm | null = null;
+  #bedside: Bedside | null = null;
+
+  /** One frame of that. There's nothing else to see. */
+  #inBed(bedside: Bedside, alarm: Alarm, draw: boolean): void {
+    const cam = this.#camera;
+    if (cam.fov !== BED_DEG) {
+      cam.fov = BED_DEG;
+      cam.updateProjectionMatrix();
+    }
+    bedside.update(alarm, cam);
+    if (!draw) return;
+    this.#finish.begin();
+    this.#renderer.render(bedside.scene, cam);
+    this.#finish.end(cam, true);
   }
 
   #draw(state: GameState, dt: number, draw: boolean): void {
+    if (this.#vista) {
+      this.#lookOver(this.#vista, state, this.#vista.still ? 0 : dt, draw);
+      return;
+    }
+    if (this.#bedside && this.#alarm) {
+      this.#inBed(this.#bedside, this.#alarm, draw);
+      return;
+    }
     if (this.#inside) {
       this.#indoors(this.#inside, state, dt, draw);
       return;
@@ -1581,7 +1782,7 @@ export class GameView {
     this.#throws(state, dt);
     this.#blows(this.#plumes[0], p, state, dt);
     this.#town.storeDoors(state.town?.door.open ?? 0);
-    this.#town.garageDoor(state.town?.home?.open ?? 0);
+    if (this.#town.garageDoor(state.town?.home?.open ?? 0)) this.#shadowDue = true;
     const { motor, town } = state;
     if (motor?.on && town)
       this.#knocked ??= this.#town.drivenAt(
@@ -1603,22 +1804,44 @@ export class GameView {
     const { shadowHz, slowHz } = this.#tier;
     const slow = rolled || kind === 'blow' || kind === 'sweep';
     this.#castShadows(dt, this.#calmS > 1 ? MELT_HZ : slow ? slowHz : shadowHz);
+    this.#peeks = this.#peek(state, cam);
     if (draw) this.#paint(cam);
   }
 
   /** Puts it all on the screen, by way of whatever this level does to a picture afterwards. */
   #paint(cam: THREE.PerspectiveCamera): void {
     const r = this.#renderer;
-    if (!this.#finish.on) {
+    if (!this.#finish.on && !this.#peeks) {
       r.render(this.#scene, cam);
       return;
     }
     r.info.autoReset = false;
     r.info.reset();
     this.#finish.begin();
+    if (this.#peeks) this.#paintHome();
     r.render(this.#scene, cam);
     this.#finish.end(cam);
+    r.autoClear = true;
     r.info.autoReset = true;
+  }
+
+  /** The garage first, and only where the way into it is, so the snow coming down can go in front of it. */
+  #paintHome(): void {
+    const r = this.#renderer;
+    const garage = this.#garageView();
+    r.autoClear = false;
+    r.clear();
+    // Its shadows are its own, and drawn only when something in there's moved.
+    const { needsUpdate } = r.shadowMap;
+    r.shadowMap.needsUpdate = this.#peekShade;
+    this.#peekShade = false;
+    const { x: w, y: h } = r.getDrawingBufferSize(new THREE.Vector2());
+    const { x, y, z, w: tall } = garage.through(this.#eyes);
+    r.state.setScissorTest(true);
+    r.state.scissor(new THREE.Vector4(x * w - 1, y * h - 1, z * w + 2, tall * h + 2).round());
+    r.render(garage.scene, this.#eyes);
+    r.state.setScissorTest(false);
+    r.shadowMap.needsUpdate = needsUpdate;
   }
 
   /**
@@ -1654,24 +1877,47 @@ export class GameView {
     return { x: p.x + Math.sin(p.yaw) * 5, z: p.z - Math.cos(p.yaw) * 5 };
   }
 
-  /** What's loaded in the back of what they drive. Null for Arcade, where nobody has to think about it. */
-  carry(load: readonly ToolId[] | null): void {
-    this.#load = load;
+  /**
+   * Every tool of theirs, and what's loaded in the back of what they drive. Null for Arcade, where nobody has to think
+   * about it.
+   */
+  carry(theirs: Pick<AtHome, 'tools' | 'load'> | null): void {
+    this.#theirs = theirs;
   }
-  #load: readonly ToolId[] | null = null;
+  #theirs: Pick<AtHome, 'tools' | 'load'> | null = null;
+
+  #drivingView(): Driving {
+    if (this.#driving) return this.#driving;
+    const made = (this.#driving = new Driving(this.#data, this.#kit));
+    made.casts = this.#tier.rideShade;
+    made.setLook(this.#look);
+    this.#town.group.add(made.group);
+    this.#settle();
+    return made;
+  }
+
+  /** Whether everything there is to drive has been built. */
+  ridesReady = false;
+
+  /** Builds it, one at a time, so none of it's left for the moment a job's laid out. */
+  *raiseRides(): Generator<void> {
+    for (const is of [
+      'car',
+      ...(Object.keys(this.#data.vehicles) as (keyof GameData['vehicles'])[]),
+    ] as const) {
+      this.#drivingView().build(is);
+      yield;
+    }
+    void this.#warm(this.#drivingView().group);
+    this.ridesReady = true;
+  }
 
   /** Everything there is to drive, where it stands, with their tools in the back of theirs. */
   #rides(state: GameState, dt: number): void {
     const { motor, others, town } = state;
     const any = town !== null && (motor !== null || others.length > 0);
     if (this.#driving) this.#driving.group.visible = any;
-    if (any && !this.#driving) {
-      this.#driving = new Driving(this.#data, this.#kit);
-      this.#driving.casts = this.#tier.rideShade;
-      this.#driving.setLook(this.#look);
-      this.#town.group.add(this.#driving.group);
-      this.#settle();
-    }
+    if (any) this.#drivingView();
     if (any) this.#driving?.stand(state, HAZE.value.y, dt);
     if (this.#driving?.fresh) {
       // Its paint's worked out now, and not the first time it comes out of the haze.
@@ -1682,7 +1928,7 @@ export class GameView {
     const home = this.#inside?.in === 'home' ? this.#garageView().stowed : null;
     // Whatever's in their hands isn't in there. At the wheel they've put it back.
     const hand = motor.on ? null : inHand(state);
-    const load = home ?? (this.#load ?? []).filter((t) => t !== hand);
+    const load = home ?? (this.#theirs?.load ?? []).filter((t) => t !== hand);
     this.#driving.load(motor.is, load, home !== null);
   }
 
@@ -1828,6 +2074,7 @@ export class GameView {
     for (const m of mine) m.visible = false;
     this.#farShade.follow(cam.position, this.#sun, true, Infinity);
     this.#renderer.shadowMap.needsUpdate = this.#sun.shadow.needsUpdate = true;
+    this.#peeks = this.#peek(state, cam);
     this.#paint(cam);
     for (const m of mine) m.visible = true;
     const full = this.#full;
@@ -1941,20 +2188,24 @@ export class GameView {
         alpha: 0.1,
       });
     }
+    this.#smokes(dt, this.#at);
+  }
+
+  /** Smoke from that house's chimney. */
+  #smokes(dt: number, { chimney, place }: YardView): void {
     this.#smoke -= dt;
-    if (this.#smoke < 0) {
-      this.#smoke = 0.42;
-      const wind = (this.#at.wind.headingDeg * Math.PI) / 180;
-      this.#particles.burst({
-        at: this.#at.chimney,
-        n: 1,
-        dir: { x: Math.cos(wind) * 0.9, y: 2.6, z: Math.sin(wind) * 0.9 },
-        spread: 0.15,
-        size: 0.75,
-        life: 4.2,
-        mist: 1,
-        alpha: 0.34,
-      });
-    }
+    if (this.#smoke >= 0) return;
+    this.#smoke = 0.42;
+    const wind = (this.#at.wind.headingDeg * Math.PI) / 180;
+    this.#particles.burst({
+      at: { ...toYard(this.#at.place, toTown(place, chimney)), y: chimney.y },
+      n: 1,
+      dir: { x: Math.cos(wind) * 0.9, y: 2.6, z: Math.sin(wind) * 0.9 },
+      spread: 0.15,
+      size: 0.75,
+      life: 4.2,
+      mist: 1,
+      alpha: 0.34,
+    });
   }
 }

@@ -2,6 +2,7 @@ import type { GameData, Goes, RideId, VehicleId } from '../data';
 import { besideGear } from './gearSale';
 import { onFoot } from './hop';
 import type { GameState, Input } from './state';
+import { atGarage } from './storeDoor';
 import { lotAt, type Place, placeOf, type Spot, toTown, toYard } from './town';
 
 /**
@@ -173,7 +174,8 @@ export function atDoor(
   if (!town) return null;
   if (motor?.on)
     return Math.hypot(motor.vx, motor.vz) < data.drive.outMps ? { way: 'out', motor } : null;
-  if (p.act.kind !== 'none' || p.load > 0 || p.board) return null;
+  // What's backed up to the garage is right beside its door. Facing that, it's the door they mean.
+  if (p.act.kind !== 'none' || p.load > 0 || p.board || atGarage(state, data)) return null;
   const at = toTown(town.place, p);
   let near: { motor: Motor; far: number } | null = null;
   for (const m of motor ? [motor, ...others] : others) {
@@ -386,6 +388,9 @@ function roll(state: GameState, data: GameData, m: Motor, turn: number, dt: numb
   tracks(state, data, m);
 }
 
+/** The most the garage door can send it round (radians a second). */
+const NUDGE = 0.8;
+
 /** Off whatever it's run into, with some of its speed. */
 function knock(state: GameState, data: GameData, m: Motor): void {
   const { solids, place } = state.town as NonNullable<GameState['town']>;
@@ -394,7 +399,8 @@ function knock(state: GameState, data: GameData, m: Motor): void {
     const { fx, fz } = ways(m.yaw);
     const [x, z] = [m.x + fx * along, m.z + fz * along];
     const { minX, maxX, minZ, maxZ } = data.town.walk;
-    let kept = solids.keepOut(x, z, round.r);
+    const first = solids.keepOut(x, z, round.r);
+    let kept: Spot = first;
     for (const o of state.others) kept = besideCar(o, data, kept, round.r);
     kept = besideGear(state, data, kept, round.r);
     const to = { x: clamp(kept.x, minX, maxX), z: clamp(kept.z, minZ, maxZ) };
@@ -409,10 +415,17 @@ function knock(state: GameState, data: GameData, m: Motor): void {
     const into = (m.vx + wx) * nx + (m.vz + wz) * nz;
     if (into >= 0) continue;
     const arm = along * (fx * nz - fz * nx);
-    const push = (-into * (1 + bounce)) / (1 + arm ** 2 / twist);
-    m.vx += nx * push;
-    m.vz += nz * push;
-    m.spin += (arm * push) / twist;
+    if (first.soft) {
+      // It stops there, and only nudges round a little.
+      m.vx -= nx * into;
+      m.vz -= nz * into;
+      m.spin = clamp(m.spin - (arm * into) / twist, -NUDGE, NUDGE);
+    } else {
+      const push = (-into * (1 + bounce)) / (1 + arm ** 2 / twist);
+      m.vx += nx * push;
+      m.vz += nz * push;
+      m.spin += (arm * push) / twist;
+    }
     if (into < -1.2)
       state.events.push({
         type: 'knock',

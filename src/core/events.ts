@@ -149,6 +149,8 @@ export type GameEvent =
   | { type: 'flinched'; house: string }
   /** They changed what's in hand: how they did it, and how many things they had to pick from. */
   | { type: 'tool'; to: ToolId; by: 'step' | 'last' | 'wheel'; of: number }
+  /** They've got to where the GPS was taking them. */
+  | { type: 'arrived'; at: string }
   | { type: 'noCar' }
   /** They tried to dig out in the town, where nobody can yet. They asked for the clipboard in a yard that isn't the job. */
   | { type: 'noYard' }

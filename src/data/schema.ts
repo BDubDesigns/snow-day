@@ -87,7 +87,21 @@ export const yardSchema = z.object({
   seed: z.string().min(1),
   /** Which way the view builds the house. */
   style: z
-    .enum(['gold', 'blue', 'single', 'red', 'hall', 'brick', 'sage', 'white', 'butter', 'manor'])
+    .enum([
+      ...([
+        'gold',
+        'blue',
+        'single',
+        'red',
+        'hall',
+        'brick',
+        'sage',
+        'white',
+        'butter',
+        'manor',
+      ] as const),
+      ...(['grange', 'slate', 'cedar'] as const),
+    ])
     .default('gold'),
   /** Where the player can walk. */
   walk: z.object({ minX: z.number(), maxX: z.number(), minZ: z.number(), maxZ: z.number() }),
@@ -114,7 +128,7 @@ export const yardSchema = z.object({
     .array(
       boxSchema.extend({
         on: z.enum(['wall', 'wood']),
-        is: z.enum(['hedge', 'gate', 'bench', 'coop', 'woodpile']).optional(),
+        is: z.enum(['hedge', 'gate', 'bench', 'coop', 'woodpile', 'woodshed', 'bins']).optional(),
       }),
     )
     .default([]),
@@ -146,9 +160,12 @@ export const yardSchema = z.object({
     }),
   ),
   driveway: patch.extend({ lessM: z.number().min(0) }),
-  /** The front walk, from the street. It can turn: `legs` are the rest of it, in order, and then `steps`. */
+  /**
+   * The front walk, from the street. It can turn: `legs` are the rest of it, in order, and then `steps`. One with a
+   * `line` goes off somewhere else, and gets a check of its own on the clipboard.
+   */
   path: patch,
-  legs: z.array(patch).default([]),
+  legs: z.array(patch.extend({ line: z.enum(['shed', 'bins']).optional() })).default([]),
   /** Somewhere to dig a way through to, over the lawn from the walk: just outside a door. */
   trail: z.object({ x: z.number(), z: z.number() }).optional(),
   /**
@@ -339,6 +356,8 @@ export const townSchema = z.object({
   poles: rowSchema,
   /** More poles, out along other roads. */
   lines: z.array(rowSchema).default([]),
+  /** The last pole of a row is tied in to another row that's this near (m). */
+  tieM: positive,
   lamps: rowSchema,
   /** The trees. `clearM` is how far they keep from a road's edge. */
   woods: z.object({
@@ -737,6 +756,9 @@ export const jobSchema = z.object({
     driveway: z.string().min(1),
     car: z.string().min(1),
     trail: z.string().min(1),
+    /** Walks that go off somewhere else in the yard (`line` on a leg of it). */
+    shed: z.string().min(1),
+    bins: z.string().min(1),
   }),
   trail: z.object({
     wideM: positive,
@@ -761,6 +783,9 @@ export const jobSchema = z.object({
   everyTicks: count,
   /** The orange markers along both edges: how far apart, how far out, how tall. */
   stakes: z.object({ everyM: positive, outM: z.number().min(0), highM: positive }),
+  /** Where they start on it, and where its icy patch is, if that isn't where the yard says. */
+  spawn: yardSchema.shape.spawn.optional(),
+  iceAt: patch.partial({ w: true, d: true }).optional(),
 });
 
 /** What can go on the front of a truck. Only one of them's on it at a time. */
@@ -808,6 +833,8 @@ const vehicleId = z.enum(['truck']);
 
 /** The time of day, as far as the sky goes. */
 const hour = z.enum(['morning', 'midday', 'afternoon', 'evening']);
+/** The same, and what it's like as the garage door goes up. Nobody works by that. */
+const skyHour = z.enum([...hour.options, 'sunrise']);
 
 /**
  * One go at a job, as either mode hands it to the yard: where, what fell, and what they've got with
@@ -818,6 +845,8 @@ export const recipeSchema = z.object({
   storm: stormId,
   icy: z.boolean(),
   tools: z.array(toolId).min(1),
+  /** It's only the front walk they're here for (houses.ts, `walk`), and not the driveway. */
+  walk: z.boolean().optional(),
   /** Nobody has plowed the roads yet, and there's something with a blade on it out front. */
   plow: z.boolean().optional(),
   /** What's on the front of what they drive, whatever the job is. The town plows for itself, all but the loop. */
@@ -832,6 +861,8 @@ export const recipeSchema = z.object({
   rides: z.array(z.enum(['car', ...vehicleId.options])).optional(),
 });
 
+const line = z.string().min(1);
+
 /** Career: who calls, what they pay, and what falls each night. career.ts says what each one does. */
 export const careerSchema = z.object({
   tools: z.array(toolId).min(1),
@@ -839,9 +870,35 @@ export const careerSchema = z.object({
   quitPays: share,
   roundTo: count,
   carPays: count,
-  /** The most jobs there are to pick from at once, which is as many as fit across a phone. */
+  /** How many more jobs call each day than there's time for, and the most there ever are, as many as fit across a phone. */
+  spare: count,
   most: count,
+  /** The hours by which a job that can't wait has to be done, as somebody would say them. */
+  dueBy: z.object({ morning: z.string().min(1), midday: z.string().min(1) }),
+  missions: z.object({
+    /** How many are on the board at once. */
+    atOnce: count,
+    /** The first time one's finished it pays this many times over. After that it's one of the regular jobs. */
+    pays: positive,
+    list: z.array(z.string().min(1)),
+  }),
+  /** Who calls in the first days, by neighbor. career.ts says how it goes. */
+  firstDays: z.object({
+    opens: z.string().min(1),
+    few: z.array(z.string().min(1)).min(1),
+    after: z.array(z.string().min(1)),
+    longWalks: z.array(z.string().min(1)).min(1),
+  }),
+  /** Somebody who can't wait. career.ts says how the days are picked. */
+  urgent: z.object({
+    who: z.array(z.string().min(1)).min(1),
+    pays: positive,
+    first: count,
+    everyDays: z.tuple([count, count]),
+    by: z.array(hour.extract(['morning', 'midday'])).min(1),
+  }),
   ice: z.object({ needs: toolId, everyDays: count, pays: count, meltPerLb: positive }),
+  gasPerMin: positive,
   neighbors: z
     .array(
       z.object({
@@ -851,33 +908,111 @@ export const careerSchema = z.object({
         house: z.string().min(1),
         /** It's this road they want plowed (routes.ts), and not a yard. The house is only the nearest one. */
         route: z.string().min(1).optional(),
+        /** They only want the front walk done, and not the driveway. */
+        walk: z.boolean().default(false),
         pays: count,
-        firstCalls: z.number().int().min(0),
+        /** It's no use to them any later in the day than this. */
+        by: hour.extract(['morning', 'midday']).optional(),
+        /** They call every day that they can. The rest take turns. */
+        steady: z.boolean().default(false),
         /** They only call somebody who has one of these. */
         needs: z.enum([...toolId.options, ...fitted.options]).optional(),
+        /** They only call till that's theirs, when there's something bigger to do at the same house. */
+        until: toolId.optional(),
+        /** They only call somebody who's finished this one. */
+        after: z.string().min(1).optional(),
         /** They only call before there's a way through to the loop, or only after. */
         loop: z.enum(['shut', 'open']).optional(),
         /** They pay when it's finished, and nothing at all for some of it. */
         whole: z.boolean().default(false),
-        /** They don't call every day: the first day they do, how many days apart, and never after these. */
+        /** They don't call every day: the first day they might, how many days apart, and never after these. */
         comes: z
-          .object({ from: count, every: count, notAfter: z.array(stormId).default([]) })
+          .object({
+            from: count.default(1),
+            every: count.default(1),
+            notAfter: z.array(stormId).default([]),
+          })
           .optional(),
       }),
     )
     .min(1),
-  nights: z
-    .tuple([z.object({ storm: stormId, pays: positive })])
-    .rest(z.object({ storm: stormId, pays: positive })),
+  weather: z.object({
+    /** What each storm does to the pay. */
+    pays: z.record(stormId, positive),
+    told: z.object({ afterS: positive, forS: positive }),
+    /** The first nights, the same for everybody, and what's said about each by whoever they turn up for first. */
+    first: z
+      .array(z.object({ storm: stormId, says: z.object({ red: line, pusher: line }) }))
+      .min(1),
+    /** After that these are shuffled, and shuffled again once they've all fallen. The same for everybody, too. */
+    deck: z.array(stormId).min(2),
+    /** One that never falls till they own that. Till then it's one of the others. */
+    waits: z.object({ storm: stormId, needs: toolId, meanwhile: z.array(stormId).min(2) }),
+  }),
   shop: z.array(
     z.object({
       tool: z.enum([...shovelId.options, 'salt', 'brush']),
       says: z.string().min(1),
       price: count,
-      /** It's no use to them before they own this. */
-      needs: toolId.optional(),
+      /** It's no use to them before they own this: another tool, or something big enough to carry it. */
+      needs: z.enum([...toolId.options, ...vehicleId.options]).optional(),
     }),
   ),
+});
+
+const lessonWhen = z.enum([
+  'fewCall',
+  'goldDue',
+  'everybodyCalls',
+  'urgent',
+  'firstTool',
+  'longWalk',
+  'driveway',
+  'storm',
+]);
+
+/** The cards about something new. lessons.ts says what each part is for. */
+export const lessonsSchema = z.object({
+  waitS: positive,
+  ok: line,
+  cards: z
+    .array(
+      z.object({
+        id: line,
+        at: z.enum(['board', 'yard']),
+        when: lessonWhen,
+        /** For one about the snow: which. */
+        storm: stormId.optional(),
+        title: line,
+        says: line,
+        shows: z
+          .array(
+            z.union([
+              z.object({ yard: line, storm: stormId.optional() }),
+              z.object({ tool: toolId }),
+            ]),
+          )
+          .min(1)
+          .max(3),
+      }),
+    )
+    .min(1),
+});
+
+/** The alarm that Career starts with. opening.ts says what each number is. */
+export const openingSchema = z.object({
+  beforeS: positive,
+  before: line,
+  at: line,
+  buzz: z.object({ onS: positive, offS: positive }),
+  shake: z.object({ deg: positive, m: positive, hz: positive }),
+  upS: positive,
+  dawnS: positive,
+  look: z.object({ yawDeg: z.number(), pitchDeg: z.number() }),
+  day: line,
+  alarm: line,
+  note: z.object({ from: line, says: line }),
+  says: line,
 });
 
 /** When a demo is over: one of these. editions.ts says what each one means. */
@@ -953,6 +1088,8 @@ export const storeSchema = z.object({
   door: z.object({ x: z.number(), w: positive, leaveM: positive }),
   rack: z.object({ z: z.number() }),
   slots: z.tuple([slot]).rest(slot),
+  /** Where whatever's too big to hang stands instead. */
+  floor: z.object({ blower: spot.extend({ yawDeg: z.number() }) }),
   look: z.object({
     reachM: positive,
     withinDeg: positive,
@@ -984,6 +1121,8 @@ export const storeSchema = z.object({
 
 /** What one of the things they drive has room for. */
 const holds = z.object({
+  /** What it's called on the button for picking it. */
+  of: z.string().min(1),
   room: count,
   /** What the back of it is called. */
   name: z.string().min(1),
@@ -998,6 +1137,14 @@ export const garageSchema = z.object({
   way: storeSchema.shape.way,
   room: storeSchema.shape.room,
   opening: z.object({ x: z.number(), w: positive }),
+  button: z.object({
+    reachM: positive,
+    openerM: positive,
+    stopMps: positive,
+    shutM: positive,
+    wakeS: positive,
+  }),
+  bumperM: positive,
   start: storeSchema.shape.start,
   door: storeSchema.shape.door,
   wall: z.object({
@@ -1084,6 +1231,8 @@ export const houseSchema = z.object({
       line: z.string().min(1).optional(),
     })
     .optional(),
+  /** The front walk as a job of its own, at a house where the job's usually something else: where that starts and freezes. */
+  walk: jobSchema.pick({ spawn: true, iceAt: true }).required().optional(),
   /** Whether it's one to pick in Arcade. */
   arcade: z.boolean().default(true),
   /** Where its icy patch is, and how big, if it isn't the usual size. */
@@ -1350,6 +1499,42 @@ export const vehicleSchema = z.object({
   drive: goesSchema,
 });
 
+/** The way to wherever they're off to, on a small map and on the road (gps.ts). */
+const gpsSchema = z.object({
+  stepM: positive,
+  asideShare: share,
+  asideM: positive,
+  roundM: positive,
+  joinM: positive,
+  offM: positive,
+  againS: positive,
+  slow: z.number().min(1),
+  thereM: positive,
+  stillMps: positive,
+  stopMps: positive,
+  stopS: positive,
+  nearM: positive,
+  dye: z.object({
+    wideM: positive,
+    aheadM: positive,
+    fadeM: positive,
+    fromM: positive,
+    colour,
+    strong: share,
+  }),
+  small: z.object({ acrossM: positive, downShare: share, hz: positive }),
+  shows: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        name: z.string().min(1),
+        map: z.boolean(),
+        road: z.boolean(),
+      }),
+    )
+    .min(1),
+});
+
 /** Live tuning (src/tuning): what can be turned while the game runs, and how a change gets here. */
 export const tuningSchema = z.object({
   /** This game's name in the database every game shares. */
@@ -1397,7 +1582,7 @@ export const timingSchema = z.object({
    * How much of each frame goes on getting other yards ready to walk into (ms). When frames come slowly
    * it's this much of one (0 to 1) instead, or it would take forever.
    */
-  readyMs: z.object({ playing: positive, waiting: positive, share }),
+  readyMs: z.object({ playing: positive, waiting: positive, still: positive, share }),
 });
 
 const reportPicture = z.object({
@@ -1550,7 +1735,7 @@ export const lookSchema = z.object({
   ambient: z.object({ sky: colour, ground: colour, strength: positive }),
   /** The light at each time of day, laid over whatever fell. look.ts says how. */
   hours: z.record(
-    hour,
+    skyHour,
     z.object({
       sun: z.object({ x: z.number(), y: positive, z: z.number(), colour, strength: positive }),
       sky: z.object({ top: colour, middle: colour, low: colour, glow: colour }),
@@ -1901,6 +2086,45 @@ const peopleSchema = z.object({
   }),
 });
 
+/** A spot: how far right and toward the street, or east and south in the town, with how high up in between (m). */
+const spotIn = z.tuple([z.number(), z.number().positive(), z.number()]);
+
+const tourSchema = z.object({
+  /** How long each place is on (s), and how long it takes to melt into the next (s). */
+  holdS: positive,
+  meltS: positive,
+  /** The first waits this long at most for everything to be got ready before it moves off (s). */
+  waitS: positive,
+  /** The last of the old one stays put this long at most, while the one after next is got ready (s). */
+  underS: positive,
+  /** How much of a frame that may take (ms). */
+  workMs: positive,
+  /** Whether only the yards on show and the next ones are kept, on a phone and on a computer. */
+  lean: z.object({ touch: z.boolean(), desk: z.boolean() }),
+  /** How much of the left of the screen is behind the menu (px), and the most of it that's ever allowed for. */
+  menu: z.object({ px: positive, most: share }),
+  /** In the order they come. The first is there before anything's been got ready, so it's one with nothing `near`. */
+  places: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        /** Whose yard, or which landmark, the rest is measured from. Without one it's the town's own metres. */
+        at: z.string().optional(),
+        /** Where a truck stands with its plow on, and which way it points (degrees, 0 is away from the street). */
+        truck: z.object({ x: z.number(), z: z.number(), yawDeg: z.number() }).optional(),
+        /** Yards that are close enough to have to be drawn close up. */
+        near: z.array(z.string()).max(2).default([]),
+        hour,
+        fovDeg: z.number().min(15).max(80),
+        /** The eyes go from the first to the last, bending toward the one in the middle. */
+        eye: z.tuple([spotIn, spotIn, spotIn]),
+        /** What's looked at, from first to last. The sun's shadows are drawn round the middle of that. */
+        to: z.tuple([spotIn, spotIn]),
+      }),
+    )
+    .min(1),
+});
+
 export const gameDataShape = z.object({
   coop: coopSchema,
   snow: snowSchema,
@@ -1923,6 +2147,8 @@ export const gameDataShape = z.object({
   jobs: z.tuple([jobSchema]).rest(jobSchema),
   routes: z.array(routeSchema),
   career: careerSchema,
+  lessons: lessonsSchema,
+  opening: openingSchema,
   people: peopleSchema,
   editions: editionsSchema,
   achievements: z.array(achievementSchema),
@@ -1931,7 +2157,9 @@ export const gameDataShape = z.object({
   timing: timingSchema,
   logs: logsSchema,
   look: lookSchema,
+  gps: gpsSchema,
   graphics: graphicsSchema,
+  tour: tourSchema,
   controls: controlsSchema,
 });
 
@@ -1945,7 +2173,10 @@ export type Storm = z.output<typeof stormSchema>;
 export type StormId = Storm['id'];
 export type House = z.output<typeof houseSchema>;
 export type Hour = z.output<typeof hour>;
+export type SkyHour = z.infer<typeof skyHour>;
 export type Recipe = z.output<typeof recipeSchema>;
+export type Lesson = GameData['lessons']['cards'][number];
+export type LessonWhen = Lesson['when'];
 export type Neighbor = GameData['career']['neighbors'][number];
 export type Ware = GameData['career']['shop'][number];
 export type EditionId = keyof GameData['editions'];
@@ -1972,6 +2203,8 @@ export type ToolId = z.output<typeof toolId>;
 export type LineId = keyof GameData['jobs'][number]['lines'] | 'gate' | 'road';
 export type Route = GameData['routes'][number];
 export type Tier = z.output<typeof tier>;
+/** One of the places the main screen shows. */
+export type TourPlace = GameData['tour']['places'][number];
 export type PlowMount = z.output<typeof plowMount>;
 /** What's on the front of their truck. */
 export type Fitted = z.output<typeof fitted>;

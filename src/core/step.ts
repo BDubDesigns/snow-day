@@ -2,6 +2,7 @@ import type { GameData } from '../data';
 import { stepBodies, stepSnowman } from './bodies';
 import { stepCar } from './brush';
 import { drive } from './drive';
+import { stepGps } from './gps';
 import { stepIce } from './ice';
 import { stepJob } from './job';
 import { stepNeighbors } from './neighbors';
@@ -12,12 +13,13 @@ import { stepPlow } from './plow';
 import { stepGearSale } from './gearSale';
 import { stepDrift } from './drift';
 import { stepThrower } from './thrower';
-import { stepStoreDoor } from './storeDoor';
+import { stepGarageDoor, stepStoreDoor } from './storeDoor';
 import { stepStuck } from './stuckPiles';
 
 /** One tick of the rules. */
 export function tick(state: GameState, input: Input, data: GameData): void {
   const dt = data.timing.tickS;
+  stepGarageDoor(state, data, input);
   if (!drive(state, data, input, dt)) {
     stepGearSale(state, data, input);
     walk(state, data, input, dt);
@@ -39,6 +41,7 @@ export function tick(state: GameState, input: Input, data: GameData): void {
   stepNeighbors(state, data, dt);
   stepDrift(state, data, dt);
   stepRoute(state, data, input, dt);
+  stepGps(state, data, dt);
   state.last = { ...input };
   state.elapsedS += dt;
 }

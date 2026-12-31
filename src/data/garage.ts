@@ -4,10 +4,10 @@ import type { GameDataInput } from './schema';
 // what they load into the car or the truck is what they'll have with them on the job.
 export const garage = {
   // THE NUMBER TO TRY FIRST: how many tools go along. The car's boot is what makes them choose, and the truck's bed
-  // takes the lot. One of what goes is always a shovel that lifts. `tooBig` needs something bigger to go in.
+  // takes the lot. One of what goes is always a shovel that lifts, and there's never two of those. `tooBig` needs something bigger to go in.
   holds: {
-    car: { room: 3, name: 'Trunk', tooBig: ['blower'] },
-    truck: { room: 8, name: 'Truck bed', tooBig: [] },
+    car: { of: 'Car', room: 3, name: 'Trunk', tooBig: ['blower'] },
+    truck: { of: 'Truck', room: 8, name: 'Truck bed', tooBig: [] },
   },
   /** One of these always comes along, the best of them first, so nobody's ever stuck without one. */
   lifts: ['steel', 'red'],
@@ -15,7 +15,7 @@ export const garage = {
   starts: 'car',
   // The door, rolling up into the ceiling. It's in the metres of the house as it stands in the town, and says the same things as
   // the store's does (store.ts): but they walk in and out beside whatever's backed up to it, so `x` and `w` are that
-  // half of it. It hears them coming from further off, in the car as well.
+  // half of it. Nobody's near enough to open it just by being there: there's a button.
   way: {
     x: 6.55,
     w: 2.1,
@@ -32,6 +32,12 @@ export const garage = {
   room: { x: 5.3, w: 6.1, d: 7.1, h: 2.72 },
   /** The whole opening of the big door. */
   opening: { x: -0.1, w: 4.88 },
+  // The button for it is on the wall beside it, and there's an opener on the visor of whatever they drive. Left open,
+  // it's rolled down again once they're `shutM` off. In the morning it goes up by itself, `wakeS` after they're in.
+  // At the wheel it rolls down behind them, and it only goes up again for somebody who's stopped (`stopMps`, m/s).
+  button: { reachM: 4.2, openerM: 17, stopMps: 1, shutM: 24, wakeS: 0.7 },
+  /** Nothing with wheels gets nearer the garage than this, open or not, so no corner of it's ever through the door. */
+  bumperM: 0.46,
   /** On the step inside the door from the kitchen, with the tools ahead of them and the day out past those. */
   start: { x: 1.9, z: -2.35, yawDeg: -133, pitchDeg: -5 },
   door: { x: 1.25, w: 2.1, leaveM: 0.32 },

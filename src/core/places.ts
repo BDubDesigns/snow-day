@@ -1,5 +1,6 @@
 import type { GameData, RideId } from '../data';
 import { type Motor, parkedAt, rideOf, standing } from './drive';
+import { onFoot } from './hop';
 import { houseOf } from './house';
 import { begin } from './player';
 import type { GameState } from './state';
@@ -51,11 +52,44 @@ export function reached(data: GameData, m: Motor): string | null {
   return near?.id ?? null;
 }
 
+/** Where anything else of theirs is left at home, so many along: out on the street in front, clear of the driveway. */
+export function spareAtHome(data: GameData, is: RideId, nth: number): Motor {
+  const mark = data.town.landmarks.find((m) => m.id === 'home');
+  if (!mark) throw new Error('There is no home');
+  const { halfM = 0 } = data.town.streets.find((s) => s.id === mark.street) ?? {};
+  const { x, offM, nextM } = data.drive.parked;
+  const place = lotAt(data.town, mark);
+  const z = mark.frontM - halfM + offM;
+  const [at, nose] = [0, 1].map((on) => toTown(place, { x: x + nextM - nth * nextM - on, z })) as [
+    Spot,
+    Spot,
+  ];
+  return standing(at, Math.atan2(nose.x - at.x, -(nose.z - at.z)), is);
+}
+
 /** Whether something they aren't in stands where this would go. */
 const taken = ({ others }: GameState, data: GameData, m: Motor): boolean =>
   others.some(
     (o) => Math.hypot(o.x - m.x, o.z - m.z) < (rideOf(data, o.is).d + rideOf(data, m.is).d) / 2,
   );
+
+/** Puts them on their feet in the yard they're in now, ready to start, with what they drive out front of it. */
+export function landIn(state: GameState, data: GameData, house: string): void {
+  const { player: p, motor } = state;
+  if (motor) state.motor = parkedAt(data, house, motor.is);
+  const spawn = data.jobs[state.job.index]?.spawn ?? data.yard.spawn;
+  const [yaw, pitch] = [spawn.yawDeg, spawn.pitchDeg].map((d) => (d * Math.PI) / 180) as [
+    number,
+    number,
+  ];
+  begin(p, 'none');
+  p.load = 0;
+  p.board = false;
+  Object.assign(p, { x: spawn.x, z: spawn.z, vx: 0, vz: 0, yaw, pitch });
+  p.y = state.snow.heightAt(p.x, p.z, true);
+  onFoot(p);
+  state.last = { ...state.last, yaw, pitch };
+}
 
 /** Takes them and their car straight to one of them. Whatever was on the shovel stays behind. */
 export function goTo(state: GameState, data: GameData, id: string): void {

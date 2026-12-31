@@ -2,6 +2,7 @@ import { CarSnow } from './core/carSnow';
 import { atHouse } from './core/house';
 import { ready, yardsNear } from './core/roam';
 import { SnowField } from './core/snowField';
+import { newSnowman } from './core/snowman';
 import type { GameState } from './core/state';
 import { storeAway } from './core/storeDoor';
 import type { Unplowed } from './core/townSnow';
@@ -37,10 +38,22 @@ export class Yards {
   readonly #laid = new Set<House['id']>();
   #night: Night | null = null;
   #job: Generator | null = null;
+  /** The one they're in, or that they'll start in. */
+  #here: House['id'];
+  /** Whether only the yards that are wanted are kept, till they've started. */
+  readonly #lean: boolean;
+  /** Yards to have on show as soon as can be, though nobody's in them. */
+  wanted: readonly House['id'][] = [];
+  /** The yard they're on their way to, which can't wait for its turn. */
+  asked: House['id'] | null = null;
+  /** Yards they may well start in, which are worth having ready. */
+  likely: readonly House['id'][] = [];
 
-  constructor(data: GameData, view: GameView, here: Ground, house: House['id']) {
+  constructor(data: GameData, view: GameView, here: Ground, house: House['id'], lean = false) {
     this.#data = data;
     this.#view = view;
+    this.#here = house;
+    this.#lean = lean;
     this.#grounds.set(house, here);
     this.#made.add(house);
   }
@@ -52,15 +65,40 @@ export class Yards {
     let ground = this.#grounds.get(house);
     if (!ground) {
       const data = atHouse(this.#data, house);
-      ground = { data, snow: new SnowField(data, storm, true), car: new CarSnow(data, storm) };
+      ground = {
+        data,
+        snow: new SnowField(data, storm, true),
+        car: new CarSnow(data, storm, undefined, { later: true }),
+      };
       this.#grounds.set(house, ground);
     }
     this.#made.add(house);
     return ground;
   }
 
+  /** Whether a yard's all there to be looked at close up, with snow in it. */
+  shows(house: House['id']): boolean {
+    return house === this.#here || this.#laid.has(house);
+  }
+
+  /** Has a yard there at once, for somebody who's skipped the drive to it. Returns whether it still has to be drawn. */
+  rush(state: GameState, house: House['id']): boolean {
+    const night = this.#night;
+    if (!night || this.shows(house)) return false;
+    const { data, snow, car } = this.take(house, night.storm);
+    if (!state.town?.kept.has(house)) {
+      snow.snowedIn = false;
+      snow.fall(night.storm, night.icy);
+      car.fall(night.storm);
+      ready(state, data, snow, car, night.everyYard);
+    }
+    this.#laid.add(house);
+    return true;
+  }
+
   /** They're in this yard, and it's morning in all the others. */
   begin(house: House['id'], night: Night): void {
+    this.#here = house;
     this.#night = night;
     this.#job = null;
     this.#laid.clear();
@@ -68,11 +106,16 @@ export class Yards {
     this.#view.dawn(night.unplowed);
   }
 
+  /** There's still something to get ready, as far as it knew the last time it looked. */
+  busy = true;
+
   /** Gets on with it for this long (ms). */
   work(state: GameState, ms: number): void {
+    if (ms <= 0) return;
     const until = performance.now() + ms;
     do {
       this.#job ??= this.#next(state);
+      this.busy = this.#job !== null;
       if (!this.#job) return;
       const got = this.#job.next();
       if (got.done) this.#job = null;
@@ -87,22 +130,41 @@ export class Yards {
     // Career starts in the garage at home, so that's first, unless they've gone straight off to play in a yard.
     const home = this.#view.homeReady ? null : this.#view.raiseHome();
     if (home && !this.#night?.everyYard) return home;
+    if (!this.#view.ridesReady) return this.#view.raiseRides();
+    const soon = this.#night && this.asked !== null ? [...this.wanted, this.asked] : this.wanted;
+    const wanted = soon.find((house) => !this.shows(house));
+    if (wanted) return this.#lay(state, wanted, this.#night);
     if (this.#night) {
       const to = yardsNear(state, this.#data).find(({ house }) => !this.#laid.has(house));
       if (!to || (store && storeAway(state, this.#data) < to.m)) return store ?? home;
       return this.#lay(state, to.house, this.#night);
     }
-    const next = this.#data.town.homes.find(({ house }) => !this.#made.has(house));
-    return next ? this.#make(next.house, state.snow.storm) : store;
+    if (this.#lean) this.#letGo();
+    const all = this.#lean ? this.likely : this.#data.town.homes.map((h) => h.house);
+    const next = all.find((house) => !this.#made.has(house));
+    return next ? this.#make(next, state.snow.storm) : store;
+  }
+
+  /** Lets go of the yards that are neither on show nor about to be. Only in between jobs, since it could be one of those. */
+  #letGo(): void {
+    const keep = new Set([this.#here, ...this.likely, ...this.wanted]);
+    for (const house of [...this.#made]) {
+      if (keep.has(house)) continue;
+      this.#made.delete(house);
+      this.#laid.delete(house);
+      this.#grounds.delete(house);
+      this.#view.forget(house);
+    }
   }
 
   *#make(house: House['id'], storm: Storm): Generator<unknown, Ground> {
     let ground = this.#grounds.get(house);
     if (!ground) {
       const data = atHouse(this.#data, house);
-      const snow = new SnowField(data, storm, true);
       yield;
-      ground = { data, snow, car: new CarSnow(data, storm) };
+      const snow = yield* SnowField.making(data, storm);
+      yield;
+      ground = { data, snow, car: new CarSnow(data, storm, undefined, { later: true }) };
       this.#grounds.set(house, ground);
       yield;
     }
@@ -111,13 +173,17 @@ export class Yards {
     return ground;
   }
 
-  *#lay(state: GameState, house: House['id'], night: Night): Generator {
-    const { data, snow, car } = yield* this.#make(house, night.storm);
-    snow.snowedIn = night.unplowed === true;
-    yield* snow.falling(night.storm, night.icy);
-    yield* car.falls(night.storm);
+  /** Without a night, it's only to be looked at, in the snow that lies where they'd start. */
+  *#lay(state: GameState, house: House['id'], night: Night | null): Generator {
+    const { storm, icy } = night ?? state.snow;
+    const { data, snow, car } = yield* this.#make(house, storm);
+    snow.snowedIn = night?.unplowed === true;
+    yield* snow.falling(storm, icy);
+    yield* car.falls(storm);
     yield;
-    const kept = ready(state, data, snow, car, night.everyYard);
+    const kept = night
+      ? ready(state, data, snow, car, night.everyYard)
+      : { snow, car, snowman: newSnowman(data) };
     yield;
     if (kept) yield* this.#view.spread(data, kept);
     this.#laid.add(house);

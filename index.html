@@ -75,6 +75,18 @@
       [data-view='ready'] #app canvas {
         opacity: 1;
       }
+      /* The last of one place on the main screen, over the next. It holds till that's there, and then it melts. */
+      #app canvas.melting {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        transition: none;
+      }
+      #app canvas.melting.gone {
+        opacity: 0;
+        /* How long is in src/data/tour.ts. */
+        transition: opacity 1s ease-in-out;
+      }
       #wait {
         position: fixed;
         inset: 0;
@@ -287,7 +299,15 @@
       .finish:not([hidden]) ~ :is(.grab, .jump) {
         visibility: hidden;
       }
-      .grab.near {
+      /* It's only for the wheel, so it keeps clear of the small map over in the corner. */
+      .opener {
+        right: calc(var(--gap) + 124px);
+        bottom: calc(var(--low) + 172px);
+      }
+      .opener.known {
+        opacity: 0.6;
+      }
+      :is(.grab, .opener).near {
         background: var(--red);
         color: #fff;
         animation: nudge 1.3s infinite;
@@ -337,9 +357,12 @@
         .grab {
           bottom: calc(var(--low) + 160px);
         }
+        .opener {
+          bottom: calc(var(--low) + 216px);
+        }
       }
       /* With a mouse or a controller in use, the buttons make way for a list of what to press. */
-      #hud:not(.touch) :is(.main, .second, .tool, .jump, .tip, .grab, .source, .stick),
+      #hud:not(.touch) :is(.main, .second, .tool, .jump, .tip, .grab, .opener, .source, .stick),
       .touch .tips,
       .pad:not(.no-menu) :is(.gear, .problem) {
         display: none;
@@ -915,6 +938,20 @@
         opacity: 0;
         transition: opacity 0.35s;
       }
+      /* Something somebody says at the start of a job: smaller, and off to the side, out of the way of the work. */
+      .toast.said {
+        /* Beside the little clipboard, which gets longer with the job. */
+        left: calc(max(14px, env(safe-area-inset-left)) + 164px);
+        top: calc(max(12px, env(safe-area-inset-top)) + 62px);
+        width: auto;
+        max-width: min(300px, 45vw);
+        font-size: 17px;
+        line-height: 22px;
+        transform: none;
+      }
+      .toast.said.on {
+        animation: none;
+      }
       .toast.on {
         opacity: 1;
         animation: pop 0.35s cubic-bezier(0.3, 1.9, 0.5, 1);
@@ -1034,6 +1071,62 @@
       .to-board:not([hidden]) ~ .tune-sign {
         top: calc(max(12px, env(safe-area-inset-top)) + 62px);
       }
+      /* The GPS at the wheel: a small round map up in the corner, and on glass a button for it. */
+      .nav {
+        position: absolute;
+        top: max(12px, env(safe-area-inset-top));
+        right: var(--gap);
+        display: flex;
+        flex-direction: row-reverse;
+        align-items: flex-start;
+        gap: 6px;
+        transition: right 0.3s;
+        pointer-events: none;
+      }
+      .nav[hidden],
+      .nav.no-map .small,
+      #hud:not(.touch) .to-gps {
+        display: none;
+      }
+      .nav .small {
+        display: grid;
+        justify-items: center;
+      }
+      .nav canvas {
+        display: block;
+        width: clamp(104px, 31vh, 150px);
+        aspect-ratio: 1;
+        border-radius: 50%;
+        box-shadow:
+          0 0 0 3px rgb(243 248 255 / 92%),
+          0 4px 14px rgb(23 51 92 / 34%);
+      }
+      .nav p {
+        position: relative;
+        margin: -13px 0 0;
+        padding: 1px 10px 3px;
+        border-radius: 12px;
+        background: linear-gradient(var(--snow-top), var(--snow-low));
+        box-shadow: 0 1px 4px rgb(23 51 92 / 30%);
+        color: var(--ink);
+        font-size: 14px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .nav p[hidden] {
+        display: none;
+      }
+      .to-gps {
+        position: static;
+        width: 44px;
+        height: 44px;
+        pointer-events: auto;
+      }
+      /* The ring has that corner while there's a road to plow. */
+      .ring.on ~ .nav {
+        right: calc(var(--gap) + 96px);
+      }
       .fps {
         position: absolute;
         left: calc(var(--left) + 72px + var(--row));
@@ -1068,7 +1161,25 @@
         background: var(--ink);
         color: #fff;
       }
-      /* Paid for, the board is the way on. */
+      /* What each one does, in a line under its name. */
+      .finish .acts button {
+        display: grid;
+        align-content: center;
+        gap: 1px;
+        min-height: 58px;
+        padding: 6px 10px 8px;
+        border-radius: 20px;
+        line-height: 1.15;
+      }
+      .finish .acts b {
+        font-weight: 600;
+        font-size: 16px;
+      }
+      .finish .acts small {
+        font-size: 12px;
+        font-weight: 500;
+      }
+      /* Paid for, home is the way on. */
       .finish.paid .on {
         background: #dbe7f7;
         color: inherit;
@@ -1203,10 +1314,33 @@
         border-radius: 14px;
         overflow: hidden;
       }
+      .above .town {
+        position: absolute;
+        width: 100%;
+        height: 100%;
+      }
       .above img {
         display: block;
         width: 100%;
         height: 100%;
+      }
+      /* The way there, over the picture and under the numbers. */
+      .above svg {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+      .above polyline {
+        fill: none;
+        stroke-width: 4px;
+        vector-effect: non-scaling-stroke;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .above .edge {
+        stroke: #fff;
+        stroke-width: 8px;
       }
       .above i,
       .goals i {
@@ -1232,8 +1366,13 @@
         box-shadow: 0 0 0 1.5px #fff;
       }
       .above i.known,
-      .goals button:enabled i {
+      .goals button.known i {
         background: var(--ink);
+      }
+      /* Where they're off to. */
+      .above i.to {
+        background: var(--red);
+        z-index: 1;
       }
       .above em {
         position: absolute;
@@ -1283,9 +1422,27 @@
         font-size: 15px;
         text-align: left;
       }
-      .goals li button:disabled {
+      .goals li button:not(.known) {
         background: none;
-        opacity: 0.6;
+        opacity: 0.75;
+      }
+      .goals li button:disabled {
+        opacity: 0.4;
+      }
+      /* It's either everywhere, or the one place they're off to and how they'll get there. */
+      .chart:not(.choosing) .pick,
+      .choosing .goals ul,
+      .choosing:not(.closes) .shut {
+        display: none;
+      }
+      .choosing .goals {
+        align-self: center;
+      }
+      .choosing .goals .pick button {
+        min-height: 48px;
+        padding: 0 20px;
+        font-size: 16px;
+        white-space: nowrap;
       }
       /* On a phone held sideways the list goes two by two, and Close goes up beside the name, so it's all there with
          nothing to scroll. */
@@ -1309,13 +1466,13 @@
         .goals li button {
           min-height: 31px;
         }
-        .goals .acts {
+        .goals .acts:not(.pick) {
           position: absolute;
           top: -5px;
           right: 0;
           margin: 0;
         }
-        .goals .acts button {
+        .goals .acts:not(.pick) button {
           min-height: 34px;
           padding: 0 18px;
         }
@@ -1331,6 +1488,19 @@
         .goals li button {
           padding-right: 4px;
           font-size: 14px;
+        }
+      }
+      /* And closer together on a small one. */
+      @media (max-height: 400px) {
+        .goals p {
+          margin-top: 2px;
+        }
+        .goals ul {
+          row-gap: 1px;
+          margin-top: 3px;
+        }
+        .goals li button {
+          min-height: 27px;
         }
       }
       @media (max-width: 620px) {
@@ -1779,12 +1949,17 @@
         }
       }
       /* Nothing peeks out from behind it. */
-      #hud:has(:is(.storms, .home, .board, .night, .ask, .tuner, .coop, .report):not([hidden]))
+      #hud:has(
+          :is(.storms, .home, .board, .night, .alarm, .ask, .lesson, .tuner, .coop, .report):not(
+            [hidden]
+          )
+        )
         :is(
           .hint,
           .tips,
           .round,
           .grab,
+          .opener,
           .source,
           .stick,
           .aim,
@@ -1794,6 +1969,7 @@
           .clip,
           .tune-sign,
           .coop-sign,
+          .nav,
           .tune-news
         ) {
         visibility: hidden;
@@ -1974,7 +2150,7 @@
       }
       /* A picture of the yard (tools/cards), on snow until it's in. */
       .call img {
-        grid-column: 1 / -1;
+        grid-area: 1 / 1 / auto / -1;
         display: block;
         width: 100%;
         height: clamp(84px, 30vh, 150px);
@@ -1982,6 +2158,51 @@
         background: #dfe7f5;
         object-fit: cover;
         pointer-events: none;
+      }
+      /* What sets it apart from the rest, along the foot of its picture: ink on gold for one that pays double, and on a warm strip for when
+         it's due. */
+      .call em {
+        z-index: 1;
+        grid-area: 1 / 1 / auto / -1;
+        place-self: end start;
+        display: grid;
+        justify-items: start;
+        gap: 4px;
+        margin: 5px;
+      }
+      .call em span {
+        padding: 1px 8px 2px;
+        font-size: 13px;
+        font-style: normal;
+        font-weight: 600;
+        line-height: 1.35;
+        background: linear-gradient(#ffd3b3, #f7b083);
+        border-radius: 9px 11px 8px 12px;
+      }
+      .call.gold em span:first-child {
+        background: linear-gradient(#ffe48f, #f2b93b);
+      }
+      .board .call.gold {
+        box-shadow:
+          0 0 0 3px #f2b93b,
+          0 5px 16px rgb(140 92 10 / 38%);
+      }
+      .board .call.urgent {
+        box-shadow:
+          0 0 0 3px #f0a077,
+          0 5px 16px rgb(140 60 20 / 30%);
+      }
+      .call kbd {
+        display: none;
+        z-index: 1;
+        grid-area: 1 / 1 / auto / -1;
+        place-self: end;
+        margin: 6px;
+        pointer-events: none;
+      }
+      .keys .call kbd.number,
+      .pad .call.picked kbd.yes:not(:empty) {
+        display: inline-block;
       }
       .call b {
         margin: 6px 0 0 8px;
@@ -2013,9 +2234,6 @@
         flex-basis: 0;
         min-width: 96px;
       }
-      .calls:has(.call:nth-child(5)) .call img {
-        grid-area: 1 / 1 / auto / -1;
-      }
       .calls:has(.call:nth-child(5)) .call i {
         z-index: 1;
         grid-area: 1 / 1 / auto / -1;
@@ -2037,6 +2255,23 @@
         .calls:has(.call:nth-child(5)) .call small {
           margin-left: 5px;
           font-size: 12px;
+        }
+        .calls:has(.call:nth-child(5)) .call em span {
+          padding-inline: 6px;
+          font-size: 11.5px;
+        }
+        .calls:has(.call:nth-child(5)) .call em {
+          gap: 2px;
+          margin: 3px;
+        }
+        .calls:has(.call:nth-child(5)) .call i {
+          margin: 3px;
+        }
+      }
+      /* Six on the smallest phone: there's only room for one of those, and the gold edge still says the other. */
+      @media (max-width: 700px) {
+        .calls:has(.call:nth-child(6)) .call em span:nth-last-child(2) {
+          display: none;
         }
       }
       /* On a short one, their pictures give way first. */
@@ -2182,6 +2417,11 @@
         gap: 9px;
         margin-top: 13px;
       }
+      /* The car or the truck, up beside what's in the back of it. */
+      .shed header .pegs {
+        flex-wrap: nowrap;
+        margin: 0;
+      }
       .shed .pegs[hidden] {
         display: none;
       }
@@ -2232,6 +2472,7 @@
           .round:not(.gear, .problem),
           .to-board,
           .grab,
+          .opener,
           .source,
           .finish,
           .ring,
@@ -2264,6 +2505,97 @@
         .call img {
           height: clamp(74px, 26vh, 130px);
         }
+      }
+      /* In bed: the whole screen shuts the alarm off, and their eyes open slowly. */
+      .alarm {
+        position: absolute;
+        inset: 0;
+      }
+      .alarm .shut-off {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: end center;
+        padding: 0 0 max(4vh, env(safe-area-inset-bottom));
+        background: none;
+      }
+      .alarm .shut-off span {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 16px 8px;
+        color: var(--ink);
+        font-size: 18px;
+        font-weight: 600;
+        background: linear-gradient(var(--snow-top), var(--snow-low));
+        border-radius: 13px 16px 12px 17px / 15px 12px 16px 12px;
+        opacity: 0;
+        animation: wake-word 0.4s 1.5s forwards;
+      }
+      .alarm kbd:empty {
+        display: none;
+      }
+      @keyframes wake-word {
+        to {
+          opacity: 1;
+        }
+      }
+      .alarm::before,
+      .alarm::after {
+        content: '';
+        position: absolute;
+        left: -10%;
+        right: -10%;
+        height: 62%;
+        background: #03050b;
+        filter: blur(14px);
+        pointer-events: none;
+        animation: lids 1.9s cubic-bezier(0.3, 0, 0.3, 1) both;
+      }
+      .alarm::before {
+        --shut: -112%;
+        top: 0;
+      }
+      .alarm::after {
+        --shut: 112%;
+        bottom: 0;
+      }
+      @keyframes lids {
+        25% {
+          transform: none;
+        }
+        45% {
+          transform: translateY(calc(var(--shut) * 0.45));
+        }
+        60% {
+          transform: translateY(calc(var(--shut) * 0.12));
+        }
+        to {
+          transform: translateY(var(--shut));
+        }
+      }
+      /* Dark while they get up, and then it lifts off the garage. */
+      .dark {
+        position: absolute;
+        inset: 0;
+        background: #03050b;
+        opacity: 0;
+        pointer-events: none;
+      }
+      .rising .dark {
+        opacity: 1;
+        transition: opacity calc(var(--up) * 0.8) ease-in;
+      }
+      .dawn .dark {
+        animation: dawn var(--dawn) ease-out both;
+      }
+      @keyframes dawn {
+        from {
+          opacity: 1;
+        }
+      }
+      .rising .alarm span {
+        visibility: hidden;
       }
       /* Asleep: dark all over, with snow drifting down. The one screen that isn't over the yard. */
       .night {
@@ -2446,6 +2778,159 @@
         background: var(--ink);
         color: #fff;
       }
+      /* Something new in Career: one block of packed snow in the middle, with everything behind it gone dim. */
+      .lesson {
+        position: absolute;
+        inset: 0;
+        z-index: 3;
+        display: grid;
+        place-items: center;
+        padding: max(12px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
+          max(12px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+        background: rgb(23 51 92 / 58%);
+        pointer-events: auto;
+        overflow-y: auto;
+      }
+      .lesson article {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+        gap: 22px;
+        width: min(660px, 100%);
+        padding: 14px;
+        color: var(--ink);
+        background: linear-gradient(#fff, #e9f1fc);
+        border-radius: 24px 28px 22px 29px / 26px 22px 28px 23px;
+        box-shadow:
+          inset -2px -4px 0 var(--snow-shade),
+          0 18px 50px rgb(9 24 50 / 50%);
+        outline: none;
+      }
+      .lesson[data-card] {
+        animation: lesson 0.22s ease-out;
+      }
+      @keyframes lesson {
+        from {
+          opacity: 0;
+        }
+      }
+      .lesson .shows {
+        display: grid;
+        grid-auto-rows: minmax(0, 1fr);
+        gap: 8px;
+        min-height: 190px;
+        /* As tall as the words beside it, whatever's in it. */
+        contain: size;
+        border-radius: 16px 18px 14px 19px;
+        overflow: hidden;
+        background: #dfe7f5;
+      }
+      .lesson .yard {
+        width: 100%;
+        height: 100%;
+        min-height: 0;
+        object-fit: cover;
+      }
+      .lesson .tool {
+        width: 100%;
+        height: 100%;
+        min-height: 0;
+        padding: 10px;
+        object-fit: contain;
+      }
+      .lesson .words {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        padding: 6px 10px 6px 0;
+      }
+      .lesson h2 {
+        margin: 0;
+        font-size: 26px;
+        font-weight: 600;
+        line-height: 1.12;
+        text-wrap: balance;
+      }
+      .lesson p {
+        margin: 8px 0 14px;
+        font-size: 17px;
+        font-weight: 500;
+        line-height: 1.35;
+      }
+      .lesson .ok {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        width: 100%;
+        min-height: 50px;
+        margin-top: auto;
+        overflow: hidden;
+        border-radius: 15px 18px 14px 19px;
+        background: var(--ink);
+        color: #fff;
+        font-size: 19px;
+        font-weight: 600;
+      }
+      .lesson .ok > * {
+        position: relative;
+      }
+      .lesson .ok b {
+        font-variant-numeric: tabular-nums;
+      }
+      .lesson .ok :is(b, kbd):empty,
+      .lesson.waits kbd {
+        display: none;
+      }
+      /* It fills up while they read, and only once it's full can it be pressed. */
+      .lesson .ok:disabled {
+        background: #cfdcef;
+        color: rgb(23 51 92 / 78%);
+        cursor: default;
+      }
+      .lesson .ok::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: #a9c1e2;
+        transform: scaleX(0);
+        transform-origin: left;
+      }
+      .lesson.waits .ok::before {
+        animation: fills var(--wait) linear forwards;
+      }
+      @keyframes fills {
+        to {
+          transform: scaleX(1);
+        }
+      }
+      @media (max-height: 340px) {
+        .lesson .shows {
+          min-height: 150px;
+        }
+        .lesson h2 {
+          font-size: 23px;
+        }
+        .lesson p {
+          margin: 5px 0 10px;
+          font-size: 15.5px;
+          line-height: 1.3;
+        }
+      }
+      @media (max-width: 480px) {
+        .lesson article {
+          grid-template-columns: 1fr;
+          gap: 10px;
+        }
+        .lesson .shows {
+          min-height: 0;
+          height: 130px;
+          grid-auto-flow: column;
+        }
+        .lesson .words {
+          padding: 0 6px 4px;
+        }
+      }
       .cards {
         display: grid;
         grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -2595,6 +3080,9 @@
       @media (max-height: 440px) and (max-width: 800px) {
         .card svg {
           max-height: 12vh;
+        }
+        .which button {
+          padding: 0 5px;
         }
       }
       .test {

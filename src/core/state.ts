@@ -57,6 +57,10 @@ export interface Input {
   blade: boolean;
   bladeLeft: boolean;
   bladeRight: boolean;
+  /** At the wheel: the opener for the garage door at home. */
+  opener: boolean;
+  /** At the wheel: on to the next of what the GPS can show. */
+  gps: boolean;
 }
 
 export const IDLE: Input = {
@@ -85,6 +89,8 @@ export const IDLE: Input = {
   blade: false,
   bladeLeft: false,
   bladeRight: false,
+  opener: false,
+  gps: false,
 };
 
 export type ActKind =
@@ -436,8 +442,10 @@ export function newGame(
   snow = new SnowField(data),
   car = new CarSnow(data, snow.storm),
   tools: readonly ToolId[] = allTools(data, snow.icy),
+  job = 0,
 ): GameState {
-  const { spawn, shovelSpots } = data.yard;
+  const { shovelSpots } = data.yard;
+  const spawn = data.jobs[job]?.spawn ?? data.yard.spawn;
   const brought = tools.filter((t): t is ShovelId => t in data.tools.shovels);
   const yaw = (spawn.yawDeg * Math.PI) / 180;
   const pitch = (spawn.pitchDeg * Math.PI) / 180;
@@ -562,7 +570,7 @@ export function newGame(
     nextBody: 1,
     snowman: newSnowman(data),
     ice: { left: snow.icy ? 1 : 0, shown: 0, slush: 0, seen: false, told: false },
-    job: newJob(data, tools),
+    job: newJob(data, tools, job),
     route: null,
     town: null,
     motor: null,
@@ -585,11 +593,12 @@ export function restart(
   storm = state.snow.storm,
   icy = state.snow.icy,
   tools = allTools(data, icy),
+  job = 0,
 ): void {
-  state.snow.fall(storm, icy);
+  state.snow.fall(storm, icy, job);
   state.car.fall(storm);
   const { town, motor, plow, thrower, sale, others } = state;
-  Object.assign(state, newGame(data, seed, state.snow, state.car, tools), {
+  Object.assign(state, newGame(data, seed, state.snow, state.car, tools, job), {
     town,
     motor,
     plow,

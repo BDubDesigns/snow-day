@@ -110,6 +110,7 @@ function woven(): THREE.Texture {
 /** The mat, all in one piece. */
 export class MatView {
   readonly mesh: THREE.Mesh;
+  readonly #paint: THREE.MeshLambertMaterial;
   readonly #at: Trampoline;
   readonly #data: GameData;
   readonly #pos: THREE.BufferAttribute;
@@ -141,9 +142,17 @@ export class MatView {
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     g.setIndex(index);
     g.computeVertexNormals();
-    this.mesh = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: woven() }));
+    this.#paint = new THREE.MeshLambertMaterial({ map: woven() });
+    this.mesh = new THREE.Mesh(g, this.#paint);
     this.mesh.position.set(at.x, at.h, at.z);
     this.mesh.receiveShadow = true;
+  }
+
+  dispose(): void {
+    const { map } = this.#paint;
+    map?.dispose();
+    this.#paint.dispose();
+    this.mesh.geometry.dispose();
   }
 
   /** Everybody who may be on it, by now. Whoever has it down the furthest is the one that shows. */

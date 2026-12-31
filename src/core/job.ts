@@ -19,6 +19,8 @@ export interface Line {
   shut: boolean;
   /** There's a way through, but it isn't wide enough to be done. */
   thin?: boolean;
+  /** What lay on it to begin with (m³), if it's only one part of the ground there is to clear. */
+  startM3?: number;
 }
 
 /** How the job is going. */
@@ -47,6 +49,8 @@ export interface Job {
   liftedM3: number;
   /** All the salt shaken out (lb). */
   saltLb: number;
+  /** How long the snowblower's been working (s), which is what burns its gas. */
+  blownS: number;
   /** What the other player lifted, when two shared the yard (m³). */
   helpedM3: number;
   /** How far the wind has got with the last scraps (s), once it's done. */
@@ -61,9 +65,12 @@ export function newJob(data: GameData, tools: readonly ToolId[], index = 0): Job
   const { name, area, car, lines } = data.jobs[index] ?? data.jobs[0];
   const line = (id: keyof typeof lines): Line => lineOf(id, lines[id]);
   // Nobody can be asked to clear a car without a brush. It goes first, since its snow lands on the rest.
+  const parts = area === 'path' ? data.yard.legs.flatMap((l) => l.line ?? []) : [];
   const all = [
     ...(car && tools.includes('brush') ? [line('car')] : []),
     line(area),
+    // Whatever goes off somewhere else has a line to itself.
+    ...[...new Set(parts)].map(line),
     ...(data.yard.trail ? [line('trail')] : []),
   ];
   return { ...blankJob(name, all), index };
@@ -74,8 +81,14 @@ export const lineOf = (id: LineId, label: string): Line => ({
   ...{ id, label, share: 0, percent: 0, checked: false, before: false, shut: false },
 });
 
-/** The job there's a clipboard for right now: the road, if that's what they came for, or the yard they're in. */
-export const jobOn = (state: GameState): Job => state.route?.job ?? state.job;
+/**
+ * The job there's a clipboard for right now: the road, if that's what they came for, or the yard they were asked to do,
+ * wherever they've got to since. Failing that it's the yard they're in.
+ */
+export const jobOn = ({ route, town, job }: GameState): Job =>
+  route?.job ??
+  (town?.asked && town.asked !== town.house ? town.kept.get(town.asked)?.job : undefined) ??
+  job;
 
 /** A job nobody has started on. */
 export function blankJob(name: string, lines: Line[]): Job {
@@ -94,6 +107,7 @@ export function blankJob(name: string, lines: Line[]): Job {
     done: false,
     liftedM3: 0,
     saltLb: 0,
+    blownS: 0,
     helpedM3: 0,
     sweptS: 0,
     off: false,
@@ -105,7 +119,8 @@ export function jobData(state: GameState, data: GameData): GameData['jobs'][numb
   return data.jobs[state.job.index] ?? data.jobs[0];
 }
 
-type Area = Omit<Box, 'h'>;
+/** A piece of the ground, and which line on the clipboard it goes by, if it isn't the first. */
+type Area = Omit<Box, 'h'> & { line?: LineId | undefined };
 
 /**
  * The parts of the ground a job measures, from the street: all of it but the very edge, where the
@@ -114,8 +129,19 @@ type Area = Omit<Box, 'h'>;
 export function jobAreas(state: GameState, data: GameData): Area[] {
   const { area, insetM } = jobData(state, data);
   const { yard } = data;
-  const all = area === 'path' ? walkLegs(yard) : [yard[area]];
-  return all.map(({ x, z, w, d }) => ({ x, z, w: w - insetM * 2, d: d - insetM * 2 }));
+  const all: Area[] = area === 'path' ? walkLegs(yard) : [yard[area]];
+  return all.map((a) => ({ ...a, w: a.w - insetM * 2, d: a.d - insetM * 2 }));
+}
+
+/** The ground each line on the clipboard is for, and how much of all of it that is (0 to 1). The first line has none of its own. */
+function partsOf(areas: Area[]): Map<LineId | undefined, { areas: Area[]; share: number }> {
+  const size = (list: Area[]): number => list.reduce((sum, a) => sum + a.w * a.d, 0);
+  const parts = new Map<LineId | undefined, { areas: Area[]; share: number }>();
+  for (const line of new Set(areas.map((a) => a.line))) {
+    const its = areas.filter((a) => a.line === line);
+    parts.set(line, { areas: its, share: size(its) / size(areas) });
+  }
+  return parts;
 }
 
 /** Somewhere that still wants clearing if there's more than `overM` of snow on it. */
@@ -248,19 +274,30 @@ export function stepJob(state: GameState, data: GameData, dt: number): void {
     });
   }
   if (state.ticks % j.everyTicks !== 0) return;
+  const fresh = job.startM3 === null;
   const { clear, left } = snow.measure(areas, j.clearM, j.iceAs);
   job.startM3 ??= left;
-  const gone = job.startM3 > 0 ? 1 - left / job.startM3 : 1;
+  const goneOf = (start: number, now: number): number => (start > 0 ? 1 - now / start : 1);
+  const gone = goneOf(job.startM3, left);
+  const parts = partsOf(areas);
+  const shareOf = (line: Line, bare: number, off: number): number =>
+    line.before ? bare : progress(bare, off, j.doneShare);
   const whole = state.ticks % (j.everyTicks * j.trail.everyNth) === 0;
   let [sum, weight] = [0, 0];
   for (const line of job.lines) {
     const car = line.id === 'car';
+    const part = parts.size > 1 ? parts.get(line.id === j.area ? undefined : line.id) : undefined;
     if (line.id === 'trail') {
       // Finding the best way across a whole yard takes a moment, so it's done less often.
       if (whole) line.share = wayThrough(snow, data, line.checked ? j.trail.shutM : j.trail.openM);
-    } else
-      line.share = car ? state.carShare : line.before ? clear : progress(clear, gone, j.doneShare);
-    const counts = car ? j.carCounts : 1;
+    } else if (car) line.share = state.carShare;
+    // One of several walks goes by its own snow. Somebody who came to help half way through starts it by how big it is.
+    else if (part) {
+      const own = snow.measure(part.areas, j.clearM, j.iceAs);
+      line.startM3 ??= fresh ? own.left : job.startM3 * part.share;
+      line.share = shareOf(line, own.clear, goneOf(line.startM3, own.left));
+    } else line.share = shareOf(line, clear, gone);
+    const counts = car ? j.carCounts : (part?.share ?? 1);
     sum += line.share * counts;
     weight += counts;
   }

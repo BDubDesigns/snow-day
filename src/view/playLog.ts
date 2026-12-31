@@ -163,6 +163,7 @@ export class PlayLog {
       ...this.#count,
       litres: litres(job.liftedM3),
       saltLb: tenth(job.saltLb),
+      blownS: tenth(job.blownS),
       controlsS: Object.fromEntries(spent),
     };
   }

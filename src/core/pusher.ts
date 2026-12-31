@@ -143,7 +143,8 @@ function weigh(state: GameState, data: GameData, at: { x: number; z: number }): 
 
 /**
  * How much a pile right in front of them holds them back with the button up (0 to 1), as heavy as it
- * would be to push. They go round it or step back, and never walk through it to push on from there.
+ * would be to push. They go round it or step back, and never walk through it to push on from there. The bank along the
+ * curb was there before they came, so they can climb over that like anybody.
  * `pressed` is the button going down: with a stuck pile in reach, that's as far as they get.
  */
 export function inTheWay(state: GameState, data: GameData, pressed: boolean): number {
@@ -156,7 +157,7 @@ export function inTheWay(state: GameState, data: GameData, pressed: boolean): nu
   let close = false;
   for (let r = FEET_M; r < FEET_M + 0.9; r += ROW_M) {
     const row = state.snow.ahead(ahead(p, r), p.yaw, tool.bladeW, ROW_M);
-    if (row.dugM <= high) continue;
+    if (row.theirsM <= high) continue;
     m3 += row.m3;
     close ||= r <= CLOSE_M;
   }

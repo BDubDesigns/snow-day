@@ -37,7 +37,7 @@ describe('where the demo ends', () => {
           tools: [...career.tools, next.tool],
         };
       const last = offers(data, career).at(-1);
-      career = last ? work(career, last.neighbor.id) : sleep(career);
+      career = last ? work(career, last.neighbor.id) : sleep(data, career);
     }
     expect(isOver(data, demo, career)).toBe(true);
     // Not before they've done a few jobs.
@@ -61,8 +61,8 @@ describe('where the demo ends', () => {
 
   it('can be the end of a day', () => {
     const edition = ending({ at: 'day', day: 2 });
-    expect(isOver(data, edition, sleep(start))).toBe(false);
-    expect(isOver(data, edition, sleep(sleep(start)))).toBe(true);
+    expect(isOver(data, edition, sleep(data, start))).toBe(false);
+    expect(isOver(data, edition, sleep(data, sleep(data, start)))).toBe(true);
   });
 
   it('has to be somewhere there is', () => {

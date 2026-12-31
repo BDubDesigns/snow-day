@@ -1,6 +1,7 @@
 import { loadGameData, type GameData, type ShovelId } from '../src/data';
 import { newGame, type GameState, type Input } from '../src/core/state';
 import { tick } from '../src/core/step';
+import { type Career, fromSave } from '../src/core/career';
 
 /** The game just as it ships. */
 export const game = loadGameData();
@@ -67,4 +68,14 @@ export class Script {
   saw(type: string): number {
     return this.state.events.filter((e) => e.type === type).length;
   }
+}
+
+/** A career with this changed in it, on a morning with whoever would call for it then, and the first days behind it. */
+export function morning(career: Career, change: Partial<Career> = {}): Career {
+  // Who called is left out, so it's dealt again.
+  const past = { everybody: career.everybody ?? 0 };
+  const saved = { version: 1, ...career, ...past, ...change, calls: undefined };
+  const dealt = fromSave(game, JSON.stringify(saved));
+  if (!dealt) throw new Error('Nobody could have a career like that');
+  return dealt;
 }

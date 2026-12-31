@@ -15,8 +15,11 @@ interface Round {
   z: number;
   r: number;
 }
-/** Something that stops a person, or only `wheels`, and whose yard it's in if it's one of the ones with a yard. */
-type Solid = (Box | Round) & { of?: string; snow?: boolean; wheels?: boolean };
+/**
+ * Something that stops a person, or only `wheels`, and whose yard it's in if it's one of the ones with a yard. What's `soft`
+ * takes the speed off whatever runs into it, and doesn't throw it back or send it round.
+ */
+type Solid = (Box | Round) & { of?: string; snow?: boolean; wheels?: boolean; soft?: boolean };
 
 /** The town is looked up in squares this big (m). */
 const SQUARE_M = 16;
@@ -64,6 +67,15 @@ export class Solids {
     }
     for (const plain of [...town.others, ...town.landmarks])
       put(lotAt(town, plain), { x: 0, z: 0, w: plain.w, d: plain.d });
+    // The big door at home is as solid as the wall to anything they drive, whether it's up or down.
+    const home = town.landmarks.find((m) => m.id === 'home');
+    if (home) {
+      const { room, bumperM } = data.garage;
+      const at = toTown(lotAt(town, home), { x: room.x, z: (home.d + bumperM) / 2 });
+      const turned = lotAt(town, home).faces.x !== 0;
+      const [w, d] = turned ? [bumperM, room.w] : [room.w, bumperM];
+      this.#add({ ...at, w, d, wheels: true, soft: true });
+    }
     for (const mark of town.landmarks)
       for (const { x, z, r } of mark.posts)
         this.#add({ ...toTown(lotAt(town, mark), { x, z }), r });
@@ -131,8 +143,9 @@ export class Solids {
     but?: string,
     digs = false,
     onFoot = false,
-  ): { x: number; z: number } {
+  ): { x: number; z: number; soft?: boolean } {
     let [px, pz] = [x, z];
+    let soft = false;
     const key = `${Math.floor(x / SQUARE_M)},${Math.floor(z / SQUARE_M)}`;
     for (const s of this.#squares.get(key) ?? []) {
       if ((s.of !== undefined && s.of === but) || (s.wheels && onFoot)) continue;
@@ -148,12 +161,13 @@ export class Solids {
       const d = Math.hypot(ox, oz);
       const gap = r + round;
       if (d >= gap) continue;
+      if (s.soft) soft = true;
       if (d > 1e-6) {
         px = s.x + nx + (ox / d) * gap;
         pz = s.z + nz + (oz / d) * gap;
       } else if (hw - Math.abs(dx) < hd - Math.abs(dz)) px = s.x + Math.sign(dx || 1) * (hw + gap);
       else pz = s.z + Math.sign(dz || 1) * (hd + gap);
     }
-    return { x: px, z: pz };
+    return { x: px, z: pz, ...(soft && { soft }) };
   }
 }

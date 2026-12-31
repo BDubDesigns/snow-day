@@ -60,6 +60,12 @@ export const town = {
     // Over the road from there, side by side.
     { house: 'side', street: 'main', side: 'west', at: 23, frontM: 16.9 },
     { house: 'ring', street: 'main', side: 'west', at: 48.6, frontM: 16.9 },
+    // Next door to the hedge, with a woodshed.
+    { house: 'shed', street: 'main', side: 'west', at: -80, frontM: 16.9 },
+    // The Grange hall, two along from the town hall.
+    { house: 'grange', street: 'main', side: 'east', at: 47, frontM: 16.9 },
+    // Next door to the driveway round the corner, and a good deal wider.
+    { house: 'double', street: 'middle', side: 'north', at: 71, frontM: 14.5 },
     // Next door to the first job, with hens out the side.
     { house: 'hens', street: 'lower', side: 'north', at: 89.6, frontM: 14.5 },
     // Round the corner, with a driveway onto the side street.
@@ -73,14 +79,11 @@ export const town = {
     // The main street, west side, from the north.
     { street: 'main', side: 'west', at: -187, wall: 0xb9a98c, door: 0x37506e, roof: 0x4f4a48 },
     { street: 'main', side: 'west', at: -106, wall: 0xb8bfc9, door: 0x2f5d50, roof: 0x54505c },
-    { street: 'main', side: 'west', at: -80, wall: 0x8fa583, door: 0x6d2f2f, roof: 0x4b4a55 },
     { street: 'main', side: 'west', at: 68, wall: 0x7f9aa8, door: 0x3a5570, roof: 0x555a66 },
     // And the east side. Between the last two is the open lawn beside the town hall.
     { street: 'main', side: 'east', at: -188, wall: 0x5f7a62, door: 0xe7e2d5, roof: 0x4b4a55 },
     { street: 'main', side: 'east', at: -110, wall: 0x9aa0a6, door: 0x3a5570, roof: 0x54505c },
-    { street: 'main', side: 'east', at: 47, wall: 0xb8bfc9, door: 0x6d2f2f, roof: 0x4c4540 },
     // Along the middle street.
-    { street: 'middle', side: 'north', at: 71, wall: 0xcbb68e, door: 0x2f5d50, roof: 0x4b4a55 },
     { street: 'middle', side: 'south', at: 60, wall: 0x8fa583, door: 0x37506e, roof: 0x4f4a48 },
     { street: 'middle', side: 'south', at: 83, wall: 0xa9584a, door: 0xe7e2d5, roof: 0x555a66 },
     { street: 'middle', side: 'south', at: 106, wall: 0x7f9aa8, door: 0x6d2f2f, roof: 0x4c4540 },
@@ -296,18 +299,20 @@ export const town = {
     highM: 9.6,
     at: [-201, -177.4, -148.2, -131, -93, -66.8, -40.25, -13.4, 9.6, 35.8, 62, 80],
   },
-  // The power comes in along the highway and down the nearer road.
+  // The power comes in along the highway and down the nearer road. Out of town both ways the poles go on past where the
+  // road's shut, as far as anybody can see from there.
   lines: [
-    { street: 'highway', side: 'south', at: along(-326, 412, 44) },
+    { street: 'highway', side: 'south', at: along(-502, 588, 44) },
     { street: 'link', side: 'west', at: along(-505, -240, 44) },
-    { street: 'top', side: 'south', at: along(-320, 330, 50) },
+    { street: 'top', side: 'south', at: along(-520, 580, 50) },
   ].map((l) => ({ ...l, offM: 2.4, highM: 9.2 })) as GameDataInput['town']['lines'],
+  tieM: 50,
   lamps: {
     street: 'main',
     side: 'east',
     offM: 1.95,
     highM: 8.6,
-    at: [-202, -172, -145, -117, -80, -36, -5.8, 35.5, 60, 81],
+    at: [-202, -172, -145, -117, -80, -36, -5.8, 34, 60, 81],
   },
   woods: {
     seed: 'town-woods',

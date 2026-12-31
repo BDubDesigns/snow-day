@@ -1,7 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import { garage as home } from '../src/data/garage';
 import { controls } from '../src/data/look';
-import { nextFrame, openMain } from './yard';
+import { apart, everywhere, logPicture, nextFrame, openMain, skipDrive } from './yard';
 
 const picture = async (page: Page, name: string): Promise<void> => {
   await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
@@ -22,7 +22,20 @@ test('a job that needs something off the wall is packed for in the garage, and h
 }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await openMain(page, '/?with=salt');
+  // Somebody with one of everything there's a peg for, and an icy morning.
+  await page.addInitScript(
+    (text) => {
+      if (!localStorage.getItem('snow-day-career')) localStorage.setItem('snow-day-career', text);
+    },
+    JSON.stringify({
+      ...{ version: 1, day: 3, money: 40, worked: [], storm: 'wet', night: 3 },
+      tools: ['red', 'pusher', 'brush', 'steel', 'salt'],
+      load: ['pusher', 'brush', 'steel'],
+      ...{ done: ['alder', 'hall'], calls: ['birch', 'hawthorn', 'pruitt', 'juniper', 'grange'] },
+      ...{ everybody: 2, taught: ['few', 'gold', 'everybody', 'store', 'wet'], been: everywhere },
+    }),
+  );
+  await openMain(page);
   await page.getByRole('button', { name: 'Career' }).tap();
   const board = boardOf(page);
   await expect(board.locator('.call').first()).toContainText('Bring: Steel');
@@ -45,7 +58,7 @@ test('a job that needs something off the wall is packed for in the garage, and h
     await expect(garage).toHaveAttribute('data-at', '');
   });
   // There's no room for another till something comes out, and a shovel always comes along.
-  const peg = (name: string) => garage.locator('.pegs').getByRole('button', { name });
+  const peg = (name: string) => garage.locator('.tools').getByRole('button', { name });
   // Both of those look switched off, and still say why. (`force`, or it'd wait for them to look switched on.)
   await expect(peg('Ice melt shaker')).toBeDisabled();
   await peg('Ice melt shaker').tap({ force: true });
@@ -53,7 +66,9 @@ test('a job that needs something off the wall is packed for in the garage, and h
   await expect(peg('Steel shovel')).toBeDisabled();
   await expect(peg('Steel shovel')).toHaveAttribute('aria-pressed', 'true');
   await peg('Steel shovel').tap({ force: true });
-  await expect(garage.locator('.news')).toContainText('One shovel always comes along');
+  await expect(garage.locator('.news')).toContainText(
+    'One shovel always comes along. To swap it, grab the little red shovel',
+  );
   await picture(page, 'why-not');
   // One press does all of it.
   await garage.getByRole('button', { name: 'Load what would help' }).tap();
@@ -62,6 +77,9 @@ test('a job that needs something off the wall is packed for in the garage, and h
   await picture(page, 'packed');
   await garage.getByRole('button', { name: 'Head out' }).tap();
   await expect(garage).toBeHidden();
+  // They've been there before, so they can drive or skip it.
+  await picture(page, 'how-to-get-there');
+  await skipDrive(page);
   const body = page.locator('body');
   await expect(body).toHaveAttribute('data-main', 'Shovel');
   await picture(page, 'at-the-job');
@@ -75,6 +93,7 @@ test('a job that needs something off the wall is packed for in the garage, and h
   await expect(garage).toHaveAttribute('data-load', /brush/);
   await garage.locator('.out').tap();
   await expect(garage).toBeHidden();
+  await skipDrive(page);
   await expect(body).toHaveAttribute('data-at', at ?? '');
   await expect(body).toHaveAttribute('data-main', 'Shovel');
   // It's kept.
@@ -91,7 +110,7 @@ test('a morning at home: up to the tools, out by the big door, and back in again
   await page.addInitScript(() => {
     localStorage.setItem('snow-day-settings', JSON.stringify({ full: false }));
   });
-  await page.goto('/?home&with=brush');
+  await page.goto('/?home&with=steel');
   await expect(page.locator('body')).toHaveAttribute('data-view', 'ready');
   const garage = garageOf(page);
   await expect(garage).toBeVisible();
@@ -124,6 +143,69 @@ test('a morning at home: up to the tools, out by the big door, and back in again
   expect(errors).toEqual([]);
 });
 
+test('once there is a truck they pick what to take, and a road to plow says it has to be that', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.addInitScript(
+    (text) => {
+      if (!localStorage.getItem('snow-day-career')) localStorage.setItem('snow-day-career', text);
+    },
+    JSON.stringify({
+      ...{ version: 1, day: 8, money: 40, worked: [], plow: true, thrower: true, opened: true },
+      ...{ tools: ['red', 'pusher', 'brush', 'steel', 'salt'], rides: ['truck'], been: everywhere },
+    }),
+  );
+  await openMain(page);
+  await page.getByRole('button', { name: 'Career' }).tap();
+  const [garage, board] = [garageOf(page), boardOf(page)];
+  await board.getByRole('button', { name: 'Garage' }).tap();
+  const take = (name: string) => garage.locator('.rides').getByRole('button', { name });
+  await expect(take('Truck')).toHaveAttribute('aria-pressed', 'true');
+  await expect(garage.locator('.purse')).toContainText('4 of 8');
+  // It's all there on a small phone, with nothing on top of anything else.
+  for (const [width, height] of [
+    [844, 390],
+    [667, 375],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await nextFrame(page);
+    const tops = [garage.locator('.out'), garage.locator('.rides'), garage.locator('.purse')];
+    for (const [i, a] of tops.entries()) {
+      await expect(a).toBeInViewport({ ratio: 1 });
+      for (const b of tops.slice(i + 1)) await apart(a, b);
+      await apart(a, garage.locator('.tools'));
+    }
+    await picture(page, `car or truck, ${String(width)} by ${String(height)}`);
+    if (height < 380) await logPicture(page, `garage ${String(width)}`);
+  }
+  await take('Car').tap();
+  await expect(take('Car')).toHaveAttribute('aria-pressed', 'true');
+  await expect(garage.locator('.purse')).toContainText('3 of 3');
+  await expect(garage.locator('.news')).toContainText('The trunk holds 3');
+  await page.waitForTimeout(1000);
+  await picture(page, 'the car it is');
+  // It's kept, and the road to plow says what it needs.
+  const saved = await page.evaluate(() => localStorage.getItem('snow-day-career'));
+  expect(JSON.parse(saved ?? '{}')).toMatchObject({ takes: 'car', rides: ['truck'] });
+  await garage.getByRole('button', { name: 'Job board' }).tap();
+  const road = board.locator('.call').filter({ hasText: 'Rosewater Ln' });
+  await expect(road).toContainText('Only the truck can do it');
+  await road.tap();
+  await expect(garage.locator('.news')).toContainText('Rosewater Ln needs the truck');
+  await picture(page, 'needs the truck');
+  await garage.getByRole('button', { name: 'Take the truck' }).tap();
+  await expect(take('Truck')).toHaveAttribute('aria-pressed', 'true');
+  await expect(garage.getByRole('button', { name: 'Head out' })).toBeVisible();
+  // And by a key.
+  await garage.getByRole('button', { name: 'Job board' }).tap();
+  await board.getByRole('button', { name: 'Garage' }).tap();
+  await page.keyboard.press('KeyC', { delay: 100 });
+  await expect(take('Car')).toHaveAttribute('aria-pressed', 'true');
+  expect(errors).toEqual([]);
+});
+
 test("the room stays where it is, whoever's job they pick from in there", async ({ page }) => {
   await openMain(page, '/?with=salt');
   await page.getByRole('button', { name: 'Career' }).tap();
@@ -144,19 +226,16 @@ test("the room stays where it is, whoever's job they pick from in there", async 
   await nextFrame(page);
   const first = await floor(page);
   const calls = board.locator('.call', { hasText: 'Bring:' });
-  const houses = new Set<string | null>();
   for (let i = 0; i < 3; i++) {
     await garage.getByRole('button', { name: 'Job board' }).tap();
     await calls.nth(i).tap();
     await expect(board).toBeHidden();
     await nextFrame(page);
-    houses.add(await page.locator('body').getAttribute('data-yard'));
     // The concrete's still there, with nothing of the town's come up through it.
     const now = await floor(page);
     const changed = now.filter((v, at) => Math.abs(v - (first[at] ?? 0)) > 30).length / now.length;
     expect(changed).toBeLessThan(0.02);
   }
-  expect(houses.size).toBe(3);
 });
 
 /** A piece of the garage's floor, just in from the big door, as it is on the screen: red, green, blue, and round again. */

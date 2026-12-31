@@ -25,6 +25,8 @@ const TAPS = [
   'blade',
   'bladeLeft',
   'bladeRight',
+  'opener',
+  'gps',
 ] as const;
 type Tap = (typeof TAPS)[number] | 'pick' | 'sign' | 'jump';
 
@@ -76,6 +78,8 @@ export class Controls {
     blade: 0,
     bladeLeft: 0,
     bladeRight: 0,
+    opener: 0,
+    gps: 0,
     /** Signed some other way than with the big button. */
     sign: 0,
     /** A jump asked for just before they're down again still counts. */
@@ -267,6 +271,8 @@ export class Controls {
       if (m.chuteLeft) this.#tap('chuteLeft', c.bladeTapS);
       if (m.chuteRight) this.#tap('chuteRight', c.bladeTapS);
       if (m.board) this.#tap('board', c.tapS);
+      if (m.opener) this.#tap('opener', c.tapS);
+      if (m.gps) this.#tap('gps', c.bladeTapS);
       if (m.blade) this.#tap('blade', c.bladeTapS);
       if (m.bladeLeft) this.#tap('bladeLeft', c.bladeTapS);
       if (m.bladeRight) this.#tap('bladeRight', c.bladeTapS);

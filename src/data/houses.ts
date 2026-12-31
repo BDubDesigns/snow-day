@@ -228,6 +228,11 @@ export const houses = [
       shovelSpots: [],
       snowman: { x: 0.9, z: -0.6, yawDeg: 24 },
     },
+    // The walk to the porch is a job too, for anybody without a snowblower.
+    walk: {
+      spawn: { x: -4.2, z: 8.7, yawDeg: 0, pitchDeg: -20 },
+      iceAt: { x: -4.2, z: 2.6 },
+    },
     // A big puddle froze where the driveway dips, between the car and the sidewalk.
     iceAt: { x: 6.35, z: 4.2, w: 2.3, d: 2.5 },
   },
@@ -285,6 +290,119 @@ export const houses = [
       snowman: { x: 6.3, z: 3.6, yawDeg: -14 },
     },
     iceAt: { x: -0.7, z: 5.3 },
+  },
+  {
+    id: 'grange',
+    name: 'Big steps',
+    // The old Grange hall, up on a high footing. Five steps as wide as the doors and then some, so it's side to side
+    // and up one, tossing it out over the rails. A pusher does the walk, and is no use on the rest.
+    yard: {
+      seed: 'snow-day-yard',
+      style: 'grange',
+      walk: { minX: -11.35, maxX: 11.35, minZ: -8.2, maxZ: 9 },
+      spawn: { x: 0, z: 8.7, yawDeg: 0, pitchDeg: -10 },
+      boxes: {
+        house: { x: 0, z: -6.5, w: 10, d: 9, h: 7.2 },
+        porch: { x: 0, z: -1.3, w: 4.6, d: 1.4, h: 0.8 },
+        car: { x: 7.3, z: -2.5, w: 1.72, d: 4.3, h: 1.37 },
+      },
+      noCar: true,
+      posts: [
+        { kind: 'pine', x: -9.6, z: 3.6, r: 0.3, h: 7 },
+        { kind: 'pine', x: 9.8, z: -4.4, r: 0.28, h: 6.4 },
+        { kind: 'birch', x: 9.2, z: 4.6, r: 0.22, h: 6.6 },
+        { kind: 'marker', x: 4.6, z: 6.9, r: 0.09, h: 1.5 },
+      ],
+      driveway: { x: 0, z: 40, w: 1, d: 1, lessM: 0 },
+      path: { x: 0, z: 4.88, w: 2.2, d: 6.14 },
+      steps: {
+        ...{ x: 0, z: 1.81, w: 4.2, rises: 5, riseM: 0.16, treadM: 0.36, topM: 1 },
+        rails: 'both',
+      },
+      sidewalk: { x: 0, z: 8.6, w: 190, d: 1.3, leftM: 0.02 },
+      shovelSpots: [],
+      snowman: { x: -6, z: 4.6, yawDeg: 16 },
+    },
+    iceAt: { x: 0, z: 5.6, w: 1.8, d: 1.8 },
+  },
+  {
+    id: 'double',
+    name: 'Double driveway',
+    // As wide as two cars, which is too far to push across in one go. So it goes off both sides, half of it each way, or
+    // straight down it with the snowblower.
+    job: { name: 'Driveway', area: 'driveway', insetM: 0.15, car: true },
+    yard: {
+      seed: 'snow-day-yard',
+      style: 'slate',
+      walk: { minX: -11.35, maxX: 11.35, minZ: -8.2, maxZ: 9 },
+      spawn: { x: 7.1, z: 8.7, yawDeg: 0, pitchDeg: -20 },
+      boxes: {
+        house: { x: -4.6, z: -9.4, w: 12.9, d: 7.4, h: 5.4 },
+        porch: { x: -3.4, z: -4.85, w: 4.4, d: 1.7, h: 0.32 },
+        garage: { x: 6.9, z: -9.9, w: 7.4, d: 7.2, h: 3.9 },
+        car: { x: 7.3, z: -2.5, w: 1.72, d: 4.3, h: 1.37 },
+        fenceWest: { x: -11.9, z: -0.5, w: 0.12, d: 16.8, h: 1.35 },
+        fenceEast: { x: 11.9, z: -0.5, w: 0.12, d: 16.8, h: 1.35 },
+      },
+      posts: [
+        { kind: 'pine', x: -9.7, z: 3.4, r: 0.3, h: 6.4 },
+        { kind: 'bare', x: -4.6, z: 4.6, r: 0.2, h: 5.6 },
+        { kind: 'mailbox', x: 2.6, z: 9.75, r: 0.12, h: 1.2 },
+      ],
+      driveway: { x: 7.1, z: 0.925, w: 5.2, d: 14.05, lessM: 0.02 },
+      apron: { x: 7.1, z: 10.35, w: 5.2, d: 2.2, leftM: 0.02, toZ: 15.2 },
+      onRoad: { minX: -0.6, maxX: 10.4 },
+      path: { x: -3.4, z: 2, w: 1.3, d: 11.9 },
+      sidewalk: { x: 0, z: 8.6, w: 190, d: 1.3, leftM: 0.02 },
+      shovelSpots: [],
+      snowman: { x: -0.2, z: 0.8, yawDeg: 24 },
+    },
+    walk: {
+      spawn: { x: -3.4, z: 8.7, yawDeg: 0, pitchDeg: -20 },
+      iceAt: { x: -3.4, z: 3.2 },
+    },
+    iceAt: { x: 6.6, z: 4.4, w: 2.2, d: 2 },
+  },
+  {
+    id: 'shed',
+    name: 'Woodshed',
+    // Three small jobs, and each gets a check of its own: the walk to the door, one off it to the woodshed, and one the
+    // other way to the bins. Any order they like.
+    yard: {
+      seed: 'snow-day-yard',
+      style: 'cedar',
+      walk: { minX: -11.35, maxX: 11.35, minZ: -8.2, maxZ: 9 },
+      spawn: { x: -2.4, z: 8.7, yawDeg: 0, pitchDeg: -20 },
+      boxes: {
+        house: { x: -3.6, z: -7.6, w: 12.6, d: 7, h: 5.4 },
+        porch: { x: -2.4, z: -3.25, w: 4.4, d: 1.7, h: 0.32 },
+        car: { x: 7.3, z: -2.5, w: 1.72, d: 4.3, h: 1.37 },
+        fenceWest: { x: -11.9, z: -1, w: 0.12, d: 17.2, h: 1.35 },
+        fenceEast: { x: 11.9, z: -1, w: 0.12, d: 17.2, h: 1.35 },
+      },
+      blocks: [
+        { x: 8.9, z: -1.3, w: 3, d: 2.4, h: 2.3, on: 'wall', is: 'woodshed' },
+        { x: -9.8, z: 2.2, w: 1.6, d: 0.8, h: 1.1, on: 'wood', is: 'bins' },
+      ],
+      noCar: true,
+      posts: [
+        { kind: 'pine', x: -10.2, z: 5.9, r: 0.28, h: 6 },
+        { kind: 'bare', x: 3.4, z: 5.4, r: 0.2, h: 5.2 },
+        { kind: 'birdhouse', x: 3.2, z: -0.9, r: 0.06, h: 1.95 },
+        { kind: 'mailbox', x: -0.6, z: 9.75, r: 0.12, h: 1.2 },
+      ],
+      driveway: { x: 0, z: 40, w: 1, d: 1, lessM: 0 },
+      path: { x: -2.4, z: 2.775, w: 1.2, d: 10.35 },
+      legs: [
+        { x: 2.8, z: 1.3, w: 9.2, d: 0.95, line: 'shed' },
+        { x: 8, z: 0.95, w: 1.2, d: 1.9, line: 'shed' },
+        { x: -6, z: 2.2, w: 6, d: 0.95, line: 'bins' },
+      ],
+      sidewalk: { x: 0, z: 8.6, w: 190, d: 1.3, leftM: 0.02 },
+      shovelSpots: [],
+      snowman: { x: -6.6, z: 5.1, yawDeg: 18 },
+    },
+    iceAt: { x: -2.4, z: 5.2, w: 1.2, d: 1.6 },
   },
   {
     id: 'brick',

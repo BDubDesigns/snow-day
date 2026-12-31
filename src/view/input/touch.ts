@@ -9,6 +9,8 @@ export interface ControlParts {
   second: HTMLElement;
   grab: HTMLElement;
   source: HTMLElement;
+  opener: HTMLElement;
+  gps: HTMLElement;
   tool: HTMLElement;
   jump: HTMLElement;
   left: HTMLElement;
@@ -40,6 +42,8 @@ export class Touch implements Device {
   readonly #tapped = {
     grab: false,
     source: false,
+    opener: false,
+    gps: false,
     tool: false,
     left: false,
     right: false,
@@ -67,7 +71,8 @@ export class Touch implements Device {
     this.#data = data;
     this.#parts = parts;
     this.#hold = new Hold(data);
-    const { stage, main, second, grab, source, tool, jump, left, right, board } = parts;
+    const { stage, main, second, grab, source, opener, gps, tool, jump, left, right, board } =
+      parts;
     const button = (el: HTMLElement, which: 'main' | 'second' | 'jump'): void => {
       el.addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -97,6 +102,8 @@ export class Touch implements Device {
     for (const [el, which] of [
       [grab, 'grab'],
       [source, 'source'],
+      [opener, 'opener'],
+      [gps, 'gps'],
       [tool, 'tool'],
       [left, 'left'],
       [right, 'right'],
@@ -262,7 +269,7 @@ export class Touch implements Device {
       lookX += pastEdge(edge.x, w, c.edge.px) * c.edge.radPerS * dt;
       lookY -= pastEdge(edge.y, h, c.edge.px) * c.edge.radPerS * dt * 0.6;
     }
-    const { grab, source, left, right, board } = this.#tapped;
+    const { grab, source, opener, gps, left, right, board } = this.#tapped;
     const at = this.#picker;
     const picking = feel.picks.length > 0;
     const tool = this.#hold.step(this.#tapped.tool, at !== null, picking, dt, at?.slid);
@@ -270,7 +277,8 @@ export class Touch implements Device {
     const wheel: Point | null = this.#hold.isOpen()
       ? { x: (at?.dx ?? 0) / reachPx, y: (at?.dy ?? 0) / reachPx }
       : null;
-    this.#tapped.left = this.#tapped.right = this.#tapped.board = false;
+    this.#tapped.left = this.#tapped.right = this.#tapped.board = this.#tapped.opener = false;
+    this.#tapped.gps = false;
     this.#tapped.grab = this.#tapped.source = this.#tapped.tool = false;
     const main = this.#held.main.size > 0 || this.#atLeast.main > 0;
     const second = this.#held.second.size > 0 || this.#atLeast.second > 0;
@@ -302,6 +310,8 @@ export class Touch implements Device {
       blade: tool,
       bladeLeft: left,
       bladeRight: right,
+      opener,
+      gps,
       board,
     };
   }

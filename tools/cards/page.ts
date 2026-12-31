@@ -4,20 +4,21 @@ import { atHouse } from '../../src/core/house';
 import { SnowField } from '../../src/core/snowField';
 import { type GameState, newGame } from '../../src/core/state';
 import { stormOf } from '../../src/core/storm';
-import { type GameData, type Hour, loadGameData } from '../../src/data';
+import { type GameData, type Hour, loadGameData, type StormId } from '../../src/data';
 import { GameView } from '../../src/view/gameView';
+import { pictureOf } from '../../src/view/cardPictures';
 import { plowing } from './road';
-import { VIEWS } from './views';
+import { VIEWS, yardOf } from './views';
 
 /** Drawn this many times too big and shrunk, for smooth edges. */
 const BIG = 2;
 
 const data = loadGameData();
-const { neighbors, nights, parts } = data.career;
+const { neighbors, weather, parts } = data.career;
 
 /** Every yard and snowfall Career can put on a card. */
-const jobs = neighbors.flatMap(({ house, route }) =>
-  [...new Set(nights.map((n) => n.storm))].map((storm) => ({ house: route ?? house, storm })),
+const jobs = neighbors.flatMap((n) =>
+  (Object.keys(weather.pays) as StormId[]).map((storm) => ({ house: pictureOf(n), storm })),
 );
 
 /** A yard with what they pay for cleared. */
@@ -26,9 +27,10 @@ function cleared(
   storm: string,
   draw: (at: GameData, state: GameState) => GameView,
 ): ReturnType<typeof plowing> {
-  const at = atHouse(data, house);
+  const { house: yard, which } = yardOf(house);
+  const at = atHouse(data, yard);
   const state = newGame(at, 'snow-day', new SnowField(at, stormOf(at, storm)));
-  const { area } = at.jobs[0];
+  const { area } = at.jobs[which] ?? at.jobs[0];
   for (const part of area === 'path' ? walkLegs(at.yard) : [at.yard[area]]) state.snow.wipe(part);
   return { state, view: draw(at, state), spot: ([x = 0, y = 0, z = 0]) => ({ x, y, z }) };
 }
