@@ -194,6 +194,40 @@ export function rowOf(town: Town, { street, side, offM, at }: Town['poles']): Pl
   return at.map((a) => lotAt(town, { street, side, at: a, frontM: halfM + offM }));
 }
 
+/** A power pole, and how high it is (m). */
+export interface Pole extends Place {
+  highM: number;
+}
+
+/**
+ * Every power pole in the town, a row at a time, and each two with wires strung between them. Along a row that's one to the
+ * next. Where a row stops short of another one, its last pole is tied in to the nearest of those, so the power gets
+ * all the way in from the highway and nothing's left hanging.
+ */
+export function powerLines(town: Town): { rows: Pole[][]; spans: [Pole, Pole][] } {
+  const { tieM } = town;
+  const rows = [town.poles, ...town.lines].map((row) =>
+    rowOf(town, row).map((place): Pole => ({ ...place, highM: row.highM })),
+  );
+  const spans = rows.flatMap((row) =>
+    row.slice(1).map((b, i): [Pole, Pole] => [row[i] as Pole, b]),
+  );
+  const tied = new Set<Pole>();
+  for (const row of rows)
+    for (const end of new Set([row[0], row.at(-1)])) {
+      if (!end || tied.has(end)) continue;
+      const off = (p: Pole): number => Math.hypot(p.x - end.x, p.z - end.z);
+      const [near] = rows
+        .filter((r) => r !== row)
+        .flat()
+        .sort((a, b) => off(a) - off(b));
+      if (!near || off(near) > tieM) continue;
+      spans.push([end, near]);
+      tied.add(end).add(near);
+    }
+  return { rows, spans };
+}
+
 /** Every stretch of sidewalk, broken wherever a road crosses it, as they lie round a yard. */
 export function sidewalksRound(town: Town, place: Place): Patch[] {
   const { offM, wideM } = town.sidewalk;

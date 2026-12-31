@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Bumps } from '../core/ground';
 import { Rng } from '../core/rng';
-import { FACES, parkedIn, type Place, rowOf } from '../core/town';
+import { FACES, parkedIn, type Place, type Pole, powerLines, rowOf } from '../core/town';
 import type { GameData, Town } from '../data';
 import { board, cut, longRoof, PAINTED, quilt, type Slope, slab, type Spot } from './houseKit';
 import { homeFront } from './homeFront';
@@ -274,6 +274,34 @@ const STUCK = [
   { paint: 0xc79a3c, tag: null },
   { paint: 0x4d6f8c, tag: 0xd8433a },
 ] as const;
+/** The first three sit on the arm, that far along the road from the middle of the pole (m). */
+const ARM_M = 0.13;
+
+/**
+ * Where each wire from one pole to another starts and ends. Between two that don't face the same way, like the ones at a
+ * corner, the three up on the arms go across in the order that keeps them clear of each other.
+ */
+export function wiresBetween(
+  a: Pole,
+  b: Pole,
+): { from: THREE.Vector3; to: THREE.Vector3; sagM: number }[] {
+  const on = (p: Pole, { x, down }: { x: number; down: number }, armM: number): THREE.Vector3 => {
+    const { faces: f } = p;
+    return new THREE.Vector3(
+      p.x + x * f.x + armM * f.z,
+      p.highM - down,
+      p.z + x * f.z - armM * f.x,
+    );
+  };
+  const side = (p: Pole): number => p.faces.x * (b.z - a.z) - p.faces.z * (b.x - a.x);
+  const over = side(a) * side(b) < 0;
+  const arms = WIRES.slice(0, 3);
+  return WIRES.map((wire, i) => {
+    const arm = i < arms.length ? ARM_M : 0;
+    const end = arm && over ? (arms[arms.length - 1 - i] ?? wire) : wire;
+    return { from: on(a, wire, arm), to: on(b, end, arm), sagM: wire.sagM };
+  });
+}
 
 /**
  * A car that was parked there when the plough went by, on its +x side: a long mound up against it, with a bit
@@ -433,13 +461,13 @@ function pole(p: Pieces, highM: number, rng: Rng, can: boolean): void {
   p.post(0.17, 0.11, highM + 0.3, { colour: wood, pattern: BARK, at: [0, highM / 2 - 0.15, 0] }, 8);
   const y = highM - 0.55;
   const lean = rng.range(-0.025, 0.025);
-  p.box(0.1, 0.12, 2.4, { colour: wood, at: [0.13, y, 0], turn: [lean, 0, 0] });
+  p.box(0.1, 0.12, 2.4, { colour: wood, at: [ARM_M, y, 0], turn: [lean, 0, 0] });
   p.soft(
     0.12,
     0.07,
     2.36,
     0.03,
-    { colour: WHITE, at: [0.13, y + 0.085, 0], turn: [lean, 0, 0] },
+    { colour: WHITE, at: [ARM_M, y + 0.085, 0], turn: [lean, 0, 0] },
     2,
   );
   for (const s of [-1, 1])
@@ -449,7 +477,7 @@ function pole(p: Pieces, highM: number, rng: Rng, can: boolean): void {
       turn: [s * 0.85, 0, 0],
     });
   for (const { x, down } of WIRES.slice(0, 3))
-    p.post(0.05, 0.04, 0.16, { colour: 0x8a9298, at: [0.13, highM - down - 0.03, x] }, 6);
+    p.post(0.05, 0.04, 0.16, { colour: 0x8a9298, at: [ARM_M, highM - down - 0.03, x] }, 6);
   if (can) {
     p.post(0.25, 0.25, 0.85, { colour: 0xa9b0b5, at: [0.06, highM - 1.9, 0.42] }, 12);
     p.ball(0.25, { colour: WHITE, at: [0.06, highM - 1.46, 0.42], scale: [1, 0.4, 1] }, 8);
@@ -486,11 +514,11 @@ export function alongTheRoad(
   frame: (place: Place) => THREE.Matrix4,
 ): THREE.BufferGeometry {
   const rng = new Rng('poles');
-  const rows = [town.poles, ...town.lines].map((row) => ({ row, poles: rowOf(town, row) }));
-  for (const { row, poles } of rows)
-    poles.forEach((place, i) => {
+  const lines = powerLines(town);
+  for (const row of lines.rows)
+    row.forEach((place, i) => {
       p.frame = frame(place);
-      pole(p, row.highM, rng, i % 3 === 1);
+      pole(p, place.highM, rng, i % 3 === 1);
     });
   for (const place of rowOf(town, town.lamps)) {
     p.frame = lit.frame = frame(place);
@@ -523,17 +551,13 @@ export function alongTheRoad(
   }
   const wires: number[] = [];
   const spans = 9;
-  for (const { row, poles } of rows)
-    for (let i = 0; i + 1 < poles.length; i++) {
-      const [a, b] = [poles[i], poles[i + 1]] as [Place, Place];
-      for (const { x, down, sagM } of WIRES) {
-        const spot = (t: number): [number, number, number] => [
-          a.x + (b.x - a.x) * t + x * a.faces.x,
-          row.highM - down - 4 * sagM * t * (1 - t),
-          a.z + (b.z - a.z) * t + x * a.faces.z,
-        ];
-        for (let k = 0; k < spans; k++) wires.push(...spot(k / spans), ...spot((k + 1) / spans));
-      }
+  for (const [a, b] of lines.spans)
+    for (const { from, to, sagM } of wiresBetween(a, b)) {
+      const spot = (t: number): [number, number, number] => {
+        const { x, y, z } = from.clone().lerp(to, t);
+        return [x, y - 4 * sagM * t * (1 - t), z];
+      };
+      for (let k = 0; k < spans; k++) wires.push(...spot(k / spans), ...spot((k + 1) / spans));
     }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(wires, 3));

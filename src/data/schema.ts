@@ -356,6 +356,8 @@ export const townSchema = z.object({
   poles: rowSchema,
   /** More poles, out along other roads. */
   lines: z.array(rowSchema).default([]),
+  /** The last pole of a row is tied in to another row that's this near (m). */
+  tieM: positive,
   lamps: rowSchema,
   /** The trees. `clearM` is how far they keep from a road's edge. */
   woods: z.object({
