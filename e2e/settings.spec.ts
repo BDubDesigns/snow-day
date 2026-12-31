@@ -64,13 +64,13 @@ test('each page fits on a phone, a swipe turns them, and a slider keeps its own'
   )();
   expect(Number(await speed.inputValue())).toBeGreaterThan(Number(was));
   await expect(now).toHaveAttribute('data-page', 'game');
-  await back.tap();
-  await expect(settings).toBeHidden();
-
   // What they'd picked is still picked the next time.
   const kept = await speed.inputValue();
+  await back.tap();
+  await expect(settings).toBeHidden();
   await page.reload();
   await expect(page.locator('body')).toHaveAttribute('data-view', 'ready');
+  await page.getByRole('button', { name: 'Settings' }).tap();
   await expect(speed).toHaveValue(kept);
 });
 
@@ -151,6 +151,8 @@ test('a controller goes through the pages, and one of its buttons can be changed
   const told = settings.locator('.told');
   await expect(told).toContainText('X is already');
   await expect(board).toContainText('Minus');
+  // Both answers are inside their box.
+  expect(await told.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
   await picture(page, 'that button is taken, phone');
   // A does it.
   await tap(1);

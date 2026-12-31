@@ -36,7 +36,7 @@ export class ControlsPage implements Page {
     this.#learnS = learnS;
     this.el = sheet(
       'controls',
-      `<div class="head"><h3></h3><div class="acts tools"></div></div><p class="tip">Got a controller? Pair it, then press any button on it. Its buttons come up here, and you can change what each one does.</p><div class="change"></div><h3 class="rest" hidden>Always the same</h3><ul class="presses"></ul>`,
+      `<div class="head"><h3></h3><div class="acts tools"></div></div><p class="pairing">Got a controller? Pair it, then press any button on it. Its buttons come up here, and you can change what each one does.</p><div class="change"></div><h3 class="rest" hidden>Always the same</h3><ul class="presses"></ul>`,
     );
     find(this.el, '.tools').append(button('Controller test', hooks.test, 'testing'));
   }
@@ -55,7 +55,7 @@ export class ControlsPage implements Page {
     if (using !== this.#using) this.left();
     this.#using = using;
     write(find(this.el, 'h3'), TITLES[using]);
-    find(this.el, '.tip').hidden = using === 'pad';
+    find(this.el, '.pairing').hidden = using === 'pad';
     find(this.el, '.rest').hidden = !change;
     const box = find(this.el, '.change');
     if (change && !change.el.isConnected) box.replaceChildren(change.el);

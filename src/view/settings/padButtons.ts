@@ -73,7 +73,8 @@ export class PadButtons {
       const waits = this.#waiting === id;
       row.classList.toggle('waits', waits);
       const names = buttons.map((b) => buttonName(brand, b)).join(' or ') || 'None';
-      const holds = HELD.includes(id) && buttons.length ? `Hold ${names}` : names;
+      const holds =
+        HELD.includes(id) && buttons.length ? `Hold ${names.replace(/ press/g, ' in')}` : names;
       write(find(row, 'b'), waits ? 'Press one\u2026' : holds);
       write(find(row, 'small'), waits ? 'Cancel' : 'Change');
     }
