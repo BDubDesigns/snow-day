@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { nextFrame, openMain, takeFirstJob } from './yard';
+import { getUp, nextFrame, openMain, takeFirstJob } from './yard';
 
 const picture = async (page: Page, name: string): Promise<void> => {
   await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
@@ -77,7 +77,7 @@ test('the truck says how much more to save, and the job board is a press away', 
   page,
 }) => {
   await openMain(page);
-  await page.getByRole('button', { name: 'Career' }).tap();
+  await getUp(page);
   await walkToTruck(page);
   await page.keyboard.press('KeyE');
   const ask = page.getByRole('region', { name: 'Are you sure?' });

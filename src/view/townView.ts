@@ -234,9 +234,9 @@ export class TownView {
     this.#storeShell?.slide(open);
   }
 
-  /** Rolls the garage door at home up to where it is, 0 shut and 1 all the way up. */
-  garageDoor(open: number): void {
-    this.#homeShell?.slide(open);
+  /** Rolls the garage door at home up to where it is, 0 shut and 1 all the way up. True if it moved. */
+  garageDoor(open: number): boolean {
+    return this.#homeShell?.slide(open) ?? false;
   }
 
   /** Takes the walls away of whichever they're inside, looking out from the real room. */

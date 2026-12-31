@@ -828,6 +828,8 @@ const vehicleId = z.enum(['truck']);
 
 /** The time of day, as far as the sky goes. */
 const hour = z.enum(['morning', 'midday', 'afternoon', 'evening']);
+/** The same, and what it's like as the garage door goes up. Nobody works by that. */
+const skyHour = z.enum([...hour.options, 'sunrise']);
 
 /**
  * One go at a job, as either mode hands it to the yard: where, what fell, and what they've got with
@@ -852,6 +854,8 @@ export const recipeSchema = z.object({
   rides: z.array(z.enum(['car', ...vehicleId.options])).optional(),
 });
 
+const line = z.string().min(1);
+
 /** Career: who calls, what they pay, and what falls each night. career.ts says what each one does. */
 export const careerSchema = z.object({
   tools: z.array(toolId).min(1),
@@ -859,8 +863,26 @@ export const careerSchema = z.object({
   quitPays: share,
   roundTo: count,
   carPays: count,
-  /** The most jobs there are to pick from at once, which is as many as fit across a phone. */
+  /** How many more jobs call each day than there's time for, and the most there ever are, as many as fit across a phone. */
+  spare: count,
   most: count,
+  /** The hours by which a job that can't wait has to be done, as somebody would say them. */
+  dueBy: z.object({ morning: z.string().min(1), midday: z.string().min(1) }),
+  missions: z.object({
+    /** How many are on the board at once. */
+    atOnce: count,
+    /** The first time one's finished it pays this many times over. After that it's one of the regular jobs. */
+    pays: positive,
+    list: z.array(z.string().min(1)),
+  }),
+  /** Somebody who can't wait. career.ts says how the days are picked. */
+  urgent: z.object({
+    who: z.array(z.string().min(1)).min(1),
+    pays: positive,
+    first: count,
+    everyDays: z.tuple([count, count]),
+    by: z.array(hour.extract(['morning', 'midday'])).min(1),
+  }),
   ice: z.object({ needs: toolId, everyDays: count, pays: count, meltPerLb: positive }),
   neighbors: z
     .array(
@@ -872,23 +894,40 @@ export const careerSchema = z.object({
         /** It's this road they want plowed (routes.ts), and not a yard. The house is only the nearest one. */
         route: z.string().min(1).optional(),
         pays: count,
-        firstCalls: z.number().int().min(0),
+        /** It's no use to them any later in the day than this. */
+        by: hour.extract(['morning', 'midday']).optional(),
+        /** They call every day that they can. The rest take turns. */
+        steady: z.boolean().default(false),
         /** They only call somebody who has one of these. */
         needs: z.enum([...toolId.options, ...fitted.options]).optional(),
         /** They only call before there's a way through to the loop, or only after. */
         loop: z.enum(['shut', 'open']).optional(),
         /** They pay when it's finished, and nothing at all for some of it. */
         whole: z.boolean().default(false),
-        /** They don't call every day: the first day they do, how many days apart, and never after these. */
+        /** They don't call every day: the first day they might, how many days apart, and never after these. */
         comes: z
-          .object({ from: count, every: count, notAfter: z.array(stormId).default([]) })
+          .object({
+            from: count.default(1),
+            every: count.default(1),
+            notAfter: z.array(stormId).default([]),
+          })
           .optional(),
       }),
     )
     .min(1),
-  nights: z
-    .tuple([z.object({ storm: stormId, pays: positive })])
-    .rest(z.object({ storm: stormId, pays: positive })),
+  weather: z.object({
+    /** What each storm does to the pay. */
+    pays: z.record(stormId, positive),
+    told: z.object({ afterS: positive, forS: positive }),
+    /** The first nights, the same for everybody, and what's said about each by whoever they turn up for first. */
+    first: z
+      .array(z.object({ storm: stormId, says: z.object({ red: line, pusher: line }) }))
+      .min(1),
+    /** After that these are shuffled, and shuffled again once they've all fallen. The same for everybody, too. */
+    deck: z.array(stormId).min(2),
+    /** One that never falls till that neighbor's been cleared once. Till then it's one of the others. */
+    waits: z.object({ storm: stormId, for: z.string().min(1), meanwhile: z.array(stormId).min(2) }),
+  }),
   shop: z.array(
     z.object({
       tool: z.enum([...shovelId.options, 'salt', 'brush']),
@@ -898,6 +937,22 @@ export const careerSchema = z.object({
       needs: toolId.optional(),
     }),
   ),
+});
+
+/** The alarm that Career starts with. opening.ts says what each number is. */
+export const openingSchema = z.object({
+  beforeS: positive,
+  before: line,
+  at: line,
+  buzz: z.object({ onS: positive, offS: positive }),
+  shake: z.object({ deg: positive, m: positive, hz: positive }),
+  upS: positive,
+  dawnS: positive,
+  look: z.object({ yawDeg: z.number(), pitchDeg: z.number() }),
+  day: line,
+  alarm: line,
+  note: z.object({ from: line, says: line }),
+  says: line,
 });
 
 /** When a demo is over: one of these. editions.ts says what each one means. */
@@ -1018,6 +1073,7 @@ export const garageSchema = z.object({
   way: storeSchema.shape.way,
   room: storeSchema.shape.room,
   opening: z.object({ x: z.number(), w: positive }),
+  button: z.object({ reachM: positive, openerM: positive, shutM: positive, wakeS: positive }),
   start: storeSchema.shape.start,
   door: storeSchema.shape.door,
   wall: z.object({
@@ -1570,7 +1626,7 @@ export const lookSchema = z.object({
   ambient: z.object({ sky: colour, ground: colour, strength: positive }),
   /** The light at each time of day, laid over whatever fell. look.ts says how. */
   hours: z.record(
-    hour,
+    skyHour,
     z.object({
       sun: z.object({ x: z.number(), y: positive, z: z.number(), colour, strength: positive }),
       sky: z.object({ top: colour, middle: colour, low: colour, glow: colour }),
@@ -1982,6 +2038,7 @@ export const gameDataShape = z.object({
   jobs: z.tuple([jobSchema]).rest(jobSchema),
   routes: z.array(routeSchema),
   career: careerSchema,
+  opening: openingSchema,
   people: peopleSchema,
   editions: editionsSchema,
   achievements: z.array(achievementSchema),
@@ -2005,6 +2062,7 @@ export type Storm = z.output<typeof stormSchema>;
 export type StormId = Storm['id'];
 export type House = z.output<typeof houseSchema>;
 export type Hour = z.output<typeof hour>;
+export type SkyHour = z.infer<typeof skyHour>;
 export type Recipe = z.output<typeof recipeSchema>;
 export type Neighbor = GameData['career']['neighbors'][number];
 export type Ware = GameData['career']['shop'][number];

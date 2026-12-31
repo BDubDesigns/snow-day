@@ -1,5 +1,6 @@
 import type { Log } from '@qcfailed/kit/logs';
 import {
+  asLoaded,
   buy,
   buyGear,
   buyRide,
@@ -12,8 +13,8 @@ import {
   newCareer,
   type Offer,
   offers,
+  morningOf,
   openLoop,
-  paysFor,
   sleep,
   stillWaits,
   toSave,
@@ -37,13 +38,18 @@ export class Desk {
   #out: Offer | null = null;
   /** The save as this page last read or wrote it. */
   #text: string | null = null;
+  /** Whether it's saved. One that a link has started is only for looking at, and leaves their own as it was. */
+  readonly #keeps: boolean;
 
   constructor(data: GameData, log: Log, edition: Edition) {
     this.#data = data;
     this.#log = log;
     this.#edition = edition;
     const { save, from } = edition;
+    const aside = this.#aside();
+    this.#keeps = aside === null;
     this.#career =
+      aside ??
       this.#load(save) ??
       (from === undefined ? null : this.#load(from)) ??
       this.#ahead() ??
@@ -61,7 +67,7 @@ export class Desk {
   /** The job they're out on, until it's paid. */
   get out(): Offer | null {
     // Nobody's paid for a car they can't clear.
-    return this.#out && { ...this.#out, pays: paysFor(this.#data, this.#career, this.#out) };
+    return this.#out && asLoaded(this.#data, this.#career, this.#out);
   }
 
   /** Changes what's in the back of the car. That's kept, so it's still in there tomorrow. */
@@ -74,9 +80,10 @@ export class Desk {
     this.#log.log('career.loaded', { load: load.join(), day: this.#career.day });
   }
 
-  /** They haven't done a thing in it yet. */
+  /** They haven't done a thing in it yet, or been given a start by a link. */
   get fresh(): boolean {
-    return this.#career.day === 1 && this.#career.worked.length === 0;
+    const { day, money, worked } = this.#career;
+    return day === 1 && money === 0 && worked.length === 0;
   }
 
   /** This was the demo, and that's the end of it. */
@@ -98,6 +105,7 @@ export class Desk {
    * an old tab never puts back a career they've left behind.
    */
   catchUp(): void {
+    if (!this.#keeps) return;
     let text: string | null;
     try {
       text = storage.getItem(this.#edition.save);
@@ -174,7 +182,7 @@ export class Desk {
   openLoop(): void {
     this.catchUp();
     if (this.#career.opened) return;
-    this.#career = openLoop(this.#career);
+    this.#career = openLoop(this.#data, this.#career);
     this.#save();
     this.#log.log('career.opened', { day: this.#career.day });
   }
@@ -192,7 +200,7 @@ export class Desk {
     const { day, money, worked } = this.#career;
     this.#log.log('career.sleep', { day, jobs: worked.length, money });
     this.#out = null;
-    this.#career = sleep(this.#career);
+    this.#career = sleep(this.#data, this.#career);
     this.#save();
   }
 
@@ -239,7 +247,24 @@ export class Desk {
     return career;
   }
 
+  /**
+   * For showing somebody something: a career that a link starts and nothing keeps, over whatever they've saved. ?opening
+   * is the very start, and ?day=hall and ?day=doctor the mornings those are gold, and can't wait.
+   */
+  #aside(): Career | null {
+    const ask = new URLSearchParams(location.search);
+    const day = ask.get('day');
+    const start = newCareer(this.#data);
+    if (day === null) return ask.has('opening') ? start : null;
+    const { missions, urgent } = this.#data.career;
+    const id = day === 'doctor' ? urgent.who[0] : missions.list.find((m) => m === day);
+    const career = id === undefined ? null : morningOf(this.#data, id);
+    if (career) this.#log.log('career.aside', { day: career.day, for: day });
+    return career;
+  }
+
   #save(): void {
+    if (!this.#keeps) return;
     for (const { id } of earned(this.#data, this.#career)) app?.earn(id);
     try {
       const text = toSave(this.#career);

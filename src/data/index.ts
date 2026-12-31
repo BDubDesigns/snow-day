@@ -13,6 +13,7 @@ import { ice } from './ice';
 import { jobs } from './jobs';
 import { logs } from './logs';
 import { controls, look } from './look';
+import { opening } from './opening';
 import { people } from './people';
 import { player, snowman, throwing, timing, tools } from './play';
 import { plow } from './plow';
@@ -48,6 +49,7 @@ export const rawGameData: GameDataInput = {
   jobs,
   routes,
   career,
+  opening,
   people,
   editions,
   achievements,

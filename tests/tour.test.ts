@@ -162,6 +162,14 @@ describe('the look round town', () => {
     expect(view.from).not.toBeNull();
   });
 
+  it('is out of the way from the very first frame, when a link goes straight past the main screen', async () => {
+    const { seen, frames, view } = await open();
+    view.from = vistaOf(data, places[0] as (typeof places)[number], 0, 0);
+    frames(0.1, false);
+    expect(view.from).toBeNull();
+    expect(seen).toEqual([]);
+  });
+
   it('stays still in one place for whoever asks for less motion', async () => {
     page.calm = true;
     const { seen, frames, view, yards } = await open();

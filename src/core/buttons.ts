@@ -3,6 +3,7 @@ import { inHand, nextTool, type ToolId } from './belt';
 import { atDoor, rideOf } from './drive';
 import { atGear } from './gearSale';
 import { canChop } from './ice';
+import { atGarage } from './storeDoor';
 import { dumps, shovelInReach } from './player';
 import { isPushed } from './aim';
 import { jobOn } from './job';
@@ -50,6 +51,8 @@ export function buttonsFor(
   second: { icon: ButtonIcon; label: string } | null;
   grab: string | null;
   source: 'near' | 'carried' | null;
+  /** What the opener for the garage door at home would do, from the wheel. */
+  opener?: string;
   /** What going on to the next tool would put in their hands. Null with nothing to change to. */
   tool: { icon: ButtonIcon; label: string } | null;
   /** There's a load up that can be tipped out to either side. */
@@ -61,6 +64,8 @@ export function buttonsFor(
 } {
   const p = state.player;
   const door = atDoor(state, data);
+  const does = atGarage(state, data);
+  const garage = does && (does === 'open' ? 'Open the garage' : 'Shut the garage');
   if (state.motor?.on) {
     const { is } = state.motor;
     const plow = state.plow?.on === is ? state.plow : null;
@@ -79,6 +84,7 @@ export function buttonsFor(
           : { icon: 'bladeDown', label: `Drop ${what}` }),
       tip: false,
       drives: true,
+      ...(garage && { opener: garage }),
       ...(gear && { sides: { left: gear.way > -1, right: gear.way < 1 } }),
     };
   }
@@ -95,24 +101,26 @@ export function buttonsFor(
   }
   const near = shovelInReach(state, data);
   const selling = atGear(state, data);
-  const grab = door
-    ? door.way === 'ask'
-      ? `For sale: ${rideOf(data, door.motor.is).name.toLowerCase()}`
-      : 'Get in'
-    : selling
-      ? `For sale: ${data[selling].sale.name.toLowerCase()}`
-      : near
-        ? `Grab ${data.tools.shovels[near.id].name.toLowerCase()}`
-        : p.shovel && data.tools.putsDown
-          ? `Put ${isPushed(data.tools.shovels[p.shovel]) ? (data.tools.shovels[p.shovel].push ? 'pusher' : 'snowblower') : 'shovel'} down`
-          : null;
+  const grab = garage
+    ? garage
+    : door
+      ? door.way === 'ask'
+        ? `For sale: ${rideOf(data, door.motor.is).name.toLowerCase()}`
+        : 'Get in'
+      : selling
+        ? `For sale: ${data[selling].sale.name.toLowerCase()}`
+        : near
+          ? `Grab ${data.tools.shovels[near.id].name.toLowerCase()}`
+          : p.shovel && data.tools.putsDown
+            ? `Put ${isPushed(data.tools.shovels[p.shovel]) ? (data.tools.shovels[p.shovel].push ? 'pusher' : 'snowblower') : 'shovel'} down`
+            : null;
   const to = nextTool(state);
   const next = to === inHand(state) ? null : faceOf(to, data);
   if (p.brush || p.salting)
     return {
       main: faceOf(p.brush ? 'brush' : 'salt', data),
       second: null,
-      grab: near || door || selling ? grab : null,
+      grab: garage || near || door || selling ? grab : null,
       source: null,
       tool: next,
       tip: false,

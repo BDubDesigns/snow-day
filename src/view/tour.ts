@@ -74,6 +74,8 @@ export class Tour {
       else this.#end();
     }
     if (!on) {
+      // A link can go straight past the main screen, and the view was made looking at the first place.
+      if (!this.#begun) this.#end();
       this.#begun = true;
       return;
     }

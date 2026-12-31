@@ -4,8 +4,7 @@ import { atHouse } from '../../src/core/house';
 import { SnowField } from '../../src/core/snowField';
 import { type GameState, newGame } from '../../src/core/state';
 import { stormOf } from '../../src/core/storm';
-import { type GameData, type Hour, loadGameData } from '../../src/data';
-import { newNeighbors } from '../../src/data/newNeighbors';
+import { type GameData, type Hour, loadGameData, type StormId } from '../../src/data';
 import { GameView } from '../../src/view/gameView';
 import { plowing } from './road';
 import { VIEWS } from './views';
@@ -14,12 +13,11 @@ import { VIEWS } from './views';
 const BIG = 2;
 
 const data = loadGameData();
-const { neighbors, nights, parts } = data.career;
-const roads = neighbors.map(({ house, route }) => route ?? house);
+const { neighbors, weather, parts } = data.career;
 
-/** Every yard and snowfall Career can put on a card, and those of the neighbors who are about to join it. */
-const jobs = [...new Set([...roads, ...newNeighbors.map((n) => n.house)])].flatMap((house) =>
-  [...new Set(nights.map((n) => n.storm))].map((storm) => ({ house, storm })),
+/** Every yard and snowfall Career can put on a card. */
+const jobs = neighbors.flatMap(({ house, route }) =>
+  (Object.keys(weather.pays) as StormId[]).map((storm) => ({ house: route ?? house, storm })),
 );
 
 /** A yard with what they pay for cleared. */

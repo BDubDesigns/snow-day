@@ -3,10 +3,9 @@ import { walkLegs } from '../src/core/ground';
 import { atHouse } from '../src/core/house';
 import { restart } from '../src/core/state';
 import { stormOf } from '../src/core/storm';
-import { type GameData, type Hour, parseGameData, rawGameData } from '../src/data';
-import { newNeighbors } from '../src/data/newNeighbors';
+import type { GameData, Hour, StormId } from '../src/data';
 import { cardPicture } from '../src/view/cardPictures';
-import { newCareer, offers } from '../src/core/career';
+import { type Career, newCareer, offers, sleep } from '../src/core/career';
 import { game, Script } from './play';
 import { wayThrough } from '../src/core/trail';
 import { clearDrive } from './driver';
@@ -304,31 +303,44 @@ describe('the woodshed and the bins', () => {
   });
 });
 
-describe('the neighbors who are about to call', () => {
-  const { career } = rawGameData;
-  const joined = parseGameData({
-    ...rawGameData,
-    career: { ...career, neighbors: [...career.neighbors, ...newNeighbors] },
-  });
+describe('the neighbors at the three newest yards', () => {
+  const { career } = game;
+  const theirs = career.neighbors.filter((n) => ['grange', 'shed', 'double'].includes(n.house));
 
-  it('can go straight on the job board, each with a picture for every night and hour', () => {
-    for (const { house } of newNeighbors)
-      for (const { storm } of joined.career.nights)
-        for (const hour of joined.career.parts as Hour[])
+  it('each have a job card picture for every snowfall and hour', () => {
+    expect(theirs).toHaveLength(3);
+    for (const { house } of theirs)
+      for (const storm of Object.keys(career.weather.pays) as StormId[])
+        for (const hour of career.parts as Hour[])
           expect(cardPicture(house, storm, hour), `${house} ${storm} ${hour}`).toBeTruthy();
   });
 
-  it('take turns, on days nobody else does', () => {
-    const start = { day: 1, money: 0, tools: ['red', 'pusher'], worked: [], opened: false };
-    const seen = new Set<string>();
-    for (let day = 1; day <= 60; day++) {
-      const career = { ...newCareer(joined), ...start, day } as ReturnType<typeof newCareer>;
-      const called = offers(joined, career);
-      expect(called.length).toBeLessThanOrEqual(joined.career.most);
-      expect(called.filter((o) => o.neighbor.comes).length).toBeLessThan(2);
-      for (const o of called) seen.add(o.neighbor.id);
+  /** Who's on the board over the first so many mornings, for somebody who owns these and does nothing but sleep. */
+  const seen = (
+    tools: Career['tools'],
+    days: number,
+  ): { id: string; day: number; storm: string }[] => {
+    const all: { id: string; day: number; storm: string }[] = [];
+    let now: Career = { ...newCareer(game), tools, done: ['alder', 'hall', 'linden'] };
+    for (; now.day <= days; now = sleep(game, now))
+      for (const { neighbor } of offers(game, now))
+        all.push({ id: neighbor.id, day: now.day, storm: now.storm });
+    return all;
+  };
+
+  it('take their turns with everybody else, and never on a night that would drag on', () => {
+    const calls = seen(['red', 'pusher'], 60);
+    for (const { id, comes } of theirs) {
+      const mine = calls.filter((c) => c.id === id);
+      expect(mine.length, id).toBeGreaterThan(8);
+      for (const { storm } of mine) expect(comes?.notAfter, id).not.toContain(storm);
     }
-    for (const { id } of newNeighbors) expect(seen).toContain(id);
+  });
+
+  it("have nobody at the double driveway without a pusher, nor before they've had a chance at Mr. Linden's", () => {
+    expect(seen(['red'], 60).map((c) => c.id)).not.toContain('sorrel');
+    const first = seen(['red', 'pusher'], 60).find((c) => c.id === 'sorrel');
+    expect(first?.day).toBeGreaterThanOrEqual(4);
   });
 });
 

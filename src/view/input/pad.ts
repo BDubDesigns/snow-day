@@ -527,6 +527,7 @@ export class Pad implements Device {
       swap,
       wheel,
       source,
+      opener: source,
       tool,
       toolBack,
       dumpLeft: left,

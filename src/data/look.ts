@@ -11,6 +11,13 @@ export const look = {
   // strength as a multiple of the storm's), sky, and fog. Under cloud only a little of the colour gets
   // through. Arcade has none of these: it's always the winter afternoon above.
   hours: {
+    // Just over the hills, and straight in at the garage door.
+    sunrise: {
+      sun: { x: 0.4, y: 0.17, z: 0.9, colour: 0xff9a55, strength: 1.05 },
+      sky: { top: 0x3b559c, middle: 0x9b94c4, low: 0xffa873, glow: 0xffb27a },
+      ambient: { sky: 0x7f97d6, ground: 0xa9a2c4, strength: 0.74 },
+      fog: 0xcdb3bf,
+    },
     // Up in the south-east, long shadows and everything pink and gold.
     morning: {
       sun: { x: 0.5, y: 0.3, z: 0.79, colour: 0xffc896, strength: 1.02 },
