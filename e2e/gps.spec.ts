@@ -36,9 +36,20 @@ test('the first job is a drive from home, with the way there on a small map and 
       const there = page.locator(`#hud ${other}`).first();
       if (await there.isVisible()) for (const of of [small, says]) await apart(of, there);
     }
-    await picture(page, `at the wheel, ${String(width)} by ${String(height)}`);
     await logPicture(page, `wheel ${String(width)}`);
   }
+  expect(errors).toEqual([]);
+});
+
+test('the GPS shows a small map, the road, both or neither, and stays that way', async ({
+  page,
+}) => {
+  await openMain(page);
+  await getUp(page);
+  await page.getByRole('region', { name: 'Job board' }).locator('.call').first().tap();
+  await expect(page.locator('body')).toHaveAttribute('data-main', 'Drift');
+  const small = page.locator('#hud .nav canvas');
+  await expect(small).toBeVisible();
   // One press after another goes through what it shows, by thumb and by key.
   const toast = page.locator('#hud .toast');
   await page.getByRole('button', { name: 'GPS', exact: true }).tap();
@@ -59,7 +70,6 @@ test('the first job is a drive from home, with the way there on a small map and 
   await page.keyboard.press('KeyN');
   await expect(toast).toHaveText('GPS: map and road');
   await expect(small).toBeVisible();
-  expect(errors).toEqual([]);
 });
 
 test('somewhere they have been before is theirs to drive to or skip to', async ({ page }) => {
@@ -87,7 +97,10 @@ test('somewhere they have been before is theirs to drive to or skip to', async (
     await page.setViewportSize({ width, height });
     await expect(drive).toBeInViewport({ ratio: 1 });
     await expect(map.getByRole('button', { name: 'Fast travel' })).toBeInViewport({ ratio: 1 });
-    await picture(page, `drive or skip it, ${String(width)} by ${String(height)}`);
+    // And neither's on top of the name, or what it says under that.
+    for (const words of ['h2', 'p'])
+      for (const name of ['Drive there', 'Fast travel'])
+        await apart(map.locator(words), map.getByRole('button', { name }));
     await logPicture(page, `skip ${String(width)}`);
   }
   await drive.tap();

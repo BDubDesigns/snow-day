@@ -49,7 +49,7 @@ export class TownMap {
     this.#data = data;
     this.#root = root;
     const { sideM } = data.town.map;
-    root.innerHTML = `<div class="above"><img src="${picture}" alt="The town from above" decoding="async" /><svg viewBox="0 0 ${String(sideM)} ${String(sideM)}" aria-hidden="true"><polyline class="edge"/><polyline stroke="${wayColour(data)}"/></svg></div>
+    root.innerHTML = `<div class="above"><div class="town"><img src="${picture}" alt="The town from above" decoding="async" /><svg viewBox="0 0 ${String(sideM)} ${String(sideM)}" aria-hidden="true"><polyline class="edge"/><polyline stroke="${wayColour(data)}"/></svg></div></div>
       <div class="goals"><h2></h2><p></p><ul></ul>
       <div class="acts pick"><button class="skip">Fast travel</button><button class="drive">Drive there</button></div>
       <div class="acts"><button class="shut">Close</button></div></div>`;
@@ -58,7 +58,7 @@ export class TownMap {
     };
     on('.skip', () => this.#choice?.skip());
     on('.drive', () => this.#choice?.drive());
-    const above = root.querySelector('.above') as HTMLElement;
+    const above = root.querySelector('.town') as HTMLElement;
     const list = root.querySelector('ul') as HTMLElement;
     this.#places = goals.map((goal, i) => {
       const dot = document.createElement('i');
@@ -121,6 +121,7 @@ export class TownMap {
       .join(' ');
     for (const el of this.#root.querySelectorAll('polyline')) el.setAttribute('points', line);
     this.#put(this.#you, { x, z });
+    this.#near(choice ? [{ x, z }, ...way] : []);
     this.#you.style.rotate = `${String(yaw)}rad`;
     for (const { goal, dot, go } of this.#places) {
       const closed = shut && pastDrift(this.#data.town, goal.id);
@@ -153,6 +154,27 @@ export class TownMap {
 
   #acts(sel: string): HTMLElement[] {
     return [...this.#root.querySelectorAll<HTMLElement>(`${sel} button`)];
+  }
+
+  /** Goes in close on all of these, so a short trip's more than a speck on it. With none of them it's the whole town. */
+  #near(spots: readonly { x: number; z: number }[]): void {
+    const { minX, minZ, sideM } = this.#data.town.map;
+    const town = this.#root.querySelector('.town') as HTMLElement;
+    const across = spots.map((p) => (p.x - minX) / sideM);
+    const down = spots.map((p) => (p.z - minZ) / sideM);
+    const [from, to] = [Math.min, Math.max].map((of) => [of(...across), of(...down)]) as [
+      [number, number],
+      [number, number],
+    ];
+    const wide = Math.max(to[0] - from[0], to[1] - from[1]);
+    // Any closer and the picture's only a blur.
+    const times = spots.length ? Math.min(4, Math.max(1, 0.62 / wide)) : 1;
+    const start = (n: 0 | 1): string => {
+      const middle = spots.length ? ((from[n] + to[n]) / 2) * times - 0.5 : 0;
+      return `${(-100 * Math.min(times - 1, Math.max(0, middle))).toFixed(1)}%`;
+    };
+    town.style.width = town.style.height = `${(times * 100).toFixed(1)}%`;
+    [town.style.left, town.style.top] = [start(0), start(1)];
   }
 
   #put(el: HTMLElement, { x, z }: { x: number; z: number }): void {

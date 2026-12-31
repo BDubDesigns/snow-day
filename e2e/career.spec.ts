@@ -3,6 +3,7 @@ import {
   beenAround,
   everywhere,
   getUp,
+  logPicture,
   newsOf,
   nextFrame,
   openMain,
@@ -256,6 +257,7 @@ test('something new comes up on a card that has to be read before it can be put 
     expect.soft(box.x + box.width, size).toBeLessThanOrEqual(width);
     expect.soft((await ok.boundingBox())?.height, size).toBeGreaterThanOrEqual(44);
     await picture(page, `card, ${size}`);
+    if (width === 740) await logPicture(page, 'card');
   }
   await ok.tap();
   await expect(news).toBeHidden();

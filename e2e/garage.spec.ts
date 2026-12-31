@@ -1,7 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import { garage as home } from '../src/data/garage';
 import { controls } from '../src/data/look';
-import { apart, everywhere, nextFrame, openMain, skipDrive } from './yard';
+import { apart, everywhere, logPicture, nextFrame, openMain, skipDrive } from './yard';
 
 const picture = async (page: Page, name: string): Promise<void> => {
   await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
@@ -178,6 +178,7 @@ test('once there is a truck they pick what to take, and a road to plow says it h
       await apart(a, garage.locator('.tools'));
     }
     await picture(page, `car or truck, ${String(width)} by ${String(height)}`);
+    if (height < 380) await logPicture(page, `garage ${String(width)}`);
   }
   await take('Car').tap();
   await expect(take('Car')).toHaveAttribute('aria-pressed', 'true');

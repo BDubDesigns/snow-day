@@ -1,5 +1,13 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { apart, beenAround, getUp, openMain, scoopAndThrow, takeFirstJob } from './yard';
+import {
+  apart,
+  beenAround,
+  getUp,
+  logPicture,
+  openMain,
+  scoopAndThrow,
+  takeFirstJob,
+} from './yard';
 
 const picture = async (page: Page, name: string): Promise<void> => {
   await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
@@ -241,6 +249,7 @@ test('a full job board and every yard there is still fit on a small phone', asyn
       }),
     );
     await picture(page, `six callers, ${size}`);
+    if (height < 370) await logPicture(page, `callers ${String(width)}`);
     expect.soft(new Set(boxes.map((b) => b.top)).size, `one row, ${size}`).toBe(1);
     for (const b of boxes) {
       expect.soft(b.cut, `words cut off, ${size}`).toBe(false);
