@@ -22,6 +22,7 @@ import {
 } from '../core/career';
 import { earned, isOver } from '../core/editions';
 import { packs } from '../core/garage';
+import { lessonDue, type Moment } from '../core/lessons';
 import type { Edition, Fitted, GameData, Recipe, ToolId, VehicleId, Ware } from '../data';
 import { app, storage } from './app';
 
@@ -196,6 +197,27 @@ export class Desk {
     return careerJob(this.#data, this.#career, neighbor);
   }
 
+  /** The card about something new to put up here. Never a second one before they've been out on a job. */
+  lesson(moment: Moment): ReturnType<typeof lessonDue> {
+    return this.#toldAt === this.#slot ? null : lessonDue(this.#data, this.#career, moment);
+  }
+
+  /** They've read it, so that's the last they'll see of it. */
+  taught(id: string): void {
+    this.catchUp();
+    this.#toldAt = this.#slot;
+    if (this.#career.taught.includes(id)) return;
+    this.#career = { ...this.#career, taught: [...this.#career.taught, id] };
+    this.#save();
+    this.#log.log('career.taught', { id, day: this.#career.day });
+  }
+
+  /** Which part of which day it is. */
+  get #slot(): string {
+    return `${String(this.#career.day)} ${String(this.#career.worked.length)}`;
+  }
+  #toldAt = '';
+
   sleep(): void {
     const { day, money, worked } = this.#career;
     this.#log.log('career.sleep', { day, jobs: worked.length, money });
@@ -209,6 +231,7 @@ export class Desk {
     this.#log.log('career.startOver', { day, money });
     this.#out = null;
     this.#career = newCareer(this.#data);
+    this.#toldAt = '';
     this.#save();
   }
 

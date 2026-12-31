@@ -213,7 +213,7 @@ test('a full job board and every yard there is still fit on a small phone', asyn
       worked: [],
       // One of them's gold, and due by nine.
       ...{ done: ['alder'], storm: 'wet', night: 11 },
-      calls: ['hall', 'birch', 'hawthorn', 'linden', 'loop', 'manor'],
+      calls: ['hall', 'birch', 'hawthorn', 'pruitt', 'loop', 'manor'],
     }),
   );
   const sizes = [

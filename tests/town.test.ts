@@ -6,6 +6,7 @@ import {
   lotAt,
   type Place,
   placeOf,
+  powerLines,
   sidewalksRound,
   toTown,
   toYard,
@@ -126,6 +127,19 @@ describe('the town', () => {
     expect(moved('lamps', -20)).toThrow("somebody's yard");
     expect(moved('lamps', 1)).toThrow('in the way');
     expect(moved('poles', -141)).toThrow('in the way');
+  });
+
+  it('has every power pole wired back to the one line that comes in from out of town', () => {
+    const { rows, spans } = powerLines(town);
+    const live = new Set([rows[1]?.[0]]);
+    // Out from there a span at a time, till there's nothing more to reach.
+    for (let was = 0; was < live.size;) {
+      was = live.size;
+      for (const pair of spans)
+        if (pair.some((p) => live.has(p))) for (const p of pair) live.add(p);
+    }
+    expect(rows.flat().filter((p) => !live.has(p))).toEqual([]);
+    for (const [a, b] of spans) expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeLessThan(55);
   });
 
   it('goes left, right and left from the brick porch, and the store is there on the right', () => {

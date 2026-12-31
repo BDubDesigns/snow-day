@@ -299,12 +299,14 @@ export const town = {
     highM: 9.6,
     at: [-201, -177.4, -148.2, -131, -93, -66.8, -40.25, -13.4, 9.6, 35.8, 62, 80],
   },
-  // The power comes in along the highway and down the nearer road.
+  // The power comes in along the highway and down the nearer road. Out of town both ways the poles go on past where the
+  // road's shut, as far as anybody can see from there.
   lines: [
-    { street: 'highway', side: 'south', at: along(-326, 412, 44) },
+    { street: 'highway', side: 'south', at: along(-502, 588, 44) },
     { street: 'link', side: 'west', at: along(-505, -240, 44) },
-    { street: 'top', side: 'south', at: along(-320, 330, 50) },
+    { street: 'top', side: 'south', at: along(-520, 580, 50) },
   ].map((l) => ({ ...l, offM: 2.4, highM: 9.2 })) as GameDataInput['town']['lines'],
+  tieM: 50,
   lamps: {
     street: 'main',
     side: 'east',

@@ -18,6 +18,7 @@ import { nextUp } from '../core/editions';
 import type { GameEvent } from '../core/events';
 import { type Job, jobOn, toSay } from '../core/job';
 import { hops } from '../core/hop';
+import type { Moment } from '../core/lessons';
 import { powerLeft } from '../core/player';
 import type { Mode } from '../core/recipe';
 import type { GameState, Input } from '../core/state';
@@ -48,6 +49,7 @@ import type { DeviceKind } from './input/moves';
 import type { Nav, Pad, PadChanges } from './input/pad';
 import { AT, buttonName, capFor, noButton, type PadAction, yesButton } from './input/padLayout';
 import { dollars, JobBoard, NightScreen, toolName } from './jobBoard';
+import { LessonCard } from './lessonCard';
 import { MainScreen } from './mainScreen';
 import { PadTest } from './padTest';
 import { goalsIn } from '../core/places';
@@ -290,6 +292,7 @@ export class Hud {
     | 'night'
     | 'alarm'
     | 'ask'
+    | 'lesson'
     | 'chart'
     | 'tuner'
     | 'coop'
@@ -324,6 +327,9 @@ export class Hud {
   #bought = '';
   readonly #night: NightScreen;
   readonly #ask: AskPanel;
+  readonly #lesson: LessonCard;
+  /** What's still up behind that. */
+  #beneath: HTMLElement | null = null;
   readonly #mini = new Mini();
   readonly #scrawl: Scrawl;
   readonly #ring = new Ring();
@@ -363,9 +369,10 @@ export class Hud {
   #ready = false;
   /** How far along it is, and what they were paid for it in Career. */
   #said = 0;
-  /** What whoever they're off to has to say about the snow, and how long till they do once they're there (s). */
+  /** What whoever they're off to has to say about the snow. */
   #told: string | null = null;
-  #toldIn = 0;
+  /** How long they get to look round once they're there, before that or a card about something new (s). 0 once they have. */
+  #lookS = 0;
   /** The job they're on, wherever they've wandered off to, and the one they've just finished. */
   #job: Job | null = null;
   #cleared: Job | null = null;
@@ -459,6 +466,7 @@ export class Hud {
       <section class="night" hidden aria-label="Good night"></section>
       <section class="alarm" hidden aria-label="Alarm"><button class="shut-off"><span>Shut it off<kbd></kbd></span></button></section>
       <section class="menu ask" hidden aria-label="Are you sure?"></section>
+      <section class="lesson" hidden aria-label="Something new"></section>
       <section class="menu test" hidden aria-label="Controller test">
         <h2>Controller test</h2>
         <div class="bench"></div>
@@ -511,6 +519,7 @@ export class Hud {
       night: get('.night'),
       alarm: get('.alarm'),
       ask: get('.ask'),
+      lesson: get('.lesson'),
       chart: get('.chart'),
       tuner: get('.tuner'),
       coop: get('.coop'),
@@ -682,7 +691,7 @@ export class Hud {
       take: (offer) => {
         this.#play('career');
         this.#told = weatherTold(data, desk.career);
-        this.#toldIn = data.career.weather.told.afterS;
+        this.#lookS = data.career.weather.told.afterS;
         hooks.career(desk.take(offer));
         // Whatever it needs that's hanging on the wall is worth going out to the garage for.
         if (leftHome(data, desk.career, offer).length) this.#goHomeFor('packing');
@@ -739,6 +748,7 @@ export class Hud {
       this.#goHomeFor('up');
     });
     this.#ask = new AskPanel(this.#el.ask);
+    this.#lesson = new LessonCard(this.#el.lesson, data);
     get('.shut-off').addEventListener('click', () => {
       this.#shutOff();
     });
@@ -765,6 +775,14 @@ export class Hud {
       // Any key at all, half asleep.
       if (panel === this.#el.alarm) {
         this.#shutOff();
+        return;
+      }
+      // Nothing else does anything till that's been read.
+      if (panel === this.#el.lesson) {
+        if (['Enter', 'Space', 'KeyE'].includes(e.code)) {
+          e.preventDefault();
+          this.#lesson.press();
+        }
         return;
       }
       const { storms, board, night, ask, coop: friends, report } = this.#el;
@@ -975,6 +993,8 @@ export class Hud {
     const { menu, test, lost, storms, home, board, night, alarm, ask, chart, tuner, coop, report } =
       this.#el;
     return [
+      // First, since there can be one up behind it.
+      this.#el.lesson,
       ...[menu, test, lost, storms, home, board, night, alarm],
       ...[ask, chart, tuner, coop, report],
     ];
@@ -992,12 +1012,16 @@ export class Hud {
 
   /** Puts one panel up and the rest away, or all of them away for the yard. */
   #show(panel: HTMLElement | null): void {
-    const { menu, tuner, home, storms, board, night, alarm } = this.#el;
+    const { menu, tuner, home, storms, board, night, alarm, lesson } = this.#el;
     if (panel === home) this.#front = true;
     // Behind any of these is the yard they're about to be in, so that's ready by the time they've picked.
-    else if (!panel || [storms, board, night, alarm].includes(panel)) this.#front = false;
+    else if (!panel || [storms, board, night, alarm, lesson].includes(panel)) this.#front = false;
     if (!tuner.hidden && panel !== tuner) this.#tuning.closed();
-    for (const p of this.#panels()) p.hidden = p !== panel;
+    for (const p of this.#panels()) {
+      const behind = panel === lesson && p === this.#beneath;
+      p.hidden = p !== panel && !behind;
+      p.inert = behind;
+    }
     const only = (sel: string, on: boolean): void => {
       (menu.querySelector(sel) as HTMLElement).hidden = !on;
     };
@@ -1050,9 +1074,10 @@ export class Hud {
    * it shows. While a controller's being tested its buttons are only for that.
    */
   report(): void {
-    const { report, test, lost } = this.#el;
+    const { report, test, lost, lesson } = this.#el;
     const panel = this.#panel();
-    if (panel === report || panel === test || panel === lost) this.#reports.forget();
+    if (panel === report || panel === test || panel === lost || panel === lesson)
+      this.#reports.forget();
     else if (this.#reports.press()) {
       this.#under = panel;
       this.#underPick = this.#picked;
@@ -1210,6 +1235,7 @@ export class Hud {
     this.#shown = '';
     this.#said = 0;
     this.#told = null;
+    this.#lookS = 0;
     this.#job = null;
     // Whatever else they were out on, they've left it, and it's still waiting.
     this.#desk.drop();
@@ -1256,6 +1282,38 @@ export class Hud {
     this.#pick(ready);
     const [first] = this.#desk.offers();
     if (!this.#mode) this.#layFor(first, this.#el.board);
+    this.#teach({ at: 'board' }, this.#el.board);
+  }
+
+  /**
+   * The card about something new, over whatever's up (`beneath`), if there is one for where they are. Returns which it was.
+   * Whatever's behind it waits, and is just as it was once it's been read.
+   */
+  #teach(moment: Moment, beneath: HTMLElement | null = null): string | null {
+    const due = this.#desk.lesson(moment);
+    if (!due) return null;
+    const picked = this.#picked;
+    this.#beneath = beneath;
+    this.#lesson.put(due, this.#desk.career, () => {
+      this.#desk.taught(due.card.id);
+      this.#show(beneath);
+      this.#pick(picked);
+    });
+    this.#show(this.#el.lesson);
+    this.#lesson.hold();
+    return due.card.when;
+  }
+
+  /** They've had a moment in the yard they've come to: the card about it, or a word from whoever's it is. */
+  #lookedRound(): void {
+    const { out } = this.#desk;
+    const about = out && this.#mode === 'career' ? this.#teach({ at: 'yard', out }) : null;
+    // One about the snow has said it already.
+    if (this.#told && about !== 'storm') {
+      this.#toast(`“${this.#told}”`, this.#data.career.weather.told.forS);
+      this.#el.toast.classList.add('said');
+    }
+    this.#told = null;
   }
 
   /** They've walked in off the parking lot, or up their own driveway. */
@@ -1683,6 +1741,10 @@ export class Hud {
         this.#shutOff();
         continue;
       }
+      if (panel === this.#el.lesson) {
+        if (step === 'yes') this.#lesson.press();
+        continue;
+      }
       if (!panel) {
         if (step === 'menu') this.#show(this.#el.menu);
         else if (this.#inStore) {
@@ -1945,6 +2007,13 @@ export class Hud {
       : this.#using === 'keys'
         ? 'Space'
         : '';
+    this.#lesson.name(
+      pad
+        ? capFor(buttonName(pad.brand, yesButton(pad.brand)))
+        : this.#using === 'keys'
+          ? 'Enter'
+          : '',
+    );
     this.#board.press(pad ? capFor(buttonName(pad.brand, yesButton(pad.brand))) : '');
     guide.innerHTML = `<h3>Buttons</h3><ul class="presses">${rows.join('')}</ul><h3>Hints</h3><ul>${hints.join('')}${more}</ul>`;
     // Without a button for it, a controller would have no way into Settings.
@@ -2304,13 +2373,9 @@ export class Hud {
     this.#el.stamina.classList.toggle('on', p.stamina < 0.995);
     this.#el.stamina.classList.toggle('low', powerLeft(p, this.#data) < 1);
 
-    if (this.#told && dt > 0 && !this.#panel()) {
-      this.#toldIn -= dt;
-      if (this.#toldIn <= 0) {
-        this.#toast(`“${this.#told}”`, this.#data.career.weather.told.forS);
-        this.#el.toast.classList.add('said');
-        this.#told = null;
-      }
+    if (this.#lookS > 0 && dt > 0 && !this.#panel()) {
+      this.#lookS -= dt;
+      if (this.#lookS <= 0) this.#lookedRound();
     }
 
     // Once the wind has been through, a stray flake in a corner shouldn't hold it at 99.

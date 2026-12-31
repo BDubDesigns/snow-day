@@ -11,6 +11,7 @@ import { graphics } from './graphics';
 import { houses } from './houses';
 import { ice } from './ice';
 import { jobs } from './jobs';
+import { lessons } from './lessons';
 import { logs } from './logs';
 import { controls, look } from './look';
 import { opening } from './opening';
@@ -49,6 +50,7 @@ export const rawGameData: GameDataInput = {
   jobs,
   routes,
   career,
+  lessons,
   opening,
   people,
   editions,

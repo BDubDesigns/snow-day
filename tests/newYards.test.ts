@@ -321,7 +321,8 @@ describe('the neighbors at the three newest yards', () => {
     days: number,
   ): { id: string; day: number; storm: string }[] => {
     const all: { id: string; day: number; storm: string }[] = [];
-    let now: Career = { ...newCareer(game), tools, done: ['alder', 'hall', 'linden'] };
+    const done = ['alder', 'hall', 'linden'];
+    let now: Career = { ...newCareer(game), tools, done, everybody: 0 };
     for (; now.day <= days; now = sleep(game, now))
       for (const { neighbor } of offers(game, now))
         all.push({ id: neighbor.id, day: now.day, storm: now.storm });
@@ -329,7 +330,7 @@ describe('the neighbors at the three newest yards', () => {
   };
 
   it('take their turns with everybody else, and never on a night that would drag on', () => {
-    const calls = seen(['red', 'pusher'], 60);
+    const calls = seen(['red', 'pusher', 'blower'], 60);
     for (const { id, comes } of theirs) {
       const mine = calls.filter((c) => c.id === id);
       expect(mine.length, id).toBeGreaterThan(8);
@@ -337,10 +338,8 @@ describe('the neighbors at the three newest yards', () => {
     }
   });
 
-  it("have nobody at the double driveway without a pusher, nor before they've had a chance at Mr. Linden's", () => {
-    expect(seen(['red'], 60).map((c) => c.id)).not.toContain('sorrel');
-    const first = seen(['red', 'pusher'], 60).find((c) => c.id === 'sorrel');
-    expect(first?.day).toBeGreaterThanOrEqual(4);
+  it('have nobody at the double driveway without a snowblower', () => {
+    expect(seen(['red', 'pusher'], 60).map((c) => c.id)).not.toContain('sorrel');
   });
 });
 

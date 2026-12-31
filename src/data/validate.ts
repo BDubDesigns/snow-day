@@ -246,6 +246,11 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
     });
   });
   const { career } = data;
+  /** Everything they start with or can buy. */
+  const gets: readonly string[] = [
+    ...career.tools,
+    ...career.shop.map((w) => w.tool).filter((t) => !career.later.includes(t)),
+  ];
   career.neighbors.forEach(({ id, house, route, needs }, i) => {
     if (!data.houses.some((h) => h.id === house)) {
       issue(['career', 'neighbors', i, 'house'], 'There is no house with this id');
@@ -264,7 +269,7 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
       );
     }
     if (needs === 'plow' || needs === 'thrower') return;
-    if (needs && !career.tools.includes(needs) && !career.shop.some((w) => w.tool === needs)) {
+    if (needs && !gets.includes(needs) && !career.later.includes(needs)) {
       issue(['career', 'neighbors', i, 'needs'], 'There is no way to get this tool');
     }
   });
@@ -281,23 +286,45 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
     if (missions.list.includes(id))
       issue(['career', 'urgent', 'who', i], 'This one is a mission already');
   });
+  const { firstDays } = career;
+  if (!missions.list.includes(firstDays.opens))
+    issue(['career', 'firstDays', 'opens'], 'This is no mission, so it might never call');
+  for (const part of ['few', 'after', 'longWalks'] as const)
+    firstDays[part].forEach((id, i) => {
+      const n = career.neighbors.find((other) => other.id === id);
+      const at = ['career', 'firstDays', part, i];
+      if (!n) issue(at, 'There is no neighbor with this id');
+      else if (part === 'few' && (n.needs ?? n.comes ?? missions.list.includes(id)))
+        issue(at, "This one can't be counted on to call");
+    });
+  data.lessons.cards.forEach(({ id, when, storm, says, title, shows }, i) => {
+    const at = ['lessons', 'cards', i];
+    if (data.lessons.cards.findIndex((c) => c.id === id) !== i)
+      issue([...at, 'id'], 'Two cards share this id');
+    if ((when === 'storm') !== (storm !== undefined))
+      issue([...at, 'storm'], 'A card about the snow says which, and no other does');
+    if (/[{}]/.test(`${title}${says}`.replace(/\{(who|by|tool|price)\}/g, '')))
+      issue(at, 'There is nothing to put in one of its gaps');
+    shows.forEach((s, j) => {
+      if ('yard' in s && !career.neighbors.some((n) => n.house === s.yard))
+        issue([...at, 'shows', j], 'There is no job card of this yard');
+    });
+  });
   if (urgent.everyDays[0] > urgent.everyDays[1])
     issue(['career', 'urgent', 'everyDays'], 'The least is more than the most');
-  if (!named(weather.waits.for))
-    issue(['career', 'weather', 'waits', 'for'], 'There is no neighbor with this id');
+  if (!gets.includes(weather.waits.needs))
+    issue(['career', 'weather', 'waits', 'needs'], 'There is no way to get this tool');
   if (weather.waits.meanwhile.includes(weather.waits.storm))
     issue(['career', 'weather', 'waits', 'meanwhile'], 'This falls while it is meant to wait');
   // Whatever falls, and whatever they own, there has to be a job for each part of the day, and one more to choose from.
   for (const storm of Object.keys(weather.pays) as (keyof typeof weather.pays)[]) {
     const always = career.neighbors.filter(
       (n) =>
-        // By the time that one falls, they've something to do this one with.
-        (n.id === weather.waits.for && storm === weather.waits.storm) ||
-        (!n.needs &&
-          !n.loop &&
-          !urgent.who.includes(n.id) &&
-          (n.comes?.every ?? 1) === 1 &&
-          !n.comes?.notAfter.includes(storm)),
+        !n.needs &&
+        !n.loop &&
+        !urgent.who.includes(n.id) &&
+        (n.comes?.every ?? 1) === 1 &&
+        !n.comes?.notAfter.includes(storm),
     );
     if (always.length <= parts.length)
       issue(['career', 'neighbors'], `Too few of them can call after ${storm}`);
@@ -336,7 +363,6 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
     issue(['career', 'tools'], 'Career starts without a shovel that lifts');
   }
   // Whatever they have to own first has to be there to buy, or be theirs already, or they'd wait for ever.
-  const gets: readonly string[] = [...career.tools, ...career.shop.map((w) => w.tool)];
   if (!gets.includes(career.ice.needs)) {
     issue(['career', 'ice', 'needs'], 'Icy jobs wait for something the shop never sells');
   }

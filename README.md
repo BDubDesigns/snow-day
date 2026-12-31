@@ -87,18 +87,24 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   that. `urgent` is whoever can't wait, on days nobody can guess, and `dueBy` what's said about when it's due. There's no
   clock anywhere: it only goes by how many jobs they've been on. `weather` is what falls: `first` is the same few nights
   for everybody, with what whoever's job it is says about each, and `deck` is shuffled after that, the same for everybody
-  too. `waits` keeps the first deep night back till they've done a driveway. One more mission is one more neighbor and its
+  too. `waits` keeps the first deep night back till they own the pusher. `firstDays` lets
+  all of that in a bit at a time, and `later` holds back what the shop doesn't sell yet, along with whoever needs it (every
+  driveway waits for a snowblower). One more mission is one more neighbor and its
   id in that list. `src/core/career.ts` Career's
   own rules (the day, pay, sleeping, the save's shape), with no drawing. `src/view/desk.ts` keeps it on the
   device, apart from Settings, and `src/view/jobBoard.ts` draws the board and the night. The shop is `shop` in the same
   data: one more thing to buy is one more line. A neighbor with `needs` only calls once that's been bought, and
   something in the shop with `needs` can't be bought before it. `ice` there says who gets icy jobs, how often, what they
   add and what ice melt costs a pound, which comes off the job's pay and never out of savings. Opening
-  `/?with=pusher`, `/?with=brush`, `/?with=steel`, `/?with=salt`, `/?with=truck`, `/?with=plow`,
+  `/?with=pusher`, `/?with=steel`, `/?with=salt`, `/?with=truck`, `/?with=plow`,
   `/?with=thrower` or `/?with=loop` (once the drift's gone) with no save starts a career right there, for playtests, and
   `/?money=65` starts one with that much saved. `/?day=hall` and `/?day=doctor` open on the first morning the town hall or the
   doctor calls (any neighbor's id will do), and `/?opening` on the alarm. Those three never touch the save on the device. The sky for each
   part of the day is `hours` in `src/data/look.ts`
+- `src/data/lessons.ts` the cards that say there's something new: their words, their pictures, and how long each is up before
+  it can be put away. `src/core/lessons.ts` says when each is due (one to a job, and once in a career), and
+  `src/view/lessonCard.ts` draws them. The HUD asks for one when the board opens and once they've looked round a yard, so
+  one more card is a line in the data, a rule for its `when` if it's a new kind of thing, and a place that asks
 - `src/data/opening.ts` how Career starts: the phone's alarm at six, and what's said once they're up. `src/core/alarm.ts` says
   when it buzzes, and `src/view/opening/` is the bedroom and the phone's screen. After it, and every morning, the big door
   goes up on the sunrise (`sunrise` in those `hours`)

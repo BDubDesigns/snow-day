@@ -22,7 +22,20 @@ test('a job that needs something off the wall is packed for in the garage, and h
 }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await openMain(page, '/?with=salt');
+  // Somebody with one of everything there's a peg for, and an icy morning.
+  await page.addInitScript(
+    (text) => {
+      if (!localStorage.getItem('snow-day-career')) localStorage.setItem('snow-day-career', text);
+    },
+    JSON.stringify({
+      ...{ version: 1, day: 3, money: 40, worked: [], storm: 'wet', night: 3 },
+      tools: ['red', 'pusher', 'brush', 'steel', 'salt'],
+      load: ['pusher', 'brush', 'steel'],
+      ...{ done: ['alder', 'hall'], calls: ['birch', 'hawthorn', 'pruitt', 'juniper', 'grange'] },
+      ...{ everybody: 2, taught: ['few', 'gold', 'everybody', 'store', 'wet'] },
+    }),
+  );
+  await openMain(page);
   await page.getByRole('button', { name: 'Career' }).tap();
   const board = boardOf(page);
   await expect(board.locator('.call').first()).toContainText('Bring: Steel');
@@ -91,7 +104,7 @@ test('a morning at home: up to the tools, out by the big door, and back in again
   await page.addInitScript(() => {
     localStorage.setItem('snow-day-settings', JSON.stringify({ full: false }));
   });
-  await page.goto('/?home&with=brush');
+  await page.goto('/?home&with=steel');
   await expect(page.locator('body')).toHaveAttribute('data-view', 'ready');
   const garage = garageOf(page);
   await expect(garage).toBeVisible();
