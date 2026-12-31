@@ -429,16 +429,13 @@ export function* buildGarage({ garage }: GameData): Generator<undefined, Room> {
       { ...hide, at: [thumb * 0.05, 0.013, -0.012], turn: [0, thumb * -0.6, 0] },
       3,
     );
-    // The cuff's canvas, with a stripe round it.
-    p.soft(
-      0.096,
-      0.03,
-      0.06,
-      0.012,
-      { colour: 0xd8cdb2, pattern: CLOTH, at: [0, 0.016, 0.066] },
-      3,
-    );
-    p.soft(0.0975, 0.0315, 0.012, 0.005, { colour: RED, pattern: CLOTH, at: [0, 0.016, 0.07] }, 2);
+    // The cuff, in three bands so the red one never has to lie on top of the others.
+    for (const [z, long, colour] of [
+      [0.052, 0.034, 0xd8cdb2],
+      [0.074, 0.015, RED],
+      [0.0905, 0.022, 0xd8cdb2],
+    ] as const)
+      p.soft(0.096, 0.03, long, 0.0075, { colour, pattern: CLOTH, at: [0, 0.016, z] }, 3);
     p.frame = new THREE.Matrix4();
   }
 
