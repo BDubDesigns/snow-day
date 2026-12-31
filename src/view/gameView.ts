@@ -42,6 +42,7 @@ import { chuteAt, mouthAt } from '../core/thrower';
 import { GearForSale } from './gearForSale';
 import { ThrowerView } from './throwerView';
 import { PlowView } from './plowView';
+import { RideShade } from './rideShade';
 import { Mirror } from './mirror';
 import { clodBlock, noiseTexture } from './noise';
 import { Clods } from './clods';
@@ -450,6 +451,7 @@ export class GameView {
     for (const { roads } of this.#grounds.values()) if (roads) roads.shade = banksShade;
     this.#town.tier = tier;
     this.#kit.tier = tier;
+    for (const it of [this.#driving, this.#thrower, this.#plow]) if (it) it.casts = tier.rideShade;
     this.#restep.clear();
     for (const yard of [this.#at, ...this.#yards.values()]) this.#restep.add(yard);
     if (this.#storm) this.#snowing();
@@ -845,6 +847,10 @@ export class GameView {
     (uniforms['uEye'] as THREE.IUniform<THREE.Vector3>).value.copy(eye);
   }
 
+  /** What they drive throws the sun's own shadow at this level, and has moved since that was drawn. */
+  #rideDue = false;
+  readonly #rideShade = new RideShade();
+
   /** Draws the shadows again if something has moved, as often as this device can take. */
   #castShadows(dt: number, mostHz = this.#tier.shadowHz): void {
     this.#shadeS += dt;
@@ -854,9 +860,9 @@ export class GameView {
     if (!this.#inside && this.#farShade.follow(this.#camera.position, this.#sun, moved, dt))
       this.#renderer.shadowMap.needsUpdate = true;
     // A frame that comes out a little short of the time still counts. Stills are always drawn as they are.
-    if (!this.#shadowDue || (dt && this.#shadeS < 1 / mostHz - dt * 0.4)) return;
+    if (!(this.#shadowDue || this.#rideDue) || (dt && this.#shadeS < 1 / mostHz - dt * 0.4)) return;
     this.#renderer.shadowMap.needsUpdate = shadow.needsUpdate = true;
-    this.#shadowDue = false;
+    this.#shadowDue = this.#rideDue = false;
     this.#shadeS = 0;
   }
 
@@ -1535,7 +1541,9 @@ export class GameView {
       this.#shadowDue = true;
     this.#sight(cam.position);
     // Shadows are the dearest thing to draw, so at speed they come along in longer steps.
-    this.#shade(drives ?? cam.position, drives ? DRIVE_SHADE_M : SHADE.stepM);
+    const { rideShade } = this.#tier;
+    this.#shade(drives ?? cam.position, drives && !rideShade ? DRIVE_SHADE_M : SHADE.stepM);
+    this.#rideDue ||= rideShade && this.#rideShade.moved(state);
     // The mountains are always as far off, however far they go.
     this.#over.position.set(cam.position.x, 0, cam.position.z);
     const spot = p.board || drives ? null : workSpot(state, this.#data);
@@ -1644,6 +1652,7 @@ export class GameView {
     if (this.#driving) this.#driving.group.visible = any;
     if (any && !this.#driving) {
       this.#driving = new Driving(this.#data, this.#kit);
+      this.#driving.casts = this.#tier.rideShade;
       this.#driving.setLook(this.#look);
       this.#town.group.add(this.#driving.group);
       this.#settle();
@@ -1693,8 +1702,8 @@ export class GameView {
     if (!t || !on || !town) return;
     if (!this.#thrower) {
       this.#thrower = new ThrowerView(this.#data, this.#kit.gear, t);
+      this.#thrower.casts = this.#tier.rideShade;
       this.#town.group.add(this.#thrower.group);
-      this.#thrower.group.traverse((o) => (o.castShadow = true));
     }
     this.#thrower.update(t, on, on === m ? state.spareS : 0, dt);
     const { w, h, out } = this.#data.thrower;
@@ -1735,6 +1744,7 @@ export class GameView {
     }
     if (!this.#plow) {
       this.#plow = new PlowView(this.#data, this.#kit.gear, roads?.pile ?? null, plow);
+      this.#plow.casts = this.#tier.rideShade;
       this.#town.group.add(this.#plow.group);
     }
     this.#plow.snow = roads?.pile ?? null;

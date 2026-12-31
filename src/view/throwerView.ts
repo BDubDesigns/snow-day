@@ -7,6 +7,7 @@ import { duct, pipe, slab } from './gear/blower';
 import { asGear, joinGear, METAL, PLASTIC } from './gear/material';
 import { softBox } from './propKit';
 import { seen } from './rideView';
+import { softShade } from './softShade';
 
 const BODY = 0xb5361a;
 const DARK = 0x1c1e21;
@@ -287,6 +288,8 @@ export class ThrowerView {
   readonly #chute: THREE.Mesh;
   readonly #frame: THREE.Mesh;
   readonly #data: GameData;
+  /** What it throws on the snow where the sun's own shadow of it isn't drawn. */
+  readonly #under: THREE.Mesh;
   /** How far round the auger is, and how fast it's turning. */
   #round = 0;
   #spin = 0;
@@ -307,7 +310,18 @@ export class ThrowerView {
     this.#auger.position.set(0, AUGER.y, AUGER.z);
     this.#chute.position.set(0, NECK_Y, chute.backM);
     this.#frame.position.set(0, 0, DEEP_M);
-    this.group.add(this.#body, this.#auger, this.#chute, this.#frame);
+    // As far back as the truck's own, and a little under that.
+    const deep = DEEP_M + long + 0.5;
+    this.#under = softShade(w + 0.5, deep + 0.3, 0.6, 0.55);
+    this.#under.position.z = deep / 2;
+    this.#under.visible = false;
+    this.group.add(this.#body, this.#auger, this.#chute, this.#frame, this.#under);
+  }
+
+  /** Whether it throws the sun's own shadow, or a soft one that goes along with it. */
+  set casts(on: boolean) {
+    for (const mesh of [this.#body, this.#auger, this.#chute, this.#frame]) mesh.castShadow = on;
+    this.#under.visible = !on;
   }
 
   /** Puts it where it is `ahead` seconds after the last tick. */
@@ -328,6 +342,8 @@ export class ThrowerView {
       now.z - Math.cos(now.yaw) * t.aheadM,
     );
     this.group.rotation.set(-0.05 * up, -now.yaw, shake * 0.4, 'YXZ');
+    // On the snow, however high it's been lifted.
+    this.#under.position.y = m.y + 0.03 - this.group.position.y;
     this.#auger.rotation.x = this.#round;
     this.#chute.rotation.y = -t.chute;
   }

@@ -1466,6 +1466,8 @@ const tier = z.object({
   shadowHz: positive,
   /** The same behind a snowblower and brushing a car, where something always moves, but slowly. */
   slowHz: positive,
+  /** Whether what they drive throws the sun's shadow, drawn again every frame it moves, or only a soft one under it. */
+  rideShade: z.boolean(),
   /** Snow away from the player is drawn at every 2nd or 3rd grid square. */
   snowStep: z.union([z.literal(2), z.literal(3)]),
   flakes: count,

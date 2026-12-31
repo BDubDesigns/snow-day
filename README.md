@@ -280,6 +280,8 @@ that visit only.
   `src/quality/pace.ts` hears that they come like a clock with time to spare, and `sharpness.ts` tries a softer picture
   for three seconds. If that's no faster it goes back to sharp, and it costs no level either
 - **Settings says what Auto has picked**, right on its button
+- **The truck's shadow** (`rideShade`) is a soft patch that goes along under it on Low and Medium
+  (`src/view/softShade.ts`), and the sun's own on High and Ultra, drawn again every frame it moves.
 - **Ultra's extras** are `src/quality/farShade.ts` (shadows a lot further off, in a second map) and
   `src/quality/finish.ts` (edges smoothed off the screen, then the light taken off corners and cracks), both off for
   every other level, plus finer snow (`src/view/snowDetail.ts`), more pines, flakes, powder and lumps

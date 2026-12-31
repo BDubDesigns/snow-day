@@ -53,6 +53,13 @@ export class Driving {
     for (const ride of this.#rides.values()) ride.setLook(look, this.#around.texture);
   }
 
+  /** Whether what they drive throws the sun's own shadow. */
+  set casts(on: boolean) {
+    this.#casts = on;
+    for (const ride of this.#rides.values()) ride.casts = on;
+  }
+  #casts = false;
+
   /** How far the town is turned from the way things are drawn (radians), so what's in the paint turns with it. */
   turn(by: number): void {
     this.#turned = by;
@@ -68,6 +75,7 @@ export class Driving {
       ride = new RideView(this.#data, is, this.#kit.noise);
       if (this.#look && this.#around) ride.setLook(this.#look, this.#around.texture);
       ride.turn(this.#turned);
+      ride.casts = this.#casts;
       this.#rides.set(is, ride);
       this.group.add(ride.group);
       this.fresh = true;
@@ -86,7 +94,10 @@ export class Driving {
       ride.group.visible = !eye || Math.hypot(m.x - eye.x, m.z - eye.z) < seenM;
       if (!ride.group.visible) continue;
       ride.forSale(m.sign !== null);
-      ride.update(m, m === motor ? state.spareS : 0, dt);
+      ride.update(
+        ...([m, m === motor ? state.spareS : 0, dt] as const),
+        eye && !m.on ? Math.hypot(m.x - eye.x, m.z - eye.z) : 0,
+      );
     }
   }
 
