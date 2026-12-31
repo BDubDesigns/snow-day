@@ -12,10 +12,17 @@ export interface LadderRules {
   room: number;
   /** Slower than this (frames a second), and it starts out a level lower. */
   poorFps: number;
+  /**
+   * The others came this often (frames a second) while it settled, so one that took too long when it was timed was the
+   * page still busy with something else. It's timed again after another long settle, this often at most.
+   */
+  fine: { fps: number; again: number };
   /** The fastest screen worth keeping up with (frames a second), for a finger and for a mouse. */
   aimFps: { touch: number; desk: number };
   /** This many good seconds of play in a row, and a level that was too much once may be tried again. */
   againS: number;
+  /** And this many, for one it's below the start with. Anybody with a new one of these gets that one. */
+  backS: number;
   /** Below the top, it has a look once nobody's played for this long (s), and then after twice as long, and so on. */
   idleS: number;
   /** A level that takes this share of the time it took before, or less, means the device has got quicker. */
@@ -55,6 +62,8 @@ interface Try {
   peek?: boolean;
   frames: number;
   waitedMs: number;
+  /** How long it was between the ones it settled in (ms). None of those was timed. */
+  gaps: number[];
   took: number[];
 }
 
@@ -63,7 +72,8 @@ interface Try {
  * draws the next level where it won't be noticed, times that, and keeps it if there's room to spare. While somebody's
  * playing it can only come down, and a level that's been too much `strikes` times isn't tried again on that visit, so it
  * can't go back and forth. It gets one more try if the device turns out to have got quicker, once in a visit, or else
- * days later: it may have been saving power, or too hot.
+ * days later: it may have been saving power, or too hot. Getting back to where everybody starts takes no more than
+ * staying there does.
  */
 export class Ladder {
   readonly #r: LadderRules;
@@ -89,6 +99,8 @@ export class Ladder {
   #due: boolean;
   #try: Try | null = null;
   #first = true;
+  /** How often a time's been taken again for being nothing like the frames round it. */
+  #doubts = 0;
   #goodS = 0;
   /** What the screen can show, going by the best it's been seen to do (ms a frame). */
   #frameMs = 1000 / 60;
@@ -171,13 +183,14 @@ export class Ladder {
     }
     this.#try ??= {
       ...{ from: null, fell: false, peek: !this.#due },
-      ...{ frames: 0, waitedMs: 0, took: [] },
+      ...{ frames: 0, waitedMs: 0, gaps: [], took: [] },
     };
     const t = this.#try;
     this.#screen(gapMs);
     t.frames++;
     // One that took an age is the page making things, or put away. It hasn't settled any more for that.
     t.waitedMs += Math.min(gapMs, 250);
+    if (!t.took.length) t.gaps.push(gapMs);
     const { frames, ms, firstMs } = this.#r.settle;
     if (this.#first ? t.waitedMs < firstMs : t.frames < frames && t.waitedMs < ms) return false;
     this.#first = false;
@@ -201,7 +214,8 @@ export class Ladder {
    */
   second(strained: boolean, softest: boolean): boolean {
     this.#goodS = strained ? 0 : this.#goodS + 1;
-    if (this.#goodS >= this.#r.againS && this.#level < this.#most) this.#due = true;
+    const enough = this.#level < this.#start ? this.#r.backS : this.#r.againS;
+    if (this.#goodS >= enough && this.#level < this.#most) this.#due = true;
     // Above where everybody starts, what's extra goes first. From there on down, it goes softer before it goes plainer.
     if (!strained || this.#level === 0 || (!softest && this.#level <= this.#start)) return false;
     this.#tooMuch(this.#level--);
@@ -225,9 +239,28 @@ export class Ladder {
 
   #judge(t: Try, tookMs: number): void {
     const next = (from: number | null, fell = false): void => {
-      this.#try = { from, fell, frames: 0, waitedMs: 0, took: [] };
+      this.#try = { from, fell, frames: 0, waitedMs: 0, gaps: [], took: [] };
     };
-    const good = tookMs <= this.#frameMs * this.#r.room;
+    const { fps, again } = this.#r.fine;
+    const poor = tookMs > this.#poorMs;
+    // Nothing that slow could have kept up like that.
+    if (poor && middle(t.gaps) <= 1000 / fps) {
+      if (!t.peek && this.#doubts++ < again) {
+        next(t.from, t.fell);
+        this.#first = true;
+        return;
+      }
+      // It goes on like that. The way it plays says more, so it's left where it was.
+      if (t.from !== null) this.#level = t.from;
+      this.#try = null;
+      this.#due = this.#fell = false;
+      this.#goodS = 0;
+      return;
+    }
+    const roomy = tookMs <= this.#frameMs * this.#r.room;
+    // Up to where everybody starts, it only has to do.
+    const good = roomy || (!poor && this.#level <= this.#start);
+    const higher = roomy || (!poor && this.#level < this.#start);
     const quicker = this.#quicker(tookMs);
     if (quicker && t.from === null && !this.#spared) {
       this.#spared = true;
@@ -237,18 +270,18 @@ export class Ladder {
       return;
     }
     if (t.from === null) {
-      if (tookMs > this.#poorMs && this.#level > 0) {
+      if (poor && this.#level > 0) {
         // It can't even do this one. Down, and look again.
         this.#tooMuch(this.#level--);
         next(null, true);
         return;
       }
     } else if (!good) this.#level = t.from;
-    if (good && !t.fell && this.#level < this.#most) {
+    if (higher && !t.fell && this.#level < this.#most) {
       next(this.#level++);
       return;
     }
-    if (!good && !t.fell && this.#level < this.#most) this.#tooMuch(this.#level + 1);
+    if (!higher && !t.fell && this.#level < this.#most) this.#tooMuch(this.#level + 1);
     this.#try = null;
     this.#due = this.#fell = false;
     this.#goodS = 0;

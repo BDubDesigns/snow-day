@@ -600,6 +600,7 @@ function start(): void {
     const tips = state.last.main && controls.using !== 'touch';
     controls.picks = shopper || homebody ? [] : picks(state, data, tips);
     // The controller is looked at even while a menu is up, since it can work the menu.
+    controls.pad.card = hud.asking;
     const input = controls.read(dt);
     company.before();
     hud.nav(controls.pad.navs());

@@ -20,6 +20,24 @@ export class Mini {
     this.el.setAttribute('aria-label', 'Clipboard');
   }
 
+  /** What brings the clipboard up on whatever they're using, for once there's something to sign. Empty for a finger. */
+  press(cap: string): void {
+    if (cap === this.#press) return;
+    this.#press = cap;
+    this.#cap();
+  }
+  #press = '';
+
+  #cap(): void {
+    const el = this.el.querySelector('kbd');
+    if (!el) return;
+    el.textContent = this.#press;
+    el.hidden = !this.#press;
+    // One letter or a mark sits in a circle. A longer name gets a pill.
+    el.classList.toggle('long', this.#press.length > 2);
+    el.classList.toggle('mark', /^[^a-z0-9]$/i.test(this.#press));
+  }
+
   /** `bill` is what their ice melt comes to so far, or nothing. */
   update(job: Job, up: boolean, bill = ''): void {
     this.el.classList.toggle('up', up);
@@ -28,7 +46,8 @@ export class Mini {
       this.#shown = '';
       this.el.innerHTML = `${CLIP}<ul>${job.lines
         .map(({ label }) => `<li>${BOX}<span>${label}<i></i></span></li>`)
-        .join('')}</ul><em></em><b>Sign it</b>`;
+        .join('')}</ul><em></em><b>Sign it</b><kbd hidden></kbd>`;
+      this.#cap();
     }
     const key = job.lines.map((l) => `${String(l.checked)}${String(l.before)}${noteFor(l)}`).join();
     const now = `${key}${String(job.ready)}${String(job.done)}${bill}`;

@@ -10,6 +10,11 @@ interface Kind {
   /** What a frame takes at each level (ms), and the quickest its screen shows one. */
   ms: number[];
   screenMs?: number;
+  /**
+   * For this long (s) the page is still getting ready. Then a frame that's timed takes this long (ms), whatever's drawn,
+   * and one in every six comes late. The rest come as quickly as ever.
+   */
+  busy?: { s: number; ms: number };
 }
 
 /** A device, and somebody on it: some time in a menu, some time at play. */
@@ -21,9 +26,11 @@ class Device {
   readonly seen: number[] = [];
   px = 1e6;
   day = 0;
+  #busyMs: number;
 
   constructor(kind: Kind, kept: unknown = null) {
     this.#kind = kind;
+    this.#busyMs = (kind.busy?.s ?? 0) * 1000;
     this.ladder = this.#made(kept);
   }
 
@@ -42,12 +49,17 @@ class Device {
   }
 
   menu(seconds: number): this {
-    const { ms, screenMs = 1000 / 120 } = this.#kind;
-    for (let t = 0; t < seconds * 1000;) {
+    const { ms, screenMs = 1000 / 120, busy } = this.#kind;
+    for (let [t, n] = [0, 0]; t < seconds * 1000; n++) {
       const took = ms[this.ladder.level] as number;
-      const gap = Math.max(took, screenMs);
-      if (this.ladder.frame(true, gap)) this.ladder.timed(took);
+      const late = busy && this.#busyMs > 0 ? busy.ms : 0;
+      let gap = Math.max(took, screenMs, n % 6 ? 0 : late);
+      if (this.ladder.frame(true, gap)) {
+        gap = Math.max(gap, took, late);
+        this.ladder.timed(Math.max(took, late));
+      }
       this.#look();
+      this.#busyMs -= gap;
       t += gap;
     }
     return this;
@@ -101,6 +113,47 @@ describe('picking how much to draw', () => {
   it('starts a weak one lower, before they have begun', () => {
     expect(new Device({ touch: true, ms: [28, 60, 90, 150] }).menu(30).ladder.level).toBe(LOW);
     expect(new Device({ touch: false, ms: [12, 20, 70, 99] }).menu(30).ladder.level).toBe(MEDIUM);
+  });
+
+  it('does not take a page that is still getting ready for a slow phone', () => {
+    // His own, on the day: timed at 27.6 ms while the frames round it came 119 a second. It sat on Low from then on.
+    const ms = [4.5, 7, 11, 25];
+    for (const s of [4, 7]) {
+      const d = new Device({ touch: true, ms, busy: { s, ms: 27.6 } }).menu(20);
+      expect(d.moves, `busy for ${String(s)} s`).toEqual([MEDIUM]);
+      expect(d.ladder.kept.strikes[MEDIUM] ?? 0).toBe(0);
+    }
+    // Even if it goes on for as long as they'd ever look at a menu, or they start to play in the middle.
+    const on = new Device({ touch: true, ms, busy: { s: 600, ms: 27.6 } })
+      .menu(60)
+      .play(60)
+      .menu(60);
+    expect(on.moves).toEqual([MEDIUM]);
+    const off = new Device({ touch: true, ms, busy: { s: 9, ms: 27.6 } });
+    for (let i = 0; i < 5; i++) off.menu(4).play(60);
+    expect(off.moves).toEqual([MEDIUM]);
+  });
+
+  it('still starts a slow phone lower while the page is getting ready', () => {
+    const busy = { s: 6, ms: 90 };
+    const d = new Device({ touch: true, ms: [22, 30, 60, 150], busy }).menu(30);
+    expect(d.ladder.level).toBe(LOW);
+    d.play(400).menu(10).play(400).menu(10);
+    // A look at Medium later on is behind their back, and it's no better.
+    expect(d.seen).toEqual([MEDIUM, LOW]);
+  });
+
+  it('gets a phone back to where it started, with no more to spare than it had then', () => {
+    // Something else had the phone busy for a while, and it came down as they played.
+    const d = new Device({ touch: true, ms: [4.5, 7, 11, 25] }).menu(10);
+    d.play(10, (_, s) => s === 5, true);
+    expect(d.ladder.level).toBe(LOW);
+    // Half a minute that's gone well, and then a menu for as long as it takes to pick the next storm.
+    expect(d.play(40).menu(2).ladder.level).toBe(MEDIUM);
+    // One that really is too much gets no more tries than it ever did.
+    for (let i = 0; i < 10; i++) d.play(100, (level, s) => level > LOW && s === 50, true).menu(4);
+    expect(d.ladder.level).toBe(LOW);
+    expect(d.seen).toEqual([MEDIUM, LOW, MEDIUM, LOW]);
   });
 
   it('tries a level that is too much without anybody seeing it', () => {

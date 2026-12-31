@@ -105,6 +105,23 @@ export function buttonName(brand: Brand, button: number): string {
   return NAMES[brand][button] ?? SHARED[button - AT.stickL] ?? `Button ${button}`;
 }
 
+/** What a drawing of some of those has on it, since that's all that's on the button itself. */
+const MARKS: Record<string, string> = {
+  Minus: '\u2212',
+  Plus: '+',
+  Up: '\u25b2',
+  Down: '\u25bc',
+  Left: '\u25c0',
+  Right: '\u25b6',
+  Cross: '\u2715',
+  Circle: '\u25cb',
+  Square: '\u25a1',
+  Triangle: '\u25b3',
+};
+
+/** A button or a key by its name, as it's drawn on a cap. */
+export const capFor = (name: string): string => MARKS[name] ?? name;
+
 /** The button that says yes in a menu. Nintendo's is on the right, everyone else's at the bottom. */
 export const yesButton = (brand: Brand): number => (brand === 'nintendo' ? AT.right : AT.bottom);
 export const noButton = (brand: Brand): number => (brand === 'nintendo' ? AT.bottom : AT.right);

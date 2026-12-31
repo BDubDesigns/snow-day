@@ -7,6 +7,7 @@ import {
   brandOf,
   buttonName,
   buttonsOf,
+  capFor,
   DEFAULT_BINDS,
   fillBinds,
   type RawPad,
@@ -315,6 +316,55 @@ describe('a game controller', () => {
     expect(c.pad.binds().grab).toEqual([AT.left]);
   });
 
+  it('works a card over the yard, wherever they are, and leaves them the rest of it', () => {
+    const c = onPhone();
+    c.press(AT.l).frame();
+    c.press(AT.l, 0).frame();
+    c.pad.navs();
+    c.pad.card = true;
+    // Walking off is only walking off.
+    c.axes[0] = 1;
+    c.press(AT.zr);
+    const m = c.frame();
+    expect(m.main).toBe(true);
+    expect(m.moveX).toBeGreaterThan(0.5);
+    expect(c.pad.navs()).toEqual([]);
+    // The arrows and both answers are for the card, and nothing they usually do.
+    for (const [button, nav] of [
+      [AT.dpadRight, 'right'],
+      [AT.dpadLeft, 'left'],
+      [AT.right, 'yes'],
+      [AT.bottom, 'no'],
+    ] as const) {
+      c.press(button);
+      const { tool, toolBack, jump, slide, dumpLeft, dumpRight } = c.frame();
+      expect([tool, toolBack, jump, slide, dumpLeft, dumpRight]).not.toContain(true);
+      expect(c.pad.navs(), nav).toEqual([nav]);
+      if (button !== AT.bottom) c.press(button, 0).frame();
+    }
+    // The one that sent it away doesn't jump as well, until it's pressed again.
+    c.pad.card = false;
+    for (let i = 0; i < 5; i++) expect(c.frame().jump).toBe(false);
+    c.press(AT.bottom, 0).frame();
+    expect(c.press(AT.bottom).frame().jump).toBe(true);
+  });
+
+  it('answers a card with a button that has a job in the yard, and one that was down goes on with it', () => {
+    const c = onPc();
+    c.press(AT.l).frame();
+    c.press(AT.l, 0).frame();
+    c.pad.bind('shovel', AT.right);
+    c.press(AT.right);
+    expect(c.frame().main).toBe(true);
+    c.pad.navs();
+    c.pad.card = true;
+    for (let i = 0; i < 5; i++) expect(c.frame().main).toBe(true);
+    expect(c.pad.navs()).toEqual([]);
+    c.press(AT.right, 0).frame();
+    expect(c.press(AT.right).frame().main).toBe(false);
+    expect(c.pad.navs()).toEqual(['yes']);
+  });
+
   it('works menus: one step a push, then repeats, with yes and no where the maker puts them', () => {
     const c = onPc();
     c.frame();
@@ -442,6 +492,11 @@ describe('a game controller', () => {
     expect(arrows(9 / 7)).toEqual([0, 0, 0, 0]);
     expect(arrows(0)).toEqual([0, 0, 0, 0]);
   });
+});
+
+it('draws a button the way it looks', () => {
+  const minus = buttonName('nintendo', AT.minus);
+  expect([minus, 'ZL', 'View', 'T'].map(capFor)).toEqual(['\u2212', 'ZL', 'View', 'T']);
 });
 
 describe('sticks', () => {
