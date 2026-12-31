@@ -29,6 +29,8 @@ export class Sound {
   #engine: Engine | null = null;
   /** A snowblower's little engine, and the snow going through it. */
   #blower: Engine | null = null;
+  /** The phone, while it's going off. */
+  #buzzing: GainNode | null = null;
   /** How loud the bristles are, and how long until they go quiet (s). */
   #sweeping = { loud: 0, s: 0 };
   /** The same for the other player's blade or brush, a way off. */
@@ -371,6 +373,48 @@ export class Sound {
     for (let i = 0; i < 9; i++)
       this.#puff(1500 + (i % 3) * 260, 2.2, 0.03, 0.004, 0.05, 0.1 + i * 0.19);
     this.#puff(160, 1.1, open ? 0.1 : 0.2, 0.006, 0.16, 1.84, 90);
+  }
+
+  /** A phone going off on a wooden table: the motor in it, the table under it, and a jar of change that joins in. */
+  buzz(forS: number): void {
+    const [ctx, out] = [this.#ctx, this.#out];
+    if (!ctx || !out || this.muted) return;
+    const t = ctx.currentTime;
+    const gate = ctx.createGain();
+    gate.gain.setValueAtTime(0, t);
+    gate.gain.linearRampToValueAtTime(0.085, t + 0.03);
+    gate.gain.setValueAtTime(0.085, t + forS - 0.05);
+    gate.gain.linearRampToValueAtTime(0, t + forS);
+    const wood = ctx.createBiquadFilter();
+    Object.assign(wood, { type: 'lowpass' });
+    wood.frequency.value = 720;
+    gate.connect(wood).connect(out);
+    for (const [freq, type] of [
+      [158, 'sawtooth'],
+      [79, 'square'],
+    ] as const) {
+      const o = ctx.createOscillator();
+      o.type = type;
+      o.frequency.value = freq;
+      o.connect(gate);
+      o.start(t);
+      o.stop(t + forS + 0.02);
+    }
+    this.#buzzing = gate;
+    const n = Math.round(forS * 13);
+    for (let i = 0; i < n; i++) {
+      this.#puff(210 + (i % 2) * 60, 3, 0.09, 0.004, 0.05, i / 13);
+      if (i % 3 === 1) this.#puff(4300 + (i % 5) * 320, 9, 0.014, 0.002, 0.04, i / 13 + 0.02);
+    }
+  }
+
+  /** A thumb on the phone, and it's quiet. */
+  hush(): void {
+    this.#buzzing?.gain.cancelScheduledValues(0);
+    this.#buzzing?.gain.setValueAtTime(0, 0);
+    this.#buzzing = null;
+    this.#puff(700, 1.4, 0.12, 0.003, 0.05, 0, 320);
+    this.#tone(880, 1175, 0.05, 0.12, 'sine', 0.02);
   }
 
   /** A tool going down in the back of the car, or up on its peg. */

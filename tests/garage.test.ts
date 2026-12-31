@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { inHand } from '../src/core/belt';
 import {
+  asLoaded,
   buy,
   buyRide,
   type Career,
@@ -10,7 +11,6 @@ import {
   newCareer,
   type Offer,
   offers,
-  paysFor,
   sleep,
   toSave,
 } from '../src/core/career';
@@ -40,12 +40,12 @@ import { tick } from '../src/core/step';
 import { comeOut, isUp, rollHome, shutDoor, type StoreDoor } from '../src/core/storeDoor';
 import { lotAt, toTown, toYard } from '../src/core/town';
 import type { GameData, ToolId } from '../src/data';
-import { game as data } from './play';
+import { game as data, morning } from './play';
 
 const start = newCareer(data);
 const { car, truck } = data.garage.holds;
 const all: ToolId[] = ['red', 'pusher', 'steel', 'brush', 'salt'];
-const owner: Career = { ...start, day: 3, tools: all, load: ['pusher', 'steel', 'brush'] };
+const owner = morning(start, { day: 3, tools: all, load: ['pusher', 'steel', 'brush'] });
 const trucker: Career = { ...owner, rides: ['truck'] };
 const from = (c: Career, id: string): Offer => {
   const found = offers(data, c).find((o) => o.neighbor.id === id);
@@ -99,7 +99,7 @@ describe('what goes along', () => {
 
   it('is kept from day to day, and an old save is packed for them', () => {
     expect(fromSave(data, toSave(owner))).toEqual({ ...owner, load: owner.load });
-    expect(sleep(owner).load).toEqual(owner.load);
+    expect(sleep(data, owner).load).toEqual(owner.load);
     const old = JSON.parse(toSave(owner)) as Record<string, unknown>;
     for (const load of [undefined, 'red', [], ['pusher'], ['red', 'red'], all, ['blower', 'red']]) {
       const back = fromSave(data, JSON.stringify({ ...old, load })) as Career;
@@ -113,7 +113,7 @@ describe('what goes along', () => {
   it('can always be packed for whoever calls, with one press', () => {
     for (const tool of data.career.shop.map((w) => w.tool)) {
       let c = justBought(data, tool) as Career;
-      for (let day = 0; day < 7; day++, c = sleep(c))
+      for (let day = 0; day < 7; day++, c = sleep(data, c))
         for (const o of offers(data, c)) {
           const load = loadFor(data, c, o);
           expect(packs(data, c, load), o.neighbor.id).toBe(true);
@@ -128,7 +128,7 @@ describe('what goes along', () => {
 
   it('knows what a job needs from what would only help, and all of that is worth packing', () => {
     let both = 0;
-    for (let c = owner, day = 0; day < 7; day++, c = sleep(c))
+    for (let c = owner, day = 0; day < 7; day++, c = sleep(data, c))
       for (const o of offers(data, c)) {
         const [needs, extras] = [needsFor(data, c, o), extrasFor(c, o)];
         expect(callsFor(data, c, o)).toEqual([...needs, ...extras]);
@@ -150,15 +150,17 @@ describe('what goes along', () => {
     const [offer] = offers(data, icy) as [Offer];
     expect(offer.icy).toBe(true);
     expect(careerJob(data, icy, offer.neighbor).tools).toEqual(['salt', 'steel']);
-    expect(careerJob(data, sleep(icy), offer.neighbor).tools).toEqual(['steel']);
+    expect(careerJob(data, sleep(data, icy), offer.neighbor).tools).toEqual(['steel']);
   });
 
   it('pays for the car only if the brush is there to clear it with', () => {
     const linden = from(owner, 'linden');
     expect(linden.car).toBe(true);
-    expect(paysFor(data, owner, linden)).toBe(linden.pays);
+    expect(asLoaded(data, owner, linden)).toEqual(linden);
     const without = { ...owner, load: ['steel', 'pusher'] as ToolId[] };
-    expect(paysFor(data, without, linden)).toBe(linden.pays - data.career.carPays);
+    const less = asLoaded(data, without, linden);
+    expect(less.pays).toBe(linden.pays - data.career.carPays);
+    expect(less.usual).toBe(linden.usual - data.career.carPays);
   });
 });
 

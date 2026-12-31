@@ -247,6 +247,8 @@ function panels(garage: Garage): { plain: THREE.BufferGeometry; glazed: THREE.Bu
   const p = new Pieces();
   const lit = new Pieces();
   p.box(wide, tall - 0.012, 0.045, { colour: CREAM });
+  // What the joints between them are backed with, so no light gets through.
+  p.box(wide, tall + 0.004, 0.02, { colour: 0xa9a394, at: [0, 0, -0.004] });
   for (let i = 0; i < 5; i++) {
     const x = ((i - 2) * wide) / 5;
     const across = wide / 5 - 0.16;

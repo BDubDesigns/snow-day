@@ -16,7 +16,7 @@ import type { Crossed } from '../core/roam';
 import { lookUnder, snowUnder } from '../core/storm';
 import { lotAt, toTown, turned, toYard } from '../core/town';
 import { shutBy, type Unplowed } from '../core/townSnow';
-import type { GameData, Hour, House, Look, Porch, ShovelId, Storm, Tier, WareId } from '../data';
+import type { GameData, House, Look, Porch, ShovelId, SkyHour, Storm, Tier, WareId } from '../data';
 import type { Stroke } from './clipboard/pencil';
 import type { Spot } from './clipboard/scrawl';
 import { asGear, gearMaterial, SNOW } from './gear/material';
@@ -47,6 +47,8 @@ import { propMaterial, TOWN_FRAME, type Walls } from './propKit';
 import { dressSky, makeSky, type Sky } from './sky';
 import { lumpyBall } from './snowmanView';
 import { type AtHome, GarageView } from './garage/garageView';
+import { Bedside } from './opening/bedside';
+import type { Alarm } from '../core/alarm';
 import type { Uses } from './store/readying';
 import { FarShade } from '../quality/farShade';
 import { Finish } from '../quality/finish';
@@ -93,6 +95,8 @@ const OFF_M = 3;
 const PORCH_M = 2.5;
 /** And how far the garage's does at home (m). */
 const EAVES_M = 0.45;
+/** How wide the view is from the pillow (degrees). */
+const BED_DEG = 40;
 /** How many times a second the shadows are drawn again while snow's only melting. */
 const MELT_HZ = 6;
 /** How far the shadows go at a time in the car (m). */
@@ -208,7 +212,7 @@ export class GameView {
   /** How it looks under that, with the sun where it is over the town. */
   #look: Look;
   /** The time of day in Career. Arcade hasn't one. */
-  #hour: Hour | undefined;
+  #hour: SkyHour | undefined;
   #fall = 1;
   #drift = 0;
   #ratio = 1;
@@ -938,7 +942,7 @@ export class GameView {
   }
 
   /** Moves the sun on to another time of day, or to Arcade's own with none. */
-  setHour(hour: Hour | undefined): void {
+  setHour(hour: SkyHour | undefined): void {
     if (hour === this.#hour) return;
     this.#hour = hour;
     this.#storm = null;
@@ -1558,7 +1562,37 @@ export class GameView {
     this.#tookMs = performance.now() - since;
   }
 
+  /** Has them in bed with an alarm about to go off, or up and about with null. */
+  sleepBy(alarm: Alarm | null): void {
+    this.#alarm = alarm;
+    if (alarm) this.#bedside ??= new Bedside(this.#data, this.#noise);
+    else {
+      this.#bedside?.dispose();
+      this.#bedside = null;
+    }
+  }
+  #alarm: Alarm | null = null;
+  #bedside: Bedside | null = null;
+
+  /** One frame of that. There's nothing else to see. */
+  #inBed(bedside: Bedside, alarm: Alarm, draw: boolean): void {
+    const cam = this.#camera;
+    if (cam.fov !== BED_DEG) {
+      cam.fov = BED_DEG;
+      cam.updateProjectionMatrix();
+    }
+    bedside.update(alarm, cam);
+    if (!draw) return;
+    this.#finish.begin();
+    this.#renderer.render(bedside.scene, cam);
+    this.#finish.end(cam, true);
+  }
+
   #draw(state: GameState, dt: number, draw: boolean): void {
+    if (this.#bedside && this.#alarm) {
+      this.#inBed(this.#bedside, this.#alarm, draw);
+      return;
+    }
     if (this.#inside) {
       this.#indoors(this.#inside, state, dt, draw);
       return;

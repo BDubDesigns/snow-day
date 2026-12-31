@@ -17,9 +17,7 @@ const [w, h] = [1200, 640];
 const data = loadGameData();
 const seen = VIEWS[house];
 if (!seen) throw new Error(`Say where to stand for "${house}"`);
-const storms = [...new Set(data.career.nights.map((n) => n.storm))].filter(
-  (s) => !only || s === only,
-);
+const storms = Object.keys(data.career.weather.pays).filter((s) => !only || s === only);
 mkdirSync('/tmp/shots', { recursive: true });
 const canvas = createCanvas(w, h) as unknown as HTMLCanvasElement;
 const gl = canvas.getContext('webgl2', { antialias: true }) as WebGL2RenderingContext;
