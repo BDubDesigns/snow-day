@@ -36,6 +36,18 @@ export async function openYard(page: Page): Promise<void> {
   await expect(storms).toBeHidden();
 }
 
+/** The very first morning of Career: the alarm, and then what's waiting on the board. */
+export async function getUp(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Career' }).tap();
+  await page
+    .getByRole('region', { name: 'Alarm' })
+    .getByRole('button', { name: 'Shut it off' })
+    .tap();
+  const garage = page.getByRole('region', { name: 'Garage' });
+  await expect(garage).toContainText('a plastic red shovel and a dream');
+  await garage.getByRole('button', { name: 'See who called' }).tap();
+}
+
 /** Into Career's yard, by the first neighbor on the board. */
 export async function takeFirstJob(page: Page): Promise<void> {
   const board = page.getByRole('region', { name: 'Job board' });

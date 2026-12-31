@@ -57,6 +57,8 @@ export interface Input {
   blade: boolean;
   bladeLeft: boolean;
   bladeRight: boolean;
+  /** At the wheel: the opener for the garage door at home. */
+  opener: boolean;
 }
 
 export const IDLE: Input = {
@@ -85,6 +87,7 @@ export const IDLE: Input = {
   blade: false,
   bladeLeft: false,
   bladeRight: false,
+  opener: false,
 };
 
 export type ActKind =

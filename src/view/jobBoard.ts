@@ -5,6 +5,8 @@ import {
   icyToday,
   lastNight,
   madeToday,
+  missed,
+  missionsOn,
   type Offer,
   rideInReach,
 } from '../core/career';
@@ -51,6 +53,10 @@ export const dollars = (n: number): string => `$${n.toLocaleString('en-US')}`;
 
 /** Any text that goes into markup. The data is ours, and this keeps an ampersand in a name harmless. */
 const plain = (s: string): string => s.replace(/[&<>"]/g, (c) => `&#${String(c.charCodeAt(0))};`);
+
+/** A neighbor's name in the middle of a sentence. */
+const inWords = (name: string): string =>
+  name === 'Town hall' ? 'the town hall' : name.replace(/^The /, 'the ');
 
 /** Between jobs in Career: how the day's going, who's waiting, and bed. */
 export class JobBoard {
@@ -113,31 +119,30 @@ export class JobBoard {
     const waiting = desk.offers();
     const { storm } = lastNight(this.#data, career);
     const hour = hourOf(this.#data, career);
+    const froze = icyToday(this.#data, career) ? ', and it froze hard underneath' : '';
     set(
       '.news',
       waiting.length
-        ? `${storm.name} last night${icyToday(this.#data, career) ? ', and it froze hard underneath' : ''}. ${waiting.length > 1 ? 'Who gets cleared next?' : 'One neighbor called.'}`
+        ? `${storm.name} last night${froze}. ${this.#says(desk, waiting)}`
         : `That's ${String(parts.length)} jobs and ${dollars(madeToday(career))} today. Get some rest, there's more snow coming.`,
     );
-    // What's for sale for the front of the truck, once there's a truck.
-    const gear = waiting.length ? gearWanted(this.#data, career) : null;
-    if (gear) {
-      const asks = dollars(this.#data[gear].sale.price);
-      const news =
-        gear === 'plow'
-          ? `The old guy at the Plowed Inn is selling his plow for ${asks}.`
-          : `The old guy at the Plowed Inn has a big blower for your truck, for ${asks}.`;
-      const froze = icyToday(this.#data, career) ? ', and it froze hard underneath' : '';
-      set('.news', `${storm.name} last night${froze}. ${news}`);
-    }
     const calls = this.#root.querySelector('.calls') as HTMLElement;
     calls.innerHTML = '';
-    this.#calls = waiting.map((offer) => {
-      const { neighbor, pays, car, icy } = offer;
+    this.#calls = waiting.map((offer, i) => {
+      const { neighbor, pays, car, icy, gold, urgent } = offer;
       const bring = this.#bring(desk, offer);
       const el = document.createElement('button');
-      el.className = 'call';
-      el.innerHTML = `<img src="${cardPicture(neighbor.route ?? neighbor.house, storm.id, hour) ?? ''}" alt=""><b>${plain(neighbor.name)}</b><i>${dollars(pays)}</i><small>${plain(neighbor.says)}${car && !bring ? '. Clear the car too' : ''}${icy ? '. Icy' : ''}</small>${bring}`;
+      el.className = `call${gold ? ' gold' : urgent ? ' urgent' : ''}`;
+      const tags = [
+        ...(gold ? [`Pays ${this.#data.career.missions.pays === 2 ? 'double' : 'extra'}`] : []),
+        ...(this.#due(offer) ? [`Due by ${this.#due(offer)}`] : []),
+      ];
+      const tag = tags.length
+        ? `<em>${tags.map((t) => `<span>${plain(t)}</span>`).join('')}</em>`
+        : '';
+      // What picks it, on whatever they're using: its number, or the button that says yes to the one that's lit.
+      const caps = `<kbd class="number">${String(i + 1)}</kbd><kbd class="yes">${this.#yes}</kbd>`;
+      el.innerHTML = `<img src="${cardPicture(neighbor.route ?? neighbor.house, storm.id, hour) ?? ''}" alt="">${tag}${caps}<b>${plain(neighbor.name)}</b><i>${dollars(pays)}</i><small>${plain(neighbor.says)}${car && !bring ? '. Clear the car too' : ''}${icy ? '. Icy' : ''}</small>${bring}`;
       el.addEventListener('click', () => {
         this.#hooks.take(offer);
       });
@@ -151,9 +156,60 @@ export class JobBoard {
     door.classList.toggle('can', can !== undefined);
     const bed = this.#root.querySelector('.bed') as HTMLButtonElement;
     bed.classList.toggle('due', hour === 'evening');
-    (this.#root.querySelector('.over') as HTMLElement).hidden = desk.fresh && career.money === 0;
+    (this.#root.querySelector('.over') as HTMLElement).hidden = desk.fresh;
     return this.#calls[0] ?? bed;
   }
+
+  /** What a job that can't wait has to be done by, as somebody would say it. */
+  #due({ by }: Offer): string {
+    const { dueBy } = this.#data.career;
+    return by === 'morning' || by === 'midday' ? dueBy[by] : '';
+  }
+
+  /** The one thing worth a word on top of the weather: what's gone, what can't wait, or something new. */
+  #says({ career }: Desk, waiting: readonly Offer[]): string {
+    // Said the once, as soon as it's too late.
+    const last = { ...career, worked: career.worked.slice(0, -1) };
+    const before = missed(this.#data, last);
+    const gone = career.worked.length
+      ? missed(this.#data, career).find((n) => !before.includes(n))
+      : undefined;
+    if (gone) {
+      const { urgent } = this.#data.career;
+      const gold = missionsOn(this.#data, career).includes(gone.id);
+      return urgent.who.includes(gone.id)
+        ? `${gone.name} couldn't wait. Somebody else dug that one out.`
+        : `Too late for ${inWords(gone.name)}${gold ? ". That one's back tomorrow" : ' today'}.`;
+    }
+    // What's for sale for the front of the truck, once there's a truck. With the money for it, that's the news.
+    const gear = gearWanted(this.#data, career);
+    const price = gear ? this.#data[gear].sale.price : 0;
+    const forSale = !gear
+      ? ''
+      : gear === 'plow'
+        ? `The old guy at the Plowed Inn is selling his plow for ${dollars(price)}.`
+        : `The old guy at the Plowed Inn has a big blower for your truck, for ${dollars(price)}.`;
+    if (gear && career.money >= price) return forSale;
+    const rush = waiting.find((o) => o.urgent);
+    if (rush) return `${rush.neighbor.name} can't wait: that's due by ${this.#due(rush)}.`;
+    const gold = waiting.find((o) => o.gold);
+    if (gold) {
+      if (waiting.length === 1) return 'One neighbor called.';
+      const by = this.#due(gold);
+      return by
+        ? `The gold one's due by ${by}, or it waits till tomorrow.`
+        : 'Gold jobs pay double, the first time.';
+    }
+    if (gear) return forSale;
+    return waiting.length > 1 ? 'Who gets cleared next?' : 'One neighbor called.';
+  }
+
+  /** What says yes to the one that's lit, on a controller. */
+  press(yes: string): void {
+    this.#yes = yes;
+    for (const el of this.#root.querySelectorAll('.call .yes')) el.textContent = yes;
+  }
+  #yes = '';
 
   /** What to bring to it, for somebody who can't just bring the lot: what it needs, and then what's only worth having. */
   #bring({ career }: Desk, offer: Offer): string {

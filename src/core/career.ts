@@ -6,12 +6,14 @@ import type {
   Recipe,
   RideId,
   Storm,
+  StormId,
   ToolId,
   VehicleId,
   Ware,
 } from '../data';
 import { bestShovel, drives, loadFor, packs, takeHome } from './garage';
 import { houseOf } from './house';
+import { Rng } from './rng';
 import { stormOf } from './storm';
 
 // Career's own rules, apart from how shoveling works and with no drawing in them: the day, the jobs on
@@ -44,6 +46,13 @@ export interface Career {
   opened: boolean;
   /** Today's jobs so far, in order. Each took up one part of the day. */
   worked: readonly Worked[];
+  /** Everybody who called today, worked for or not. It's settled first thing, and only somebody new adds to it. */
+  calls: readonly string[];
+  /** Everybody they've ever finished a job for. A gold one's only gold till then. */
+  done: readonly string[];
+  /** What fell last night, and how far through the list of nights that is. */
+  storm: StormId;
+  night: number;
 }
 
 /** A neighbor waiting for somebody with a shovel. */
@@ -54,10 +63,17 @@ export interface Offer {
   car: boolean;
   /** There's ice under the snow, and that's in the pay too. */
   icy: boolean;
+  /** The first time for a mission, so it's gold, and pays over the odds. Somebody in a hurry does as well. */
+  gold: boolean;
+  urgent: boolean;
+  /** What it would pay without that. Quitting early is only ever worth a share of this. */
+  usual: number;
+  /** The part of the day it's no use to them after. */
+  by?: Hour;
 }
 
 export function newCareer(data: GameData): Career {
-  return {
+  const fresh: Career = {
     day: 1,
     money: 0,
     tools: data.career.tools,
@@ -67,7 +83,12 @@ export function newCareer(data: GameData): Career {
     thrower: false,
     opened: false,
     worked: [],
+    calls: [],
+    done: [],
+    storm: nightly(data, 1),
+    night: 1,
   };
+  return { ...fresh, calls: deal(data, fresh, []) };
 }
 
 /** Where they are in the day. With every part of it worked, it's evening. */
@@ -76,10 +97,56 @@ export function hourOf(data: GameData, career: Career): Hour {
 }
 
 /** What fell the night before, the same for the whole neighborhood. */
-export function lastNight(data: GameData, { day }: Career): { storm: Storm; pays: number } {
-  const { nights } = data.career;
-  const night = nights[(day - 1) % nights.length] ?? nights[0];
-  return { storm: stormOf(data, night.storm), pays: night.pays };
+export function lastNight(data: GameData, { storm }: Career): { storm: Storm; pays: number } {
+  return { storm: stormOf(data, storm), pays: data.career.weather.pays[storm] };
+}
+
+/** The list of nights: the ones that are always the same, and then the rest, shuffled over and over. */
+function nightly({ career: { weather } }: GameData, night: number): StormId {
+  const { first, deck } = weather;
+  const early = first[night - 1];
+  if (early) return early.storm;
+  const rng = new Rng('weather');
+  let last = first.at(-1)?.storm;
+  let n = night - first.length - 1;
+  for (;;) {
+    const left = [...deck];
+    // Never the same two nights running, so the last one of these can't be the first of the next.
+    const block = deck.map((_, i) => {
+      const fits = i ? left : left.filter((s) => s !== last);
+      return left.splice(left.indexOf(rng.pick(fits)), 1)[0] as StormId;
+    });
+    last = block.at(-1);
+    const found = block[n];
+    if (found) return found;
+    n -= deck.length;
+  }
+}
+
+/** What falls tonight. A night they aren't ready for yet waits, and something else falls instead. */
+function tonight(
+  data: GameData,
+  { day, night, storm, done }: Career,
+): Pick<Career, 'storm' | 'night'> {
+  const { waits } = data.career.weather;
+  const next = nightly(data, night + 1);
+  if (next !== waits.storm || done.includes(waits.for)) return { storm: next, night: night + 1 };
+  const others = waits.meanwhile.filter((s) => s !== storm);
+  return { storm: new Rng(`meanwhile ${String(day)}`).pick(others), night };
+}
+
+/**
+ * What whoever they turn up for first has to say about the snow, on each of the first few nights there's something new to
+ * know about it. Null on any other day, or later in one.
+ */
+export function weatherTold(data: GameData, career: Career): string | null {
+  const { first, waits } = data.career.weather;
+  const { day, night, storm, load, worked } = career;
+  const early = first[night - 1];
+  // On a night that's only filling in, it isn't that one's turn.
+  if (worked.length || early?.storm !== storm || (day !== night && storm !== waits.storm))
+    return null;
+  return load.includes('pusher') ? early.says.pusher : early.says.red;
 }
 
 /** It froze hard overnight, and they've something to do about it. */
@@ -92,40 +159,161 @@ export function icyToday(data: GameData, { day, tools }: Career): boolean {
 const icyJob = (data: GameData, career: Career, { route }: Pick<Neighbor, 'route'>): boolean =>
   !route && icyToday(data, career);
 
-/** Whether today's one of the days they call at all. */
-function comesOn(data: GameData, career: Career, { comes }: Neighbor): boolean {
+/** Whether today's one of the days they might call at all. */
+function comesOn({ day, storm }: Career, { comes }: Neighbor): boolean {
   if (!comes) return true;
-  const since = career.day - comes.from;
-  if (since < 0 || since % comes.every) return false;
-  return !comes.notAfter.includes(lastNight(data, career).storm.id);
+  const since = day - comes.from;
+  return since >= 0 && since % comes.every === 0 && !comes.notAfter.includes(storm);
+}
+
+/** The gold ones they're up to: the first few they haven't done yet. */
+export function missionsOn({ career }: GameData, { done }: Career): string[] {
+  const { list, atOnce } = career.missions;
+  return list.filter((id) => !done.includes(id)).slice(0, atOnce);
+}
+
+/** Who can't wait today, and till when, if it's one of those days. */
+export function urgentOn(data: GameData, day: number): { id: string; by: Hour } | null {
+  const { who, first, everyDays, by } = data.career.urgent;
+  const rng = new Rng('urgent');
+  let [on, until] = [first, by[0] as Hour];
+  let id = who[0] as string;
+  while (on < day) {
+    on += rng.int(...everyDays);
+    until = rng.pick(by);
+    id = rng.pick(who);
+  }
+  return on === day ? { id, by: until } : null;
+}
+
+/** Whether somebody could be on today's board: they've a job for them, and it's their turn if they're one of those. */
+function couldCall(data: GameData, career: Career, n: Neighbor): boolean {
+  const { missions, urgent } = data.career;
+  const { opened, done } = career;
+  if (!comesOn(career, n) || (n.needs && !owns(career, n.needs))) return false;
+  if (n.loop && (n.loop === 'open') !== opened) return false;
+  if (urgent.who.includes(n.id)) return urgentOn(data, career.day)?.id === n.id;
+  // One that's gold when its turn comes isn't there till then.
+  return (
+    !missions.list.includes(n.id) || done.includes(n.id) || missionsOn(data, career).includes(n.id)
+  );
+}
+
+/**
+ * Who calls today: more of them than there's time for, so there's something to choose. Anything gold's there, and anybody in
+ * a hurry, then somebody new who's been waiting for them to have the right tool, and whoever calls every day. The
+ * rest take turns, starting with the ones who weren't on yesterday's board.
+ */
+function deal(data: GameData, career: Career, yesterday: readonly string[]): string[] {
+  const { neighbors, parts, spare, most, urgent } = data.career;
+  const gold = missionsOn(data, career);
+  const turn = (n: Neighbor): number =>
+    gold.includes(n.id)
+      ? 0
+      : urgent.who.includes(n.id)
+        ? 1
+        : n.needs && !career.done.includes(n.id)
+          ? 2
+          : n.steady
+            ? 3
+            : yesterday.includes(n.id)
+              ? 5
+              : 4;
+  const called = neighbors
+    .filter((n) => couldCall(data, career, n))
+    .map((n) => ({
+      id: n.id,
+      turn: turn(n) + new Rng(`${String(career.day)} ${n.id}`).next(),
+    }))
+    .sort((a, b) => a.turn - b.turn)
+    .slice(0, Math.min(most, parts.length + spare))
+    .map((n) => n.id);
+  return inOrder(data, career, called);
+}
+
+/** The gold ones first and then whoever can't wait, and everybody else as they're listed. */
+function inOrder(data: GameData, career: Career, ids: readonly string[]): string[] {
+  const { neighbors, urgent } = data.career;
+  const gold = missionsOn(data, career);
+  const first = [...gold, ...urgent.who, ...neighbors.map((n) => n.id)];
+  return [...ids].sort((a, b) => first.indexOf(a) - first.indexOf(b));
+}
+
+/**
+ * Word gets round: anybody who could call now, and couldn't before, does. If there's no room on the board for them, one of
+ * the everyday jobs gets done by somebody else.
+ */
+function wordGetsRound(data: GameData, before: Career, now: Career): Career {
+  const { neighbors, most } = data.career;
+  const there = offers(data, now);
+  const heard = neighbors
+    .filter((n) => !now.calls.includes(n.id))
+    .filter((n) => couldCall(data, now, n) && !couldCall(data, before, n))
+    .map((n) => n.id);
+  if (!there.length || !heard.length) return now;
+  const over = Math.max(0, there.length + heard.length - most);
+  const gone = there
+    .filter((o) => !o.gold && !o.urgent && !o.neighbor.steady && !o.neighbor.needs)
+    .map((o) => o.neighbor.id)
+    .slice(-over || Infinity);
+  const calls = [...now.calls.filter((id) => !gone.includes(id)), ...heard];
+  return { ...now, calls: inOrder(data, now, calls) };
+}
+
+/** Whether it's too late in the day for a job by now. */
+const tooLate = (data: GameData, { worked }: Career, by: Hour | undefined): boolean =>
+  by !== undefined && worked.length > data.career.parts.findIndex((p) => p === by);
+
+/** Till when somebody can wait, if they can't wait all day. */
+const dueBy = (data: GameData, { day }: Career, n: Neighbor): Hour | undefined => {
+  const urgent = urgentOn(data, day);
+  return urgent?.id === n.id ? urgent.by : n.by;
+};
+
+/** Everybody who called today and is no good any more, because it got too late. */
+export function missed(data: GameData, career: Career): Neighbor[] {
+  return data.career.neighbors.filter(
+    (n) =>
+      career.calls.includes(n.id) &&
+      !career.worked.some((w) => w.neighbor === n.id) &&
+      tooLate(data, career, dueBy(data, career, n)),
+  );
 }
 
 /** Who's still waiting. A job they've been on, finished or not, is gone till tomorrow. */
 export function offers(data: GameData, career: Career): Offer[] {
-  const { neighbors, parts, roundTo, carPays, ice, most } = data.career;
-  const { day, worked, opened } = career;
+  const { neighbors, parts, roundTo, carPays, ice, missions, urgent } = data.career;
+  const { day, worked, opened, calls } = career;
   if (worked.length >= parts.length) return [];
   const rate = lastNight(data, career).pays;
-  return neighbors
-    .filter((n) => day > 1 || n.firstCalls <= worked.length)
-    .filter((n) => comesOn(data, career, n))
-    .filter(({ needs }) => !needs || owns(career, needs))
-    .filter(({ loop }) => !loop || (loop === 'open') === opened)
-    .filter((n) => !worked.some((w) => w.neighbor === n.id))
-    .filter((n, i, all) => {
-      // Only so many get through. On a busy day it's the smallest jobs that somebody else sees to.
-      const better = all.filter((o, k) => o.pays > n.pays || (o.pays === n.pays && k < i)).length;
-      return better < most - worked.length;
-    })
-    .map((neighbor) => {
-      // Nobody brings the car up with somebody who hasn't got a brush.
-      const { house, route } = neighbor;
-      const car =
-        !route && career.tools.includes('brush') && houseOf(data, house).job?.car === true;
-      const icy = icyJob(data, career, neighbor);
-      const pays = Math.round((neighbor.pays * rate) / roundTo) * roundTo;
-      return { neighbor, pays: pays + (car ? carPays : 0) + (icy ? ice.pays : 0), car, icy };
-    });
+  const golden = missionsOn(data, career);
+  return (
+    calls
+      .flatMap((id) => neighbors.filter((n) => n.id === id))
+      .filter(({ loop }) => !loop || (loop === 'open') === opened)
+      .filter((n) => !worked.some((w) => w.neighbor === n.id))
+      .filter((n) => !tooLate(data, career, dueBy(data, career, n)))
+      // The very first morning there's only the one.
+      .filter((n) => day > 1 || worked.length || golden.includes(n.id))
+      .map((neighbor) => {
+        // Nobody brings the car up with somebody who hasn't got a brush.
+        const { id, house, route } = neighbor;
+        const car =
+          !route && career.tools.includes('brush') && houseOf(data, house).job?.car === true;
+        const icy = icyJob(data, career, neighbor);
+        const gold = golden.includes(id);
+        const quick = urgent.who.includes(id);
+        const extra = (car ? carPays : 0) + (icy ? ice.pays : 0);
+        const round = (pays: number): number => Math.round(pays / roundTo) * roundTo;
+        const usual = round(neighbor.pays * rate);
+        const by = dueBy(data, career, neighbor);
+        return {
+          ...{ neighbor, car, icy, gold, urgent: quick, ...(by && { by }) },
+          pays: round(usual * (gold ? missions.pays : quick ? urgent.pays : 1)) + extra,
+          usual: usual + extra,
+        };
+      })
+  );
 }
 
 /**
@@ -154,9 +342,13 @@ export function fittedFor(data: GameData, career: Career, route?: string): Fitte
   return career[needs] ? needs : undefined;
 }
 
-/** What an offer pays with what they've brought along. Nobody clears a car without the brush. */
-export function paysFor(data: GameData, { load }: Career, { pays, car }: Offer): number {
-  return car && !load.includes('brush') ? pays - data.career.carPays : pays;
+/** What an offer comes to with what they've brought along. Nobody clears a car without the brush. */
+export function asLoaded(data: GameData, { load }: Career, offer: Offer): Offer {
+  const { pays, usual, car } = offer;
+  const { carPays } = data.career;
+  return car && !load.includes('brush')
+    ? { ...offer, pays: pays - carPays, usual: usual - carPays }
+    : offer;
 }
 
 /** What they come in. There's always the car, till they've something better. */
@@ -184,10 +376,17 @@ export function careerJob(data: GameData, career: Career, { house, route }: Neig
   };
 }
 
-/** What a job pays with this much of it done (whole percent). Anything short of finished takes the cut, or gets nothing for a `whole` one. */
-export function payFor(data: GameData, pays: number, percent: number, whole = false): number {
-  if (whole && percent < 100) return 0;
-  return percent >= 100 ? pays : Math.round((pays * percent * data.career.quitPays) / 100);
+/**
+ * What a job pays with this much of it done (whole percent). Anything short of finished takes the cut, out of what it
+ * would usually pay, or gets nothing for a `whole` one.
+ */
+export function payFor(
+  data: GameData,
+  { pays, usual, neighbor }: Pick<Offer, 'pays' | 'usual' | 'neighbor'>,
+  percent: number,
+): number {
+  if (percent >= 100) return pays;
+  return neighbor.whole ? 0 : Math.round((usual * percent * data.career.quitPays) / 100);
 }
 
 /** What this much ice melt comes to (whole dollars). It can eat all of `most`, and never more than that. */
@@ -203,12 +402,14 @@ export function getPaid(
   percent: number,
   meltLb = 0,
 ): Career {
-  const earned = payFor(data, offer.pays, percent, offer.neighbor.whole);
+  const earned = payFor(data, offer, percent);
   const melt = meltCost(data, meltLb, earned);
   const paid = earned - melt;
   const { id } = offer.neighbor;
+  const first = percent >= 100 && !career.done.includes(id);
   return {
     ...career,
+    ...(first && { done: [...career.done, id] }),
     money: career.money + paid,
     worked: [...career.worked, { neighbor: id, percent, paid, ...(melt ? { melt } : {}) }],
   };
@@ -224,9 +425,13 @@ export function waitsFor({ needs }: Ware, { tools }: Career): ToolId | undefined
   return needs && !tools.includes(needs) ? needs : undefined;
 }
 
-/** The first thing in the shop they could walk out with right now. */
+/**
+ * The next thing in the shop, once they could walk out with it. It's in the order the shop has them, so nobody's sent to
+ * spend what they're saving for the pusher on a brush.
+ */
 export function affordable(data: GameData, career: Career): Ware | undefined {
-  return wares(data, career).find((w) => w.price <= career.money && !waitsFor(w, career));
+  const [next] = wares(data, career);
+  return next && next.price <= career.money && !waitsFor(next, career) ? next : undefined;
 }
 
 /** Paid for, and theirs from now on. Null if they own it already, haven't the money, or it's no use to them yet. */
@@ -234,7 +439,8 @@ export function buy(data: GameData, career: Career, tool: ToolId): Career | null
   const ware = wares(data, career).find((w) => w.tool === tool);
   if (!ware || ware.price > career.money || waitsFor(ware, career)) return null;
   const money = career.money - ware.price;
-  return takeHome(data, { ...career, money, tools: [...career.tools, ware.tool] }, ware.tool);
+  const next = { ...career, money, tools: [...career.tools, ware.tool] };
+  return wordGetsRound(data, career, takeHome(data, next, ware.tool));
 }
 
 /** Everything in town that's for sale to drive, and isn't theirs. */
@@ -270,7 +476,7 @@ export function gearWanted(data: GameData, career: Career): Fitted | null {
 export function buyGear(data: GameData, career: Career, what: Fitted): Career | null {
   const { price } = data[what].sale;
   if (gearWanted(data, career) !== what || price > career.money) return null;
-  return { ...career, money: career.money - price, [what]: true };
+  return wordGetsRound(data, career, { ...career, money: career.money - price, [what]: true });
 }
 
 /**
@@ -284,7 +490,7 @@ export function gearCall(
 ): { who: string; today: boolean } | null {
   for (const [day, today] of [
     [career, true],
-    [sleep(career), false],
+    [sleep(data, career), false],
   ] as const) {
     const who = offers(data, day).find((o) => o.neighbor.needs === what)?.neighbor.name;
     if (who) return { who, today };
@@ -312,7 +518,7 @@ export function justBought(
     all.push((c) => buyGear(data, c, gear));
     names.push(gear);
   }
-  all.push((c) => (c.opened ? c : openLoop(c)));
+  all.push((c) => (c.opened ? c : openLoop(data, c)));
   names.push('loop');
   const list = all.slice(0, names.indexOf(what) + 1);
   if (!list.length) return null;
@@ -325,23 +531,50 @@ export function justBought(
         break;
       }
       const [offer] = offers(data, career);
-      career = offer ? getPaid(data, career, offer, 100) : sleep(career);
+      career = offer ? getPaid(data, career, offer, 100) : sleep(data, career);
     }
   }
-  return offers(data, career).length ? career : sleep(career);
+  // On to a morning when somebody wants it: nobody does on the very first day, and what's for ice waits for some.
+  const icy = what === data.career.ice.needs || what === 'salt';
+  while (career.day === 1 || !offers(data, career).some((o) => o.icy || !icy))
+    career = sleep(data, career);
+  return career;
 }
 
 /** They're through what shut the loop off, for good. */
-export const openLoop = (career: Career): Career => ({ ...career, opened: true });
+export const openLoop = (data: GameData, career: Career): Career =>
+  wordGetsRound(data, career, { ...career, opened: true });
 
 /** What today has come to so far. */
 export function madeToday({ worked }: Career): number {
   return worked.reduce((sum, w) => sum + w.paid, 0);
 }
 
-/** Bed, whenever they like. It snows, and everybody's walk needs doing again. */
-export function sleep(career: Career): Career {
-  return { ...career, day: career.day + 1, worked: [] };
+/** Bed, whenever they like. It snows, everybody's walk needs doing again, and a new lot of them call. */
+export function sleep(data: GameData, career: Career): Career {
+  const next = { ...career, day: career.day + 1, worked: [], ...tonight(data, career) };
+  return { ...next, calls: deal(data, next, career.calls) };
+}
+
+/**
+ * A career on the first morning that somebody calls who's gold, or can't wait, with every day till then worked through and
+ * whatever they could buy bought. Null if that never comes.
+ */
+export function morningOf(data: GameData, neighbor: string): Career | null {
+  let career = newCareer(data);
+  while (career.day < 100) {
+    if (offers(data, career).some((o) => o.neighbor.id === neighbor && (o.gold || o.urgent)))
+      return career;
+    for (;;) {
+      const ware = affordable(data, career);
+      const [offer] = offers(data, career);
+      if (ware) career = buy(data, career, ware.tool) ?? career;
+      else if (offer) career = getPaid(data, career, offer, 100);
+      else break;
+    }
+    career = sleep(data, career);
+  }
+  return null;
 }
 
 /** Changes whenever an older save wouldn't mean the same thing any more. */
@@ -388,7 +621,7 @@ export function fromSave(data: GameData, text: string): Career | null {
   );
   if (!fits) return null;
   const owns = { tools: tools as ToolId[], rides: rides as VehicleId[] };
-  return {
+  const loaded: Career = {
     day,
     money,
     ...owns,
@@ -406,5 +639,54 @@ export function fromSave(data: GameData, text: string): Career | null {
       paid,
       ...(melt ? { melt } : {}),
     })),
+    ...{ calls: [], ...(kept(data, old) ?? guessed(data, day, owns, jobs as Worked[])) },
   };
+  const { calls } = old;
+  const ids = data.career.neighbors.map((n) => n.id);
+  const good =
+    Array.isArray(calls) &&
+    calls.length > 0 &&
+    calls.length <= data.career.most + data.career.parts.length &&
+    calls.every((id, i) => ids.includes(id as string) && calls.indexOf(id) === i);
+  return { ...loaded, calls: good ? (calls as string[]) : deal(data, loaded, []) };
+}
+
+type Told = Pick<Career, 'done' | 'storm' | 'night'>;
+
+/** Who they've worked for and what fell, as it was saved. Null if it's garbled, or from before it was. */
+function kept(data: GameData, old: Partial<Record<string, unknown>>): Told | null {
+  const { done, storm, night } = old;
+  const known = data.storms.some((s) => s.id === storm);
+  if (!known || typeof night !== 'number' || !Number.isSafeInteger(night) || night < 1) return null;
+  if (!Array.isArray(done)) return null;
+  const { neighbors } = data.career;
+  return {
+    done: [...new Set(done)].filter((id) => neighbors.some((n) => n.id === id)) as string[],
+    storm: storm as StormId,
+    night,
+  };
+}
+
+/**
+ * The same for one from before any of that was kept. The nights came round in the order that's now only the start of the
+ * list. Whoever called on the first day has been worked for by the second, and so has whoever wants a pusher, once
+ * they've saved up for anything after it.
+ */
+function guessed(
+  data: GameData,
+  day: number,
+  { tools, rides }: Pick<Career, 'tools' | 'rides'>,
+  worked: readonly Worked[],
+): Told {
+  const { weather, missions, shop } = data.career;
+  const { first, waits } = weather;
+  const later = shop.some((w, i) => i > 0 && tools.includes(w.tool)) || rides.length > 0;
+  const done = new Set(worked.filter((w) => w.percent >= 100).map((w) => w.neighbor));
+  const [one] = missions.list;
+  if (day > 1 && one !== undefined) done.add(one);
+  if (later) done.add(waits.for);
+  const { storm } = first[(day - 1) % first.length] ?? { storm: waits.storm };
+  const held = first.findIndex((n) => n.storm === waits.storm);
+  const night = done.has(waits.for) || held < 0 ? day : Math.max(1, Math.min(day, held));
+  return { done: [...done], storm, night };
 }

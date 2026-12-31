@@ -15,6 +15,8 @@ export const VIEWS: Record<
   ring: { from: [-3.4, 5.4, 15.2], to: [-0.2, 0.9, 1], fovDeg: 38 },
   hens: { from: [-1.6, 6.6, 15.4], to: [0.6, 0.4, -0.6], fovDeg: 44 },
   drive: { from: [9.2, 4.4, 13.6], to: [5.6, 0.7, 0], fovDeg: 38 },
+  hall: { from: [3.6, 6.4, 19.5], to: [-1.6, 2.1, -1], fovDeg: 44 },
+  brick: { from: [3.2, 5, 14.6], to: [-0.6, 0.9, -0.5], fovDeg: 40 },
   manor: { from: [6.4, 7.4, 17.6], to: [-0.6, 1.4, -1.5], fovDeg: 46 },
   sides: {
     from: [121.9, 3.7, 5.6],
