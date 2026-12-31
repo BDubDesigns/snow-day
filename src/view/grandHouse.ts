@@ -77,13 +77,13 @@ function stack(p: Pieces, x: number, z: number, from: number, top: number): void
 }
 
 /** Builds one facing +z, round the middle of its box. Returns where its smoke comes out. */
-export function grandHouse(
+export function* grandHouse(
   p: Pieces,
   lit: Pieces,
   { w, d, h }: Pick<Box, 'w' | 'd' | 'h'>,
   look: GrandLook,
   glows: Glow[],
-): THREE.Vector3 {
+): Generator<void, THREE.Vector3> {
   const rng = new Rng(look.seed);
   const eave = h * 0.55;
   const front = d / 2;
@@ -110,6 +110,7 @@ export function grandHouse(
   }
   p.soft(ridge * 2 + 0.9, 0.34, 0.7, 0.16, { colour: WHITE, at: [0, h + 0.2, 0] }, 6);
 
+  yield;
   // Two gables, standing out from the front, with a window up in the point of each.
   const out = 0.95;
   const half = Math.min(2.7, w * 0.125);
@@ -117,6 +118,7 @@ export function grandHouse(
   const peak = eave + half * 1.12;
   const bays = [-w * 0.335, w * 0.335];
   for (const x of bays) {
+    yield;
     const face = front + out;
     p.box(half * 2, eave, out + 0.3, { ...wall, at: [x, eave / 2, front + out / 2 - 0.15] });
     p.box(half * 2 + 0.16, 0.8, 0.3, {
@@ -156,6 +158,7 @@ export function grandHouse(
     lit.post(0.27, 0.27, 0.02, { colour: WARM, at: [x, eave + half * 0.42, face + 0.05], turn: [Math.PI / 2, 0, 0], keep: true }, 12); // prettier-ignore
     glows.push({ x, y: 1.9, z: face + 0.35, colour: 0xffb765, size: 3 });
   }
+  yield;
   // The rest of the windows, either side of the door and over it, and dormers up on the roof.
   const mid = bays[1] as number;
   const beside = (mid - half) * 0.7;
@@ -183,6 +186,7 @@ export function grandHouse(
       );
   }
   tall(p, lit, [0, eave * 0.5 + 1.75, front], [1.3, 1.7], look);
+  yield;
   // Windows down both ends, for whoever's coming along the road.
   for (const s of [-1, 1])
     for (const z of [-d * 0.24, d * 0.24])
@@ -192,6 +196,7 @@ export function grandHouse(
         lit.box(0.02, 1.7, 1.05, { colour: WARM, at: [x + s * 0.06, y, z], keep: true });
         p.box(0.03, 1.7, 0.05, { colour: TRIM, at: [x + s * 0.08, y, z] });
       }
+  yield;
   // And along the back, which is all there is to see of some of them from town.
   for (const u of [-0.36, -0.13, 0.13, 0.36])
     for (const y of [1.95, eave * 0.5 + 1.75]) {
@@ -202,6 +207,7 @@ export function grandHouse(
     }
   for (const s of [-1, 1])
     stack(p, s * (ridge + 0.4), -d * 0.1, h - 2.4, h + 1.15 + rng.next() * 0.3);
+  yield;
   if (look.detail) {
     // White lights all along the eave, and icicles between them.
     for (let x = -w / 2 - 0.3; x < w / 2 + 0.3; x += 0.5) {
@@ -262,7 +268,12 @@ function doors(p: Pieces, lit: Pieces, [x, y, z]: At, look: GrandLook, glows: Gl
 }
 
 /** The one with a yard: the house itself, and the tall porch that's held up by its columns. */
-export function manor(p: Pieces, lit: Pieces, yard: Yard, glows: Glow[]): THREE.Vector3 {
+export function* manor(
+  p: Pieces,
+  lit: Pieces,
+  yard: Yard,
+  glows: Glow[],
+): Generator<void, THREE.Vector3> {
   const { house: home } = yard.boxes;
   const look: GrandLook = {
     ...{ wall: 0xc9c0ae, door: 0x243c33, roof: 0x3b3f48 },
@@ -272,7 +283,8 @@ export function manor(p: Pieces, lit: Pieces, yard: Yard, glows: Glow[]): THREE.
   const at = new THREE.Matrix4().makeTranslation(home.x, 0, home.z);
   p.frame = lit.frame = at;
   const own: Glow[] = [];
-  const smoke = grandHouse(p, lit, home, look, own);
+  const smoke = yield* grandHouse(p, lit, home, look, own);
+  yield;
   const [deck] = yard.decks;
   if (deck) {
     p.frame = lit.frame = new THREE.Matrix4();
@@ -333,6 +345,7 @@ export function manor(p: Pieces, lit: Pieces, yard: Yard, glows: Glow[]): THREE.
     glows.push(...inside);
   }
   for (const g of own) glows.push({ ...g, x: g.x + home.x, z: g.z + home.z });
+  yield;
   // The steps up to it, in the same stone.
   const { steps } = yard;
   if (steps) {

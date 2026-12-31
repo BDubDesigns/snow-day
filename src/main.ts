@@ -709,14 +709,21 @@ function start(): void {
       }
     }
     tour.before(hud.touring && !company.role, dt, graphics.busy);
-    const { playing, waiting, share } = data.timing.readyMs;
+    const { playing, waiting, share, still: unseen } = data.timing.readyMs;
+    // Everybody's watching the garage door while it goes up, and there's next to nothing moving in bed.
+    const up = homebody && !shopper && !controls.paused ? (state.town?.home?.open ?? 1) : 1;
+    const rises = up < 1 && state.town?.home?.opening === true;
     yards.work(
       state,
       tour.workMs ??
-        Math.max(
-          controls.paused || shopper || homebody ? waiting : playing,
-          share * Math.min(dt, 0.1) * 1000,
-        ),
+        (alarm
+          ? unseen
+          : rises
+            ? playing
+            : Math.max(
+                controls.paused || shopper || homebody ? waiting : playing,
+                share * Math.min(dt, 0.1) * 1000,
+              )),
     );
     const { career } = desk;
     view.carry(mode === 'career' ? career : null);

@@ -20,6 +20,7 @@ class Screen {
   before = 0;
   /** The same for the garage at home. */
   homeReady = false;
+  ridesReady = false;
   readonly #name = (at: unknown): string =>
     data.town.homes.find((h) => atHouse(data, h.house).yard === (at as Ground['data']).yard)
       ?.house ?? '';
@@ -40,6 +41,10 @@ class Screen {
     this.storeReady = true;
   }
 
+  *raiseRides(): Generator {
+    yield;
+    this.ridesReady = true;
+  }
   *raiseHome(): Generator {
     yield;
     expect(this.raised).toEqual([]);

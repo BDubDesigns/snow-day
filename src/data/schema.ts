@@ -1473,7 +1473,7 @@ export const timingSchema = z.object({
    * How much of each frame goes on getting other yards ready to walk into (ms). When frames come slowly
    * it's this much of one (0 to 1) instead, or it would take forever.
    */
-  readyMs: z.object({ playing: positive, waiting: positive, share }),
+  readyMs: z.object({ playing: positive, waiting: positive, still: positive, share }),
 });
 
 const reportPicture = z.object({

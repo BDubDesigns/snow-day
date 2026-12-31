@@ -315,7 +315,12 @@ function lights(
 }
 
 /** Builds all of it, in the yard's own metres. Returns the top of its flue. */
-export function brickPorch(p: Pieces, lit: Pieces, yard: Yard, glows: Glow[]): THREE.Vector3 {
+export function* brickPorch(
+  p: Pieces,
+  lit: Pieces,
+  yard: Yard,
+  glows: Glow[],
+): Generator<void, THREE.Vector3> {
   const { house } = yard.boxes;
   const [wing, later, seats] = yard.blocks as unknown as [Box, Box, Box];
   const [deck] = yard.decks as unknown as [Box];
@@ -373,6 +378,7 @@ export function brickPorch(p: Pieces, lit: Pieces, yard: Yard, glows: Glow[]): T
     board(p, [0, house.h - 0.13], [s * reach, eave - 0.13], 0.19, 0.045, -0.02);
     board(p, [0, house.h - 0.005], [s * (reach + 0.02), eave - 0.02], 0.06, 0.075, -0.005, GUTTER);
   }
+  yield;
 
   // The front wall, under the porch roof: smooth, with the big window and the door.
   stand(p, lit, mid, front, 0);
@@ -400,6 +406,7 @@ export function brickPorch(p: Pieces, lit: Pieces, yard: Yard, glows: Glow[]): T
   const wall = front + 0.35;
   glows.push({ x: mid + lx, y: 2.12, z: front + 0.22, colour: 0xffb765, size: 1.5 });
   glows.push({ x: mid + glass.x, y: glass.y, z: wall, colour: 0xffb765, size: 3 });
+  yield;
 
   // The porch: a brick floor and front, the steps up to it, and the low roof over it.
   const lip = deck.z + deck.d / 2;
@@ -484,6 +491,7 @@ export function brickPorch(p: Pieces, lit: Pieces, yard: Yard, glows: Glow[]): T
       colour: IRON,
       at: [seats.x + Math.sin(a) * 0.13, deck.h + 0.23, seats.z + Math.cos(a) * 0.13],
     });
+  yield;
 
   // Down the right side: a window, and what was built on at the back under its own low roof.
   stand(p, lit, mid + half, house.z, Math.PI / 2);
@@ -519,6 +527,7 @@ export function brickPorch(p: Pieces, lit: Pieces, yard: Yard, glows: Glow[]): T
   pane(p, lit, { x: -1.6, y: 1.6, w: 0.9, h: 0.9, bar: 'up', dim: true });
   spout(p, -later.d / 2 + 0.16, LEAN.low, 0.24);
   p.frame = lit.frame = home;
+  yield;
 
   // The wing, whose roof runs along the street until it meets the big one.
   walls(wing, WING.eave, WALL);
@@ -561,6 +570,7 @@ export function brickPorch(p: Pieces, lit: Pieces, yard: Yard, glows: Glow[]): T
   spout(p, mid - half - 0.12, LID.low - 0.03, 0.3);
   p.frame = lit.frame = home;
   glows.push({ x: mid - 5.05, y: 1.9, z: wz + 0.3, colour: 0xffb765, size: 2 });
+  yield;
 
   // A flue, and a vent pipe on the near side of the ridge.
   const on = (x: number): number => house.h - pitch * Math.abs(x - mid) + 0.18;

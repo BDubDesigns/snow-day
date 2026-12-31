@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { atOnce } from '../core/atOnce';
 import { Bumps, deepOf, fallenDepth, fencesOf } from '../core/ground';
 import { rails } from '../core/world';
 import { Rng } from '../core/rng';
@@ -732,6 +733,11 @@ const SINGLE_SHRUBS = [-9.3, -7.4, -6.6, -5.1];
  * it looks from another one: the same things in the same places, with only what can be made out from there.
  */
 export function buildYard(data: GameData, far = false): YardModels {
+  return atOnce(buildingYard(data, far));
+}
+
+/** The same, a little at a time. */
+export function* buildingYard(data: GameData, far = false): Generator<void, YardModels> {
   const { boxes, posts, steps } = data.yard;
   const { style } = data.yard;
   const isWhole = (s: Yard['style']): s is keyof typeof WHOLE => s in WHOLE;
@@ -759,17 +765,17 @@ export function buildYard(data: GameData, far = false): YardModels {
 
   let chimney = new THREE.Vector3();
   const { house: home } = boxes;
-  if (whole)
-    at(new THREE.Matrix4(), (own) => {
-      chimney = whole(p, lit, data.yard, own);
-      if (style === 'brick') besideBrick(p);
-    });
-  else if (style === 'single' && boxes.porch) {
+  if (whole) {
+    p.frame = lit.frame = new THREE.Matrix4();
+    chimney = yield* whole(p, lit, data.yard, glows);
+    if (style === 'brick') besideBrick(p);
+  } else if (style === 'single' && boxes.porch) {
     const { porch: stoop } = boxes;
     at(place(home.x, 0, home.z), (own) => {
       chimney = singleWide(p, lit, home, stoop, own);
     });
   }
+  yield;
   const sideOn = front?.sideOn;
   if (front && sideOn) {
     const turn = -Math.PI / 2;
@@ -816,6 +822,7 @@ export function buildYard(data: GameData, far = false): YardModels {
       });
   });
   if (!whole && !sideOn) chimney.add(new THREE.Vector3(home.x, 0, home.z));
+  yield;
   const { garage: shed } = boxes;
   if (shed)
     at(place(shed.x, 0, shed.z), (own) => {
@@ -831,6 +838,7 @@ export function buildYard(data: GameData, far = false): YardModels {
     at(place(steps.x, 0, steps.z), () => {
       flight(p, data, steps);
     });
+  yield;
   // The ones up the sides are high.
   const wire = new Wire();
   const wired = data.yard.fence === 'wire';
@@ -840,8 +848,10 @@ export function buildYard(data: GameData, far = false): YardModels {
       if (wired) wireFence(p, wire, f);
       else fence(p, f, high);
     });
+    yield;
   }
   for (const b of data.yard.blocks) {
+    yield;
     if (b.is === 'hedge')
       // They're built along z, so one that runs along the street gets turned.
       at(place(b.x, 0, b.z, b.w > b.d ? Math.PI / 2 : 0), () => {
@@ -886,7 +896,7 @@ export function buildYard(data: GameData, far = false): YardModels {
       wireGate(p, wire, to - from - 0.06, after.h);
     });
   }
-  posts.forEach((t, i) => {
+  for (const [i, t] of posts.entries()) {
     // Trees stand any way round. A mailbox faces the street.
     const tree = ['pine', 'bare', 'birch', 'maple'].includes(t.kind);
     at(place(t.x, 0, t.z, tree ? i * 1.7 : 0), (own) => {
@@ -909,7 +919,8 @@ export function buildYard(data: GameData, far = false): YardModels {
       else if (t.kind === 'mailbox') mailbox(p, deep);
       // Columns come with the building they hold up.
     });
-  });
+    yield;
+  }
   for (const { area, stakes: how, name } of data.jobs)
     stakes(
       p,
@@ -929,8 +940,11 @@ export function buildYard(data: GameData, far = false): YardModels {
 
   const walls = style === 'single' ? 'vinyl' : whole && style !== 'manor' ? 'boards' : undefined;
   const mesh = wire.geometry();
+  yield;
+  const solid = p.geometry();
+  yield;
   return {
-    solid: p.geometry(),
+    solid,
     lit: lit.geometry(),
     glows,
     flags,

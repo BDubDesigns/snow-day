@@ -9,7 +9,8 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   back. `src/view/townView.ts` builds the whole town once, simply, and turns it so the yard they're in is in the
   middle. The sun and the wind are the town's too, so they come from the same way at every house
 - `src/core/roam.ts` walking out of one yard and into another: the rules play one yard at a time, and the rest keep
-  what was done to them. `src/yards.ts` gets the next ones ready a sliver of each frame at a time, `src/view/yardView.ts`
+  what was done to them. `src/yards.ts` gets the next ones ready a sliver of each frame at a time (what's slow to make is a generator with a `yield`
+  between its parts, and `src/core/atOnce.ts` runs one straight through), `src/view/yardView.ts`
   is one yard close up, and `src/view/groundView.ts` the snow everywhere in between
 - `src/core/drive.ts` their own car, with its numbers in `src/data/drive.ts`: two axles that each hold on sideways only so
   hard, so it slides. It's always in the town's metres, whichever yard they're in. `src/view/driving.ts` draws it, its

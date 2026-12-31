@@ -63,7 +63,11 @@ export class Yards {
     let ground = this.#grounds.get(house);
     if (!ground) {
       const data = atHouse(this.#data, house);
-      ground = { data, snow: new SnowField(data, storm, true), car: new CarSnow(data, storm) };
+      ground = {
+        data,
+        snow: new SnowField(data, storm, true),
+        car: new CarSnow(data, storm, undefined, { later: true }),
+      };
       this.#grounds.set(house, ground);
     }
     this.#made.add(house);
@@ -109,6 +113,7 @@ export class Yards {
     // Career starts in the garage at home, so that's first, unless they've gone straight off to play in a yard.
     const home = this.#view.homeReady ? null : this.#view.raiseHome();
     if (home && !this.#night?.everyYard) return home;
+    if (!this.#view.ridesReady) return this.#view.raiseRides();
     const wanted = this.wanted.find((house) => !this.shows(house));
     if (wanted) return this.#lay(state, wanted, this.#night);
     if (this.#night) {
@@ -138,9 +143,10 @@ export class Yards {
     let ground = this.#grounds.get(house);
     if (!ground) {
       const data = atHouse(this.#data, house);
-      const snow = new SnowField(data, storm, true);
       yield;
-      ground = { data, snow, car: new CarSnow(data, storm) };
+      const snow = yield* SnowField.making(data, storm);
+      yield;
+      ground = { data, snow, car: new CarSnow(data, storm, undefined, { later: true }) };
       this.#grounds.set(house, ground);
       yield;
     }

@@ -458,14 +458,15 @@ export class GameView {
   /** A yard close up, drawn the first time it's wanted. */
   #yardOf(data: GameData): YardView {
     const { id } = houseIn(data);
-    let yard = this.#yards.get(id);
-    if (!yard) {
-      yard = new YardView(data, this.#kit);
-      yard.show(false, null);
-      this.#yards.set(id, yard);
-      this.#town.group.add(yard.group);
-      this.#scale();
-    }
+    return this.#yards.get(id) ?? this.#adds(new YardView(data, this.#kit));
+  }
+
+  /** Another yard in town, out of sight for now. */
+  #adds(yard: YardView): YardView {
+    yard.show(false, null);
+    this.#yards.set(yard.id, yard);
+    this.#town.group.add(yard.group);
+    this.#scale();
     return yard;
   }
 
@@ -496,7 +497,8 @@ export class GameView {
    * and its car are drawn with.
    */
   *raise(data: GameData, lies: Pick<Lies, 'snow' | 'car'>): Generator {
-    const yard = this.#yardOf(data);
+    const yard =
+      this.#yards.get(houseIn(data).id) ?? this.#adds(yield* YardView.making(data, this.#kit));
     yield;
     yield* yard.raising(lies);
     if (this.#compiled.has(yard.id)) return;
@@ -1884,18 +1886,38 @@ export class GameView {
   }
   #theirs: Pick<AtHome, 'tools' | 'load'> | null = null;
 
+  #drivingView(): Driving {
+    if (this.#driving) return this.#driving;
+    const made = (this.#driving = new Driving(this.#data, this.#kit));
+    made.casts = this.#tier.rideShade;
+    made.setLook(this.#look);
+    this.#town.group.add(made.group);
+    this.#settle();
+    return made;
+  }
+
+  /** Whether everything there is to drive has been built. */
+  ridesReady = false;
+
+  /** Builds it, one at a time, so none of it's left for the moment a job's laid out. */
+  *raiseRides(): Generator<void> {
+    for (const is of [
+      'car',
+      ...(Object.keys(this.#data.vehicles) as (keyof GameData['vehicles'])[]),
+    ] as const) {
+      this.#drivingView().build(is);
+      yield;
+    }
+    void this.#warm(this.#drivingView().group);
+    this.ridesReady = true;
+  }
+
   /** Everything there is to drive, where it stands, with their tools in the back of theirs. */
   #rides(state: GameState, dt: number): void {
     const { motor, others, town } = state;
     const any = town !== null && (motor !== null || others.length > 0);
     if (this.#driving) this.#driving.group.visible = any;
-    if (any && !this.#driving) {
-      this.#driving = new Driving(this.#data, this.#kit);
-      this.#driving.casts = this.#tier.rideShade;
-      this.#driving.setLook(this.#look);
-      this.#town.group.add(this.#driving.group);
-      this.#settle();
-    }
+    if (any) this.#drivingView();
     if (any) this.#driving?.stand(state, HAZE.value.y, dt);
     if (this.#driving?.fresh) {
       // Its paint's worked out now, and not the first time it comes out of the haze.

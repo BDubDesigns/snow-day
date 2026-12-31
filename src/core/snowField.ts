@@ -1,3 +1,4 @@
+import { atOnce } from './atOnce';
 import type { GameData } from '../data';
 import type { Box, Storm } from '../data/schema';
 import { Blocks } from './blocks';
@@ -273,7 +274,7 @@ export class SnowField {
   readonly #slid: Float32Array;
 
   /** With `later`, there's nothing on it until `falling` has been through. */
-  constructor(data: GameData, storm = stormOf(data), later = false) {
+  constructor(data: GameData, storm = stormOf(data), later: boolean | 'all' = false) {
     const { cols, rows, cellM, midZM } = data.snow;
     this.#data = data;
     this.#storm = storm;
@@ -313,19 +314,37 @@ export class SnowField {
     const { steps, decks, trampoline } = data.yard;
     this.mat = trampoline !== undefined;
     this.stepped = steps !== undefined || decks.length > 0 || trampoline !== undefined;
-    this.#build();
-    this.#stand();
-    const rng = new Rng(data.yard.seed);
-    this.#grip = Float32Array.from({ length: cols * rows }, () => rng.range(-1, 1));
+    this.#grip = new Float32Array(cols * rows);
+    if (later === 'all') return;
+    atOnce(this.#parts());
     if (!later) this.fall();
   }
 
+  /** One with no snow in it yet, a little at a time. */
+  static *making(data: GameData, storm: Storm): Generator<void, SnowField> {
+    const made = new SnowField(data, storm, 'all');
+    yield;
+    yield* made.#parts();
+    return made;
+  }
+
+  /** What's the same about it every morning. */
+  *#parts(): Generator<void> {
+    yield* this.#build();
+    yield;
+    this.#stand();
+    yield;
+    const rng = new Rng(this.#data.yard.seed);
+    for (let k = 0; k < this.#grip.length; k++) this.#grip[k] = rng.range(-1, 1);
+  }
+
   /** Sets out the steps and any raised floors, and carries on under the porch they lead to. */
-  #build(): void {
+  *#build(): Generator<void> {
     const { steps, boxes, decks, trampoline: mat } = this.#data.yard;
     if (!this.stepped) return;
     const { porch } = boxes;
     for (let j = 0; j < this.rows; j++) {
+      if (j % ROWS === ROWS - 1) yield;
       for (let i = 0; i < this.cols; i++) {
         const x = this.xOf(i);
         const z = this.zOf(j);

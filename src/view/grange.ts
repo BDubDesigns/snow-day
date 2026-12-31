@@ -37,7 +37,12 @@ const TOWER = { w: 1.75, inM: 1.25, deck: 7.35, sill: 7.6, head: 8.75, top: 10.3
 const HOOD = { half: 2.2, beam: 3.25, top: 4.2 };
 
 /** The whole of it, but for the steps. Returns the top of the stovepipe. */
-export function grange(p: Pieces, lit: Pieces, yard: Yard, glows: Glow[]): THREE.Vector3 {
+export function* grange(
+  p: Pieces,
+  lit: Pieces,
+  yard: Yard,
+  glows: Glow[],
+): Generator<void, THREE.Vector3> {
   const { house: hall, porch } = yard.boxes;
   const front = hall.z + hall.d / 2;
   const floor = porch?.h ?? 0.8;
@@ -83,6 +88,7 @@ export function grange(p: Pieces, lit: Pieces, yard: Yard, glows: Glow[]): THREE
   stand(p, lit, hall.x, front + OVER, 0);
   for (const s of [-1, 1])
     board(p, [0, hall.h - 0.1], [s * (half + OVER), EAVE - pitch * OVER - 0.1], 0.2, 0.05, -0.03);
+  yield;
 
   // The front: a tall window either side of the door, a small one up in the point, and its name.
   stand(p, lit, hall.x, front, 0);
@@ -105,6 +111,7 @@ export function grange(p: Pieces, lit: Pieces, yard: Yard, glows: Glow[]): THREE
       sash(p, lit, { x, y: floor + 1.6, w: 0.9, h: 1.95, panes: true, dim: x > 0 === s > 0 });
   }
   p.frame = lit.frame = home;
+  yield;
 
   if (porch) {
     const { x, z, w, d } = porch;

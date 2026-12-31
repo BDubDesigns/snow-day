@@ -17,7 +17,7 @@ import { type Detail, SnowMesh } from './snowMesh';
 import { townFrame } from './townView';
 import { wireMaterial } from './wireFence';
 import { MatView } from './trampoline';
-import { buildYard } from './yardProps';
+import { buildingYard, buildYard, type YardModels } from './yardProps';
 
 /** What every yard is drawn with. */
 export interface Kit {
@@ -67,7 +67,14 @@ export class YardView {
   #env: THREE.WebGLRenderTarget | null = null;
   readonly #frame: THREE.Matrix4;
 
-  constructor(data: GameData, kit: Kit) {
+  /** The same thing, a little at a time. */
+  static *making(data: GameData, kit: Kit): Generator<void, YardView> {
+    const models = yield* buildingYard(data);
+    yield;
+    return new YardView(data, kit, models);
+  }
+
+  constructor(data: GameData, kit: Kit, models = buildYard(data)) {
     this.data = data;
     this.#kit = kit;
     this.id = houseIn(data).id;
@@ -77,7 +84,7 @@ export class YardView {
     this.group.matrix.copy(this.#frame);
     this.wind = windAt(data, this.place);
 
-    const { solid: shape, lit: shine, glows, flags, chimney, walls, wire } = buildYard(data);
+    const { solid: shape, lit: shine, glows, flags, chimney, walls, wire }: YardModels = models;
     const solid = new THREE.Mesh(shape, kit.prop(walls));
     solid.castShadow = solid.receiveShadow = true;
     this.glows = glowPoints(glows);

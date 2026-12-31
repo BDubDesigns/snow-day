@@ -530,7 +530,12 @@ function bay(p: Pieces, lit: Pieces, box: Box, glows: Glow[]): void {
 }
 
 /** Builds all of it, in the yard's own metres. Returns the top of a chimney with a fire under it. */
-export function townHall(p: Pieces, lit: Pieces, yard: Yard, glows: Glow[]): THREE.Vector3 {
+export function* townHall(
+  p: Pieces,
+  lit: Pieces,
+  yard: Yard,
+  glows: Glow[],
+): Generator<void, THREE.Vector3> {
   const { house } = yard.boxes;
   const [wing, side, seat] = yard.blocks as unknown as [Box, Box, Box];
   const [patio, stoop] = yard.decks as unknown as [Box, Box];
@@ -573,6 +578,7 @@ export function townHall(p: Pieces, lit: Pieces, yard: Yard, glows: Glow[]): THR
     p.add(cut(point, 0), { colour: PAINT, pattern: BOARDS });
   }
   p.frame = lit.frame = home;
+  yield;
 
   // Its roof, with a red strip showing under the snow.
   const reach = half + HIGH.side;
@@ -597,6 +603,7 @@ export function townHall(p: Pieces, lit: Pieces, yard: Yard, glows: Glow[]): THR
     colour: TRIM,
     at: [mid, HIGH.eave - 0.42, house.z - 0.02],
   });
+  yield;
 
   // The boards up each side of the point, and the cut trim that fills it.
   stand(p, lit, mid, gz, 0);
@@ -637,6 +644,7 @@ export function townHall(p: Pieces, lit: Pieces, yard: Yard, glows: Glow[]): THR
       scale: [-s, 1, 1],
     });
   }
+  yield;
 
   // The front they added: floor, columns, balcony, beam and gable.
   p.frame = lit.frame = home;
@@ -732,6 +740,7 @@ export function townHall(p: Pieces, lit: Pieces, yard: Yard, glows: Glow[]): THR
     });
     spout(p, [mid + s * (half + 0.02), front + 0.06], low, 0.02, 0.2);
   }
+  yield;
 
   // Its front wall, under and over the balcony.
   stand(p, lit, mid, front, 0);
@@ -810,6 +819,7 @@ export function townHall(p: Pieces, lit: Pieces, yard: Yard, glows: Glow[]): THR
     });
     nosing(p, steps.x - steps.w / 2, steps.x + steps.w / 2, steps.z, steps.riseM, rng);
   }
+  yield;
 
   // The right-hand side: a bay, and windows up and down.
   bay(p, lit, side, glows);
@@ -818,6 +828,7 @@ export function townHall(p: Pieces, lit: Pieces, yard: Yard, glows: Glow[]): THR
     sash(p, lit, { x: house.z - z, y: 5.15, w: 0.78, h: 1.66, dim: z < -9 });
   sash(p, lit, { x: house.z + 11, y: 1.95, w: 0.78, h: 1.66, dim: true });
   p.frame = lit.frame = home;
+  yield;
 
   // The wing.
   const zw = wing.z + wing.d / 2;
@@ -872,6 +883,7 @@ export function townHall(p: Pieces, lit: Pieces, yard: Yard, glows: Glow[]): THR
   ] as const)
     sash(p, lit, { x, y, w: 0.74, h: 1.45, dim: y > 3 });
   p.frame = lit.frame = home;
+  yield;
 
   // Three windows in one frame upstairs, and what's on the porch.
   stand(p, lit, 0, zw, 0);
@@ -938,6 +950,7 @@ export function townHall(p: Pieces, lit: Pieces, yard: Yard, glows: Glow[]): THR
   glows.push({ x: wx - 0.82, y: 2.04, z: zw + 0.2, colour: 0xffb765, size: 1.4 });
   glows.push({ x: wx - 1.42, y: 1.8, z: zw + 0.3, colour: 0xffb765, size: 2 });
   glows.push({ x: three.x, y: three.y, z: zw + 0.3, colour: 0xffb765, size: 2 });
+  yield;
 
   // Its porch: brick floor, three short columns, and a lean-to roof.
   deck(p, stoop, rng);
