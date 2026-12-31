@@ -79,14 +79,30 @@ describe('what goes along', () => {
   it('always has a shovel in it that lifts', () => {
     expect(loaded(start, 'red')).toBe('onlyShovel');
     expect(loaded(owner, 'steel')).toBe('onlyShovel');
-    // The other one takes its place, though, even with the trunk full.
+  });
+
+  it('has only ever the one: loading the other hangs that one up, in the car or the truck', () => {
     expect(loaded(owner, 'red')).toEqual(['red', 'pusher', 'brush']);
+    const lone: Career = { ...trucker, load: ['steel'] };
+    expect(loaded(lone, 'red')).toEqual(['red']);
+    expect(loaded({ ...lone, load: ['red'] }, 'steel')).toEqual(['steel']);
+    for (const c of [owner, trucker])
+      for (const had of ['red', 'steel'] as const) {
+        // Whichever they've picked, it's that one that's called for, and nothing packs them both.
+        const picked: Career = { ...c, load: [had] };
+        const load = loadFor(data, picked, null);
+        expect(load.filter((t) => data.garage.lifts.includes(t))).toEqual([had]);
+        for (const o of offers(data, picked))
+          if (!o.neighbor.route) expect(needsFor(data, picked, o)[0]).toBe(had);
+      }
+    expect(packs(data, trucker, ['red', 'steel'])).toBe(false);
   });
 
   it('is everything they own, once they have the truck', () => {
     expect(truck.room).toBeGreaterThanOrEqual(Object.keys(data.tools.shovels).length + 2);
     const bought = buyRide(data, { ...owner, money: 5000 }, 'truck') as Career;
-    expect([...bought.load].sort()).toEqual([...all].sort());
+    // But for the red shovel, since only the one that lifts ever comes along.
+    expect(bought.load).toEqual(all.filter((t) => t !== 'red'));
     for (const o of offers(data, trucker))
       expect(leftHome(data, bought, o), o.neighbor.id).toEqual([]);
   });
@@ -132,7 +148,10 @@ describe('what goes along', () => {
 
   it('knows what a job needs from what would only help, and all of that is worth packing', () => {
     let both = 0;
-    for (let c = owner, day = 0; day < 7; day++, c = sleep(data, c))
+    // With a snowblower at home too, there are cars to clear.
+    const done = ['alder', 'hall', 'linden'];
+    const c0 = morning(owner, { tools: [...all, 'blower'], rides: ['truck'], done });
+    for (let c = c0, day = 0; day < 7; day++, c = sleep(data, c))
       for (const o of offers(data, c)) {
         const [needs, extras] = [needsFor(data, c, o), extrasFor(c, o)];
         expect(callsFor(data, c, o)).toEqual([...needs, ...extras]);
@@ -158,10 +177,15 @@ describe('what goes along', () => {
   });
 
   it('pays for the car only if the brush is there to clear it with', () => {
-    const linden = from(owner, 'linden');
+    const blows = morning(trucker, {
+      tools: [...all, 'blower'],
+      load: ['steel', 'brush', 'blower'],
+      done: ['alder', 'hall'],
+    });
+    const linden = from(blows, 'linden');
     expect(linden.car).toBe(true);
-    expect(asLoaded(data, owner, linden)).toEqual(linden);
-    const without = { ...owner, load: ['steel', 'pusher'] as ToolId[] };
+    expect(asLoaded(data, blows, linden)).toEqual(linden);
+    const without = { ...blows, load: ['steel', 'blower'] as ToolId[] };
     const less = asLoaded(data, without, linden);
     expect(less.pays).toBe(linden.pays - data.career.carPays);
     expect(less.usual).toBe(linden.usual - data.career.carPays);
@@ -192,6 +216,15 @@ describe('going home for a tool', () => {
     expect(inHand(state)).toBe('red');
   });
 
+  it('starts a job with what it needs, but leaves their hands alone halfway through one', () => {
+    const state = play(['steel', 'pusher']);
+    comeBackWith(state, here, ['pusher', 'steel']);
+    expect(inHand(state)).toBe('pusher');
+    tick(state, IDLE, here);
+    comeBackWith(state, here, ['steel', 'pusher']);
+    expect(inHand(state)).toBe('pusher');
+  });
+
   it('carries on just the same afterwards', () => {
     const state = play(['steel']);
     for (let i = 0; i < 30; i++) tick(state, IDLE, here);
@@ -215,7 +248,7 @@ describe('going home for a tool', () => {
 });
 
 describe('the car and the truck', () => {
-  const packed: Career = { ...trucker, load: all };
+  const packed: Career = { ...trucker, load: all.filter((t) => t !== 'red') };
   const inCar = takeRide(data, packed, 'car') as Career;
 
   it('are both theirs once the truck is bought, and the truck is what they take till they say', () => {
@@ -252,26 +285,36 @@ describe('the car and the truck', () => {
     expect(inCar.load).toEqual(['pusher', 'steel', 'brush']);
     const back = takeRide(data, inCar, 'truck') as Career;
     expect(back.takes).toBeUndefined();
-    expect([...back.load].sort()).toEqual([...all].sort());
+    // All of it goes in the truck, but only ever the one shovel that lifts.
+    expect([...back.load].sort()).toEqual(all.filter((t) => t !== 'red').sort());
     // With a job on, what that needs goes in the trunk first.
-    const drive = offers(data, { ...packed, calls: ['linden'] }).find(
-      (o) => o.neighbor.id === 'linden',
+    const long = offers(data, { ...packed, calls: ['pruitt'] }).find(
+      (o) => o.neighbor.id === 'pruitt',
     );
-    if (!drive) throw new Error('Nobody wants a driveway cleared');
-    const forJob = takeRide(data, packed, 'car', drive) as Career;
+    if (!long) throw new Error('Nobody wants a long walk cleared');
+    const forJob = takeRide(data, packed, 'car', long) as Career;
     expect(
-      leftHome(data, forJob, drive).filter((t) => needsFor(data, forJob, drive).includes(t)),
+      leftHome(data, forJob, long).filter((t) => needsFor(data, forJob, long).includes(t)),
     ).toEqual([]);
+  });
+
+  it('leave the snowblower at home with the car, and bring it again with the truck', () => {
+    const tools: ToolId[] = ['red', 'pusher', 'blower'];
+    const trucker = { ...packed, tools, load: tools };
+    const small = takeRide(data, trucker, 'car') as Career;
+    expect(small.load).toEqual(['red', 'pusher']);
+    expect(packs(data, small, small.load)).toBe(true);
+    expect((takeRide(data, small, 'truck') as Career).load).toEqual(tools);
   });
 
   it('say which jobs only the truck can do', () => {
     const { neighbors } = data.career;
     for (const n of neighbors) {
-      const only = n.needs === 'plow' || n.needs === 'thrower' ? 'truck' : undefined;
-      expect(rideFor(data, n), n.id).toBe(only);
-      if (only) expect(n.says).toContain('Bring the truck');
+      const big = n.needs === 'plow' || n.needs === 'thrower';
+      expect(rideFor(data, n), n.id).toBe(big || n.needs === 'blower' ? 'truck' : undefined);
+      if (big) expect(n.says).toContain('Bring the truck');
     }
-    // So would one that wants the walk-behind blower, which doesn't go in a trunk.
+    // The walk-behind one doesn't go in a trunk.
     expect(rideFor(data, { needs: 'blower' })).toBe('truck');
     expect(rideFor(data, { needs: 'pusher' })).toBeUndefined();
   });

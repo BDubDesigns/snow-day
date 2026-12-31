@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Shopper } from '../../core/store';
-import { slotOf } from '../../core/store';
+import { slotOf, stands } from '../../core/store';
 import type { GameData, WareId } from '../../data';
 import { hanging } from '../gear/hanging';
 import { gearMaterial } from '../gear/material';
@@ -17,6 +17,8 @@ interface Hung {
   tool: THREE.Mesh;
   tag: THREE.Mesh | null;
   home: THREE.Vector3;
+  /** Which way round it is. */
+  turn: number;
   /** How far it's come out toward them (0 to 1), being the one they're looking at. */
   out: number;
   /** How far it's come off the wall and into their hands (0 to 1). Null while it hangs there. */
@@ -150,15 +152,21 @@ export class StoreView {
         tool.geometry.getAttribute('position') as THREE.BufferAttribute,
       );
       const home = new THREE.Vector3(at.x, at.y - box.max.y + 0.05, rack.z + 0.05 - box.min.z);
+      const floor = stands(this.#data, id) ? store.floor[id] : null;
+      const turn = ((floor?.yawDeg ?? 0) * Math.PI) / 180;
+      if (floor) home.set(floor.x, 0, floor.z);
       tool.position.copy(home);
       scene.add(tool);
       const card = tag(wareName(this.#data, id), dollars(price));
       if (card) {
-        card.position.set(at.x + 0.33, at.y - 0.3, rack.z + 0.04);
+        // On the floor it's propped up in front, facing whoever comes round to look.
+        if (floor) card.position.set(floor.x, 0.5, floor.z - 0.37);
+        else card.position.set(at.x + 0.33, at.y - 0.3, rack.z + 0.04);
+        card.rotation.y = floor ? Math.PI : 0;
         card.rotation.z = -0.04;
         scene.add(card);
       }
-      this.#hung.push({ id, tool, tag: card, home, out: 0, taken: null });
+      this.#hung.push({ id, tool, tag: card, home, turn, out: 0, taken: null });
       yield;
     }
 
@@ -196,7 +204,8 @@ export class StoreView {
       const here = left.includes(h.id);
       // Back on its peg if they've started over.
       if (here) h.taken = null;
-      else if (h.taken === null && h.tool.visible) h.taken = 0;
+      // What's too big for their hands gets rolled out to the truck for them.
+      else if (h.taken === null && h.tool.visible) h.taken = stands(this.#data, h.id) ? 1 : 0;
       const want = here && s.at === h.id ? 1 : 0;
       const was = h.out;
       h.out += (want - h.out) * (1 - Math.exp(-dt / store.look.easeS));
@@ -205,8 +214,9 @@ export class StoreView {
       moved ||= h.out !== was || h.taken !== null || visible !== h.tool.visible;
       h.tool.visible = visible;
       if (h.tag) h.tag.visible = here;
-      h.tool.position.copy(h.home).z += h.out * store.look.outM;
-      h.tool.rotation.set(0, 0, 0);
+      const out = stands(this.#data, h.id) ? 0 : h.out;
+      h.tool.position.copy(h.home).z += out * store.look.outM;
+      h.tool.rotation.set(0, h.turn, 0);
       if (h.taken === null || !visible) continue;
       // Off the peg and down into their hands.
       h.taken = Math.min(1, h.taken + dt / store.takeS);

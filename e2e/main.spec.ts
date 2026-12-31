@@ -206,7 +206,7 @@ test('a full job board and every yard there is still fit on a small phone', asyn
       version: 1,
       day: 12,
       money: 1240,
-      tools: ['red', 'pusher', 'brush', 'steel', 'salt'],
+      tools: ['red', 'pusher', 'brush', 'steel', 'blower', 'salt'],
       rides: ['truck'],
       plow: true,
       thrower: true,
@@ -214,7 +214,7 @@ test('a full job board and every yard there is still fit on a small phone', asyn
       worked: [],
       // One of them's gold, and due by nine.
       ...{ done: ['alder'], storm: 'wet', night: 11 },
-      calls: ['hall', 'birch', 'hawthorn', 'linden', 'loop', 'manor'],
+      calls: ['hall', 'birch', 'hawthorn', 'pruitt', 'loop', 'manor'],
     }),
   );
   const sizes = [

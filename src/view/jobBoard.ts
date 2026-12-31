@@ -1,5 +1,6 @@
 import {
   affordable,
+  type Career,
   gearWanted,
   hourOf,
   icyToday,
@@ -10,11 +11,12 @@ import {
   type Offer,
   rideFor,
   rideInReach,
+  type Worked,
 } from '../core/career';
 import { faceOf } from '../core/buttons';
-import { drives, extrasFor, leftHome, needsFor } from '../core/garage';
+import { drives, extrasFor, leavesAny, leftHome, needsFor } from '../core/garage';
 import type { GameData, Hour, WareId } from '../data';
-import { cardPicture } from './cardPictures';
+import { cardPicture, pictureOf } from './cardPictures';
 import type { Desk } from './desk';
 
 const HOURS: Record<Hour, { name: string; icon: string }> = {
@@ -48,9 +50,20 @@ export const wareName = (data: GameData, id: WareId): string =>
       : data.tools.shovels[id].name;
 
 /** The same in the middle of a sentence. */
+/** What the board's button for the store says. */
+export const toStore = ({ been }: Pick<Career, 'been'>): string =>
+  been.includes('store') ? 'Visit the store' : 'Drive to the store';
+
 export const toolName = (data: GameData, id: WareId): string => wareName(data, id).toLowerCase();
 
 export const dollars = (n: number): string => `$${n.toLocaleString('en-US')}`;
+
+/** What was used up on a job and came off the pay for it, as "$3 of ice melt and $5 of gas". Nothing for nothing. */
+export const usedUp = ({ melt, gas }: Pick<Worked, 'melt' | 'gas'>): string =>
+  [
+    ...(melt ? [`${dollars(melt)} of ice melt`] : []),
+    ...(gas ? [`${dollars(gas)} of gas`] : []),
+  ].join(' and ');
 
 /** Any text that goes into markup. The data is ours, and this keeps an ampersand in a name harmless. */
 const plain = (s: string): string => s.replace(/[&<>"]/g, (c) => `&#${String(c.charCodeAt(0))};`);
@@ -143,7 +156,7 @@ export class JobBoard {
         : '';
       // What picks it, on whatever they're using: its number, or the button that says yes to the one that's lit.
       const caps = `<kbd class="number">${String(i + 1)}</kbd><kbd class="yes">${this.#yes}</kbd>`;
-      el.innerHTML = `<img src="${cardPicture(neighbor.route ?? neighbor.house, storm.id, hour) ?? ''}" alt="">${tag}${caps}<b>${plain(neighbor.name)}</b><i>${dollars(pays)}</i><small>${plain(neighbor.says)}${car && !bring ? '. Clear the car too' : ''}${icy ? '. Icy' : ''}</small>${bring}`;
+      el.innerHTML = `<img src="${cardPicture(pictureOf(neighbor), storm.id, hour) ?? ''}" alt="">${tag}${caps}<b>${plain(neighbor.name)}</b><i>${dollars(pays)}</i><small>${plain(neighbor.says)}${car && !bring ? '. Clear the car too' : ''}${icy ? '. Icy' : ''}</small>${bring}`;
       el.addEventListener('click', () => {
         this.#hooks.take(offer);
       });
@@ -156,7 +169,7 @@ export class JobBoard {
     const door = this.#root.querySelector('.door') as HTMLElement;
     door.classList.toggle('can', can !== undefined);
     // They've got to find it before they can skip the drive to it.
-    door.textContent = career.been.includes('store') ? 'Visit the store' : 'Drive to the store';
+    door.textContent = toStore(career);
     const bed = this.#root.querySelector('.bed') as HTMLButtonElement;
     bed.classList.toggle('due', hour === 'evening');
     (this.#root.querySelector('.over') as HTMLElement).hidden = desk.fresh;
@@ -184,6 +197,13 @@ export class JobBoard {
         ? `${gone.name} couldn't wait. Somebody else dug that one out.`
         : `Too late for ${inWords(gone.name)}${gold ? ". That one's back tomorrow" : ' today'}.`;
     }
+    // Whoever waited till the rest of them had been met.
+    const { opens, after } = this.#data.career.firstDays;
+    const late =
+      career.everybody === career.day &&
+      last.worked.at(-1)?.neighbor === opens &&
+      waiting.find((o) => after.includes(o.neighbor.id));
+    if (late) return `${late.neighbor.name} just called.`;
     // What's for sale for the front of the truck, once there's a truck. With the money for it, that's the news.
     const gear = gearWanted(this.#data, career);
     const price = gear ? this.#data[gear].sale.price : 0;
@@ -197,8 +217,8 @@ export class JobBoard {
     if (rush) return `${rush.neighbor.name} can't wait: that's due by ${this.#due(rush)}.`;
     const gold = waiting.find((o) => o.gold);
     if (gold) {
-      if (waiting.length === 1) return 'One neighbor called.';
       const by = this.#due(gold);
+      if (waiting.length === 1 && !by) return 'One neighbor called.';
       return by
         ? `The gold one's due by ${by}, or it waits till tomorrow.`
         : 'Gold jobs pay double, the first time.';
@@ -217,9 +237,14 @@ export class JobBoard {
   /** What to bring to it, for somebody who can't just bring the lot: what it needs, and then what's only worth having. */
   #bring({ career }: Desk, offer: Offer): string {
     const only = rideFor(this.#data, offer.neighbor);
-    if (only && only !== drives(this.#data, career))
-      return `<small class="bring">Only the ${this.#data.garage.holds[only].of.toLowerCase()} can do it</small>`;
-    if (career.tools.every((t) => career.load.includes(t))) return '';
+    if (only && only !== drives(this.#data, career)) {
+      const truck = this.#data.garage.holds[only].of.toLowerCase();
+      const big = this.#data.garage.holds[this.#data.garage.starts].tooBig.some(
+        (t) => t === offer.neighbor.needs,
+      );
+      return `<small class="bring">${big ? `It only fits in the ${truck}` : `Only the ${truck} can do it`}</small>`;
+    }
+    if (!leavesAny(this.#data, career)) return '';
     const left = leftHome(this.#data, career, offer);
     const needs = needsFor(this.#data, career, offer).map(
       (t) => plain(faceOf(t, this.#data).label) + (left.includes(t) ? ' (at home)' : ''),
@@ -269,11 +294,11 @@ export class NightScreen {
     const line = (what: string, how: string, sum: string): string =>
       `<li><span>${what}</span><small>${how}</small><b>${sum}</b></li>`;
     (this.#root.querySelector('ul') as HTMLElement).innerHTML = [
-      ...worked.map(({ neighbor, percent, paid, melt }) => {
+      ...worked.map(({ neighbor, percent, paid, ...used }) => {
         const name = this.#data.career.neighbors.find((n) => n.id === neighbor)?.name ?? '';
         return line(
           plain(name),
-          `${percent >= 100 ? 'All clear' : `${String(percent)}% done`}${melt ? `, less ${dollars(melt)} of ice melt` : ''}`,
+          `${percent >= 100 ? 'All clear' : `${String(percent)}% done`}${usedUp(used) && `, less ${usedUp(used)}`}`,
           dollars(paid),
         );
       }),

@@ -19,12 +19,14 @@ import {
   stillWaits,
   takeRide,
   toSave,
+  type Used,
   wellTravelled,
   wentTo,
   type Worked,
 } from '../core/career';
 import { earned, isOver } from '../core/editions';
 import { drives, packs } from '../core/garage';
+import { lessonDue, type Moment } from '../core/lessons';
 import type { Edition, Fitted, GameData, Recipe, RideId, ToolId, VehicleId, Ware } from '../data';
 import { app, storage } from './app';
 
@@ -168,8 +170,8 @@ export class Desk {
     this.#out = null;
   }
 
-  /** Done there, or as good as: paid for whatever share of it (whole percent), less the ice melt they used (lb). */
-  paid(percent: number, meltLb: number): Worked | null {
+  /** Done there, or as good as: paid for whatever share of it (whole percent), less what they used up. */
+  paid(percent: number, used: Used): Worked | null {
     const offer = this.out;
     if (!offer) return null;
     this.#out = null;
@@ -177,7 +179,7 @@ export class Desk {
     // Paid for already, or that day's over, somewhere else.
     if (!stillWaits(this.#data, this.#career, offer)) return null;
     const hour = hourOf(this.#data, this.#career);
-    this.#career = getPaid(this.#data, this.#career, offer, percent, meltLb);
+    this.#career = getPaid(this.#data, this.#career, offer, percent, used);
     this.#save();
     const { day, money, worked } = this.#career;
     const last = worked.at(-1) as Worked;
@@ -238,6 +240,27 @@ export class Desk {
     return careerJob(this.#data, this.#career, neighbor);
   }
 
+  /** The card about something new to put up here. Never a second one before they've been out on a job. */
+  lesson(moment: Moment): ReturnType<typeof lessonDue> {
+    return this.#toldAt === this.#slot ? null : lessonDue(this.#data, this.#career, moment);
+  }
+
+  /** They've read it, so that's the last they'll see of it. */
+  taught(id: string): void {
+    this.catchUp();
+    this.#toldAt = this.#slot;
+    if (this.#career.taught.includes(id)) return;
+    this.#career = { ...this.#career, taught: [...this.#career.taught, id] };
+    this.#save();
+    this.#log.log('career.taught', { id, day: this.#career.day });
+  }
+
+  /** Which part of which day it is. */
+  get #slot(): string {
+    return `${String(this.#career.day)} ${String(this.#career.worked.length)}`;
+  }
+  #toldAt = '';
+
   sleep(): void {
     const { day, money, worked } = this.#career;
     this.#log.log('career.sleep', { day, jobs: worked.length, money });
@@ -252,6 +275,7 @@ export class Desk {
     this.#out = null;
     this.#career = newCareer(this.#data);
     this.#starts++;
+    this.#toldAt = '';
     this.#save();
   }
 

@@ -228,6 +228,11 @@ export const houses = [
       shovelSpots: [],
       snowman: { x: 0.9, z: -0.6, yawDeg: 24 },
     },
+    // The walk to the porch is a job too, for anybody without a snowblower.
+    walk: {
+      spawn: { x: -4.2, z: 8.7, yawDeg: 0, pitchDeg: -20 },
+      iceAt: { x: -4.2, z: 2.6 },
+    },
     // A big puddle froze where the driveway dips, between the car and the sidewalk.
     iceAt: { x: 6.35, z: 4.2, w: 2.3, d: 2.5 },
   },
@@ -351,6 +356,10 @@ export const houses = [
       sidewalk: { x: 0, z: 8.6, w: 190, d: 1.3, leftM: 0.02 },
       shovelSpots: [],
       snowman: { x: -0.2, z: 0.8, yawDeg: 24 },
+    },
+    walk: {
+      spawn: { x: -3.4, z: 8.7, yawDeg: 0, pitchDeg: -20 },
+      iceAt: { x: -3.4, z: 3.2 },
     },
     iceAt: { x: 6.6, z: 4.4, w: 2.2, d: 2 },
   },

@@ -164,6 +164,7 @@ export function blowOn(state: GameState, data: GameData, held: boolean, dt: numb
     begin(p, 'none');
     return;
   }
+  if (!state.job.done) state.job.blownS += dt;
   const { bladeW } = bladeOf(state, data);
   const from = { x: p.digAt.x, z: p.digAt.z };
   const [sin, cos] = [Math.sin(b.yaw), Math.cos(b.yaw)];

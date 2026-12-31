@@ -1,4 +1,4 @@
-import type { GameData, House } from '../data';
+import type { GameData, House, Recipe } from '../data';
 
 /** One of the data's houses. An id it doesn't know (an old save) is the first one. */
 export function houseOf(data: GameData, id?: string): House {
@@ -14,7 +14,7 @@ const plain = new WeakMap<GameData, GameData>();
  */
 export function atHouse(from: GameData, id?: string): GameData {
   const data = plain.get(from) ?? from;
-  const { id: house, yard = data.yard, iceAt, job } = houseOf(data, id);
+  const { id: house, yard = data.yard, iceAt, job, walk } = houseOf(data, id);
   if (yard === data.yard) return data;
   const home = data.town.homes.find((h) => h.house === house);
   const { halfM } = data.town.streets.find((s) => s.id === home?.street) ?? data.street;
@@ -23,11 +23,18 @@ export function atHouse(from: GameData, id?: string): GameData {
   const { w, d } = data.ice.patch;
   const patch = { ...data.ice.patch, ...iceAt, w: iceAt?.w ?? w, d: iceAt?.d ?? d };
   const lines = job?.line ? { ...usual.lines, [job.area]: job.line } : usual.lines;
-  const jobs: GameData['jobs'] = [{ ...usual, ...job, lines }, ...others];
+  const jobs: GameData['jobs'] = [
+    { ...usual, ...job, lines },
+    ...(walk ? [{ ...usual, ...walk, car: job?.car ?? false }] : []),
+    ...others,
+  ];
   const at = { ...data, yard, street, jobs, ice: { ...data.ice, patch } };
   plain.set(at, data);
   return at;
 }
+
+/** Which of a yard's jobs they're there for: the first, or only the front walk (houses.ts, `walk`). */
+export const jobIndex = ({ walk }: Pick<Recipe, 'walk'>): number => (walk ? 1 : 0);
 
 /** Which house this is the data for. */
 export function houseIn(data: GameData): House {

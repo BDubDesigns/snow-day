@@ -447,14 +447,14 @@ export class SnowField {
     return this.#storm;
   }
 
-  /** Lays down the morning's untouched snow, over whatever was there. */
-  fall(storm = this.#storm, icy = this.icy): void {
-    const rows = this.falling(storm, icy);
+  /** Lays down the morning's untouched snow, over whatever was there. Where it froze depends on which `job` of the yard's it is. */
+  fall(storm = this.#storm, icy = this.icy, job = 0): void {
+    const rows = this.falling(storm, icy, job);
     while (!rows.next().done);
   }
 
   /** The same a few rows at a time, for a yard that's got ready while they're busy in another. */
-  *falling(storm = this.#storm, icy = this.icy): Generator<void> {
+  *falling(storm = this.#storm, icy = this.icy, job = 0): Generator<void> {
     this.#storm = storm;
     this.icy = icy;
     this.#claim.fill(0);
@@ -544,7 +544,7 @@ export class SnowField {
       }
     }
     yield;
-    this.#freeze();
+    this.#freeze(job);
     this.#sliding.clear();
     this.#slid.fill(0);
     this.meets = this.plowed = false;
@@ -564,8 +564,21 @@ export class SnowField {
     this.#isSalted = new Uint8Array(n);
   }
 
+  /**
+   * They've been asked to do this one of the yard's jobs, so that's where it froze, if it did. The snow over it stays just
+   * as it lies.
+   */
+  freezeFor(job: number, icy = this.icy): void {
+    if (icy === this.icy && (!icy || job === this.#frozeFor)) return;
+    this.icy = icy;
+    this.#freeze(job);
+    this.#changed.mark({ i0: 0, i1: this.cols - 1, j0: 0, j1: this.rows - 1 });
+  }
+  #frozeFor = 0;
+
   /** Lays the ice down, or takes it all away. */
-  #freeze(): void {
+  #freeze(job: number): void {
+    this.#frozeFor = job;
     const n = this.ice.length;
     if (this.#worked)
       for (const a of [this.salt, this.wet, this.broken, this.lift, this.#isSalted]) a.fill(0);
@@ -583,8 +596,10 @@ export class SnowField {
     this.#began = 0;
     this.plates.length = 0;
     if (!this.icy) return;
-    const { patch, plateM } = this.#data.ice;
-    const { area } = this.#data.jobs[0];
+    const { plateM } = this.#data.ice;
+    const { area, iceAt } = this.#data.jobs[job] ?? this.#data.jobs[0];
+    const usual = this.#data.ice.patch;
+    const patch = { ...usual, ...iceAt, w: iceAt?.w ?? usual.w, d: iceAt?.d ?? usual.d };
     const path = this.#data.yard[area === 'driveway' ? 'driveway' : 'path'];
     // Plates: one middle in each square of a coarse grid, nudged about so no two are the same shape.
     const rng = new Rng('ice');
@@ -1203,17 +1218,18 @@ export class SnowField {
 
   /**
    * How much snow lies in the space just ahead of a blade (m³), how deep it is where there's room for
-   * it, how deep if only what's been moved there counts (m), and how much of that space there is room
-   * in (0 to 1).
+   * it, how deep if only what's been moved there counts (m), the same without what the town's plow had left there by this
+   * morning (m), and how much of that space there is room in (0 to 1).
    */
   ahead(
     at: { x: number; z: number },
     yaw: number,
     w: number,
     far: number,
-  ): { m3: number; deepM: number; dugM: number; room: number } {
+  ): { m3: number; deepM: number; dugM: number; theirsM: number; room: number } {
     let sum = 0;
     let dug = 0;
+    let theirs = 0;
     let open = 0;
     const sin = Math.sin(yaw);
     const cos = Math.cos(yaw);
@@ -1226,8 +1242,12 @@ export class SnowField {
         const z = this.zOf(Math.floor(k / this.cols));
         if (!this.#clear(at.x + cos * side, at.z + sin * side, x, z)) return;
       }
-      sum += this.amount[k] as number;
-      if ((this.churn[k] as number) > DUG) dug += this.amount[k] as number;
+      const lies = this.amount[k] as number;
+      sum += lies;
+      if ((this.churn[k] as number) > DUG) {
+        dug += lies;
+        if (lies > (this.#fell[k] as number) + 0.02) theirs += lies;
+      }
       open++;
     });
     const area = this.cell * this.cell;
@@ -1240,6 +1260,7 @@ export class SnowField {
       m3: sum * area,
       deepM: sum / Math.max(1, open),
       dugM: dug / Math.max(1, open),
+      theirsM: theirs / Math.max(1, open),
       room: (open * area) / (w * far),
     };
   }

@@ -18,8 +18,9 @@ export const gps = {
   /** They're there once they're this near where they'd pull up (m), and going no faster than this (m/s). */
   thereM: 14,
   stillMps: 2,
-  /** Anywhere they weren't off to only counts as somewhere they've been once they've stopped there (m/s). */
+  /** Anywhere they weren't off to only counts as somewhere they've been once they've stopped there (m/s), for this long (s). */
   stopMps: 0.4,
+  stopS: 1,
   /** Somewhere has a way to it if there's an open road that comes this near (m). */
   nearM: 40,
   // On the road it's like the blue dye they mark a ski run with: this wide (m), and this far ahead (m), fading out over the

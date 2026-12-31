@@ -1942,7 +1942,9 @@
       }
       /* Nothing peeks out from behind it. */
       #hud:has(
-          :is(.storms, .home, .board, .night, .alarm, .ask, .tuner, .coop, .report):not([hidden])
+          :is(.storms, .home, .board, .night, .alarm, .ask, .lesson, .tuner, .coop, .report):not(
+            [hidden]
+          )
         )
         :is(
           .hint,
@@ -2767,6 +2769,159 @@
       .ask .yes {
         background: var(--ink);
         color: #fff;
+      }
+      /* Something new in Career: one block of packed snow in the middle, with everything behind it gone dim. */
+      .lesson {
+        position: absolute;
+        inset: 0;
+        z-index: 3;
+        display: grid;
+        place-items: center;
+        padding: max(12px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
+          max(12px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+        background: rgb(23 51 92 / 58%);
+        pointer-events: auto;
+        overflow-y: auto;
+      }
+      .lesson article {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+        gap: 22px;
+        width: min(660px, 100%);
+        padding: 14px;
+        color: var(--ink);
+        background: linear-gradient(#fff, #e9f1fc);
+        border-radius: 24px 28px 22px 29px / 26px 22px 28px 23px;
+        box-shadow:
+          inset -2px -4px 0 var(--snow-shade),
+          0 18px 50px rgb(9 24 50 / 50%);
+        outline: none;
+      }
+      .lesson[data-card] {
+        animation: lesson 0.22s ease-out;
+      }
+      @keyframes lesson {
+        from {
+          opacity: 0;
+        }
+      }
+      .lesson .shows {
+        display: grid;
+        grid-auto-rows: minmax(0, 1fr);
+        gap: 8px;
+        min-height: 190px;
+        /* As tall as the words beside it, whatever's in it. */
+        contain: size;
+        border-radius: 16px 18px 14px 19px;
+        overflow: hidden;
+        background: #dfe7f5;
+      }
+      .lesson .yard {
+        width: 100%;
+        height: 100%;
+        min-height: 0;
+        object-fit: cover;
+      }
+      .lesson .tool {
+        width: 100%;
+        height: 100%;
+        min-height: 0;
+        padding: 10px;
+        object-fit: contain;
+      }
+      .lesson .words {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        padding: 6px 10px 6px 0;
+      }
+      .lesson h2 {
+        margin: 0;
+        font-size: 26px;
+        font-weight: 600;
+        line-height: 1.12;
+        text-wrap: balance;
+      }
+      .lesson p {
+        margin: 8px 0 14px;
+        font-size: 17px;
+        font-weight: 500;
+        line-height: 1.35;
+      }
+      .lesson .ok {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        width: 100%;
+        min-height: 50px;
+        margin-top: auto;
+        overflow: hidden;
+        border-radius: 15px 18px 14px 19px;
+        background: var(--ink);
+        color: #fff;
+        font-size: 19px;
+        font-weight: 600;
+      }
+      .lesson .ok > * {
+        position: relative;
+      }
+      .lesson .ok b {
+        font-variant-numeric: tabular-nums;
+      }
+      .lesson .ok :is(b, kbd):empty,
+      .lesson.waits kbd {
+        display: none;
+      }
+      /* It fills up while they read, and only once it's full can it be pressed. */
+      .lesson .ok:disabled {
+        background: #cfdcef;
+        color: rgb(23 51 92 / 78%);
+        cursor: default;
+      }
+      .lesson .ok::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: #a9c1e2;
+        transform: scaleX(0);
+        transform-origin: left;
+      }
+      .lesson.waits .ok::before {
+        animation: fills var(--wait) linear forwards;
+      }
+      @keyframes fills {
+        to {
+          transform: scaleX(1);
+        }
+      }
+      @media (max-height: 340px) {
+        .lesson .shows {
+          min-height: 150px;
+        }
+        .lesson h2 {
+          font-size: 23px;
+        }
+        .lesson p {
+          margin: 5px 0 10px;
+          font-size: 15.5px;
+          line-height: 1.3;
+        }
+      }
+      @media (max-width: 480px) {
+        .lesson article {
+          grid-template-columns: 1fr;
+          gap: 10px;
+        }
+        .lesson .shows {
+          min-height: 0;
+          height: 130px;
+          grid-auto-flow: column;
+        }
+        .lesson .words {
+          padding: 0 6px 4px;
+        }
       }
       .cards {
         display: grid;

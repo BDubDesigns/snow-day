@@ -58,7 +58,14 @@ test('buying the plow at the Plowed Inn, off the lot beside it', async ({ page }
   await page.keyboard.up('Space');
   await page.keyboard.press('KeyE');
   await expect(body).not.toHaveAttribute('data-main', 'Drift');
-  await goes(page, 'KeyW', 7);
+  // However far back it came to rest, they walk on till they're level with it.
+  await page.keyboard.down('KeyW');
+  await page.waitForFunction(
+    () => Number((document.body.dataset['at'] ?? '').split(' ')[0]) >= -146,
+    undefined,
+    { timeout: 150_000 },
+  );
+  await page.keyboard.up('KeyW');
   await page.keyboard.down('KeyD');
   await expect(page.locator('#hud .grab')).toHaveText('For sale: snowplow', { timeout: 60_000 });
   await page.keyboard.up('KeyD');
@@ -123,7 +130,7 @@ test('past the drift there is the road to plow, and a court to shovel at the big
       'snow-day-career',
       JSON.stringify({
         ...{ version: 1, day: 8, money: 40, worked: [], plow: true, thrower: true, opened: true },
-        ...{ tools: ['red', 'pusher', 'brush', 'steel', 'salt'], rides: ['truck'], been },
+        ...{ tools: ['red', 'pusher', 'brush', 'steel', 'blower', 'salt'], rides: ['truck'], been },
       }),
     );
   }, everywhere);

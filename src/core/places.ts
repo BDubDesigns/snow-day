@@ -77,7 +77,7 @@ const taken = ({ others }: GameState, data: GameData, m: Motor): boolean =>
 export function landIn(state: GameState, data: GameData, house: string): void {
   const { player: p, motor } = state;
   if (motor) state.motor = parkedAt(data, house, motor.is);
-  const { spawn } = data.yard;
+  const spawn = data.jobs[state.job.index]?.spawn ?? data.yard.spawn;
   const [yaw, pitch] = [spawn.yawDeg, spawn.pitchDeg].map((d) => (d * Math.PI) / 180) as [
     number,
     number,

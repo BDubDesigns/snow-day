@@ -111,6 +111,30 @@ describe('a job somewhere else in town', () => {
     expect(jobOn(state)).toBe(job);
   });
 
+  it('can be only the front walk of a yard with a driveway, whether or not that was laid already', () => {
+    const frozen = (state: GameState): string => {
+      const { ice, cols } = state.snow;
+      const on = [...ice.keys()].filter((k) => ice[k]);
+      return on.length ? (state.snow.xOf((on[0] as number) % cols) < 0 ? 'walk' : 'drive') : '';
+    };
+    for (const first of [true, false]) {
+      const { state } = at('single');
+      if (first) get(state, 'drive');
+      ask(state, data, 'drive', 1, true);
+      if (!first) get(state, 'drive');
+      expect(askedJob(state)?.lines.map((l) => l.id)).toEqual(['car', 'path']);
+      cross(state, 'drive');
+      expect(frozen(state)).toBe('walk');
+      expect(state.ice.left).toBe(1);
+      const here = atHouse(data, 'drive');
+      landIn(state, here, 'drive');
+      expect(state.player.x).toBe(here.jobs[1]?.spawn?.x);
+      // The other way round it's the driveway again.
+      ask(state, data, 'drive', 0, true);
+      expect([state.job.index, frozen(state)]).toEqual([0, 'drive']);
+    }
+  });
+
   it('is ready with a clipboard even if the yard is only laid once they are on their way', () => {
     const { state } = at('single');
     ask(state, data, 'short');

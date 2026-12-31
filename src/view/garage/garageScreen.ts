@@ -88,13 +88,8 @@ export class GarageScreen {
     }
     const left = this.#desk.ride(is);
     this.#hooks.swapped(is);
-    const back = backOf(this.#data, this.#desk.career);
-    const named = list(left.map((t) => toolName(this.#data, t as Named)));
-    this.tell(
-      left.length
-        ? `Taking the ${this.#called(is)}. The ${back.name.toLowerCase()} holds ${String(back.room)}, so the ${named} ${left.length > 1 ? 'stay' : 'stays'} on the wall`
-        : `Taking the ${this.#called(is)}`,
-    );
+    const why = leftBehind(this.#data, is, left);
+    this.tell(`Taking the ${this.#called(is)}${why && `. ${why}`}`);
   }
 
   /** The other one of whatever they've got to drive, by a button. */
@@ -214,7 +209,12 @@ export class GarageScreen {
     const back = backOf(this.#data, this.#desk.career).name.toLowerCase();
     if (no === 'full') return `The ${back} is full. Take something out first`;
     if (no === 'tooBig') return `That won't fit in the ${back}`;
-    return 'One shovel always comes along';
+    // Whichever of them that is, it's the other one that has to be loaded to swap them.
+    const { tools, load } = this.#desk.career;
+    const other = this.#data.garage.lifts.find((t) => tools.includes(t) && !load.includes(t));
+    return other
+      ? `One shovel always comes along. To swap it, grab the ${toolName(this.#data, other as Named)}`
+      : 'One shovel always comes along';
   }
 
   /** One frame. `keys` is what presses and what leaves on whatever they're using, or nothing on glass. */
@@ -350,7 +350,8 @@ export class GarageScreen {
       const name = wareName(this.#data, at as Named);
       if (!career.tools.includes(at)) {
         const price = this.#data.career.shop.find((w) => w.tool === at)?.price ?? 0;
-        set(name, dollars(price), 'Its place on the wall is waiting.', 'At the store', false);
+        const place = at === 'blower' ? 'spot on the floor' : 'place on the wall';
+        set(name, dollars(price), `Its ${place} is waiting.`, 'At the store', false);
         return;
       }
       const inIt = career.load.includes(at);
@@ -366,7 +367,9 @@ export class GarageScreen {
               ? this.#extra(at)
                 ? this.#helps(at)
                 : 'This job needs it.'
-              : 'On its peg.'),
+              : at === 'blower'
+                ? 'Parked in its spot.'
+                : 'On its peg.'),
         inIt ? 'Take it out' : 'Load it',
         why === '',
       );
@@ -376,8 +379,20 @@ export class GarageScreen {
   /** What they'll have in their hands on the job, with this load. */
   get along(): ToolId[] {
     const { career } = this.#desk;
-    return alongOn(career, icyToday(this.#data, career) && !this.#offer?.neighbor.route);
+    const { route, needs } = this.#offer?.neighbor ?? {};
+    return alongOn(career, icyToday(this.#data, career) && !route, needs);
   }
+}
+
+/** What doesn't come along when they take the other one, and why, if anything stays. */
+export function leftBehind(data: GameData, is: RideId, left: readonly ToolId[]): string {
+  if (!left.length) return '';
+  const { name, room, tooBig } = data.garage.holds[is];
+  const back = name.toLowerCase();
+  const named = `the ${list(left.map((t) => toolName(data, t as Named)))}`;
+  return left.every((t) => tooBig.includes(t))
+    ? `${named.replace('the', 'The')} won't fit in the ${back}`
+    : `The ${back} holds ${String(room)}, so ${named} ${left.length > 1 ? 'stay' : 'stays'} at home`;
 }
 
 /** One thing, or two with an "and" between them, or more with commas. */

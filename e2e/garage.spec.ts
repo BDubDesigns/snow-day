@@ -22,7 +22,20 @@ test('a job that needs something off the wall is packed for in the garage, and h
 }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await openMain(page, '/?with=salt');
+  // Somebody with one of everything there's a peg for, and an icy morning.
+  await page.addInitScript(
+    (text) => {
+      if (!localStorage.getItem('snow-day-career')) localStorage.setItem('snow-day-career', text);
+    },
+    JSON.stringify({
+      ...{ version: 1, day: 3, money: 40, worked: [], storm: 'wet', night: 3 },
+      tools: ['red', 'pusher', 'brush', 'steel', 'salt'],
+      load: ['pusher', 'brush', 'steel'],
+      ...{ done: ['alder', 'hall'], calls: ['birch', 'hawthorn', 'pruitt', 'juniper', 'grange'] },
+      ...{ everybody: 2, taught: ['few', 'gold', 'everybody', 'store', 'wet'], been: everywhere },
+    }),
+  );
+  await openMain(page);
   await page.getByRole('button', { name: 'Career' }).tap();
   const board = boardOf(page);
   await expect(board.locator('.call').first()).toContainText('Bring: Steel');
@@ -53,7 +66,9 @@ test('a job that needs something off the wall is packed for in the garage, and h
   await expect(peg('Steel shovel')).toBeDisabled();
   await expect(peg('Steel shovel')).toHaveAttribute('aria-pressed', 'true');
   await peg('Steel shovel').tap({ force: true });
-  await expect(garage.locator('.news')).toContainText('One shovel always comes along');
+  await expect(garage.locator('.news')).toContainText(
+    'One shovel always comes along. To swap it, grab the little red shovel',
+  );
   await picture(page, 'why-not');
   // One press does all of it.
   await garage.getByRole('button', { name: 'Load what would help' }).tap();
@@ -95,7 +110,7 @@ test('a morning at home: up to the tools, out by the big door, and back in again
   await page.addInitScript(() => {
     localStorage.setItem('snow-day-settings', JSON.stringify({ full: false }));
   });
-  await page.goto('/?home&with=brush');
+  await page.goto('/?home&with=steel');
   await expect(page.locator('body')).toHaveAttribute('data-view', 'ready');
   const garage = garageOf(page);
   await expect(garage).toBeVisible();
@@ -148,7 +163,7 @@ test('once there is a truck they pick what to take, and a road to plow says it h
   await board.getByRole('button', { name: 'Garage' }).tap();
   const take = (name: string) => garage.locator('.rides').getByRole('button', { name });
   await expect(take('Truck')).toHaveAttribute('aria-pressed', 'true');
-  await expect(garage.locator('.purse')).toContainText('5 of 8');
+  await expect(garage.locator('.purse')).toContainText('4 of 8');
   // It's all there on a small phone, with nothing on top of anything else.
   for (const [width, height] of [
     [844, 390],

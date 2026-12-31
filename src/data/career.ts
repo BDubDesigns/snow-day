@@ -20,7 +20,18 @@ export const career = {
   dueBy: { morning: '9 AM', midday: '1 PM' },
   // The gold ones on the board, in order, and only so many of them at once. Finished for the first time, each pays this
   // many times over, and then it's one of the regular jobs. Missed, or quit, it's back the next morning. None ever runs out.
-  missions: { atOnce: 1, pays: 2, list: ['alder', 'hall'] },
+  // The last of them waits till there's a snowblower to do it with.
+  missions: { atOnce: 1, pays: 2, list: ['alder', 'hall', 'linden'] },
+  // The first days bring everything in a bit at a time. While a gold one's waiting it has the board to itself. After the very
+  // first there are only the `few`, which between them pay for the pusher. Going out to the one that `opens` the board,
+  // finished or not, is when everybody starts calling, but for whoever comes `after`, who waits for one job more. The
+  // `longWalks` are what the pusher's card is about, the first time they bring it to one.
+  firstDays: {
+    opens: 'hall',
+    few: ['birch', 'hawthorn'],
+    after: ['pruitt'],
+    longWalks: ['pruitt', 'halloran', 'tamarack'],
+  },
   // Now and then somebody can't wait. It's on the board first thing, with when it's due, and gone by night. Which days is
   // chance, but the same for everybody: the first is `first`, and each one after that is so many days on. It pays
   // this many times over for being quick. The first of `by` is when the first one's due.
@@ -29,9 +40,11 @@ export const career = {
   // After that every so many days it freezes hard, and everybody's job has some and pays this much more.
   // Ice melt is charged by the pound (dollars), out of what the job pays and never out of what they've saved.
   ice: { needs: 'steel', everyDays: 3, pays: 10, meltPerLb: 2 },
+  // Gas for the snowblower is charged the same way, by how long it's been eating snow (dollars a minute). Mr. Linden's
+  // driveway burns about $13 of it and the Sorrels' about $20, so those still pay well. The littlest walk pays more by hand.
+  gasPerMin: 5,
   // The usual pay for a walk, by about how long it takes with the red shovel. On the first morning there's only the first
-  // of the missions. Once that's done everybody else calls, and what the first two jobs come to is enough for the first
-  // upgrade. Anybody who `needs` a tool waits to call until it's theirs, and then they're ahead of the rest. The
+  // of the missions, and what the first two jobs come to is enough for the first upgrade. Anybody who `needs` a tool waits to call until it's theirs, and then they're ahead of the rest. The
   // `steady` ones call every day they can, and everybody else takes turns.
   neighbors: [
     {
@@ -73,15 +86,24 @@ export const career = {
       pays: 45,
     },
     {
-      // Too much for the red shovel to be any fun, so they only call once there's a pusher, and never on the first day. The
-      // first deep night waits for this one too (`weather`), since by then they've met everything it takes.
+      // Only the front walk, for as long as they've no snowblower. A driveway's way too much for a shovel, and no fun with
+      // the pusher either (Brandon's playtest, Dec 31).
+      id: 'lindenWalk',
+      name: 'Mr. Linden',
+      says: 'Just the front walk, for now',
+      house: 'drive',
+      walk: true,
+      pays: 25,
+      until: 'blower',
+    },
+    {
+      // What the snowblower's for, and the first job they'll do with it.
       id: 'linden',
       name: 'Mr. Linden',
-      says: 'A driveway. Bring the pusher',
+      says: 'The driveway. Bring the snowblower',
       house: 'drive',
       pays: 60,
-      needs: 'pusher',
-      comes: { from: 2 },
+      needs: 'blower',
     },
     {
       // What the plow's for, from the day it's bought. It takes turns with the loop, once there's a way in to that. What
@@ -123,24 +145,27 @@ export const career = {
       comes: { from: 2, every: 2 },
     },
     {
-      // The big money, and what it's all for: only once there's a way in, and the road to it's been plowed.
+      // The big money, and what it's all for: only once there's a way in, and the road to it's been plowed. The court's as
+      // much snow as the Sorrels' driveway (75 square metres), so it waits for the snowblower the same way.
       id: 'manor',
       name: 'Mrs. Whitlock',
-      says: 'The big stone house. All of the court',
+      says: 'The court at the big stone house. Bring the snowblower',
       house: 'manor',
       pays: 140,
       steady: true,
-      needs: 'pusher',
+      needs: 'blower',
       loop: 'open',
     },
     {
-      // Nowhere to throw it down there, so a deep night would be all carrying.
+      // Long and straight, which is what the pusher's for. They call from the day after it's bought, and never after a deep
+      // night: there's nowhere to throw it down there, so that would be all carrying.
       id: 'pruitt',
       name: 'Mr. Pruitt',
-      says: 'Down the side, to the door',
+      says: 'A long walk down the side. Bring the pusher',
       house: 'side',
-      pays: 40,
-      comes: { notAfter: ['deep'] },
+      pays: 50,
+      needs: 'pusher',
+      comes: { from: 2, notAfter: ['deep'] },
     },
     {
       id: 'halloran',
@@ -176,15 +201,24 @@ export const career = {
       comes: { notAfter: ['deep'] },
     },
     {
-      // Room for two cars is a lot of snow, and it drags on when that's heavy. They wait for a pusher as well, and leave
-      // the first few mornings to Mr. Linden's, so nobody's sent out to this one before they've seen a driveway.
+      id: 'sorrelWalk',
+      name: 'The Sorrels',
+      says: 'Just the walk to the porch, for now',
+      house: 'double',
+      walk: true,
+      pays: 25,
+      until: 'blower',
+    },
+    {
+      // Room for two cars, so it's even more of it. They let Mr. Linden go first, and never call when it's heavy.
       id: 'sorrel',
       name: 'The Sorrels',
-      says: 'Room for two cars. Bring the pusher',
+      says: 'Room for two cars. Bring the snowblower',
       house: 'double',
       pays: 90,
-      needs: 'pusher',
-      comes: { from: 4, notAfter: ['wet', 'deep'] },
+      needs: 'blower',
+      after: 'linden',
+      comes: { notAfter: ['wet', 'deep'] },
     },
   ],
   // What falls each night, and what that does to the pay. The first ones are the same for everybody, easiest first, and
@@ -233,8 +267,8 @@ export const career = {
       },
     ],
     deck: ['powder', 'fresh', 'wet', 'deep'],
-    // Nobody's sent out to their first driveway in the worst of it. Till that's done it's one of the others that falls.
-    waits: { storm: 'deep', for: 'linden', meanwhile: ['powder', 'fresh', 'wet'] },
+    // Nobody has to face the worst of it with only the red shovel. Till they own this it's one of the others that falls.
+    waits: { storm: 'deep', needs: 'pusher', meanwhile: ['powder', 'fresh', 'wet'] },
   },
   // What the shop sells, in order. Each is bought once and theirs for good, and one that `needs` another is
   // no use without it, so it waits till that's theirs. The name and the model are the
@@ -254,6 +288,13 @@ export const career = {
       tool: 'steel',
       says: 'Breaks up ice in half the time. Own it and icy jobs start calling, for $10 more.',
       price: 60,
+    },
+    {
+      // A PLACEHOLDER price, till Brandon's played it. It won't go in a car, so it waits for the truck.
+      tool: 'blower',
+      says: "Eats deep snow and throws it clear. It can't climb steps, and gas comes off the pay.",
+      price: 300,
+      needs: 'truck',
     },
     {
       tool: 'salt',

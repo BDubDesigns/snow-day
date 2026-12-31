@@ -70,10 +70,11 @@ export class Script {
   }
 }
 
-/** A career with this changed in it, on a morning with whoever would call for it then. */
+/** A career with this changed in it, on a morning with whoever would call for it then, and the first days behind it. */
 export function morning(career: Career, change: Partial<Career> = {}): Career {
   // Who called is left out, so it's dealt again.
-  const saved = { version: 1, ...career, ...change, calls: undefined };
+  const past = { everybody: career.everybody ?? 0 };
+  const saved = { version: 1, ...career, ...past, ...change, calls: undefined };
   const dealt = fromSave(game, JSON.stringify(saved));
   if (!dealt) throw new Error('Nobody could have a career like that');
   return dealt;

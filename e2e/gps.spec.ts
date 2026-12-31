@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { apart, getUp, nextFrame, openMain, placeOn } from './yard';
+import { apart, getUp, logPicture, nextFrame, openMain, placeOn } from './yard';
 
 const picture = async (page: Page, name: string): Promise<void> => {
   await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
@@ -37,6 +37,7 @@ test('the first job is a drive from home, with the way there on a small map and 
       if (await there.isVisible()) for (const of of [small, says]) await apart(of, there);
     }
     await picture(page, `at the wheel, ${String(width)} by ${String(height)}`);
+    await logPicture(page, `wheel ${String(width)}`);
   }
   // One press after another goes through what it shows, by thumb and by key.
   const toast = page.locator('#hud .toast');
@@ -87,6 +88,7 @@ test('somewhere they have been before is theirs to drive to or skip to', async (
     await expect(drive).toBeInViewport({ ratio: 1 });
     await expect(map.getByRole('button', { name: 'Fast travel' })).toBeInViewport({ ratio: 1 });
     await picture(page, `drive or skip it, ${String(width)} by ${String(height)}`);
+    await logPicture(page, `skip ${String(width)}`);
   }
   await drive.tap();
   await expect(map).toBeHidden();
