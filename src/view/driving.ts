@@ -69,6 +69,11 @@ export class Driving {
   /** There's something new here that hasn't been drawn yet. */
   fresh = false;
 
+  /** Has one of them ready, out of sight, for when it's wanted. */
+  build(is: RideId): void {
+    if (!this.#rides.has(is)) this.#ride(is).group.visible = false;
+  }
+
   #ride(is: RideId): RideView {
     let ride = this.#rides.get(is);
     if (!ride) {

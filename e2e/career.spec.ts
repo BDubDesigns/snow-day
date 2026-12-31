@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { openMain, scoopAndThrow, takeFirstJob } from './yard';
+import { getUp, openMain, scoopAndThrow, takeFirstJob } from './yard';
 
 const picture = async (page: Page, name: string): Promise<void> => {
   await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
@@ -9,10 +9,12 @@ const boardOf = (page: Page) => page.getByRole('region', { name: 'Job board' });
 
 test('quitting a job early says what it pays, pays it, and saves it', async ({ page }) => {
   await openMain(page);
-  await page.getByRole('button', { name: 'Career' }).tap();
+  await getUp(page);
   const board = boardOf(page);
   await expect(board.locator('.call')).toHaveCount(1);
   await expect(board.locator('.purse')).toContainText('$0');
+  await expect(board.locator('.call')).toContainText('$30');
+  await expect(board.locator('.call')).toContainText('Pays double');
   // Its picture is there, and not a broken link.
   await expect
     .poll(() => board.locator('.call img').evaluate((el: HTMLImageElement) => el.naturalWidth))
@@ -32,7 +34,7 @@ test('quitting a job early says what it pays, pays it, and saves it', async ({ p
   await page.keyboard.press('r');
   await ask.getByRole('button', { name: /^Quit for/ }).tap();
   await expect(board.locator('[aria-current]')).toHaveText('Midday');
-  await expect(board.locator('.call')).toContainText('$30');
+  await expect(board.locator('.call')).toHaveCount(4);
   // Saved the moment they're paid, so closing the page loses nothing. The next test opens a save.
   const saved = await page.evaluate(() => localStorage.getItem('snow-day-career'));
   expect(JSON.parse(saved ?? '{}')).toMatchObject({ day: 1, worked: [{ neighbor: 'alder' }] });
@@ -71,8 +73,10 @@ test('evening leads to bed, and the next morning brings every job back', async (
   await picture(page, 'waking-up');
   await garage.getByRole('button', { name: 'See who called' }).tap();
   await expect(board.getByRole('heading')).toHaveText('Day 2');
-  // All three from yesterday, and one of the ones who take turns.
-  await expect(board.locator('.call')).toHaveCount(4);
+  // Every yard's snowed under again, and one of them has to be done this morning.
+  await expect(board.locator('.call')).toHaveCount(5);
+  await expect(board.locator('.call').first()).toContainText('Town hall');
+  await expect(board.locator('.call').first()).toContainText('Due by 9 AM');
   await expect(board.locator('.purse')).toContainText('$71');
   await picture(page, 'second-morning');
 });
@@ -136,7 +140,7 @@ test('two jobs buy the wide pusher, and it is still theirs after closing the pag
   await picture(page, 'lot');
   await page.getByRole('button', { name: 'Job board' }).tap();
   await expect(board).toBeVisible();
-  // And somebody with a driveway has heard about it.
+  // The driveway that wants it calls in the morning. There's time for one more walk today.
   await expect(board.locator('.call')).toHaveCount(2);
   await expect(board.locator('.purse')).toContainText('$0');
   await picture(page, 'bought');
@@ -218,7 +222,7 @@ test('the shaker waits for the steel shovel', async ({ page }) => {
 
 test('the store says how much more to save', async ({ page }) => {
   await openMain(page);
-  await page.getByRole('button', { name: 'Career' }).tap();
+  await getUp(page);
   await boardOf(page).getByRole('button', { name: 'Visit the store' }).tap();
   const store = page.getByRole('region', { name: 'Store' });
   await walkUpTo(page, 'pusher');
@@ -243,6 +247,9 @@ test('sleeping through a day and starting over are both asked about first', asyn
   await expect(board.getByRole('heading')).toHaveText('Day 2');
   await board.getByRole('button', { name: 'Start over' }).tap();
   await ask.getByRole('button', { name: 'Start over' }).tap();
+  // Right back to the alarm, and no answering it by accident on the way.
+  await page.getByRole('button', { name: 'Shut it off' }).tap();
+  await page.getByRole('button', { name: 'See who called' }).tap();
   await expect(board.getByRole('heading')).toHaveText('Day 1');
   await expect(board.locator('.purse')).toContainText('$0');
   await expect(board.locator('.call')).toHaveCount(1);

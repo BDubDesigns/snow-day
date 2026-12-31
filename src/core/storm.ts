@@ -1,4 +1,4 @@
-import type { GameData, Hour, Look, Storm, StormId } from '../data';
+import type { GameData, Look, SkyHour, Storm, StormId } from '../data';
 
 /** One of the data's storms. An id it doesn't know (an old save) is the first one. */
 export function stormOf(data: GameData, id?: string): Storm {
@@ -26,7 +26,7 @@ function blend(from: number, to: number, share: number): number {
  * How the day looks after a storm. With an `hour`, that hour's sun and colours lie over the storm's, and
  * the thicker the storm's cloud, the less of them comes through.
  */
-export function lookUnder(data: GameData, storm: Storm, hour?: Hour): Look {
+export function lookUnder(data: GameData, storm: Storm, hour?: SkyHour): Look {
   const { look } = data;
   const day = { ...look, ...storm.look, sun: { ...look.sun, ...storm.look.sun } } as Look;
   const light = hour && look.hours[hour];

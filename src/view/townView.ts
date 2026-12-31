@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { atOnce } from '../core/atOnce';
 import { atHouse } from '../core/house';
 import { lotAt, type Place, placeOf, type Spot } from '../core/town';
 import { plant } from '../core/woods';
@@ -112,7 +113,7 @@ export class TownView {
       const look = { wall, door, roof, seed: `${key}${at}`, detail: false };
       if (grand) {
         const own: Glow[] = [];
-        grandHouse(solid, lit, { w, d, h }, look, own);
+        atOnce(grandHouse(solid, lit, { w, d, h }, look, own));
         for (const g of own) {
           const spot = new THREE.Vector3(g.x, g.y, g.z).applyMatrix4(solid.frame);
           glows.push({ ...g, x: spot.x, y: spot.y, z: spot.z });
@@ -234,9 +235,9 @@ export class TownView {
     this.#storeShell?.slide(open);
   }
 
-  /** Rolls the garage door at home up to where it is, 0 shut and 1 all the way up. */
-  garageDoor(open: number): void {
-    this.#homeShell?.slide(open);
+  /** Rolls the garage door at home up to where it is, 0 shut and 1 all the way up. True if it moved. */
+  garageDoor(open: number): boolean {
+    return this.#homeShell?.slide(open) ?? false;
   }
 
   /** Takes the walls away of whichever they're inside, looking out from the real room. */

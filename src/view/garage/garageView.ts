@@ -4,7 +4,7 @@ import type { GameData, Look, RideId, ToolId } from '../../data';
 import { type Packed, cargoAt } from '../cargo';
 import { hanging } from '../gear/hanging';
 import { gearMaterial } from '../gear/material';
-import { RollDoor } from '../homeFront';
+import { RollDoor, upTo } from '../homeFront';
 import { dollars, wareName } from '../jobBoard';
 import { Readying, type Uses } from '../store/readying';
 import { hang, tag } from '../store/signs';
@@ -21,7 +21,14 @@ export interface AtHome {
   is: RideId;
   /** What the job they're off to calls for, that isn't in there yet. It's out from the wall a little. */
   wanted: readonly ToolId[];
+  /** How far up the big door is, 0 to 1. */
+  open: number;
+  /** How far up the lights are, 0 to 1. They're down first thing, before the sun's in. */
+  lit: number;
 }
+
+/** As much of it as shows from out in the street. */
+export type FromStreet = Pick<AtHome, 'tools' | 'load' | 'open'>;
 
 interface Hung {
   id: Packed;
@@ -32,6 +39,8 @@ interface Hung {
   /** How far it's gone from its peg to the back of the car (0 to 1), and how long till it starts (s). */
   gone: number;
   waitS: number;
+  /** It's been put where it goes, one way or the other. */
+  put: boolean;
 }
 
 /** The inside of the garage at home, with the big door open and the real town out past it. */
@@ -48,8 +57,18 @@ export class GarageView {
   readonly #opening: THREE.Box3;
   readonly #sight = new THREE.Frustum();
   readonly #day: Daylight;
+  readonly #door: RollDoor;
+  readonly #paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 });
+  /** Tubes and bulbs. */
+  readonly #shine = new THREE.MeshBasicMaterial({ vertexColors: true });
+  /** Every light in there with how bright it is, and everything that reflects them, with how much it does. */
+  readonly #lamps: [THREE.Light, number][] = [];
+  readonly #shiny: [THREE.MeshStandardMaterial, number][] = [];
+  #lit = 1;
   /** Where whatever they drive stands, in here's metres. */
   readonly #stands: THREE.Matrix4;
+  /** The door itself, which is the one out in the town while they're out there. */
+  readonly #panels: THREE.Object3D[] = [];
   #steps: Generator<'wait' | undefined> | null;
   #time = 0;
 
@@ -70,8 +89,11 @@ export class GarageView {
       sky: { value: new THREE.Color() },
       sun: { value: new THREE.Color() },
       to: { value: new THREE.Vector3(0, 1, 0) },
-      parked: { value: new THREE.Vector3(solids.bay.x, 0.85, 1.35) },
+      parked: { value: new THREE.Vector3(solids.bay.x, 0, 1.35) },
     };
+    this.#door = new RollDoor(data.garage, this.#paint, this.#shine);
+    this.#door.group.position.x = opening.x;
+    this.#door.slide(1);
     this.#steps = this.#making();
   }
 
@@ -106,18 +128,15 @@ export class GarageView {
       mesh.castShadow = mesh.receiveShadow = true;
       scene.add(mesh);
     }
-    const shine = new THREE.MeshBasicMaterial({ vertexColors: true });
-    scene.add(new THREE.Mesh(built.bright, shine));
+    scene.add(new THREE.Mesh(built.bright, this.#shine));
     const signs = hang(built.signs);
     if (signs) scene.add(signs);
     yield;
-    const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 });
-    const door = new RollDoor(garage, paint, shine);
-    door.group.position.x = garage.opening.x;
-    door.slide(1);
     // Its parts go in on their own, since everything in here is got ready a piece at a time.
-    for (const m of [...door.group.children]) {
-      m.position.copy(door.group.position);
+    const { group } = this.#door;
+    for (const m of [...group.children]) {
+      m.position.copy(group.position);
+      this.#panels.push(m);
       scene.add(m);
     }
 
@@ -138,7 +157,9 @@ export class GarageView {
     const lamp = new THREE.PointLight(0xffc27a, 1.5, 3, 1.8);
     lamp.position.set(solids.bench.x + 0.33, 1.3, solids.bench.z - 0.05);
     scene.add(main, main.target, down, lamp);
-    scene.add(new THREE.HemisphereLight(0xfbf4e8, 0x8f877b, 1.25));
+    const round = new THREE.HemisphereLight(0xfbf4e8, 0x8f877b, 1.25);
+    scene.add(round);
+    for (const l of [main, down, lamp, round]) this.#lamps.push([l, l.intensity]);
     yield;
 
     // A shape painted on the board for each tool, whether it's theirs yet or not, and the tool on its peg over it.
@@ -176,14 +197,37 @@ export class GarageView {
         card.rotation.set(0, Math.PI / 2, 0.05);
         scene.add(card);
       }
-      this.#hung.push({ id, tool, tag: card, home, out: 0, gone: 0, waitS: 0 });
+      this.#hung.push({ id, tool, tag: card, home, out: 0, gone: 0, waitS: 0, put: false });
       yield;
     }
-    yield* this.#readying.mirror([walls, gear, paint], [0, 1.5, 0]);
+    const shiny = [walls, gear, this.#paint];
+    for (const m of shiny) this.#shiny.push([m, m.envMapIntensity]);
+    yield* this.#readying.mirror(shiny, [0, 1.5, 0]);
   }
 
-  /** The light outside, with the sun turned the way this room is. */
-  setLook(look: Look, sun: THREE.Vector3): void {
+  /** How far up the lights are. */
+  #light(lit: number): void {
+    if (lit === this.#lit) return;
+    this.#lit = lit;
+    // The little window in the kitchen door and the lamp on the bench are never quite off.
+    for (const [lamp, full] of this.#lamps) lamp.intensity = full * (0.05 + 0.95 * lit);
+    for (const [m, full] of this.#shiny) m.envMapIntensity = full * (0.08 + 0.92 * lit);
+    this.#shine.color.setScalar(0.22 + 0.78 * lit);
+  }
+
+  /** How far up the big door is. The day comes in under it. */
+  #roll(open: number): void {
+    this.#door.slide(open);
+    const { way } = this.#data.garage;
+    this.#day.opening.value.z = Math.min(way.h, upTo(open, this.#data.garage));
+  }
+
+  /**
+   * The light outside, with the sun turned the way this room is, and whether there's anything backed up to the door for it to
+   * come in over.
+   */
+  setLook(look: Look, sun: THREE.Vector3, parked: boolean): void {
+    this.#day.parked.value.setY(parked ? 0.85 : -10);
     const { sky, sun: beam, to } = this.#day;
     to.value.copy(sun).normalize();
     beam.value.set(look.sun.colour).multiplyScalar(look.sun.strength * 0.62);
@@ -201,14 +245,40 @@ export class GarageView {
     }
   }
 
+  /**
+   * As it is for somebody out in the street looking in, with nothing on its way anywhere. The door they see is the town's
+   * own. True if its shadows have to be drawn again.
+   */
+  fromStreet({ tools, load, open }: FromStreet): boolean {
+    for (const m of this.#panels) m.visible = false;
+    this.#light(1);
+    this.#roll(open);
+    let moved = false;
+    for (const h of this.#hung) {
+      const visible = tools.includes(h.id) && !load.includes(h.id);
+      if (visible && (h.gone || h.out || !h.put)) {
+        h.gone = h.out = h.waitS = 0;
+        this.#hold(h, load, this.#data.garage.starts);
+        moved = true;
+      }
+      moved ||= visible !== h.tool.visible;
+      h.tool.visible = visible;
+      if (h.tag) h.tag.visible = !tools.includes(h.id);
+    }
+    return moved;
+  }
+
   /** Puts the eyes where theirs are, and every tool where it is by now. True if shadows moved. */
   update(
-    { homebody: s, tools, load, is, wanted }: AtHome,
+    { homebody: s, tools, load, is, wanted, open, lit }: AtHome,
     dt: number,
     cam: THREE.PerspectiveCamera,
   ): boolean {
     const { player, garage } = this.#data;
     this.#time += dt;
+    for (const m of this.#panels) m.visible = true;
+    this.#light(lit);
+    this.#roll(open);
     const speed = Math.hypot(s.vx, s.vz);
     const bob = Math.sin(this.#time * 10.5) * Math.min(1, speed / 4) * 0.012;
     cam.position.set(s.x, player.eyeM + s.up + (s.up > 0 ? 0 : bob), s.z);
@@ -247,6 +317,7 @@ export class GarageView {
   #hold(h: Hung, load: readonly ToolId[], is: RideId): void {
     const { look } = this.#data.garage;
     const { tool, home } = h;
+    h.put = true;
     const [at, turn, scale] = [new THREE.Vector3(), new THREE.Quaternion(), new THREE.Vector3()];
     home.decompose(at, turn, scale);
     at.x += h.out * look.outM;
@@ -272,10 +343,34 @@ export class GarageView {
     tool.quaternion.copy(turn);
   }
 
+  /** Whether any of the way through the big door is in view, from in here or from out in the street. */
   seesOut(cam: THREE.PerspectiveCamera): boolean {
+    if (!this.#day.opening.value.z) return false;
     this.#sight.setFromProjectionMatrix(
       new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse),
     );
     return this.#sight.intersectsBox(this.#opening);
+  }
+
+  /** Where the way through the big door is on the screen: left, bottom, width and height, each a share of it. */
+  through(cam: THREE.PerspectiveCamera): THREE.Vector4 {
+    const { min, max } = this.#opening;
+    const [lo, hi] = [new THREE.Vector2(1, 1), new THREE.Vector2(-1, -1)];
+    for (let i = 0; i < 8; i++) {
+      const at = new THREE.Vector3(
+        i & 1 ? max.x : min.x,
+        i & 2 ? max.y : min.y,
+        i & 4 ? max.z : min.z,
+      );
+      // Some of it's behind them, so it could be anywhere.
+      if (at.applyMatrix4(cam.matrixWorldInverse).z > -cam.near)
+        return new THREE.Vector4(0, 0, 1, 1);
+      const { x, y } = at.applyMatrix4(cam.projectionMatrix);
+      lo.min(new THREE.Vector2(x, y));
+      hi.max(new THREE.Vector2(x, y));
+    }
+    lo.clampScalar(-1, 1).addScalar(1).divideScalar(2);
+    hi.clampScalar(-1, 1).addScalar(1).divideScalar(2);
+    return new THREE.Vector4(lo.x, lo.y, hi.x - lo.x, hi.y - lo.y);
   }
 }

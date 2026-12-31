@@ -3,9 +3,12 @@ import { walkLegs } from '../src/core/ground';
 import { atHouse } from '../src/core/house';
 import { restart } from '../src/core/state';
 import { stormOf } from '../src/core/storm';
-import { type GameData } from '../src/data';
+import type { GameData, Hour, StormId } from '../src/data';
+import { cardPicture } from '../src/view/cardPictures';
+import { type Career, newCareer, offers, sleep } from '../src/core/career';
 import { game, Script } from './play';
 import { wayThrough } from '../src/core/trail';
+import { clearDrive } from './driver';
 import { clearLegs } from './walker';
 
 const at = (id: string): GameData => atHouse(game, id);
@@ -211,7 +214,137 @@ describe('a way through to the henhouse', () => {
   }, 60_000);
 });
 
-describe.each(['short', 'side', 'ring'])('the walk at %s', (id) => {
+describe('the Grange hall', () => {
+  const { steps, boxes } = at('grange').yard;
+  if (!steps || !boxes.porch) throw new Error('no steps');
+  const top = boxes.porch.z + boxes.porch.d / 2 + 0.4;
+
+  it('has steps wide enough to go along, and a rail either side that snow goes over and nobody walks through', () => {
+    expect(steps.w).toBeGreaterThan(4);
+    expect(steps.rails).toBe('both');
+    const [over] = throwWest(
+      'grange',
+      steps.x - steps.w / 2 + 0.7,
+      0.9,
+      steps.x - steps.w / 2 - 0.1,
+    );
+    expect(over).toBeGreaterThan(1);
+    const s = new Script('yards', at('grange')).put(steps.x, 0.9);
+    walk(s, steps.x - steps.w, 0.9);
+    expect(s.state.player.x).toBeGreaterThan(steps.x - steps.w / 2);
+  });
+
+  it('can be walked right up to the doors', () => {
+    const s = new Script('yards', at('grange')).put(0, 8);
+    expect(walk(s, 0, top)).toBeLessThan(0.3);
+  });
+});
+
+describe('the double driveway', () => {
+  it('is half as wide again as the other one, with the car on it, and room for one more', () => {
+    const [two, one] = [at('double'), at('drive')].map((d) => d.yard.driveway);
+    expect(two?.w).toBeGreaterThan((one?.w ?? 9) * 1.4);
+    expect(at('double').jobs[0]).toMatchObject({ area: 'driveway', car: true });
+  });
+
+  it('gets finished with the pusher and the red shovel', () => {
+    const s = new Script('snow-day', at('double'));
+    restart(s.state, s.data, 'snow-day', stormOf(s.data, 'powder'), false, ['red', 'pusher']);
+    clearDrive(s, { pusher: true, toRoad: false }, 900);
+    expect(s.sign().state.job.done).toBe(true);
+  }, 60_000);
+});
+
+describe('the woodshed and the bins', () => {
+  const shed = at('shed');
+  const legs = walkLegs(shed.yard);
+  const line = (s: Script, id: string) => s.state.job.lines.find((l) => l.id === id);
+  const clear = (s: Script, of?: string): void => {
+    for (const leg of legs) if (leg.line === of) s.state.snow.wipe(leg);
+    s.run(1);
+  };
+
+  it('are lines of their own on the clipboard, done in any order', () => {
+    const s = new Script('yards', shed).run(1);
+    expect(s.state.job.lines.map((l) => l.id)).toEqual(['path', 'shed', 'bins']);
+    expect(s.state.job.share).toBe(0);
+    clear(s, 'bins');
+    expect(line(s, 'bins')).toMatchObject({ checked: true, percent: 100 });
+    for (const id of ['path', 'shed']) expect(line(s, id)?.percent).toBeLessThan(15);
+    clear(s, 'shed');
+    expect(line(s, 'shed')).toMatchObject({ checked: true, percent: 100 });
+    expect(line(s, 'path')?.checked).toBe(false);
+    expect(s.state.job.ready).toBe(false);
+    clear(s);
+    expect(s.state.job.ready).toBe(true);
+    expect(s.state.job.share).toBeCloseTo(1, 5);
+  });
+
+  it('count for as much of it as there is of them', () => {
+    const s = new Script('yards', shed).run(1);
+    clear(s, 'shed');
+    const size = (of: typeof legs): number => of.reduce((sum, l) => sum + l.w * l.d, 0);
+    const share = size(legs.filter((l) => l.line === 'shed')) / size(legs);
+    expect(Math.abs(s.state.job.share - share)).toBeLessThan(0.1);
+  });
+
+  it('are as far along for somebody who joins half way through', () => {
+    const s = new Script('yards', shed).run(1);
+    const { startM3 } = s.state.job;
+    clear(s, 'bins');
+    const was = s.state.job.lines.map((l) => l.percent);
+    // All they're told is how much there was in the whole yard.
+    s.state.job.startM3 = startM3;
+    for (const l of s.state.job.lines) delete l.startM3;
+    s.run(1);
+    s.state.job.lines.forEach((l, i) => {
+      expect(Math.abs(l.percent - (was[i] ?? 0))).toBeLessThan(12);
+    });
+  });
+});
+
+describe('the neighbors at the three newest yards', () => {
+  const { career } = game;
+  const theirs = career.neighbors.filter((n) => ['grange', 'shed', 'double'].includes(n.house));
+
+  it('each have a job card picture for every snowfall and hour', () => {
+    expect(theirs).toHaveLength(3);
+    for (const { house } of theirs)
+      for (const storm of Object.keys(career.weather.pays) as StormId[])
+        for (const hour of career.parts as Hour[])
+          expect(cardPicture(house, storm, hour), `${house} ${storm} ${hour}`).toBeTruthy();
+  });
+
+  /** Who's on the board over the first so many mornings, for somebody who owns these and does nothing but sleep. */
+  const seen = (
+    tools: Career['tools'],
+    days: number,
+  ): { id: string; day: number; storm: string }[] => {
+    const all: { id: string; day: number; storm: string }[] = [];
+    let now: Career = { ...newCareer(game), tools, done: ['alder', 'hall', 'linden'] };
+    for (; now.day <= days; now = sleep(game, now))
+      for (const { neighbor } of offers(game, now))
+        all.push({ id: neighbor.id, day: now.day, storm: now.storm });
+    return all;
+  };
+
+  it('take their turns with everybody else, and never on a night that would drag on', () => {
+    const calls = seen(['red', 'pusher'], 60);
+    for (const { id, comes } of theirs) {
+      const mine = calls.filter((c) => c.id === id);
+      expect(mine.length, id).toBeGreaterThan(8);
+      for (const { storm } of mine) expect(comes?.notAfter, id).not.toContain(storm);
+    }
+  });
+
+  it("have nobody at the double driveway without a pusher, nor before they've had a chance at Mr. Linden's", () => {
+    expect(seen(['red'], 60).map((c) => c.id)).not.toContain('sorrel');
+    const first = seen(['red', 'pusher'], 60).find((c) => c.id === 'sorrel');
+    expect(first?.day).toBeGreaterThanOrEqual(4);
+  });
+});
+
+describe.each(['short', 'side', 'ring', 'grange', 'shed'])('the walk at %s', (id) => {
   it('goes from the sidewalk to the house with no gaps', () => {
     const [first, ...rest] = walkLegs(at(id).yard);
     if (!first) throw new Error('no walk');

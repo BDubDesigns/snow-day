@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { apart, openMain, scoopAndThrow, takeFirstJob } from './yard';
+import { apart, getUp, openMain, scoopAndThrow, takeFirstJob } from './yard';
 
 const picture = async (page: Page, name: string): Promise<void> => {
   await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
@@ -13,7 +13,7 @@ test('Career starts with only the red shovel, and Settings leads back to the mai
   const stay = main.getByRole('button', { name: 'Keep shoveling' });
   await expect(stay).toBeHidden();
   await picture(page, 'main-screen');
-  await main.getByRole('button', { name: 'Career' }).tap();
+  await getUp(page);
   await expect(main).toBeHidden();
   await takeFirstJob(page);
   await scoopAndThrow(page);
@@ -46,11 +46,19 @@ test('Arcade asks what fell, can be backed out of, and remembers it was played l
   await expect(main).toBeVisible();
   await expect(storms).toBeHidden();
 
-  // The same with a keyboard: 2 is Career and 1 its first job, R goes back to the board, and Escape
-  // leaves that.
+  // The same with a keyboard: 2 is Career, Space shuts its alarm off, and E is who called. 1's the first job on that, R goes
+  // back to it, and Escape leaves it.
   const board = page.getByRole('region', { name: 'Job board' });
+  const alarm = page.getByRole('region', { name: 'Alarm' });
   await page.keyboard.press('2');
+  await expect(alarm).toBeVisible();
+  // The look round town makes way for it.
+  await expect(page.locator('body')).not.toHaveAttribute('data-tour');
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('region', { name: 'Garage' })).toBeVisible();
+  await page.keyboard.down('e');
   await expect(board).toBeVisible();
+  await page.keyboard.up('e');
   await page.keyboard.press('1');
   await expect(board).toBeHidden();
   await page.keyboard.press('r');
@@ -101,6 +109,12 @@ test('a controller works the main screen', async ({ page }) => {
   await expect(career).toHaveClass(/picked/);
   await tap(1);
   await expect(main).toBeHidden();
+  // The alarm says which of its buttons to press, and then they're up.
+  const garage = page.getByRole('region', { name: 'Garage' });
+  await expect(page.getByRole('region', { name: 'Alarm' }).locator('kbd')).toHaveText('A');
+  await tap(1);
+  await expect(garage.locator('.go kbd')).toHaveText('A');
+  await tap(1);
   // The first neighbor is ready to take.
   const board = page.getByRole('region', { name: 'Job board' });
   await expect(board.locator('.call')).toHaveClass(/picked/);
@@ -197,6 +211,9 @@ test('a full job board and every yard there is still fit on a small phone', asyn
       thrower: true,
       opened: true,
       worked: [],
+      // One of them's gold, and due by nine.
+      ...{ done: ['alder'], storm: 'wet', night: 11 },
+      calls: ['hall', 'birch', 'hawthorn', 'linden', 'loop', 'manor'],
     }),
   );
   const sizes = [
@@ -216,13 +233,17 @@ test('a full job board and every yard there is still fit on a small phone', asyn
       all.map((el) => {
         const { top, bottom, left, right } = el.getBoundingClientRect();
         const cut = [...el.children].some((c) => c.scrollWidth > c.clientWidth + 1);
-        return { top: Math.round(top), bottom, left, right, cut };
+        // What's gold or due is written on the picture, and so is the pay.
+        const [tags, pays] = ['em', 'i'].map((t) => el.querySelector(t)?.getBoundingClientRect());
+        const over = tags && pays ? tags.top < pays.bottom - 6 && tags.right > pays.left : false;
+        return { top: Math.round(top), bottom, left, right, cut, over };
       }),
     );
     await picture(page, `six callers, ${size}`);
     expect.soft(new Set(boxes.map((b) => b.top)).size, `one row, ${size}`).toBe(1);
     for (const b of boxes) {
       expect.soft(b.cut, `words cut off, ${size}`).toBe(false);
+      expect.soft(b.over, `one over the other, ${size}`).toBe(false);
       expect.soft(b.bottom, `below the screen, ${size}`).toBeLessThanOrEqual(height);
       expect.soft(b.left).toBeGreaterThanOrEqual(0);
       expect.soft(b.right).toBeLessThanOrEqual(width);
@@ -232,7 +253,7 @@ test('a full job board and every yard there is still fit on a small phone', asyn
   await expect(page.locator('body')).toHaveAttribute('data-view', 'ready');
   await page.getByRole('button', { name: 'Arcade' }).tap();
   const houses = page.getByRole('region', { name: 'Pick your storm' }).locator('.which button');
-  await expect(houses).toHaveCount(14);
+  await expect(houses).toHaveCount(17);
   for (const [width, height] of sizes) {
     await page.setViewportSize({ width, height });
     const size = `${String(width)} by ${String(height)}`;

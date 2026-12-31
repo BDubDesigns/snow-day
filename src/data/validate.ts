@@ -134,6 +134,24 @@ function checkPeople(data: GameData, issue: (path: Path, message: string) => voi
     issue(['people', 'manners', 'goneM'], 'They would be gone and here at once');
 }
 
+/** Whether everywhere the main screen shows is somewhere, and there's something to see before any yard's ready. */
+function checkTour(data: GameData, issue: (path: Path, message: string) => void): void {
+  const { places } = data.tour;
+  const { homes, landmarks } = data.town;
+  places.forEach(({ id, at, near }, i) => {
+    if (places.findIndex((p) => p.id === id) !== i)
+      issue(['tour', 'places', i, 'id'], 'Two places share this id');
+    if (at && !homes.some((h) => h.house === at) && !landmarks.some((m) => m.id === at))
+      issue(['tour', 'places', i, 'at'], 'There is no yard or landmark with this id');
+    near.forEach((n, j) => {
+      if (!homes.some((h) => h.house === n))
+        issue(['tour', 'places', i, 'near', j], 'There is no house with this id');
+    });
+  });
+  if (places[0]?.near.length)
+    issue(['tour', 'places', 0, 'near'], 'The first is on show before any yard is ready');
+}
+
 /**
  * Checks across data files that one field's schema can't: things stand inside the snow grid, and
  * numbers that depend on each other agree.
@@ -205,6 +223,7 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
   });
   checkTown(data, issue);
   checkPeople(data, issue);
+  checkTour(data, issue);
   if (data.snow.slopeLoose >= data.snow.slopeFresh) {
     issue(['snow', 'slopeLoose'], 'Dug snow must slide more easily than fresh snow');
   }
@@ -249,12 +268,42 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
       issue(['career', 'neighbors', i, 'needs'], 'There is no way to get this tool');
     }
   });
-  // Each works through one job for each part of the day, so somebody new has to have called by then.
-  career.parts.forEach((_, i) => {
-    if (career.neighbors.filter((n) => n.firstCalls <= i && !n.needs && !n.comes).length <= i) {
-      issue(['career', 'parts', i], 'Nobody would have a job on the first day by this part of it');
-    }
+  const { missions, urgent, weather, parts, spare } = career;
+  const named = (id: string): boolean => career.neighbors.some((n) => n.id === id);
+  missions.list.forEach((id, i) => {
+    if (!named(id)) issue(['career', 'missions', 'list', i], 'There is no neighbor with this id');
+    // Everybody after one of these waits for it, so it can't be one they might never get.
+    if (career.neighbors.some((n) => n.id === id && n.needs))
+      issue(['career', 'missions', 'list', i], 'This waits for a tool, and the rest wait for it');
   });
+  urgent.who.forEach((id, i) => {
+    if (!named(id)) issue(['career', 'urgent', 'who', i], 'There is no neighbor with this id');
+    if (missions.list.includes(id))
+      issue(['career', 'urgent', 'who', i], 'This one is a mission already');
+  });
+  if (urgent.everyDays[0] > urgent.everyDays[1])
+    issue(['career', 'urgent', 'everyDays'], 'The least is more than the most');
+  if (!named(weather.waits.for))
+    issue(['career', 'weather', 'waits', 'for'], 'There is no neighbor with this id');
+  if (weather.waits.meanwhile.includes(weather.waits.storm))
+    issue(['career', 'weather', 'waits', 'meanwhile'], 'This falls while it is meant to wait');
+  // Whatever falls, and whatever they own, there has to be a job for each part of the day, and one more to choose from.
+  for (const storm of Object.keys(weather.pays) as (keyof typeof weather.pays)[]) {
+    const always = career.neighbors.filter(
+      (n) =>
+        // By the time that one falls, they've something to do this one with.
+        (n.id === weather.waits.for && storm === weather.waits.storm) ||
+        (!n.needs &&
+          !n.loop &&
+          !urgent.who.includes(n.id) &&
+          (n.comes?.every ?? 1) === 1 &&
+          !n.comes?.notAfter.includes(storm)),
+    );
+    if (always.length <= parts.length)
+      issue(['career', 'neighbors'], `Too few of them can call after ${storm}`);
+  }
+  if (parts.length + spare > career.most)
+    issue(['career', 'spare'], 'More call than there is room for on the board');
   const { editions, achievements } = data;
   const { ends } = editions.demo;
   if (!ends) issue(['editions', 'demo', 'ends'], 'The demo never ends');

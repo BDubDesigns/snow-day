@@ -55,6 +55,18 @@ function slabOf(data: GameData, { slab }: Storm): GameData['car']['snow']['slab'
   };
 }
 
+/** How snow lies on a car of one size: none of it ever changes, so every one like it goes by the same. */
+interface Fit {
+  halfW: number;
+  halfD: number;
+  base: Float32Array;
+  holds: Uint8Array;
+  glass: Uint8Array;
+  counts: number[];
+}
+
+const FITS = new WeakMap<GameData['car'], Fit>();
+
 /** The same number between 0 and 1 for the same input, for things that only need to look uneven. */
 const hash = (n: number): number => {
   const v = Math.sin(n * 12.9898) * 43758.5453;
@@ -86,7 +98,7 @@ export class CarSnow {
   readonly wide = 164;
   readonly tall = 114;
   /** Squares of `cling` that count toward the car being clear: the glass, and all of the top. */
-  readonly #counts: number[] = [];
+  readonly #counts: number[];
   /** The little caps on the mirrors: left, then right. */
   readonly caps = [true, true];
   readonly #data: GameData;
@@ -111,7 +123,13 @@ export class CarSnow {
   finishing = false;
   changed = { top: true, cling: true };
 
-  constructor(data: GameData, storm = stormOf(data), shape = new CarShape(data)) {
+  /** With `later` there's no snow on it till some `falls`. */
+  constructor(
+    data: GameData,
+    storm = stormOf(data),
+    shape = new CarShape(data),
+    { later = false } = {},
+  ) {
     this.#storm = storm;
     this.#slab = slabOf(data, storm);
     this.#data = data;
@@ -120,15 +138,27 @@ export class CarSnow {
     const n = this.cols * this.rows;
     this.amount = new Float32Array(n);
     this.loose = new Float32Array(n);
-    this.base = new Float32Array(n);
     this.#fell = new Float32Array(n);
-    this.holds = new Uint8Array(n);
-    this.#glass = new Uint8Array(n);
     this.cling = new Float32Array(this.wide * this.tall);
-    shape.parked(() => {
-      this.#fit();
-    });
-    this.fall();
+    // It's the same car in every yard, so that's only worked out for the first.
+    const { halfW, halfD } = shape;
+    const known = FITS.get(data.car);
+    const same = known?.halfW === halfW && known.halfD === halfD ? known : null;
+    const fit = same ?? {
+      ...{ halfW, halfD, counts: [] },
+      ...{ base: new Float32Array(n), holds: new Uint8Array(n), glass: new Uint8Array(n) },
+    };
+    this.base = fit.base;
+    this.holds = fit.holds;
+    this.#glass = fit.glass;
+    this.#counts = fit.counts;
+    if (!same) {
+      shape.parked(() => {
+        this.#fit();
+      });
+      FITS.set(data.car, fit);
+    }
+    if (!later) this.fall();
   }
 
   /** Finds which squares hold snow, and how high the car is under each one. */
