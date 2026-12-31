@@ -232,7 +232,7 @@ test('a full job board and every yard there is still fit on a small phone', asyn
   await expect(page.locator('body')).toHaveAttribute('data-view', 'ready');
   await page.getByRole('button', { name: 'Arcade' }).tap();
   const houses = page.getByRole('region', { name: 'Pick your storm' }).locator('.which button');
-  await expect(houses).toHaveCount(14);
+  await expect(houses).toHaveCount(17);
   for (const [width, height] of sizes) {
     await page.setViewportSize({ width, height });
     const size = `${String(width)} by ${String(height)}`;

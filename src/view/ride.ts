@@ -24,9 +24,12 @@ const TALL_M = 1.6;
  * every clod where it was.
  */
 export class Ride {
-  /** East in the first two bytes and south in the last two, as shares of `CARRY_M`. */
-  readonly tex: THREE.DataTexture;
-  readonly #px: Uint8Array;
+  /**
+   * East in the first two bytes and south in the last two, as shares of `CARRY_M`. It's a single empty square until
+   * something has been pushed: most yards never need theirs, and nothing past the edge of it has gone anywhere.
+   */
+  readonly tex = new THREE.DataTexture(new Uint8Array(4), 1, 1, THREE.RGBAFormat);
+  #px: Uint8Array | null = null;
   readonly #cols: number;
   readonly #rows: number;
   #from: { x: number; z: number } | null = null;
@@ -41,23 +44,32 @@ export class Ride {
   constructor({ cols, rows }: { cols: number; rows: number }) {
     this.#cols = cols;
     this.#rows = rows;
-    this.#px = new Uint8Array(cols * rows * 4);
-    this.tex = new THREE.DataTexture(this.#px, cols, rows, THREE.RGBAFormat);
     // Each square's snow has its own, and halfway between two of them is nowhere.
     this.tex.magFilter = this.tex.minFilter = THREE.NearestFilter;
     this.tex.needsUpdate = true;
   }
 
+  /** All of the picture, from the first time it's wanted. */
+  #whole(): Uint8Array {
+    if (this.#px) return this.#px;
+    this.#px = new Uint8Array(this.#cols * this.#rows * 4);
+    // It's another size now, so the chip has to start over with it.
+    this.tex.dispose();
+    this.tex.image = { data: this.#px, width: this.#cols, height: this.#rows };
+    return this.#px;
+  }
+
   /** How far what's in a square has been carried: east, then south (m, less any whole `CARRY_M`). */
   carried(k: number): [number, number] {
-    const at = (i: number): number => (this.#px[i] as number) * 256 + (this.#px[i + 1] as number);
-    if (this.left(k)) return [0, 0];
+    const px = this.#px;
+    if (!px || this.left(k)) return [0, 0];
+    const at = (i: number): number => (px[i] as number) * 256 + (px[i + 1] as number);
     return [(at(k * 4) / FINE) * CARRY_M, (at(k * 4 + 2) / FINE) * CARRY_M];
   }
 
   /** Whether a blade has gone by and left what's in a square behind, where it shows no clods. */
   left(k: number): boolean {
-    return this.#px.subarray(k * 4, k * 4 + 4).every((v) => v === 255);
+    return this.#px?.subarray(k * 4, k * 4 + 4).every((v) => v === 255) ?? false;
   }
 
   /** Takes in how far the snow has been pushed. Returns how much of that is since the last time (m). */
@@ -116,13 +128,14 @@ export class Ride {
     if (!squares.length) return;
     const { x, z } = this.#pile;
     const cols = this.#cols;
+    const px = this.#whole();
     const now = new Set(squares);
     for (const k of squares)
       for (const by of [-1, 1, -cols, cols, -cols - 1, -cols + 1, cols - 1, cols + 1])
         if ((snow.amount[k + by] ?? 1) < BARE_M) now.add(k + by);
     let [i0, i1, j0, j1] = [cols, 0, this.#rows, 0];
     const set = (k: number, bytes: readonly number[]): void => {
-      this.#px.set(bytes, k * 4);
+      px.set(bytes, k * 4);
       const i = k % cols;
       const j = (k - i) / cols;
       [i0, i1] = [Math.min(i0, i), Math.max(i1, i)];

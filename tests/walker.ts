@@ -411,6 +411,8 @@ export function clearLegs(
       const r = { x: Math.cos(yaw), z: Math.sin(yaw) };
       const long = yaw ? leg.w : leg.d;
       const wide = yaw ? leg.d : leg.w;
+      // Side by side, close enough together that nothing's left standing in between.
+      const lanes = Math.max(n === flight ? 7 : 3, Math.ceil(wide / (w * 0.92)));
       const rows: { at: number; long: number; back: number }[] = [];
       if (n === flight && steps)
         for (let a = 0, i = 0; a < leg.d - 0.3; i++) {
@@ -421,8 +423,8 @@ export function clearLegs(
       else
         for (let a = 0.1; a < long - 0.05; a += 0.12) rows.push({ at: a, long: 0.45, back: 0.95 });
       for (const row of rows)
-        for (let c = -1.5; c <= 1.5; c += n === flight ? 0.5 : 1.5) {
-          const side = (c / 1.5) * (wide / 2 - w / 2 - 0.02);
+        for (let c = 0; c < lanes; c++) {
+          const side = ((c * 2) / (lanes - 1) - 1) * (wide / 2 - w / 2 - 0.02);
           const x = leg.x + f.x * (row.at - long / 2) + r.x * side;
           const z = leg.z + f.z * (row.at - long / 2) + r.z * side;
           const sum = lying(x, z, yaw, row.long);
@@ -517,20 +519,25 @@ export function pushLegs(
     }
     s.run(1 / 60, { moveX: 0, moveZ: 0 });
   };
-  /** Digs away whatever's highest in the piles that are stuck, till they'll push again. */
+  /** Digs away whatever's highest in the nearest stuck pile that's in their way, till they'll push again. */
   const digDown = (yaw: number): void => {
     take('red');
-    for (let n = 0; n < 40 && stuckPiles.list.size > 0; n++) {
-      let [m, x, z] = [0, 0, 0];
-      for (const { cells, overM } of stuckPiles.list.values())
+    for (let n = 0; n < 40; n++) {
+      const piles = [...stuckPiles.list.values()].map(({ cells, overM }) => {
+        let [m, x, z] = [0, 0, 0];
         for (const k of cells) {
           const h = Math.max(0, (snow.amount[k] as number) - overM);
           m += h;
           x += h * snow.xOf(k % snow.cols);
           z += h * snow.zOf(Math.floor(k / snow.cols));
         }
-      [x, z] = [x / m, z / m];
-      const far = Math.hypot(x - p.x, z - p.z);
+        return { x: x / m, z: z / m };
+      });
+      const away = (a: { x: number; z: number }): number => Math.hypot(a.x - p.x, a.z - p.z);
+      const [pile] = piles.filter((a) => away(a) < 3).sort((a, b) => away(a) - away(b));
+      if (!pile) break;
+      const { x, z } = pile;
+      const far = away(pile);
       if (far > 1.2) goTo(x - ((x - p.x) / far) * 1.15, z - ((z - p.z) / far) * 1.15);
       s.face(x, snow.heightAt(x, z) * 0.5, z).run(0.2);
       s.run(1 / 60, { main: true });
@@ -547,13 +554,30 @@ export function pushLegs(
   const [past, worth] = [0.25, 0.12];
   for (const leg of [first, ...rest]) {
     const along = leg.w > leg.d;
-    // North and south legs go off to the right, and one that crosses the lawn goes toward the street,
-    // stopping short of the leg it came from.
-    const yaw = along ? Math.PI : Math.PI / 2;
-    const [fx, fz] = along ? [0, 1] : [1, 0];
+    // With a wall just past where it would end up, they shovel that bit instead.
+    const off = { x: leg.x + (along ? 0 : leg.w / 2), z: leg.z + (along ? leg.d / 2 : 0) };
+    if (openWay(s.data, leg, { x: off.x + (along ? 0 : 2), z: off.z + (along ? 2 : 0) }) < 1)
+      continue;
+    // North and south legs go off to the right, or to the left where that would bury the start of another one. One that
+    // crosses the lawn goes toward the street, stopping short of the leg it came from.
+    const buries = (at: number): boolean =>
+      rest.some(
+        (o) =>
+          o !== leg && o.w > o.d && o.x > leg.x && Math.abs(at - o.z) < (o.d + bladeW) / 2 + 0.4,
+      );
     const wide = Math.min(leg.w, leg.d);
-    const from = along ? leg.x - leg.w / 2 : leg.z - leg.d / 2;
-    const to = along ? Math.min(leg.x + leg.w / 2, first.x - first.w / 2) : leg.z + leg.d / 2;
+    const right = leg.x > first.x;
+    const [near, far] = [first.x - first.w / 2, first.x + first.w / 2];
+    const from = !along
+      ? leg.z - leg.d / 2
+      : right
+        ? Math.max(leg.x - leg.w / 2, far)
+        : leg.x - leg.w / 2;
+    const to = !along
+      ? leg.z + leg.d / 2
+      : right
+        ? leg.x + leg.w / 2
+        : Math.min(leg.x + leg.w / 2, near);
     /** How much of a lane across it still has snow on it. */
     const dirty = (at: number): number => {
       let n = 0;
@@ -579,6 +603,9 @@ export function pushLegs(
       }
       if (!best.score) break;
       const { at } = best;
+      const left = !along && buries(at);
+      const yaw = along ? Math.PI : (left ? -1 : 1) * (Math.PI / 2);
+      const [fx, fz] = along ? [0, 1] : [left ? -1 : 1, 0];
       tries.set(at.toFixed(2), (tries.get(at.toFixed(2)) ?? 0) + 1);
       s.run(0.2);
       turnTo(yaw, -0.7, 0.3);

@@ -117,6 +117,24 @@ const JOIN_M = 2;
 /** This many rows of it fall at a time, when there's no hurry. */
 const ROWS = 2;
 
+interface NoIce {
+  of: Float32Array;
+  is: Uint8Array;
+  plate: Int16Array;
+}
+const without = new Map<number, NoIce>();
+
+/** What a yard with this many squares goes by until it has any ice, and anybody's been at it. Nobody writes in these. */
+function noIce(n: number): NoIce {
+  const none = without.get(n) ?? {
+    of: new Float32Array(n),
+    is: new Uint8Array(n),
+    plate: new Int16Array(n).fill(-1),
+  };
+  without.set(n, none);
+  return none;
+}
+
 /** A block of a packed pile that's about to let go, and the hole it's going into. */
 interface Loosened {
   ticks: number;
@@ -166,12 +184,15 @@ export class SnowField {
   /** Squares under the car, where nothing falls. */
   readonly roofed: Uint8Array;
   /** The ice stuck to the ground under the snow (m), and how much salt is on it. */
-  readonly ice: Float32Array;
-  readonly salt: Float32Array;
+  ice: Float32Array;
+  salt: Float32Array;
   /** How much of what lies in a square is slush, and how much is broken ice (0 to 1). */
-  readonly wet: Float32Array;
-  readonly broken: Float32Array;
-  /** There's an icy patch this morning. Without one, none of the four above are ever touched. */
+  wet: Float32Array;
+  broken: Float32Array;
+  /**
+   * There's an icy patch this morning. Without one, none of the four above are ever touched. Until they are, they're
+   * the same empty ones in every yard (`noIce`).
+   */
   icy = false;
   /** Nobody has plowed the road since it snowed. It counts from the next time it falls. */
   snowedIn = false;
@@ -194,19 +215,21 @@ export class SnowField {
    */
   took = { wet: 0, broken: 0, side: 0, firm: 0, packed: 0 };
   /** Which plate of ice each square belongs to, and the middle of every plate. */
-  readonly #plate: Int16Array;
+  #plate: Int16Array;
   readonly plates: { x: number; z: number }[] = [];
   /** The squares of each plate that had ice, and how loose it has come (0 to 1, where it breaks free). */
   #cells: number[][] = [];
   loose = new Float32Array(0);
   /** Squares that had ice to begin with, and how far a blade has lifted any that's there now (m). */
-  readonly iced: Uint8Array;
-  readonly lift: Float32Array;
+  iced: Uint8Array;
+  lift: Float32Array;
   #lifted: number[] = [];
   /** The squares round the icy patch, and every square with salt on it. */
   #cold: number[] = [];
   #salted: number[] = [];
-  readonly #isSalted: Uint8Array;
+  #isSalted: Uint8Array;
+  /** Somebody's been at the ice, so there's salt, slush and broken ice to keep track of. */
+  #worked = false;
   /** How many of them had ice to begin with. */
   #began = 0;
   /** How well each square holds its slope (-1 to 1), so piles come out craggy. */
@@ -268,14 +291,10 @@ export class SnowField {
     this.pack = new Float32Array(cols * rows);
     this.churn = new Float32Array(cols * rows);
     this.solid = new Uint8Array(cols * rows);
-    this.ice = new Float32Array(cols * rows);
-    this.salt = new Float32Array(cols * rows);
-    this.wet = new Float32Array(cols * rows);
-    this.broken = new Float32Array(cols * rows);
-    this.#plate = new Int16Array(cols * rows).fill(-1);
-    this.iced = new Uint8Array(cols * rows);
-    this.lift = new Float32Array(cols * rows);
-    this.#isSalted = new Uint8Array(cols * rows);
+    const none = noIce(cols * rows);
+    this.ice = this.salt = this.wet = this.broken = this.lift = none.of;
+    this.iced = this.#isSalted = none.is;
+    this.#plate = none.plate;
     this.#bumps = new Bumps(data.yard.seed);
     this.#swells = new Bumps(data.town.seed);
     this.roofed = new Uint8Array(cols * rows);
@@ -514,11 +533,29 @@ export class SnowField {
     this.#changed.mark({ i0: 0, i1: this.cols - 1, j0: 0, j1: this.rows - 1 });
   }
 
+  /** Somewhere to keep what becomes of ice, from the first time anybody's at work on some. */
+  #work(): void {
+    if (this.#worked) return;
+    this.#worked = true;
+    const n = this.salt.length;
+    this.salt = new Float32Array(n);
+    this.wet = new Float32Array(n);
+    this.broken = new Float32Array(n);
+    this.lift = new Float32Array(n);
+    this.#isSalted = new Uint8Array(n);
+  }
+
   /** Lays the ice down, or takes it all away. */
   #freeze(): void {
-    for (const a of [this.ice, this.salt, this.wet, this.broken, this.lift]) a.fill(0);
-    this.iced.fill(0);
-    this.#isSalted.fill(0);
+    const n = this.ice.length;
+    if (this.#worked)
+      for (const a of [this.salt, this.wet, this.broken, this.lift, this.#isSalted]) a.fill(0);
+    if (this.ice !== noIce(n).of) for (const a of [this.ice, this.iced]) a.fill(0);
+    else if (this.icy) {
+      this.ice = new Float32Array(n);
+      this.iced = new Uint8Array(n);
+      this.#plate = new Int16Array(n).fill(-1);
+    }
     this.#cold = [];
     this.#salted = [];
     this.#lifted = [];
@@ -1139,6 +1176,7 @@ export class SnowField {
 
   /** Some more goes into a square, and what's there is that much wetter, drier or lumpier for it. */
   #stirIn(k: number, before: number, add: number, wet: number, broken: number): void {
+    this.#work();
     const share = add / (before + add);
     this.wet[k] = (this.wet[k] as number) * (1 - share) + wet * share;
     this.broken[k] = (this.broken[k] as number) * (1 - share) + broken * share;
@@ -1783,6 +1821,7 @@ export class SnowField {
     liftM: number,
   ): void {
     this.lower();
+    this.#work();
     for (const id of plates) {
       const now = Math.min(1, (this.loose[id] as number) + by);
       this.loose[id] = now;
@@ -1894,6 +1933,7 @@ export class SnowField {
     needs: number,
   ): { ice: number; snow: number } {
     if (!this.icy) return { ice: 0, snow: 0 };
+    this.#work();
     const { most } = this.#data.ice.onSnow;
     let all = 0;
     let ice = 0;
@@ -1998,6 +2038,7 @@ export class SnowField {
    * On bare ground it's a puddle of slush.
    */
   soak(x: number, z: number, spread: number, volume: number, wet: number): void {
+    this.#work();
     const { slush } = this.#data.ice;
     const r = spread * slush.soaksM;
     const p = this.#patch(x, z, r * 1.8);
@@ -2162,6 +2203,8 @@ export class SnowField {
     'amount' | 'pack' | 'churn' | 'lumpy' | 'pressed' | 'wet' | 'broken' | 'ice' | 'salt',
     Float32Array | Uint8Array
   > {
+    // They're written straight into from here on.
+    if (this.icy) this.#work();
     const { amount, pack, churn, wet, broken, ice, salt } = this;
     const [lumpy, pressed] = [this.#lumpy, this.#pressed];
     return { amount, pack, churn, lumpy, pressed, wet, broken, ice, salt };
