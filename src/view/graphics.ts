@@ -85,6 +85,11 @@ export class Graphics {
     this.onChange();
   }
 
+  /** It's timing how long frames take, so what's drawn had better not change all of a sudden. */
+  get busy(): boolean {
+    return this.#pick === AUTO && this.#ladder.busy;
+  }
+
   meet(view: GameView): void {
     this.#view = view;
     this.#tellTests();

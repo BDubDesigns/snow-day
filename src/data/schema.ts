@@ -1901,6 +1901,45 @@ const peopleSchema = z.object({
   }),
 });
 
+/** A spot: how far right and toward the street, or east and south in the town, with how high up in between (m). */
+const spotIn = z.tuple([z.number(), z.number().positive(), z.number()]);
+
+const tourSchema = z.object({
+  /** How long each place is on (s), and how long it takes to melt into the next (s). */
+  holdS: positive,
+  meltS: positive,
+  /** The first waits this long at most for everything to be got ready before it moves off (s). */
+  waitS: positive,
+  /** The last of the old one stays put this long at most, while the one after next is got ready (s). */
+  underS: positive,
+  /** How much of a frame that may take (ms). */
+  workMs: positive,
+  /** Whether only the yards on show and the next ones are kept, on a phone and on a computer. */
+  lean: z.object({ touch: z.boolean(), desk: z.boolean() }),
+  /** How much of the left of the screen is behind the menu (px), and the most of it that's ever allowed for. */
+  menu: z.object({ px: positive, most: share }),
+  /** In the order they come. The first is there before anything's been got ready, so it's one with nothing `near`. */
+  places: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        /** Whose yard, or which landmark, the rest is measured from. Without one it's the town's own metres. */
+        at: z.string().optional(),
+        /** Where a truck stands with its plow on, and which way it points (degrees, 0 is away from the street). */
+        truck: z.object({ x: z.number(), z: z.number(), yawDeg: z.number() }).optional(),
+        /** Yards that are close enough to have to be drawn close up. */
+        near: z.array(z.string()).max(2).default([]),
+        hour,
+        fovDeg: z.number().min(15).max(80),
+        /** The eyes go from the first to the last, bending toward the one in the middle. */
+        eye: z.tuple([spotIn, spotIn, spotIn]),
+        /** What's looked at, from first to last. The sun's shadows are drawn round the middle of that. */
+        to: z.tuple([spotIn, spotIn]),
+      }),
+    )
+    .min(1),
+});
+
 export const gameDataShape = z.object({
   coop: coopSchema,
   snow: snowSchema,
@@ -1932,6 +1971,7 @@ export const gameDataShape = z.object({
   logs: logsSchema,
   look: lookSchema,
   graphics: graphicsSchema,
+  tour: tourSchema,
   controls: controlsSchema,
 });
 
@@ -1972,6 +2012,8 @@ export type ToolId = z.output<typeof toolId>;
 export type LineId = keyof GameData['jobs'][number]['lines'] | 'gate' | 'road';
 export type Route = GameData['routes'][number];
 export type Tier = z.output<typeof tier>;
+/** One of the places the main screen shows. */
+export type TourPlace = GameData['tour']['places'][number];
 export type PlowMount = z.output<typeof plowMount>;
 /** What's on the front of their truck. */
 export type Fitted = z.output<typeof fitted>;

@@ -46,6 +46,7 @@ export class YardView {
   readonly wind: Look['wind'];
   readonly #flags: Flags | null;
   readonly #mat: MatView | null;
+  readonly #wire: THREE.Material | null = null;
   readonly #kit: Kit;
   /** The house and what stands round it, and whatever goes with those. */
   readonly #props = new THREE.Group();
@@ -81,7 +82,10 @@ export class YardView {
     solid.castShadow = solid.receiveShadow = true;
     this.glows = glowPoints(glows);
     this.#props.add(solid, new THREE.Mesh(shine, SHINE), this.glows);
-    if (wire) this.#props.add(new THREE.Mesh(wire, wireMaterial(kit.noise)));
+    if (wire) {
+      this.#wire = wireMaterial(kit.noise);
+      this.#props.add(new THREE.Mesh(wire, this.#wire));
+    }
     this.#flags = flags.length ? new Flags(flags, this.wind) : null;
     if (this.#flags) this.#props.add(this.#flags.mesh);
     const { trampoline } = data.yard;
@@ -176,14 +180,18 @@ export class YardView {
   /** Takes on this storm, at this hour: the light on the snow and in the car's paint. The sun is where it is over the town. */
   dress(look: Look, packSquash: number): void {
     this.snow?.setLook(this.#here(look), packSquash);
-    this.#reflect(look);
+    // The picture its car reflects is dear, so that's only taken once there's somebody to see it.
+    this.#unseen = look;
+    if (this.#props.visible) this.#reflect(look);
   }
+  #unseen: Look | null = null;
 
   #here(look: Look): Look {
     return { ...look, sun: { ...look.sun, ...turned(this.place, look.sun) } };
   }
 
   #reflect(look: Look): void {
+    this.#unseen = null;
     if (!this.car) return;
     this.#env?.dispose();
     this.#env = this.#kit.mirror.street(this.#here(look));
@@ -198,6 +206,7 @@ export class YardView {
     // They've just walked off, and may have brushed the car or knocked his head off first.
     if (this.#props.visible && !props) this.#farAgain();
     this.#props.visible = props;
+    if (props && this.#unseen) this.#reflect(this.#unseen);
     this.#far.visible = inSight && !props;
     if (this.car) this.car.group.visible = props;
     if (!this.snow) return;
@@ -221,6 +230,24 @@ export class YardView {
     const man = this.#snowman.update(state, dt);
     const car = this.car?.update(dt) ?? false;
     return snow || man || car;
+  }
+
+  /** Lets go of everything it had on the graphics chip, for good. */
+  dispose(): void {
+    this.group.removeFromParent();
+    this.snow?.dispose();
+    this.ride?.tex.dispose();
+    this.#flags?.dispose();
+    this.#mat?.dispose();
+    this.car?.dispose();
+    this.#env?.dispose();
+    // Anything else that's left is drawn with what every yard is.
+    this.#wire?.dispose();
+    (this.glows.material as THREE.Material).dispose();
+    this.group.traverse((o) => {
+      if (o instanceof THREE.Mesh || o instanceof THREE.Points)
+        (o.geometry as THREE.BufferGeometry).dispose();
+    });
   }
 
   /** The flags keep flying, whoever's yard they're in. */

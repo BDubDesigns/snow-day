@@ -134,6 +134,24 @@ function checkPeople(data: GameData, issue: (path: Path, message: string) => voi
     issue(['people', 'manners', 'goneM'], 'They would be gone and here at once');
 }
 
+/** Whether everywhere the main screen shows is somewhere, and there's something to see before any yard's ready. */
+function checkTour(data: GameData, issue: (path: Path, message: string) => void): void {
+  const { places } = data.tour;
+  const { homes, landmarks } = data.town;
+  places.forEach(({ id, at, near }, i) => {
+    if (places.findIndex((p) => p.id === id) !== i)
+      issue(['tour', 'places', i, 'id'], 'Two places share this id');
+    if (at && !homes.some((h) => h.house === at) && !landmarks.some((m) => m.id === at))
+      issue(['tour', 'places', i, 'at'], 'There is no yard or landmark with this id');
+    near.forEach((n, j) => {
+      if (!homes.some((h) => h.house === n))
+        issue(['tour', 'places', i, 'near', j], 'There is no house with this id');
+    });
+  });
+  if (places[0]?.near.length)
+    issue(['tour', 'places', 0, 'near'], 'The first is on show before any yard is ready');
+}
+
 /**
  * Checks across data files that one field's schema can't: things stand inside the snow grid, and
  * numbers that depend on each other agree.
@@ -205,6 +223,7 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
   });
   checkTown(data, issue);
   checkPeople(data, issue);
+  checkTour(data, issue);
   if (data.snow.slopeLoose >= data.snow.slopeFresh) {
     issue(['snow', 'slopeLoose'], 'Dug snow must slide more easily than fresh snow');
   }

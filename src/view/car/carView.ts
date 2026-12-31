@@ -238,6 +238,23 @@ export class CarView {
     return [this.#top.tex, this.#cling.tex];
   }
 
+  /** Lets go of what's only its own: its shape, its paint and its snow. */
+  dispose(): void {
+    for (const tex of this.pictures) tex.dispose();
+    for (const m of this.#shiny) m.dispose();
+    this.group.removeFromParent();
+    for (const o of this.group.children) {
+      if (!(o instanceof THREE.Mesh)) continue;
+      const mat = o.material as THREE.Material;
+      // The bodywork's shape is every car's.
+      if ((this.#shiny as readonly THREE.Material[]).includes(mat)) continue;
+      (o.geometry as THREE.BufferGeometry).dispose();
+      // The caps on the mirrors are drawn with what every tool is.
+      if (!(this.#caps as readonly THREE.Object3D[]).includes(o)) mat.dispose();
+      o.customDepthMaterial?.dispose();
+    }
+  }
+
   /** Lights up the snow still on it, this brightly (0 to 1). */
   light(on: number): void {
     this.#glow.uGlow.value = on;

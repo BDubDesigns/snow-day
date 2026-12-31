@@ -943,9 +943,18 @@ export class Hud {
     return this.#panels().find((p) => !p.hidden) ?? null;
   }
 
+  /** The main screen's up, or something opened from it is, and there's no job under way behind it. */
+  get touring(): boolean {
+    return this.#front && (!this.#mode || this.#done);
+  }
+  #front = false;
+
   /** Puts one panel up and the rest away, or all of them away for the yard. */
   #show(panel: HTMLElement | null): void {
-    const { menu, tuner } = this.#el;
+    const { menu, tuner, home, storms, board, night } = this.#el;
+    if (panel === home) this.#front = true;
+    // Behind any of these is the yard they're about to be in, so that's ready by the time they've picked.
+    else if (!panel || [storms, board, night].includes(panel)) this.#front = false;
     if (!tuner.hidden && panel !== tuner) this.#tuning.closed();
     for (const p of this.#panels()) p.hidden = p !== panel;
     const only = (sel: string, on: boolean): void => {

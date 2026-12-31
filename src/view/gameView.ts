@@ -7,7 +7,7 @@ import type { Done } from '../coop/talk';
 import type { GameEvent } from '../core/events';
 import type { GameState, Player } from '../core/state';
 import { type Motor, rideOf } from '../core/drive';
-import type { Plow } from '../core/plow';
+import { newPlow, type Plow } from '../core/plow';
 import type { Shopper } from '../core/store';
 import { type Inside, insideOf, storeIn } from '../core/storeDoor';
 import { inHand } from '../core/belt';
@@ -69,6 +69,7 @@ import { HAZE } from './haze';
 import { Hills } from './hills';
 import { townFrame, TownView } from './townView';
 import { Tracks } from './tracks';
+import type { Vista } from './vista';
 import { type Kit, type Lies, YardView } from './yardView';
 
 const MAX_BALLS = 24;
@@ -236,8 +237,11 @@ export class GameView {
     state: GameState,
     tier: Tier,
     context?: WebGL2RenderingContext,
+    /** The first thing it's to show, if that isn't what they'd see themselves. */
+    from: Vista | null = null,
   ) {
     this.#data = data;
+    this.#vista = from;
     this.#tier = tier;
     this.#smooth = tier.antialias;
     snowDetail.set(tier.snow);
@@ -601,8 +605,11 @@ export class GameView {
     this.#shadowDue = true;
   }
 
-  /** Shows each yard as finely as it's worth from here, and the town's own snow and houses wherever it isn't. */
-  #sight(eye: THREE.Vector3): void {
+  /**
+   * Shows each yard as finely as it's worth from here, and the town's own snow and houses wherever it isn't. With
+   * nobody there, only the ones that are `near` are close up.
+   */
+  #sight(eye: THREE.Vector3, near: readonly string[] | null = null): void {
     const at = toTown(this.#at.place, eye);
     // There's no use in drawing what the haze hides.
     const seenM = Math.min(this.#data.town.seenM, this.#fog.far);
@@ -614,16 +621,18 @@ export class GameView {
       const laid = mine || this.#laid.has(yard.id);
       const { props, snow } = yard.shown;
       // It takes a little further to go back, so standing on the line doesn't flicker.
-      const close = laid && off < CLOSE_M + (props ? 2 : 0);
-      const fine = (mine || yard.trodden) && off < FINE_M + (snow ? 1 : 0);
-      const how = mine && off < OFF_M ? 'full' : fine ? 'near' : 'rest';
+      const close = laid && (near ? near.includes(yard.id) : off < CLOSE_M + (props ? 2 : 0));
+      const fine = near ? close : (mine || yard.trodden) && off < FINE_M + (snow ? 1 : 0);
+      const how = !near && mine && off < OFF_M ? 'full' : fine ? 'near' : 'rest';
       // Its own snow has banks and drifts the town's hasn't, so it's there before anyone can tell.
-      const show = laid && (close || mine || yard.trodden || off < LAID_M + (snow ? 2 : 0));
+      const show =
+        laid && (close || (mine && !near) || yard.trodden || off < LAID_M + (snow ? 2 : 0));
       if (close !== props || (show !== snow && off < CLOSE_M)) this.#shadowDue = true;
       yard.show(close, show ? how : null, off < seenM);
       this.#town.closeUp(yard.id, close);
       this.#ground.uncover(yard.id, show);
-      if (yard.setEye(new THREE.Vector3(there.x, eye.y, there.z)) && mine) this.#shadowDue = true;
+      const moved = yard.setEye(new THREE.Vector3(there.x, eye.y, there.z));
+      if (moved && mine && !near) this.#shadowDue = true;
     }
     this.#town.seenFrom(at, seenM);
   }
@@ -640,6 +649,19 @@ export class GameView {
     if (this.#compiled.has(id)) return;
     this.#compiled.add(id);
     void this.#warm(group);
+  }
+
+  /** Lets go of a yard they're not in, and of all it was drawn with. It can be got ready again. */
+  forget(house: House['id']): void {
+    const yard = this.#yards.get(house);
+    if (!yard || yard === this.#at) return;
+    this.#yards.delete(house);
+    this.#laid.delete(house);
+    this.#compiled.delete(house);
+    this.#restep.delete(yard);
+    this.#town.closeUp(house, false);
+    this.#ground.uncover(house, false);
+    yard.dispose();
   }
 
   /** They've walked into another yard. Nothing moves but what everything's measured from. */
@@ -762,6 +784,83 @@ export class GameView {
       room.d / 2 + THICK + eaves,
     );
   }
+
+  /** Looks at the town from there from now on, with nobody in it, or through their own eyes again with null. */
+  set from(vista: Vista | null) {
+    const was = this.#vista;
+    this.#vista = vista;
+    // The light's put on again before the next frame, if that's another hour of the day.
+    if (was ? was.hour !== vista?.hour : vista && vista.hour !== this.#hour) this.#storm = null;
+    if (was && !vista) {
+      this.#camera.fov = this.#fov;
+      this.#camera.updateProjectionMatrix();
+      this.#scale();
+    }
+    if (!was !== !vista) this.#shadowDue = true;
+    if (was || !vista) return;
+    // Nothing's marked out for anybody.
+    this.#at.snow?.setSpot(null, 0);
+    this.#at.snow?.light([], 0);
+    this.#at.car?.light(0);
+  }
+  #vista: Vista | null = null;
+
+  /** One frame of that. The yard stays as they left it, but for whatever goes on by itself. */
+  #lookOver(v: Vista, state: GameState, dt: number, draw: boolean): void {
+    // First, since the flakes and the smoke go by this storm's look.
+    this.#dress(state.snow.storm);
+    const cam = this.#camera;
+    const { place } = this.#at;
+    const here = ({ x, y, z }: THREE.Vector3Like): THREE.Vector3 => {
+      const at = toYard(place, { x, z });
+      return new THREE.Vector3(at.x, y, at.z);
+    };
+    cam.position.copy(here(v.eye));
+    cam.lookAt(here(v.to));
+    if (cam.fov !== v.fovDeg) {
+      cam.fov = v.fovDeg;
+      cam.updateProjectionMatrix();
+      this.#scale(v.fovDeg);
+    }
+    // Turned a little, so what it's about is in the middle of what the menu leaves.
+    cam.rotateY(Math.atan(Math.tan((v.fovDeg * Math.PI) / 360) * cam.aspect * v.aside));
+    cam.updateMatrixWorld();
+    this.#held.group.visible = false;
+    this.#time += dt;
+    this.#placeShovels(state);
+    this.#placeBodies(state);
+    if (this.#at.update(state, this.#company, dt)) this.#shadowDue = true;
+    this.#sight(cam.position, v.near);
+    this.#shade(here(v.shade), SHADE.stepM);
+    this.#over.position.set(cam.position.x, 0, cam.position.z);
+    const [near] = v.near.flatMap((id) => this.#yards.get(id) ?? []);
+    if (near) this.#smokes(dt, near);
+    const parked = this.#parked(v, state, cam.position);
+    this.#rides(parked, dt);
+    this.#plows(parked, dt, cam.position);
+    this.#throws(parked, dt);
+    this.#porches(state, dt);
+    for (const yard of this.#yards.values()) yard.blow(dt);
+    this.#town.update(dt);
+    this.#particles.update(dt);
+    this.#snowfall(dt, cam.position);
+    this.#frame++;
+    this.#castShadows(dt);
+    if (draw) this.#paint(cam);
+  }
+
+  /** The same yard with nothing in town to drive but the truck in this view, if there's one. */
+  #parked({ truck }: Vista, state: GameState, { x, z }: Flat): GameState {
+    const { place } = this.#at;
+    const bare = { roads: null, yards: () => null, at: () => ({ deep: 0, road: 1, swept: true }) };
+    const town = { place, kept: new Map(), snow: bare } as unknown as GameState['town'];
+    const plow = truck ? (this.#blade ??= newPlow(this.#data, 'truck')) : null;
+    return {
+      ...{ ...state, motor: truck, others: [], sale: null, route: null, thrower: null, plow, town },
+      player: { ...state.player, x, z },
+    };
+  }
+  #blade: Plow | null = null;
 
   /** One frame in the store. The yard stays as they left it. */
   #indoors(visit: Visit, state: GameState, dt: number, draw: boolean): void {
@@ -906,7 +1005,7 @@ export class GameView {
   #dress(storm: Storm): void {
     if (storm === this.#storm) return;
     this.#storm = storm;
-    const look = lookUnder(this.#data, storm, this.#hour);
+    const look = lookUnder(this.#data, storm, this.#vista ? this.#vista.hour : this.#hour);
     this.#look = look;
     this.#aimSun();
     this.#farShade.afresh();
@@ -994,8 +1093,8 @@ export class GameView {
   }
 
   /** Tells everything drawn as dots how big a metre is on the screen. */
-  #scale(): void {
-    const pxPerM = (this.#size.h * this.#ratio) / 2 / Math.tan((this.#fov * Math.PI) / 360);
+  #scale(fovDeg = this.#vista?.fovDeg ?? this.#fov): void {
+    const pxPerM = (this.#size.h * this.#ratio) / 2 / Math.tan((fovDeg * Math.PI) / 360);
     this.#particles.setScale(pxPerM);
     const glows = [...this.#yards.values()].map((y) => y.glows);
     for (const p of [this.#flakes, ...glows, ...this.#town.glows]) {
@@ -1008,12 +1107,11 @@ export class GameView {
    * What's on the canvas, scaled down onto one of its own. Only straight after a render, in the same breath: a
    * browser wipes the canvas once it's shown it. Nothing's read back here, so it costs next to nothing.
    */
-  copy(longPx: number): HTMLCanvasElement | null {
+  copy(longPx: number, to = document.createElement('canvas')): HTMLCanvasElement | null {
     const from = this.#renderer.domElement;
     const long = Math.max(from.width, from.height);
     if (long < 2 || this.#renderer.getContext().isContextLost()) return null;
     const by = Math.min(1, longPx / long);
-    const to = document.createElement('canvas');
     to.width = Math.round(from.width * by);
     to.height = Math.round(from.height * by);
     const flat = to.getContext('2d');
@@ -1501,6 +1599,9 @@ export class GameView {
   render(state: GameState, dt: number, draw = true): void {
     const timing = this.#timing;
     this.#timing = false;
+    const vista = this.#vista;
+    // The last one had more in it than there usually is, so that's out of the way first.
+    if (timing && vista) this.#wait();
     const since = performance.now();
     this.#changeOver(dt);
     this.#sharpen();
@@ -1508,15 +1609,33 @@ export class GameView {
     if (timing) this.#shadeS = Infinity;
     this.#shadowDue ||= timing;
     this.#finish.busy = timing;
-    this.#draw(state, dt, draw);
+    // The view of town is far quicker to draw than a yard is, so it's what they'd see in there that's timed. Nobody sees
+    // that, since the other's painted over it before the frame's out.
+    if (timing && vista) {
+      this.#vista = null;
+      this.#scale();
+      this.#draw(state, 0, true);
+    } else this.#draw(state, dt, draw);
     if (!timing) return;
-    // Asking for a dot of the picture back is the one thing that waits for the graphics chip on every device.
+    this.#wait();
+    this.#tookMs = performance.now() - since;
+    if (!vista) return;
+    this.#finish.busy = false;
+    this.#vista = vista;
+    this.#draw(state, dt, draw);
+  }
+
+  /** Asking for a dot of the picture back is the one thing that waits for the graphics chip on every device. */
+  #wait(): void {
     const gl = this.#renderer.getContext();
     gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
-    this.#tookMs = performance.now() - since;
   }
 
   #draw(state: GameState, dt: number, draw: boolean): void {
+    if (this.#vista) {
+      this.#lookOver(this.#vista, state, this.#vista.still ? 0 : dt, draw);
+      return;
+    }
     if (this.#inside) {
       this.#indoors(this.#inside, state, dt, draw);
       return;
@@ -1941,20 +2060,24 @@ export class GameView {
         alpha: 0.1,
       });
     }
+    this.#smokes(dt, this.#at);
+  }
+
+  /** Smoke from that house's chimney. */
+  #smokes(dt: number, { chimney, place }: YardView): void {
     this.#smoke -= dt;
-    if (this.#smoke < 0) {
-      this.#smoke = 0.42;
-      const wind = (this.#at.wind.headingDeg * Math.PI) / 180;
-      this.#particles.burst({
-        at: this.#at.chimney,
-        n: 1,
-        dir: { x: Math.cos(wind) * 0.9, y: 2.6, z: Math.sin(wind) * 0.9 },
-        spread: 0.15,
-        size: 0.75,
-        life: 4.2,
-        mist: 1,
-        alpha: 0.34,
-      });
-    }
+    if (this.#smoke >= 0) return;
+    this.#smoke = 0.42;
+    const wind = (this.#at.wind.headingDeg * Math.PI) / 180;
+    this.#particles.burst({
+      at: { ...toYard(this.#at.place, toTown(place, chimney)), y: chimney.y },
+      n: 1,
+      dir: { x: Math.cos(wind) * 0.9, y: 2.6, z: Math.sin(wind) * 0.9 },
+      spread: 0.15,
+      size: 0.75,
+      life: 4.2,
+      mist: 1,
+      alpha: 0.34,
+    });
   }
 }

@@ -75,6 +75,18 @@
       [data-view='ready'] #app canvas {
         opacity: 1;
       }
+      /* The last of one place on the main screen, over the next. It holds till that's there, and then it melts. */
+      #app canvas.melting {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        transition: none;
+      }
+      #app canvas.melting.gone {
+        opacity: 0;
+        /* How long is in src/data/tour.ts. */
+        transition: opacity 1s ease-in-out;
+      }
       #wait {
         position: fixed;
         inset: 0;

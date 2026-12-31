@@ -143,6 +143,11 @@ export class Ladder {
     return this.#level;
   }
 
+  /** It's in the middle of finding something out, and whatever's on the screen had better stay much the same. */
+  get busy(): boolean {
+    return this.#try !== null;
+  }
+
   /** Whether that one's only being tried, so whatever's new in it had better not show yet. */
   get trying(): boolean {
     return this.#try?.from != null;

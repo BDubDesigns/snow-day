@@ -21,6 +21,7 @@ import type { GameData, GameDataInput } from './schema';
 import { snow } from './snow';
 import { store } from './store';
 import { storms } from './storms';
+import { tour } from './tour';
 import { town } from './town';
 import { thrower } from './thrower';
 import { tuning } from './tuning';
@@ -60,6 +61,7 @@ export const rawGameData: GameDataInput = {
   timing,
   look,
   graphics,
+  tour,
   controls,
   logs,
   coop,
