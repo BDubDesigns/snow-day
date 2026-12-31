@@ -22,7 +22,7 @@ export async function beenAround(page: Page): Promise<void> {
   );
 }
 
-/** One of the places on the map, by its name, and not the button beside it for the way there. */
+/** One of the places on the map, by its name. */
 export const placeOn = (map: Locator, name: string): Locator =>
   map.getByRole('button', { name: new RegExp(`^\\d+\\s*${name}`) });
 

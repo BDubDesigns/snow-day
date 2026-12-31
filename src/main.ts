@@ -608,7 +608,7 @@ function start(): void {
     scrawl: (strokes) => {
       view.scrawl(strokes);
     },
-    here: () => {
+    here: (off) => {
       const { town: around, player, motor } = state;
       if (!around) return { x: 0, z: 0, yaw: 0, shut: true, to: null, way: [] };
       const { faces } = around.place;
@@ -617,12 +617,14 @@ function start(): void {
       const rides = motor && (motor.on || homebody) ? motor : null;
       const at = rides ? { x: rides.x, z: rides.z } : toTown(around.place, player);
       const yaw = rides ? rides.yaw : player.yaw - Math.atan2(faces.x, faces.z);
-      const { to, path, at: n } = around.gps;
-      const way = path.length
-        ? path.slice(n)
-        : to !== null
-          ? (pathFor(data, at, pullUp(data, to), townCosts(state, data))?.path ?? [])
-          : [];
+      const { path, at: n } = around.gps;
+      const to = off ?? around.gps.to;
+      const way =
+        path.length && to === around.gps.to
+          ? path.slice(n)
+          : to !== null
+            ? (pathFor(data, at, pullUp(data, to), townCosts(state, data))?.path ?? [])
+            : [];
       return { ...at, yaw, shut, to, way };
     },
     goTo: (id) => {

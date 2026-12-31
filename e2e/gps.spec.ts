@@ -60,12 +60,15 @@ test('the first job is a drive from home, with the way there on a small map and 
   await page.keyboard.press('KeyN');
   await expect(toast).toHaveText('GPS: map and road');
   await expect(small).toBeVisible();
-  // They can't skip to anywhere they haven't been, but it knows the way to all of them.
+  // Somewhere they've been they can skip to. Anywhere else it's the GPS that takes them.
   await page.keyboard.press('KeyM');
-  await expect(placeOn(mapOf(page), 'Hedge walk')).toBeDisabled();
-  await expect(placeOn(mapOf(page), 'Home')).toBeEnabled();
   await picture(page, 'the map');
-  await mapOf(page).getByRole('button', { name: 'GPS to Hedge walk' }).tap();
+  await placeOn(mapOf(page), 'Home').tap();
+  await expect(mapOf(page).getByRole('button', { name: 'Fast travel' })).toBeVisible();
+  await picture(page, 'home on the map');
+  await mapOf(page).getByRole('button', { name: 'Close' }).tap();
+  await page.keyboard.press('KeyM');
+  await placeOn(mapOf(page), 'Hedge walk').tap();
   await expect(mapOf(page)).toBeHidden();
   await expect(toast).toHaveText('GPS set: Hedge walk');
   await picture(page, 'somewhere else');

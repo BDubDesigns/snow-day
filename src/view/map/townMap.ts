@@ -22,18 +22,18 @@ export interface Here {
 interface Choice {
   drive: () => void;
   skip: () => void;
+  /** Which of those is ready to press. */
+  first: 'drive' | 'skip';
+  /** They were only looking, so they can close the map on it. */
+  closes?: boolean;
 }
 
 interface Hooks {
-  /** They've picked somewhere they've been, to be there at once. */
-  go: (id: string) => void;
-  /** They'd sooner be shown the way there. */
-  guide: (id: string) => void;
-  /** On to the next of what the GPS shows. */
-  shows: () => void;
+  /** They've picked somewhere. */
+  pick: (id: string) => void;
 }
 
-/** The town from above, and everywhere in it. A place can be picked once they've driven there, and the GPS will take them to any. */
+/** The town from above, and everywhere in it. The GPS will take them to any of it, and once they've been they can skip the drive. */
 export class TownMap {
   readonly #data: GameData;
   readonly #you: HTMLElement;
@@ -42,7 +42,6 @@ export class TownMap {
     goal: Goal;
     dot: HTMLElement;
     go: HTMLButtonElement;
-    guide: HTMLButtonElement;
   }[];
   #choice: Choice | null = null;
 
@@ -53,13 +52,12 @@ export class TownMap {
     root.innerHTML = `<div class="above"><img src="${picture}" alt="The town from above" decoding="async" /><svg viewBox="0 0 ${String(sideM)} ${String(sideM)}" aria-hidden="true"><polyline class="edge"/><polyline stroke="${wayColour(data)}"/></svg></div>
       <div class="goals"><h2></h2><p></p><ul></ul>
       <div class="acts pick"><button class="skip">Fast travel</button><button class="drive">Drive there</button></div>
-      <div class="acts"><button class="shows"></button><button class="shut">Close</button></div></div>`;
+      <div class="acts"><button class="shut">Close</button></div></div>`;
     const on = (sel: string, does: () => void): void => {
       root.querySelector(sel)?.addEventListener('click', does);
     };
     on('.skip', () => this.#choice?.skip());
     on('.drive', () => this.#choice?.drive());
-    on('.shows', hooks.shows);
     const above = root.querySelector('.above') as HTMLElement;
     const list = root.querySelector('ul') as HTMLElement;
     this.#places = goals.map((goal, i) => {
@@ -74,19 +72,12 @@ export class TownMap {
       name.textContent = goal.name;
       button.append(n, name);
       button.addEventListener('click', () => {
-        hooks.go(goal.id);
-      });
-      const guide = document.createElement('button');
-      guide.className = 'guide-to';
-      guide.textContent = 'GPS';
-      guide.setAttribute('aria-label', `GPS to ${goal.name}`);
-      guide.addEventListener('click', () => {
-        hooks.guide(goal.id);
+        hooks.pick(goal.id);
       });
       const li = document.createElement('li');
-      li.append(button, guide);
+      li.append(button);
       list.append(li);
-      return { goal, dot, go: button, guide };
+      return { goal, dot, go: button };
     });
     // What the road's called, for the one with its name over a gate.
     for (const { name, x, z, d } of data.town.grounds) {
@@ -100,11 +91,6 @@ export class TownMap {
     above.append(this.#you);
   }
 
-  /** Says on its button what the GPS shows. */
-  says(text: string): void {
-    (this.#root.querySelector('.shows') as HTMLElement).textContent = text;
-  }
-
   /**
    * Brings it up to date, and returns the first place they can go. With a `choice` it's about one place, the one they're off
    * to, and whether they'll drive or skip the trip.
@@ -116,6 +102,7 @@ export class TownMap {
   ): HTMLButtonElement | null {
     this.#choice = choice;
     this.#root.classList.toggle('choosing', choice !== null);
+    this.#root.classList.toggle('closes', choice?.closes === true);
     const set = (sel: string, text: string): void => {
       (this.#root.querySelector(sel) as HTMLElement).textContent = text;
     };
@@ -124,7 +111,7 @@ export class TownMap {
       'p',
       choice
         ? "You've been there before, so you can skip the drive."
-        : 'Drive somewhere once, and then you can jump to it from here. The GPS shows the way to any of them.',
+        : "Pick a place. You can skip the drive once you've been.",
     );
     const { minX, minZ } = this.#data.town.map;
     // Every other metre or so is plenty from up here.
@@ -135,24 +122,23 @@ export class TownMap {
     for (const el of this.#root.querySelectorAll('polyline')) el.setAttribute('points', line);
     this.#put(this.#you, { x, z });
     this.#you.style.rotate = `${String(yaw)}rad`;
-    for (const { goal, dot, go, guide } of this.#places) {
+    for (const { goal, dot, go } of this.#places) {
       const closed = shut && pastDrift(this.#data.town, goal.id);
       const known = been.includes(goal.id) && !closed;
       dot.classList.toggle('to', goal.id === to);
-      guide.disabled = closed;
-      guide.setAttribute('aria-pressed', String(goal.id === to));
       dot.classList.toggle('known', known);
-      go.disabled = !known;
+      go.classList.toggle('known', known);
+      go.disabled = closed;
     }
-    if (choice) return this.#root.querySelector('.drive');
+    if (choice) return this.#root.querySelector(`.${choice.first}`);
     return this.#places.find((p) => !p.go.disabled)?.go ?? null;
   }
 
-  /** One step from the button a controller has picked: down the places or across to the GPS for one, and on to what's under them. */
+  /** One step from the button a controller has picked: down the places, and on to what's under them. */
   step(from: HTMLElement | null, way: 'up' | 'down' | 'left' | 'right'): HTMLElement | null {
     const rows: HTMLElement[][] = [];
     if (this.#choice) rows.push(this.#acts('.pick'));
-    else for (const { go, guide } of this.#places) rows.push([go, guide]);
+    else for (const { go } of this.#places) rows.push([go]);
     rows.push(this.#acts('.acts:not(.pick)'));
     const can = rows
       .map((row) => row.filter((el) => !(el as HTMLButtonElement).disabled))
@@ -162,10 +148,7 @@ export class TownMap {
     const row = can[at] as HTMLElement[];
     const n = row.indexOf(from);
     if (way === 'left' || way === 'right') return row[n + (way === 'right' ? 1 : -1)] ?? from;
-    const next = can[at + (way === 'down' ? 1 : -1)];
-    // On down the same side of the list.
-    const right = from.classList.contains('guide-to');
-    return next ? ((right ? next.at(-1) : next[0]) ?? from) : from;
+    return can[at + (way === 'down' ? 1 : -1)]?.[0] ?? from;
   }
 
   #acts(sel: string): HTMLElement[] {

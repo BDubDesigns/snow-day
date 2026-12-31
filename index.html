@@ -1364,7 +1364,7 @@
         box-shadow: 0 0 0 1.5px #fff;
       }
       .above i.known,
-      .goals button:enabled i {
+      .goals button.known i {
         background: var(--ink);
       }
       .above em {
@@ -1415,29 +1415,17 @@
         font-size: 15px;
         text-align: left;
       }
-      .goals li button:disabled {
+      .goals li button:not(.known) {
         background: none;
-        opacity: 0.6;
+        opacity: 0.75;
       }
-      .goals li {
-        display: flex;
-        gap: 4px;
-      }
-      .goals li .guide-to {
-        flex: none;
-        justify-content: center;
-        width: 46px;
-        padding: 3px 0;
-        font-size: 13px;
-        font-weight: 600;
-      }
-      .goals li .guide-to[aria-pressed='true'] {
-        background: var(--red);
-        color: #fff;
+      .goals li button:disabled {
+        opacity: 0.4;
       }
       /* It's either everywhere, or the one place they're off to and how they'll get there. */
       .chart:not(.choosing) .pick,
-      .choosing :is(.goals ul, .shut) {
+      .choosing .goals ul,
+      .choosing:not(.closes) .shut {
         display: none;
       }
       .choosing .goals {

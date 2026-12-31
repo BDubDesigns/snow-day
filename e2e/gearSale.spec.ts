@@ -47,6 +47,7 @@ test('buying the plow at the Plowed Inn, off the lot beside it', async ({ page }
   await page.getByRole('button', { name: 'Map' }).tap();
   const map = page.getByRole('region', { name: 'Map' });
   await placeOn(map, 'Plowed Inn').tap();
+  await map.getByRole('button', { name: 'Fast travel' }).tap();
   await expect(map).toBeHidden();
   const body = page.locator('body');
   await expect(body).toHaveAttribute('data-main', 'Drift');

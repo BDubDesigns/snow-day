@@ -46,7 +46,7 @@ test('getting in the car by the road, and driving it to the yard next door', asy
   const map = page.getByRole('region', { name: 'Map' });
   await page.keyboard.press('KeyM');
   await expect(map).toBeVisible();
-  await expect(placeOn(map, 'Store')).toBeDisabled();
+  await expect(placeOn(map, 'Store')).not.toHaveClass(/known/);
   await picture('map');
   // All of it fits, with nothing to scroll.
   const over = await map.evaluate((el) => [
@@ -55,6 +55,7 @@ test('getting in the car by the road, and driving it to the yard next door', asy
   ]);
   expect(Math.max(...over)).toBeLessThanOrEqual(1);
   await placeOn(map, 'Hedge walk').tap();
+  await map.getByRole('button', { name: 'Fast travel' }).tap();
   await expect(map).toBeHidden();
   await expect(body).toHaveAttribute('data-yard', 'short');
   await expect(body).toHaveAttribute('data-main', 'Drift');

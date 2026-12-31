@@ -232,7 +232,7 @@ export interface MenuHooks {
   /** What a finger has drawn on it so far. */
   scrawl: (strokes: readonly Stroke[] | null) => void;
   /** Where they are, for the map. */
-  here: () => Omit<Here, 'been'>;
+  here: (off?: string) => Omit<Here, 'been'>;
   /** They've picked somewhere on it to go to. */
   goTo: (id: string) => void;
 }
@@ -485,7 +485,6 @@ export class Hud {
     };
     this.#nav = new NavMap(data, saved, (says) => {
       this.#save();
-      this.#map.says(says);
       if (this.#el.chart.hidden) this.#toast(says);
     });
     this.parts = {
@@ -557,21 +556,26 @@ export class Hud {
       hooks.goOn();
     });
     this.#map = new TownMap(this.#el.chart, data, goalsIn(data), {
-      go: (id) => {
-        this.#show(null);
-        hooks.goTo(id);
-      },
-      guide: (id) => {
-        hooks.headFor(id);
-        this.#show(null);
-        const goal = goalsIn(data).find((g) => g.id === id);
-        if (goal) this.#toast(`GPS set: ${goal.name}`);
-      },
-      shows: () => {
-        this.#nav.next();
+      pick: (id) => {
+        const { name = '' } = goalsIn(data).find((g) => g.id === id) ?? {};
+        const drive = (): void => {
+          hooks.headFor(id);
+          this.#show(null);
+          this.#toast(`GPS set: ${name}`);
+        };
+        if (!this.#been.includes(id)) {
+          drive();
+          return;
+        }
+        const skip = (): void => {
+          this.#show(null);
+          hooks.goTo(id);
+        };
+        const here = { ...hooks.here(id), been: this.#been };
+        const first = this.#map.draw(here, name, { drive, skip, first: 'skip', closes: true });
+        this.#pick(this.#using === 'touch' ? null : first);
       },
     });
-    this.#map.says(this.#nav.says);
     get('.to-map').addEventListener('click', () => {
       this.#toggleMap();
     });
@@ -1374,6 +1378,7 @@ export class Hud {
     this.#choosing = true;
     this.#atHome = false;
     const drive = this.#map.draw({ ...this.#hooks.here(), been: career.been }, name, {
+      first: 'drive',
       drive: () => {
         this.#drive();
       },

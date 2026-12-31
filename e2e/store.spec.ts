@@ -19,6 +19,7 @@ test('driving to the store, walking in through its doors, and back out to the ca
   await page.keyboard.press('KeyM');
   const map = page.getByRole('region', { name: 'Map' });
   await placeOn(map, 'Store').tap();
+  await map.getByRole('button', { name: 'Fast travel' }).tap();
   await expect(map).toBeHidden();
   await expect(body).toHaveAttribute('data-main', 'Drift');
   await picture('parked');
