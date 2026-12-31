@@ -86,6 +86,7 @@ export function where(state: GameState, around: Around): Where {
         strain: cm(thrower.strain),
       },
     }),
+    ...(town?.gps.to && { gps: { to: town.gps.to, leftM: Math.round(town.gps.leftM) } }),
     job: {
       name: job.name,
       percent: Math.round(job.share * 100),

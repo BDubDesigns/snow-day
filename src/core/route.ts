@@ -25,6 +25,9 @@ type Strip = Omit<Box, 'h'> & {
 const BIT_M = 2;
 const GUST_M = 45;
 
+/** This near to where the work starts, they get told how it's done (m). */
+const TOLD_M = 30;
+
 /** What's left of the drift comes down a bit at a time, and each bit takes this long over it (s). */
 const FALLS_S = 0.35;
 /** Lower than this, nobody sees it go (m). */
@@ -256,7 +259,13 @@ export function stepRoute(state: GameState, data: GameData, input: Input, dt: nu
   if (!on || !roads) return;
   const { route, job, spots, clear } = on;
   const { gate, road } = route;
-  if (!on.told && state.motor?.on) {
+  const { motor } = state;
+  // There's a drive to it first, and nothing to be told till they're about there.
+  if (
+    !on.told &&
+    motor?.on &&
+    Math.hypot(motor.x - route.start.x, motor.z - route.start.z) < TOLD_M
+  ) {
     on.told = true;
     state.events.push(gate ? { type: 'shutOff' } : { type: 'toPlow' });
   }

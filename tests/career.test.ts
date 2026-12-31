@@ -407,6 +407,8 @@ describe('the shop', () => {
       money: 500 - ware.price,
       tools: ['red', 'pusher'],
       load: ['red', 'pusher'],
+      // They were standing in it, so they know the way.
+      been: [...rich.been, 'store'],
     });
     expect(wares(data, c as Career).map((w) => w.tool)).toEqual(['brush', 'steel', 'salt']);
     expect(buy(data, c as Career, 'pusher')).toBeNull();
@@ -531,7 +533,7 @@ describe('the truck', () => {
     expect(buyRide(data, { ...start, money: price - 1 }, 'truck')).toBeNull();
     expect(rideInReach(data, rich)).toBe('truck');
     const owned = buyRide(data, rich, 'truck') as Career;
-    expect(owned).toEqual({ ...start, money: 0, rides: ['truck'] });
+    expect(owned).toEqual({ ...start, money: 0, rides: ['truck'], been: ['home', 'store'] });
     // Only once, and it's kept.
     expect(ridesFor(data, owned)).toEqual([]);
     expect(buyRide(data, { ...owned, money: price }, 'truck')).toBeNull();

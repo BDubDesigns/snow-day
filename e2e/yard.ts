@@ -1,4 +1,37 @@
 import { expect, type Locator, type Page } from '@playwright/test';
+import { routes } from '../src/data/routes';
+import { town } from '../src/data/town';
+
+/** Everywhere there is to drive to. */
+export const everywhere = [
+  ...town.homes.map((h) => h.house),
+  ...town.landmarks.flatMap((m) => ('name' in m ? [m.id] : [])),
+  ...routes.map((r) => r.id),
+];
+
+/** Before the page opens: a career that hasn't begun, for somebody who's driven all over town already. */
+export async function beenAround(page: Page): Promise<void> {
+  await page.addInitScript(
+    (text) => {
+      if (!localStorage.getItem('snow-day-career')) localStorage.setItem('snow-day-career', text);
+    },
+    JSON.stringify({
+      ...{ version: 1, day: 1, money: 0, worked: [] },
+      ...{ tools: ['red'], been: everywhere },
+    }),
+  );
+}
+
+/** One of the places on the map, by its name. */
+export const placeOn = (map: Locator, name: string): Locator =>
+  map.getByRole('button', { name: new RegExp(`^\\d+\\s*${name}`) });
+
+/** The map's up with a job they've just taken on it, and they skip the drive there. */
+export async function skipDrive(page: Page): Promise<void> {
+  const map = page.getByRole('region', { name: 'Map' });
+  await map.getByRole('button', { name: 'Fast travel' }).tap();
+  await expect(map).toBeHidden();
+}
 
 /** Opens the page as a fresh player, and waits for the main screen. */
 export async function openMain(page: Page, url = '/'): Promise<void> {
@@ -48,12 +81,13 @@ export async function getUp(page: Page): Promise<void> {
   await garage.getByRole('button', { name: 'See who called' }).tap();
 }
 
-/** Into Career's yard, by the first neighbor on the board. */
+/** Into Career's yard, by the first neighbor on the board. It's somewhere they've been, so they can skip the drive. */
 export async function takeFirstJob(page: Page): Promise<void> {
   const board = page.getByRole('region', { name: 'Job board' });
   await expect(board).toBeVisible();
   await board.locator('.call').first().tap();
   await expect(board).toBeHidden();
+  await skipDrive(page);
 }
 
 /**

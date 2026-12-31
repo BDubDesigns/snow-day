@@ -79,8 +79,14 @@ export const lineOf = (id: LineId, label: string): Line => ({
   ...{ id, label, share: 0, percent: 0, checked: false, before: false, shut: false },
 });
 
-/** The job there's a clipboard for right now: the road, if that's what they came for, or the yard they're in. */
-export const jobOn = (state: GameState): Job => state.route?.job ?? state.job;
+/**
+ * The job there's a clipboard for right now: the road, if that's what they came for, or the yard they were asked to do,
+ * wherever they've got to since. Failing that it's the yard they're in.
+ */
+export const jobOn = ({ route, town, job }: GameState): Job =>
+  route?.job ??
+  (town?.asked && town.asked !== town.house ? town.kept.get(town.asked)?.job : undefined) ??
+  job;
 
 /** A job nobody has started on. */
 export function blankJob(name: string, lines: Line[]): Job {

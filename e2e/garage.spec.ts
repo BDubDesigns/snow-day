@@ -1,7 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import { garage as home } from '../src/data/garage';
 import { controls } from '../src/data/look';
-import { nextFrame, openMain } from './yard';
+import { nextFrame, openMain, skipDrive } from './yard';
 
 const picture = async (page: Page, name: string): Promise<void> => {
   await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
@@ -62,6 +62,9 @@ test('a job that needs something off the wall is packed for in the garage, and h
   await picture(page, 'packed');
   await garage.getByRole('button', { name: 'Head out' }).tap();
   await expect(garage).toBeHidden();
+  // They've been there before, so they can drive or skip it.
+  await picture(page, 'how-to-get-there');
+  await skipDrive(page);
   const body = page.locator('body');
   await expect(body).toHaveAttribute('data-main', 'Shovel');
   await picture(page, 'at-the-job');
@@ -75,6 +78,7 @@ test('a job that needs something off the wall is packed for in the garage, and h
   await expect(garage).toHaveAttribute('data-load', /brush/);
   await garage.locator('.out').tap();
   await expect(garage).toBeHidden();
+  await skipDrive(page);
   await expect(body).toHaveAttribute('data-at', at ?? '');
   await expect(body).toHaveAttribute('data-main', 'Shovel');
   // It's kept.
@@ -144,19 +148,16 @@ test("the room stays where it is, whoever's job they pick from in there", async 
   await nextFrame(page);
   const first = await floor(page);
   const calls = board.locator('.call', { hasText: 'Bring:' });
-  const houses = new Set<string | null>();
   for (let i = 0; i < 3; i++) {
     await garage.getByRole('button', { name: 'Job board' }).tap();
     await calls.nth(i).tap();
     await expect(board).toBeHidden();
     await nextFrame(page);
-    houses.add(await page.locator('body').getAttribute('data-yard'));
     // The concrete's still there, with nothing of the town's come up through it.
     const now = await floor(page);
     const changed = now.filter((v, at) => Math.abs(v - (first[at] ?? 0)) > 30).length / now.length;
     expect(changed).toBeLessThan(0.02);
   }
-  expect(houses.size).toBe(3);
 });
 
 /** A piece of the garage's floor, just in from the big door, as it is on the screen: red, green, blue, and round again. */

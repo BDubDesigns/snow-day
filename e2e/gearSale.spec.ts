@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { openMain } from './yard';
+import { everywhere, openMain, placeOn, skipDrive } from './yard';
 
 const picture = async (page: Page, name: string): Promise<void> => {
   await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
@@ -46,7 +46,8 @@ test('buying the plow at the Plowed Inn, off the lot beside it', async ({ page }
   await expect(board).toBeHidden();
   await page.getByRole('button', { name: 'Map' }).tap();
   const map = page.getByRole('region', { name: 'Map' });
-  await map.getByRole('button', { name: /Plowed Inn/ }).tap();
+  await placeOn(map, 'Plowed Inn').tap();
+  await map.getByRole('button', { name: 'Fast travel' }).tap();
   await expect(map).toBeHidden();
   const body = page.locator('body');
   await expect(body).toHaveAttribute('data-main', 'Drift');
@@ -100,6 +101,7 @@ test('the truck blower brings in the drift, and once that is dug out, the road a
   await picture(page, 'who wants digging out');
   await lane.tap();
   await expect(board).toBeHidden();
+  await skipDrive(page);
   // Straight to the wheel, at the drift, with the blower on and down.
   await expect(page.locator('body')).toHaveAttribute('data-main', 'Drift');
   await expect(page.locator('#hud .tool')).toHaveText('Lift blower');
@@ -107,7 +109,7 @@ test('the truck blower brings in the drift, and once that is dug out, the road a
   await picture(page, 'at the drift');
   // Walking off without having done a thing costs nothing, and they're still waiting.
   await page.getByRole('button', { name: 'Settings' }).tap();
-  await page.getByRole('button', { name: 'Job board' }).last().tap();
+  await page.getByRole('button', { name: 'Pick another job' }).tap();
   await expect(lane).toHaveCount(1);
   expect(errors).toEqual([]);
 });
@@ -115,16 +117,16 @@ test('the truck blower brings in the drift, and once that is dug out, the road a
 test('past the drift there is the road to plow, and a court to shovel at the big house', async ({
   page,
 }) => {
-  await page.addInitScript(() => {
+  await page.addInitScript((been) => {
     if (localStorage.getItem('snow-day-career')) return;
     localStorage.setItem(
       'snow-day-career',
       JSON.stringify({
         ...{ version: 1, day: 8, money: 40, worked: [], plow: true, thrower: true, opened: true },
-        ...{ tools: ['red', 'pusher', 'brush', 'steel', 'salt'], rides: ['truck'] },
+        ...{ tools: ['red', 'pusher', 'brush', 'steel', 'salt'], rides: ['truck'], been },
       }),
     );
-  });
+  }, everywhere);
   await openMain(page);
   await page.getByRole('button', { name: 'Career' }).tap();
   const board = page.getByRole('region', { name: 'Job board' });
@@ -132,6 +134,7 @@ test('past the drift there is the road to plow, and a court to shovel at the big
   await expect(calls.filter({ hasText: 'Rosewater Ln' })).toContainText('Bring the plow');
   await calls.filter({ hasText: 'Mrs. Whitlock' }).tap();
   await expect(board).toBeHidden();
+  await skipDrive(page);
   await expect(page.getByRole('button', { name: /^Clipboard: Front court/ })).toBeVisible();
   await picture(page, 'the front court');
 });

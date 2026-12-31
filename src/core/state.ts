@@ -59,6 +59,8 @@ export interface Input {
   bladeRight: boolean;
   /** At the wheel: the opener for the garage door at home. */
   opener: boolean;
+  /** At the wheel: on to the next of what the GPS can show. */
+  gps: boolean;
 }
 
 export const IDLE: Input = {
@@ -88,6 +90,7 @@ export const IDLE: Input = {
   bladeLeft: false,
   bladeRight: false,
   opener: false,
+  gps: false,
 };
 
 export type ActKind =

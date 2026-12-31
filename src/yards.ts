@@ -44,6 +44,8 @@ export class Yards {
   readonly #lean: boolean;
   /** Yards to have on show as soon as can be, though nobody's in them. */
   wanted: readonly House['id'][] = [];
+  /** The yard they're on their way to, which can't wait for its turn. */
+  asked: House['id'] | null = null;
   /** Yards they may well start in, which are worth having ready. */
   likely: readonly House['id'][] = [];
 
@@ -77,6 +79,21 @@ export class Yards {
   /** Whether a yard's all there to be looked at close up, with snow in it. */
   shows(house: House['id']): boolean {
     return house === this.#here || this.#laid.has(house);
+  }
+
+  /** Has a yard there at once, for somebody who's skipped the drive to it. Returns whether it still has to be drawn. */
+  rush(state: GameState, house: House['id']): boolean {
+    const night = this.#night;
+    if (!night || this.shows(house)) return false;
+    const { data, snow, car } = this.take(house, night.storm);
+    if (!state.town?.kept.has(house)) {
+      snow.snowedIn = false;
+      snow.fall(night.storm, night.icy);
+      car.fall(night.storm);
+      ready(state, data, snow, car, night.everyYard);
+    }
+    this.#laid.add(house);
+    return true;
   }
 
   /** They're in this yard, and it's morning in all the others. */
@@ -114,7 +131,8 @@ export class Yards {
     const home = this.#view.homeReady ? null : this.#view.raiseHome();
     if (home && !this.#night?.everyYard) return home;
     if (!this.#view.ridesReady) return this.#view.raiseRides();
-    const wanted = this.wanted.find((house) => !this.shows(house));
+    const soon = this.#night && this.asked !== null ? [...this.wanted, this.asked] : this.wanted;
+    const wanted = soon.find((house) => !this.shows(house));
     if (wanted) return this.#lay(state, wanted, this.#night);
     if (this.#night) {
       const to = yardsNear(state, this.#data).find(({ house }) => !this.#laid.has(house));

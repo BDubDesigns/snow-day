@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { getUp, nextFrame, openMain, takeFirstJob } from './yard';
+import { beenAround, getUp, nextFrame, openMain, takeFirstJob } from './yard';
 
 const picture = async (page: Page, name: string): Promise<void> => {
   await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
@@ -17,7 +17,7 @@ async function walkToTruck(page: Page): Promise<void> {
   await page.keyboard.down('KeyS');
   await expect(store).toBeHidden();
   await page.keyboard.up('KeyS');
-  await expect(page.getByRole('button', { name: 'Job board' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Go home', exact: true })).toBeVisible();
   await expect.poll(async () => (await spot(page)).length).toBe(2);
   await picture(page, 'out-of-the-doors');
   // It's straight on and a bit to the left.
@@ -61,14 +61,14 @@ test('finding the truck out by the store, buying it, and it being out front of t
   await expect(body).toHaveAttribute('data-main', 'Drift');
   await page.waitForTimeout(1500);
   await picture(page, 'behind-the-wheel');
-  await page.getByRole('button', { name: 'Job board' }).tap();
+  await page.getByRole('button', { name: 'Go home', exact: true }).tap();
   await expect(board.locator('.purse')).toContainText('$15');
   const saved = await page.evaluate(() => localStorage.getItem('snow-day-career'));
   expect(JSON.parse(saved ?? '{}')).toMatchObject({ money: 15, rides: ['truck'] });
   // With something to drive, there's a map to go places by.
   await takeFirstJob(page);
   await expect(page.getByRole('button', { name: 'Map' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Job board' })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Go home', exact: true })).toBeHidden();
   await picture(page, 'next-job');
   expect(errors).toEqual([]);
 });
@@ -76,6 +76,7 @@ test('finding the truck out by the store, buying it, and it being out front of t
 test('the truck says how much more to save, and the job board is a press away', async ({
   page,
 }) => {
+  await beenAround(page);
   await openMain(page);
   await getUp(page);
   await walkToTruck(page);
@@ -85,6 +86,6 @@ test('the truck says how much more to save, and the job board is a press away', 
   await expect(ask.getByRole('button', { name: /^Buy it/ })).toBeHidden();
   await picture(page, 'too-dear');
   await ask.getByRole('button', { name: 'Keep saving' }).tap();
-  await page.getByRole('button', { name: 'Job board' }).tap();
+  await page.getByRole('button', { name: 'Go home', exact: true }).tap();
   await expect(page.getByRole('region', { name: 'Job board' }).locator('.call')).toHaveCount(1);
 });

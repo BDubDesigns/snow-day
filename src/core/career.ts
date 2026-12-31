@@ -50,6 +50,8 @@ export interface Career {
   calls: readonly string[];
   /** Everybody they've ever finished a job for. A gold one's only gold till then. */
   done: readonly string[];
+  /** Everywhere they've driven to, by its id on the map. From then on they can skip the trip there. Home's always one of them. */
+  been: readonly string[];
   /** What fell last night, and how far through the list of nights that is. */
   storm: StormId;
   night: number;
@@ -85,6 +87,7 @@ export function newCareer(data: GameData): Career {
     worked: [],
     calls: [],
     done: [],
+    been: ['home'],
     storm: nightly(data, 1),
     night: 1,
   };
@@ -408,12 +411,23 @@ export function getPaid(
   const { id } = offer.neighbor;
   const first = percent >= 100 && !career.done.includes(id);
   return {
-    ...career,
+    // Nobody's paid for somewhere they never went.
+    ...wentTo(career, offer.neighbor.route ?? offer.neighbor.house),
     ...(first && { done: [...career.done, id] }),
     money: career.money + paid,
     worked: [...career.worked, { neighbor: id, percent, paid, ...(melt ? { melt } : {}) }],
   };
 }
+
+/** They've got to somewhere under their own steam, so it's on their map for good. */
+export const wentTo = (career: Career, place: string): Career =>
+  career.been.includes(place) ? career : { ...career, been: [...career.been, place] };
+
+/** Somebody who's been all over town, for a link that starts further on. */
+export const wellTravelled = (data: GameData, career: Career): Career => ({
+  ...career,
+  been: ['home', ...placesIn(data).filter((id) => id !== 'home')],
+});
 
 /** What the shop still has for them: everything they don't own yet. */
 export function wares(data: GameData, { tools }: Career): Ware[] {
@@ -439,7 +453,7 @@ export function buy(data: GameData, career: Career, tool: ToolId): Career | null
   const ware = wares(data, career).find((w) => w.tool === tool);
   if (!ware || ware.price > career.money || waitsFor(ware, career)) return null;
   const money = career.money - ware.price;
-  const next = { ...career, money, tools: [...career.tools, ware.tool] };
+  const next = { ...wentTo(career, 'store'), money, tools: [...career.tools, ware.tool] };
   return wordGetsRound(data, career, takeHome(data, next, ware.tool));
 }
 
@@ -457,7 +471,12 @@ export function rideInReach(data: GameData, career: Career): VehicleId | undefin
 export function buyRide(data: GameData, career: Career, ride: VehicleId): Career | null {
   const { price } = data.vehicles[ride];
   if (career.rides.includes(ride) || price > career.money) return null;
-  const next = { ...career, money: career.money - price, rides: [ride, ...career.rides] };
+  const at = data.vehicles[ride].stands.at;
+  const next = {
+    ...wentTo(career, at),
+    money: career.money - price,
+    rides: [ride, ...career.rides],
+  };
   // It's bigger than what they had, so everything they own goes in for as long as it fits.
   return { ...next, load: loadFor(data, next, null) };
 }
@@ -585,7 +604,12 @@ export function toSave(career: Career): string {
 }
 
 /** A saved career, or null if it isn't one this version of the game can carry on. */
-export function fromSave(data: GameData, text: string): Career | null {
+export function fromSave(
+  data: GameData,
+  text: string,
+  /** What was on their map, for a save from before that was kept with it. */
+  mapped: readonly string[] = [],
+): Career | null {
   let old: Partial<Record<string, unknown>> | null;
   try {
     old = JSON.parse(text) as Partial<Record<string, unknown>> | null;
@@ -639,9 +663,22 @@ export function fromSave(data: GameData, text: string): Career | null {
       paid,
       ...(melt ? { melt } : {}),
     })),
-    ...{ calls: [], ...(kept(data, old) ?? guessed(data, day, owns, jobs as Worked[])) },
+    ...{ calls: [], been: [], ...(kept(data, old) ?? guessed(data, day, owns, jobs as Worked[])) },
   };
-  const { calls } = old;
+  const { calls, been } = old;
+  const { neighbors, tools: starts } = data.career;
+  // Before that was kept, they'd been wherever they'd worked, and to the store for whatever they've bought.
+  const places = Array.isArray(been)
+    ? (been as unknown[])
+    : [
+        ...mapped,
+        ...neighbors
+          .filter((n) => loaded.done.includes(n.id) || jobs.some((w) => w?.neighbor === n.id))
+          .map((n) => n.route ?? n.house),
+        ...(tools.length > starts.length || rides.length ? ['store'] : []),
+      ];
+  const real = placesIn(data) as unknown[];
+  loaded.been = [...new Set(['home', ...places.filter((id) => real.includes(id))])] as string[];
   const ids = data.career.neighbors.map((n) => n.id);
   const good =
     Array.isArray(calls) &&
@@ -666,6 +703,13 @@ function kept(data: GameData, old: Partial<Record<string, unknown>>): Told | nul
     night,
   };
 }
+
+/** Everywhere with a name, and every road that's a job of its own. */
+const placesIn = ({ town, routes }: GameData): string[] => [
+  ...town.homes.map((h) => h.house),
+  ...town.landmarks.flatMap((m) => (m.name === undefined ? [] : [m.id])),
+  ...routes.map((r) => r.id),
+];
 
 /**
  * The same for one from before any of that was kept. The nights came round in the order that's now only the start of the

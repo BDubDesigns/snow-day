@@ -154,6 +154,8 @@ export class JobBoard {
     const can = affordable(this.#data, career) ?? rideInReach(this.#data, career);
     const door = this.#root.querySelector('.door') as HTMLElement;
     door.classList.toggle('can', can !== undefined);
+    // They've got to find it before they can skip the drive to it.
+    door.textContent = career.been.includes('store') ? 'Visit the store' : 'Drive to the store';
     const bed = this.#root.querySelector('.bed') as HTMLButtonElement;
     bed.classList.toggle('due', hour === 'evening');
     (this.#root.querySelector('.over') as HTMLElement).hidden = desk.fresh;

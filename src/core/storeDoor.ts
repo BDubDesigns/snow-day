@@ -1,4 +1,5 @@
 import type { GameData } from '../data';
+import type { Motor } from './drive';
 import { onFoot } from './hop';
 import type { GameState, Input } from './state';
 import { lotAt, type Place, toTown, toYard } from './town';
@@ -25,6 +26,8 @@ export interface StoreDoor {
   justOut: boolean;
   /** The button for it has been pressed, and hasn't been let go of yet. */
   spent: boolean;
+  /** They were at the wheel the last time anybody looked. */
+  drives: boolean;
 }
 
 export const shutDoor = (): StoreDoor => ({
@@ -33,6 +36,7 @@ export const shutDoor = (): StoreDoor => ({
   inside: false,
   justOut: false,
   spent: false,
+  drives: false,
 });
 
 /** Where the store stands (or the house), and how far out in front of its middle the doors are. */
@@ -98,8 +102,13 @@ export function atGarage(state: GameState, data: GameData): 'open' | 'shut' | nu
     !faces(state, data, 'home')
   )
     return null;
-  return town.home.opening ? 'shut' : 'open';
+  if (town.home.opening) return 'shut';
+  // It's for getting out and walking in, so it waits till they've stopped.
+  return motor?.on && !stopped(data, motor) ? null : 'open';
 }
+
+const stopped = ({ garage }: GameData, m: Motor): boolean =>
+  Math.hypot(m.vx, m.vz) < garage.button.stopMps;
 
 /** One tick of the button for the garage door, before the same press can do anything else. */
 export function stepGarageDoor(state: GameState, data: GameData, input: Input): void {
@@ -149,6 +158,14 @@ export function stepStoreDoor(
   const far = Math.hypot(aside, ahead);
   const there = ahead > 0 && far < senseM;
   if (which === 'home') {
+    // Getting in rolls it down behind them, and so does driving on after it's been opened from in there.
+    const wheel = motor?.on === true;
+    const off = wheel && (!door.drives || !stopped(data, motor));
+    door.drives = wheel;
+    if (door.opening && off && far < senseM * 2) {
+      door.opening = false;
+      state.events.push({ type: 'garageDoor', open: false });
+    }
     // Nobody leaves it open all day. It's too far off by then to be heard.
     if (far > data.garage.button.shutM) door.opening = false;
   } else if ((there && !motor?.on) !== door.opening) {
