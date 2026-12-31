@@ -331,7 +331,7 @@ test('an icy job pays more, and what they shake out comes off it', async ({ page
   await garage.getByRole('button', { name: 'Head out' }).tap();
   await expect(garage).toBeHidden();
   const body = page.locator('body');
-  await expect(body).toHaveAttribute('data-main', 'Push');
+  await expect(body).toHaveAttribute('data-main', 'Shovel');
   await expect(async () => {
     await page.keyboard.press('KeyB');
     await expect(body).toHaveAttribute('data-main', 'Salt', { timeout: 1000 });
