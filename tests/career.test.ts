@@ -546,7 +546,7 @@ describe('the truck', () => {
     if (!neighbor) throw new Error('No neighbors');
     // Till then it's the little car they've always had.
     expect(careerJob(data, start, neighbor).rides).toEqual(['car']);
-    expect(careerJob(data, owned, neighbor).rides).toEqual(['truck']);
+    expect(careerJob(data, owned, neighbor).rides).toEqual(['truck', 'car']);
   });
 
   it('takes four or five days of the best paid jobs, with the tools bought on the way', () => {
@@ -612,7 +612,7 @@ describe('what goes on the front of the truck', () => {
     }
     // They start behind the wheel with the blade on, and every other job has them turn up with it as well.
     const { neighbor } = on(plower, 'sides') as Offer;
-    const gear = { route: 'sides', fitted: 'plow', rides: ['truck'] };
+    const gear = { route: 'sides', fitted: 'plow', rides: ['truck', 'car'] };
     expect(careerJob(data, plower, neighbor)).toMatchObject(gear);
     const [first] = offers(data, plower).filter((o) => !o.neighbor.route) as [Offer];
     expect(careerJob(data, plower, first.neighbor)).toMatchObject({ fitted: 'plow' });

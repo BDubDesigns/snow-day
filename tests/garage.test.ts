@@ -11,7 +11,9 @@ import {
   newCareer,
   type Offer,
   offers,
+  rideFor,
   sleep,
+  takeRide,
   toSave,
 } from '../src/core/career';
 import {
@@ -25,6 +27,7 @@ import {
   loadFor,
   needsFor,
   packs,
+  ridesOf,
   stepGarage,
   stow,
   wakeUp,
@@ -208,6 +211,69 @@ describe('going home for a tool', () => {
     expect(at.x).toBeCloseTo(mark.stop.x);
     expect(at.z).toBeCloseTo(mark.stop.z);
     expect(state.motor.is).toBe('truck');
+  });
+});
+
+describe('the car and the truck', () => {
+  const packed: Career = { ...trucker, load: all };
+  const inCar = takeRide(data, packed, 'car') as Career;
+
+  it('are both theirs once the truck is bought, and the truck is what they take till they say', () => {
+    expect(ridesOf(data, start)).toEqual(['car']);
+    expect(ridesOf(data, trucker)).toEqual(['truck', 'car']);
+    expect(drives(data, trucker)).toBe('truck');
+    const [first] = offers(data, trucker) as [Offer];
+    // What stays at home is there too, so there's always the other one to get into.
+    expect(careerJob(data, trucker, first.neighbor).rides).toEqual(['truck', 'car']);
+    expect(careerJob(data, inCar, first.neighbor).rides).toEqual(['car', 'truck']);
+    // A save with only the truck in it is from before there was a choice, and it has the car as well.
+    const old = fromSave(data, toSave(trucker)) as Career;
+    expect(ridesOf(data, old)).toEqual(['truck', 'car']);
+  });
+
+  it('keep what they picked, and never one that is not theirs', () => {
+    expect(drives(data, inCar)).toBe('car');
+    expect(fromSave(data, toSave(inCar))).toEqual(inCar);
+    expect(drives(data, sleep(data, inCar))).toBe('car');
+    expect(takeRide(data, owner, 'truck')).toBeNull();
+    const text = (change: object): string =>
+      JSON.stringify({ ...JSON.parse(toSave(owner)), ...change });
+    for (const takes of ['truck', 'tank', 3, null])
+      expect(drives(data, fromSave(data, text({ takes })) as Career)).toBe('car');
+    // Something new is what they'll want to drive.
+    const bought = buyRide(data, { ...owner, money: 999, takes: 'car' }, 'truck') as Career;
+    expect(drives(data, bought)).toBe('truck');
+  });
+
+  it('share out the tools by how much room there is, and lose none of them', () => {
+    expect(inCar.load).toHaveLength(car.room);
+    expect(inCar.tools).toEqual(packed.tools);
+    // The better shovel goes, and only that one.
+    expect(inCar.load).toEqual(['pusher', 'steel', 'brush']);
+    const back = takeRide(data, inCar, 'truck') as Career;
+    expect(back.takes).toBeUndefined();
+    expect([...back.load].sort()).toEqual([...all].sort());
+    // With a job on, what that needs goes in the trunk first.
+    const drive = offers(data, { ...packed, calls: ['linden'] }).find(
+      (o) => o.neighbor.id === 'linden',
+    );
+    if (!drive) throw new Error('Nobody wants a driveway cleared');
+    const forJob = takeRide(data, packed, 'car', drive) as Career;
+    expect(
+      leftHome(data, forJob, drive).filter((t) => needsFor(data, forJob, drive).includes(t)),
+    ).toEqual([]);
+  });
+
+  it('say which jobs only the truck can do', () => {
+    const { neighbors } = data.career;
+    for (const n of neighbors) {
+      const only = n.needs === 'plow' || n.needs === 'thrower' ? 'truck' : undefined;
+      expect(rideFor(data, n), n.id).toBe(only);
+      if (only) expect(n.says).toContain('Bring the truck');
+    }
+    // So would one that wants the walk-behind blower, which doesn't go in a trunk.
+    expect(rideFor(data, { needs: 'blower' })).toBe('truck');
+    expect(rideFor(data, { needs: 'pusher' })).toBeUndefined();
   });
 });
 

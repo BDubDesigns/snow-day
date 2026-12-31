@@ -11,7 +11,7 @@ import type {
   VehicleId,
   Ware,
 } from '../data';
-import { bestShovel, drives, loadFor, packs, takeHome } from './garage';
+import { bestShovel, drives, loadFor, packs, ridesOf, takeHome } from './garage';
 import { houseOf } from './house';
 import { Rng } from './rng';
 import { stormOf } from './storm';
@@ -38,6 +38,8 @@ export interface Career {
   load: readonly ToolId[];
   /** What they've bought to drive, the newest first. */
   rides: readonly VehicleId[];
+  /** What they've picked to go to work in, if it isn't the first of those. */
+  takes?: RideId;
   /** They've bought the plow, and it's on the first of those there's a mount for. */
   plow: boolean;
   /** They've bought the big blower as well, which goes on in place of that. */
@@ -332,10 +334,6 @@ export function stillWaits(data: GameData, career: Career, { neighbor }: Offer):
 const owns = (career: Career, what: ToolId | Fitted): boolean =>
   what === 'plow' || what === 'thrower' ? career[what] : career.tools.includes(what);
 
-/** What wears the plow is what they come in. */
-const bladeFirst = (data: GameData, rides: readonly VehicleId[]): VehicleId[] =>
-  [...rides].sort((a, b) => Number(b in data.plow.mounts) - Number(a in data.plow.mounts));
-
 /**
  * What's on the front of their truck for a job: whatever that needs, or the plow. It gets swapped at home, before they set
  * off, and never on the road. This is the one place that's settled, for whenever there's a garage to do it in.
@@ -354,9 +352,45 @@ export function asLoaded(data: GameData, { load }: Career, offer: Offer): Offer 
     : offer;
 }
 
-/** What they come in. There's always the car, till they've something better. */
-const comeIn = (data: GameData, { rides }: Career, fitted?: Fitted): RideId[] =>
-  rides.length ? (fitted ? bladeFirst(data, rides) : [...rides]) : [drives(data, { rides })];
+/** What a job can only be done in: what has a mount for the thing it takes, or room in the back for it. Undefined if either will do. */
+export function rideFor(
+  data: GameData,
+  { route, needs }: Pick<Neighbor, 'route' | 'needs'>,
+): RideId | undefined {
+  const gear = data.routes.find((r) => r.id === route)?.needs;
+  if (gear) return (Object.keys(data[gear].mounts) as RideId[])[0];
+  const { holds, starts } = data.garage;
+  const big = holds[starts].tooBig.find((t) => t === needs);
+  return big && (Object.keys(holds) as RideId[]).find((r) => !holds[r].tooBig.includes(big));
+}
+
+/** With whatever's best to go to work in, and nothing picked over it. */
+function unpicked(career: Career): Career {
+  const next = { ...career };
+  delete next.takes;
+  return next;
+}
+
+/**
+ * They go to work in this from now on. What's in the back goes over into it, for as much as there's room for, with what the
+ * job needs first. The rest goes up on the wall, so nothing's ever lost. Null if it isn't theirs.
+ */
+export function takeRide(
+  data: GameData,
+  career: Career,
+  ride: RideId,
+  offer: Offer | null = null,
+): Career | null {
+  if (!ridesOf(data, career).includes(ride)) return null;
+  const rest = unpicked(career);
+  const next: Career = ride === drives(data, rest) ? rest : { ...rest, takes: ride };
+  // Their best shovel first, and any other last, since one's as many as anybody needs.
+  const { lifts } = data.garage;
+  const [best, ...more] = lifts.filter((t) => career.load.includes(t));
+  const others = career.load.filter((t) => !lifts.includes(t));
+  const load = [...(best ? [best] : []), ...others, ...more];
+  return { ...next, load: loadFor(data, { ...next, load }, offer) };
+}
 
 /** What they have with them on a job. The shaker stays put when there's nothing to melt. */
 export const alongOn = ({ load }: Pick<Career, 'load'>, icy: boolean): ToolId[] =>
@@ -375,7 +409,8 @@ export function careerJob(data: GameData, career: Career, { house, route }: Neig
     icy,
     tools: alongOn(career, icy),
     hour: hourOf(data, career),
-    rides: comeIn(data, career, fitted),
+    // What they aren't taking stays at home, so that's there too.
+    rides: ridesOf(data, career),
   };
 }
 
@@ -472,8 +507,9 @@ export function buyRide(data: GameData, career: Career, ride: VehicleId): Career
   const { price } = data.vehicles[ride];
   if (career.rides.includes(ride) || price > career.money) return null;
   const at = data.vehicles[ride].stands.at;
+  // The new one's what they'll want to drive.
   const next = {
-    ...wentTo(career, at),
+    ...unpicked(wentTo(career, at)),
     money: career.money - price,
     rides: [ride, ...career.rides],
   };
@@ -644,7 +680,12 @@ export function fromSave(
       (w.melt === undefined || whole(w.melt, 1)),
   );
   if (!fits) return null;
-  const owns = { tools: tools as ToolId[], rides: rides as VehicleId[] };
+  const { takes } = old;
+  const owns = {
+    ...{ tools: tools as ToolId[], rides: rides as VehicleId[] },
+    ...((takes === data.garage.starts || rides.includes(takes)) &&
+      takes !== (rides[0] ?? data.garage.starts) && { takes: takes as RideId }),
+  };
   const loaded: Career = {
     day,
     money,

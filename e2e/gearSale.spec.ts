@@ -88,7 +88,7 @@ test('the truck blower brings in the drift, and once that is dug out, the road a
   const calls = board.locator('.call');
   const lane = calls.filter({ hasText: 'Rosewater Ln' });
   await expect(lane).toHaveCount(1);
-  await expect(lane).toContainText('Bring the truck blower');
+  await expect(lane).toContainText('Bring the truck and its blower');
   await expect(calls.filter({ hasText: 'Mrs. Whitlock' })).toHaveCount(0);
   await expect
     .poll(() => lane.locator('img').evaluate((el: HTMLImageElement) => el.naturalWidth))
@@ -131,7 +131,7 @@ test('past the drift there is the road to plow, and a court to shovel at the big
   await page.getByRole('button', { name: 'Career' }).tap();
   const board = page.getByRole('region', { name: 'Job board' });
   const calls = board.locator('.call');
-  await expect(calls.filter({ hasText: 'Rosewater Ln' })).toContainText('Bring the plow');
+  await expect(calls.filter({ hasText: 'Rosewater Ln' })).toContainText('Bring the truck and plow');
   await calls.filter({ hasText: 'Mrs. Whitlock' }).tap();
   await expect(board).toBeHidden();
   await skipDrive(page);

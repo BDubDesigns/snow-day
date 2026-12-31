@@ -10,6 +10,7 @@ import {
   meltCost,
   payFor,
   rideInReach,
+  rideFor,
   ridesFor,
   weatherTold,
   type Worked,
@@ -21,7 +22,7 @@ import { hops } from '../core/hop';
 import { powerLeft } from '../core/player';
 import type { Mode } from '../core/recipe';
 import type { GameState, Input } from '../core/state';
-import { backOf, leftHome, type Sight } from '../core/garage';
+import { backOf, drives, leftHome, type Sight } from '../core/garage';
 import { type Inside, storeAway } from '../core/storeDoor';
 import type {
   Fitted,
@@ -202,6 +203,8 @@ export interface MenuHooks {
   garage: (how: 'wake' | 'pop' | 'in' | 'out' | 'off' | 'there') => void;
   /** Something's been put in the back of the car, or taken out of it. */
   stowed: () => void;
+  /** They're taking this instead of what's at the garage door. */
+  swapped: (is: RideId) => void;
   /** They've walked out of the store's front doors with no job to get back to: the lot, and the town past it. */
   toLot: (morning: Recipe) => void;
   /** They've bought something there. */
@@ -717,7 +720,12 @@ export class Hud {
         this.#toldIn = data.career.weather.told.afterS;
         hooks.career(desk.take(offer));
         // Whatever it needs that's hanging on the wall is worth going out to the garage for.
-        if (leftHome(data, desk.career, offer).length) this.#goHomeFor('packing');
+        const only = rideFor(data, offer.neighbor);
+        if (
+          (only && only !== drives(data, desk.career)) ||
+          leftHome(data, desk.career, offer).length
+        )
+          this.#goHomeFor('packing');
         else this.#setOff();
       },
       home: () => {
@@ -767,6 +775,7 @@ export class Hud {
     });
     this.#garage = new GarageScreen(this.#el.garage, data, desk, {
       stowed: hooks.stowed,
+      swapped: hooks.swapped,
       calls: () => {
         this.#openBoard();
       },
@@ -1404,8 +1413,26 @@ export class Hud {
   /** One frame in the garage, with what they're looking at. `dt` is 0 while it waits behind a menu. */
   tidying(at: Sight | null, press: boolean, dt: number): void {
     const [yes, leave] = this.#presses();
-    this.#garage.update(at, { press: yes, leave }, dt);
+    const swap = this.#using === 'touch' ? '' : this.#name('source');
+    this.#garage.update(at, { press: yes, leave, swap }, dt);
     if (press && dt > 0) this.#garage.press();
+  }
+
+  /** The other one of what they've got to drive, for a key or a controller. */
+  swapRide(): void {
+    this.#garage.swap();
+  }
+
+  /**
+   * They've got in this out in the street, so it's what they're taking from now on. Returns whether that changed anything.
+   */
+  tookOver(is: RideId): boolean {
+    const { career } = this.#desk;
+    if (this.#mode !== 'career' || is === drives(this.#data, career)) return false;
+    const left = this.#desk.ride(is);
+    const { of, room } = this.#data.garage.holds[is];
+    if (left.length) this.#toast(`Only ${String(room)} tools fit in the ${of.toLowerCase()}`);
+    return true;
   }
 
   /** What the job they're loading for still needs, and what they'd have with them now. */
@@ -1949,6 +1976,7 @@ export class Hud {
           'Open or shut the garage',
           `${this.#name('grab')}, or ${this.#name('source')} at the wheel`,
         ],
+        ['Car or truck, in the garage', this.#name('source')],
         ['GPS, at the wheel', this.#gpsName()],
         ...(this.#tuning.on
           ? ([['Load the latest tuning', 'Both sticks, pressed in']] as [string, string][])
@@ -1974,6 +2002,7 @@ export class Hud {
         ['Clipboard', 'T'],
         ['Get in or out of the car or truck', 'E'],
         ['Open or shut the garage', `E, or ${OPENER_KEY} at the wheel`],
+        ['Car or truck, in the garage', this.#name('source')],
         ['Map', 'M'],
         ['GPS, at the wheel', GPS_KEY],
         [this.#next(), 'R'],

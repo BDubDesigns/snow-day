@@ -117,7 +117,8 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   anybody on foot, takes them in and brings them back out, `src/core/threshold.ts` keeps them walking as they go
   through, and `src/view/storeShell.ts` draws those doors and the walls round them
 - `src/data/garage.ts` home, and the garage every Career day starts in: how many tools go in the back of what they drive
-  (`holds.car.room` is the one to try first), which shovels always come along, and where each tool hangs. `src/core/garage.ts` has
+  (`holds.car.room` is the one to try first; what they take is `takes` in the save, and `takeRide` in `src/core/career.ts` moves the
+  tools over), which shovels always come along, and where each tool hangs. `src/core/garage.ts` has
   the rules of loading, with no drawing, `src/view/garage/` builds the room and the words over it, `src/view/homeFront.ts` is the
   house from outside with its big door. Seen from out there with the door up, it's the very same room: the town's drawn over it
   (`#peek` in `src/view/gameView.ts`), so there's only the one garage to change. `button` in the data is the door's own button,

@@ -17,14 +17,15 @@ import {
   openLoop,
   sleep,
   stillWaits,
+  takeRide,
   toSave,
   wellTravelled,
   wentTo,
   type Worked,
 } from '../core/career';
 import { earned, isOver } from '../core/editions';
-import { packs } from '../core/garage';
-import type { Edition, Fitted, GameData, Recipe, ToolId, VehicleId, Ware } from '../data';
+import { drives, packs } from '../core/garage';
+import type { Edition, Fitted, GameData, Recipe, RideId, ToolId, VehicleId, Ware } from '../data';
 import { app, storage } from './app';
 
 /**
@@ -106,6 +107,18 @@ export class Desk {
     this.#career = { ...this.#career, load };
     this.#save();
     this.#log.log('career.loaded', { load: load.join(), day: this.#career.day });
+  }
+
+  /** What they'll go to work in. What's loaded goes over into it. Returns what there's no room for, so it's on the wall. */
+  ride(is: RideId): ToolId[] {
+    this.catchUp();
+    const had = this.#career.load;
+    const next = takeRide(this.#data, this.#career, is, this.out);
+    if (!next || is === drives(this.#data, this.#career)) return [];
+    this.#career = next;
+    this.#save();
+    this.#log.log('career.ride', { ride: is, load: next.load.join(), day: next.day });
+    return had.filter((t) => !next.load.includes(t));
   }
 
   /** They haven't done a thing in it yet, or been given a start by a link. */
