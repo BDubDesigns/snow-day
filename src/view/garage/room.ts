@@ -242,7 +242,7 @@ export function* buildGarage({ garage }: GameData): Generator<undefined, Room> {
       0.036,
       0.036,
       0.004,
-      { colour: 0x2e1c12, pattern: PAINT, at: at(0.33, y + 0.088, 0.12) },
+      { colour: 0x2e1c12, pattern: PAINT, at: at(0.33, y + 0.09, 0.12) },
       14,
     );
     p.add(new THREE.TorusGeometry(0.026, 0.007, 6, 12), {
@@ -428,7 +428,7 @@ export function* buildGarage({ garage }: GameData): Generator<undefined, Room> {
     // The top of it's glass, with the kitchen light on behind.
     bright.box(0.62, 0.5, 0.01, { colour: 0xffcf8c, at: [x, y0 + 1.64, -Z + 0.028] });
     for (const s of [-1, 0, 1])
-      box([0.02, 0.5, 0.012], [x + s * 0.31, y0 + 1.64, -Z + 0.036], TRIM);
+      box([0.02, 0.506, 0.012], [x + s * 0.31, y0 + 1.64, -Z + 0.036], TRIM);
     box([0.64, 0.02, 0.012], [x, y0 + 1.64, -Z + 0.037], TRIM);
     p.ball(0.03, { colour: BRASS, pattern: IRON, at: [x - 0.36, y0 + 0.98, -Z + 0.075] }, 12);
     // Hooks by it: a coat, and a hat on the next one along.
@@ -574,9 +574,12 @@ export function* buildGarage({ garage }: GameData): Generator<undefined, Room> {
         });
     const levels = [0.16, 0.78, 1.36, 1.93];
     for (const y of levels) {
-      box([w, 0.022, d], [x, y, z], PLY, WOOD_Z);
-      for (const a of [-1, 1])
-        p.box(0.02, 0.05, d, { ...post, at: [x + a * (w / 2 - 0.01), y - 0.02, z] });
+      // The boards lie down inside the steel, a hair lower than the edge of it, so the two never share a face.
+      box([w - 0.034, 0.022, d - 0.034], [x, y, z], PLY, WOOD_Z);
+      for (const a of [-1, 1]) {
+        p.box(0.02, 0.05, d, { ...post, at: [x + a * (w / 2 - 0.01), y - 0.0115, z] });
+        p.box(w - 0.04, 0.05, 0.02, { ...post, at: [x, y - 0.0115, z + a * (d / 2 - 0.01)] });
+      }
     }
     yield;
     const tote = (
@@ -742,7 +745,7 @@ export function* buildGarage({ garage }: GameData): Generator<undefined, Room> {
     });
     lean([X - 0.16, 0, 2.86], [0.04, 0.3, -0.06], () => {
       p.box(0.03, 1.42, 0.02, { colour: 0xd6b57c, pattern: WOOD_Y, at: [0, 0.74, 0] });
-      p.box(0.03, 0.075, 0.32, {
+      p.box(0.036, 0.075, 0.32, {
         colour: 0x24282b,
         pattern: CLOTH,
         at: [0, 0.045, 0.14],

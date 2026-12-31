@@ -621,9 +621,11 @@ function start(): void {
         if (homebody.trod) sound.tread(input.run ? 1.1 : 0.8);
         const press =
           input.grab || (input.main && controls.using !== 'touch' && !controls.catching);
-        hud.tidying(homebody.at, press && !buying, dt);
+        const pressed = press && !buying;
         buying = press;
+        // One or the other, since the press can be what takes them out, and then there's no garage left to be in.
         if (homebody.out) hud.leaveGarage(true);
+        else hud.tidying(homebody.at, pressed, dt);
       }
     } else if (!shopper && (!controls.paused || company.together))
       // With somebody else in it the yard goes on behind a menu, and they only stand there.

@@ -43,10 +43,15 @@ test('a job that needs something off the wall is packed for in the garage, and h
   });
   // There's no room for another till something comes out, and a shovel always comes along.
   const peg = (name: string) => garage.locator('.pegs').getByRole('button', { name });
-  await peg('Ice melt shaker').tap();
+  // Both of those look switched off, and still say why. (`force`, or it'd wait for them to look switched on.)
+  await expect(peg('Ice melt shaker')).toBeDisabled();
+  await peg('Ice melt shaker').tap({ force: true });
   await expect(garage.locator('.news')).toContainText('The trunk is full');
-  await peg('Steel shovel').tap();
+  await expect(peg('Steel shovel')).toBeDisabled();
+  await expect(peg('Steel shovel')).toHaveAttribute('aria-pressed', 'true');
+  await peg('Steel shovel').tap({ force: true });
   await expect(garage.locator('.news')).toContainText('One shovel always comes along');
+  await picture(page, 'why-not');
   // One press does all of it.
   await garage.getByRole('button', { name: 'Load what it needs' }).tap();
   await expect(garage).toHaveAttribute('data-load', /steel.*salt/);
@@ -108,8 +113,10 @@ test('a morning at home: up to the tools, out by the big door, and back in again
     await expect(garage).toBeVisible();
   });
   await picture(page, 'back-in');
-  await garage.locator('.out').tap();
-  await expect(garage).toBeHidden();
+  // And out again by the key, which has them gone partway through a frame.
+  await hold(page, ['KeyE'], async () => {
+    await expect(garage).toBeHidden();
+  });
   await expect(boardOf(page)).toBeHidden();
   expect(errors).toEqual([]);
 });

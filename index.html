@@ -2105,13 +2105,13 @@
         background: var(--ink);
         color: #fff;
       }
-      #hud .ware button:disabled {
+      #hud .ware button:is(:disabled, [aria-disabled='true']) {
         background: #dbe7f7;
         color: inherit;
         box-shadow: none;
         cursor: default;
       }
-      .ware button:disabled kbd {
+      .ware button:is(:disabled, [aria-disabled='true']) kbd {
         display: none;
       }
       /* In the garage: a button for each tool along the top, lit while it's loaded, and one for whatever's next. */
@@ -2131,6 +2131,17 @@
       }
       #hud .shed .pegs [aria-pressed='true'] {
         background: var(--ink);
+        color: #fff;
+      }
+      /* One that has to stay put says why when it's pressed, so it only looks switched off. */
+      #hud .shed .pegs [aria-disabled='true'] {
+        background: #dbe7f7;
+        color: rgb(23 51 92 / 62%);
+        box-shadow: none;
+        cursor: default;
+      }
+      #hud .shed .pegs [aria-pressed='true'][aria-disabled='true'] {
+        background: #5f7190;
         color: #fff;
       }
       .shed .go {

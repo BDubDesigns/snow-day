@@ -283,7 +283,7 @@ function panels(garage: Garage): { plain: THREE.BufferGeometry; glazed: THREE.Bu
     const across = wide / 5 - 0.16;
     for (const s of [-1, 1]) {
       p.box(across, 0.02, 0.012, { colour: 0xf4f1e8, at: [x, s * (tall / 2 - 0.09), 0.026] });
-      p.box(0.02, tall - 0.18, 0.012, { colour: 0xcfcabd, at: [x + (s * across) / 2, 0, 0.026] });
+      p.box(0.02, tall - 0.2, 0.012, { colour: 0xcfcabd, at: [x + (s * across) / 2, 0, 0.026] });
     }
     lit.box(across - 0.08, tall - 0.26, 0.055, { colour: 0xe9b97a, at: [x, 0, 0] });
   }

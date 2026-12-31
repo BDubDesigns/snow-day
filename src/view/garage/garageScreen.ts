@@ -137,15 +137,22 @@ export class GarageScreen {
   }
 
   #stow(tool: ToolId): void {
-    const { career } = this.#desk;
-    if (!career.tools.includes(tool)) return;
-    const next = stow(this.#data, career, tool);
-    if (typeof next === 'string') {
-      this.tell(this.#why(next));
+    const why = this.#stuck(tool);
+    const next = stow(this.#data, this.#desk.career, tool);
+    if (why || typeof next === 'string') {
+      this.tell(why);
       return;
     }
     this.#desk.load(next.load);
     this.#hooks.stowed();
+  }
+
+  /** Why that one can't be loaded or hung up right now, or nothing if it can. */
+  #stuck(tool: ToolId): string {
+    const { career } = this.#desk;
+    if (!career.tools.includes(tool)) return "That one's still at the store";
+    const next = stow(this.#data, career, tool);
+    return typeof next === 'string' ? this.#why(next) : '';
   }
 
   #why(no: No): string {
@@ -209,6 +216,8 @@ export class GarageScreen {
         const el = document.createElement('button');
         el.textContent = wareName(this.#data, tool as Named);
         el.setAttribute('aria-pressed', String(career.load.includes(tool)));
+        // It looks switched off, and a press on it still says why.
+        el.setAttribute('aria-disabled', String(this.#stuck(tool) !== ''));
         el.addEventListener('click', () => {
           this.#stow(tool);
         });
@@ -228,7 +237,7 @@ export class GarageScreen {
       this.#get('.ware i').textContent = price;
       this.#get('.ware p').textContent = says;
       this.#get('.buy span').textContent = does;
-      (this.#get('.buy') as HTMLButtonElement).disabled = !can;
+      this.#get('.buy').setAttribute('aria-disabled', String(!can));
       this.#get('.buy kbd').textContent = press;
     };
     const back = backOf(this.#data, career);
@@ -248,9 +257,8 @@ export class GarageScreen {
         set(name, dollars(price), 'Its place on the wall is waiting.', 'At the store', false);
         return;
       }
-      const to = stow(this.#data, career, at);
       const inIt = career.load.includes(at);
-      const why = typeof to === 'string' ? this.#why(to) : '';
+      const why = this.#stuck(at);
       const wants = this.wanted.includes(at);
       set(
         name,
