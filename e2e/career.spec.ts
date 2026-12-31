@@ -178,7 +178,27 @@ test('a playtest can start with the pusher just bought, and the first long walk 
 test('something new comes up on a card that has to be read before it can be put away', async ({
   page,
 }) => {
-  await openMain(page, '/?day=hall', true);
+  // Drawn in software, three seconds can be gone before the first key's down, so here they last till they're let go.
+  await page.addInitScript(() => {
+    const held: (() => void)[] = [];
+    const real = window.setTimeout.bind(window);
+    window.setTimeout = ((does: () => void, ms = 0) => {
+      if (![1000, 2000, 3000].includes(ms)) return real(does, ms);
+      held.push(does);
+      return -1;
+    }) as typeof setTimeout;
+    Object.assign(window, {
+      letGo: () => {
+        for (const does of held.splice(0).reverse()) does();
+      },
+    });
+  });
+  await saved(page, {
+    ...{ version: 1, day: 2, money: 20, tools: ['red'], load: ['red'], worked: [] },
+    ...{ storm: 'fresh', night: 2, done: ['alder', 'birch'], calls: ['hall', 'birch', 'grange'] },
+    ...{ everybody: null, taught: ['few'] },
+  });
+  await openMain(page, '/', true);
   await page.getByRole('button', { name: 'Career' }).tap();
   const [board, news] = [boardOf(page), newsOf(page)];
   await expect(news).toBeVisible();
@@ -192,6 +212,9 @@ test('something new comes up on a card that has to be read before it can be put 
   await expect(news).toContainText('Gold jobs pay double');
   await expect(news).toContainText('done by 9 AM');
   await picture(page, 'card-waits');
+  await page.evaluate(() => {
+    (window as unknown as { letGo: () => void }).letGo();
+  });
   await expect(ok).toBeEnabled();
   // Its picture is there, and it all fits on any phone.
   await expect
@@ -302,7 +325,7 @@ test('an icy job pays more, and what they shake out comes off it', async ({ page
   await garage.getByRole('button', { name: 'Head out' }).tap();
   await expect(garage).toBeHidden();
   const body = page.locator('body');
-  await expect(body).toHaveAttribute('data-main', 'Shovel');
+  await expect(body).toHaveAttribute('data-main', 'Push');
   await expect(async () => {
     await page.keyboard.press('KeyB');
     await expect(body).toHaveAttribute('data-main', 'Salt', { timeout: 1000 });
