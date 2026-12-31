@@ -52,7 +52,7 @@ describe('a way through a place', () => {
 
 describe('the look round town', () => {
   const page = { calm: false, tour: {} as Record<string, string> };
-  const over = { hidden: true, gone: false, style: {}, width: 1, height: 1 };
+  const over = { on: false, gone: false, style: {}, width: 1, height: 1 };
 
   beforeEach(() => {
     page.calm = false;
@@ -62,6 +62,7 @@ describe('the look round town', () => {
       body: { dataset: page.tour },
       createElement: () =>
         Object.assign(over, {
+          remove: () => (over.on = false),
           classList: {
             add: () => (over.gone = true),
             remove: () => (over.gone = false),
@@ -74,7 +75,10 @@ describe('the look round town', () => {
   });
 
   /** The tour with nothing real behind it. Yards are ready as soon as there's been time to work on them. */
-  async function open(): Promise<{
+  async function open(
+    look?: string,
+    laidAt = 0,
+  ): Promise<{
     seen: string[];
     frames: (s: number, on?: boolean) => void;
     view: { from: Vista | null };
@@ -85,19 +89,21 @@ describe('the look round town', () => {
     const view = { from: null as Vista | null, copy: () => true };
     const laid = new Set<string>();
     const yards = { wanted: [] as string[], busy: true, shows: (h: string) => laid.has(h) };
-    const host = { clientWidth: 900, append: () => undefined } as unknown as HTMLElement;
-    const tour = new Tour(host, data, view as unknown as GameView, yards as unknown as Yards);
+    const host = { clientWidth: 900, append: () => (over.on = true) } as unknown as HTMLElement;
+    const tour = new Tour(host, data, view as unknown as GameView, yards as unknown as Yards, look);
     const seen: string[] = [];
     const worked: { still: boolean }[] = [];
     let was = '';
+    let all = 0;
     return {
       ...{ seen, view, yards, worked },
       frames: (s, on = true) => {
         for (let t = 0; t < s; t += 0.05) {
           tour.before(on, 0.05);
+          all += 0.05;
           const at = JSON.stringify(view.from?.eye);
-          if (tour.workMs !== 0 && yards.wanted.some((h) => !laid.has(h))) {
-            worked.push({ still: at === was || !over.hidden || seen.length === 0 });
+          if (all > laidAt && tour.workMs !== 0 && yards.wanted.some((h) => !laid.has(h))) {
+            worked.push({ still: at === was || over.on || seen.length === 0 });
             for (const h of yards.wanted) laid.add(h);
           }
           was = at;
@@ -131,6 +137,18 @@ describe('the look round town', () => {
     expect(view.from?.eye).not.toEqual(eye);
   });
 
+  it('begins where a link says to, and waits for the yard there, however slow it is', async () => {
+    const { seen, frames, view } = await open('manor', waitS + 20);
+    frames(1);
+    const eye = view.from?.eye;
+    frames(waitS + 15);
+    expect(seen).toEqual([]);
+    expect(view.from?.eye).toEqual(eye);
+    frames(10);
+    expect(seen).toEqual(['manor']);
+    expect(view.from?.eye).not.toEqual(eye);
+  });
+
   it('is gone once a mode is picked, and back where it was after', async () => {
     const { seen, frames, view, yards } = await open();
     yards.busy = false;
@@ -138,7 +156,7 @@ describe('the look round town', () => {
     frames(0.1, false);
     expect(view.from).toBeNull();
     expect(page.tour).toEqual({});
-    expect(over.hidden).toBe(true);
+    expect(over.on).toBe(false);
     frames(1);
     expect(seen.at(-1)).toBe(places[2]?.id);
     expect(view.from).not.toBeNull();

@@ -19,7 +19,7 @@ export class Tour {
   readonly #data: GameData;
   readonly #view: GameView;
   readonly #yards: Yards;
-  readonly #width: () => number;
+  readonly #host: HTMLElement;
   readonly #over = document.createElement('canvas');
   readonly #calm = window.matchMedia('(prefers-reduced-motion: reduce)');
   #doing: Doing = 'off';
@@ -35,11 +35,9 @@ export class Tour {
     this.#at = Tour.#from(data, look);
     this.#view = view;
     this.#yards = yards;
-    this.#width = () => host.clientWidth;
+    this.#host = host;
     this.#over.className = 'melting';
-    this.#over.hidden = true;
     this.#over.style.transitionDuration = `${String(data.tour.meltS)}s`;
-    host.append(this.#over);
   }
 
   /** The first thing it'll show, for whatever's made before it is. A link can pick another place to begin at. */
@@ -85,7 +83,9 @@ export class Tour {
     this.#yards.wanted = [this.#place(this.#at), ...(calm ? [] : [next])].flatMap((p) => p.near);
     this.#s += dt;
     if (this.#doing === 'wait') {
-      if (!this.#yards.busy || this.#s >= waitS) this.#now('go');
+      // Its own yard is worth waiting for, however long that takes, and the rest isn't.
+      if (this.#ready(this.#place(this.#at)) && (!this.#yards.busy || this.#s >= waitS))
+        this.#now('go');
     } else if (this.#doing === 'hold') {
       // The new one has been drawn by now, and there's time for the one after that.
       if (this.#drawn && (this.#ready(next) || calm || this.#s >= underS)) {
@@ -109,7 +109,7 @@ export class Tour {
   /** And straight after it's drawn, in the same breath. */
   after(): void {
     if (this.#doing === 'asked') {
-      if (this.#view.copy(Infinity, this.#over)) this.#over.hidden = false;
+      if (this.#view.copy(Infinity, this.#over)) this.#host.append(this.#over);
       // If it's only just come up, what was there wasn't one of these.
       if (this.#showing) this.#at = (this.#at + 1) % this.#data.tour.places.length;
       this.#goneS = 0;
@@ -144,7 +144,7 @@ export class Tour {
   #look(calm: boolean): void {
     const { holdS, menu } = this.#data.tour;
     const place = this.#place(this.#at);
-    const aside = Math.min(menu.most, menu.px / Math.max(1, this.#width()));
+    const aside = Math.min(menu.most, menu.px / Math.max(1, this.#host.clientWidth));
     const along = calm ? 0.5 : gone(this.#goneS / holdS);
     this.#view.from = vistaOf(this.#data, place, along, aside, calm);
     this.#showing = true;
@@ -164,7 +164,7 @@ export class Tour {
 
   /** Takes the old picture away, and gives back what it was kept in. */
   #clear(): void {
-    this.#over.hidden = true;
+    this.#over.remove();
     this.#over.classList.remove('gone');
     this.#over.width = this.#over.height = 0;
   }

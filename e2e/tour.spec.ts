@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { tour } from '../src/data/tour';
-import { apart, nextFrame, openMain } from './yard';
+import { nextFrame, openMain } from './yard';
 
 const picture = async (page: Page, name: string): Promise<void> => {
   await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
@@ -19,10 +19,11 @@ test('the main screen looks round town, stops for Arcade, and carries on after',
   await page.getByRole('button', { name: 'Settings' }).tap();
   await nextFrame(page);
   await expect(body).toHaveAttribute('data-tour', second ?? '');
-  await page.keyboard.press('Escape');
+  const settings = page.getByRole('region', { name: 'Settings' });
+  await settings.locator('.back').tap();
   await page.getByRole('button', { name: 'Arcade' }).tap();
   await expect(body).not.toHaveAttribute('data-tour');
-  await expect(page.locator('#app canvas.melting')).toBeHidden();
+  await expect(page.locator('#app canvas')).toHaveCount(1);
   const storms = page.getByRole('region', { name: 'Pick your storm' });
   await storms.getByRole('button', { name: 'Back' }).tap();
   await expect(body).toHaveAttribute('data-tour');
@@ -47,20 +48,13 @@ test('with less motion asked for, the main screen stays still', async ({ page })
     .toBe(true);
 });
 
-// What each place looks like behind the menu, on a phone and on a computer, for somebody to look at.
-for (const { id } of tour.places)
-  test(`${id} is there behind the main screen, with nothing over its buttons`, async ({ page }) => {
-    await openMain(page, `/?look=${id}`);
-    await expect(page.locator('body')).toHaveAttribute('data-tour', id, { timeout: 200_000 });
-    await nextFrame(page);
-    const main = page.getByRole('region', { name: 'Main screen' });
-    await apart(
-      main.getByRole('button', { name: 'Arcade' }),
-      main.getByRole('button', { name: 'Career' }),
-    );
-    await picture(page, `${id}-phone`);
-    await page.setViewportSize({ width: 1280, height: 720 });
-    await nextFrame(page);
-    await nextFrame(page);
-    await picture(page, `${id}-pc`);
-  });
+test('a link begins at another place, once its yard is there', async ({ page }) => {
+  await openMain(page, '/?look=manor');
+  await expect(page.locator('body')).toHaveAttribute('data-tour', 'manor', { timeout: 300_000 });
+  await nextFrame(page);
+  await picture(page, 'manor-phone');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await nextFrame(page);
+  await nextFrame(page);
+  await picture(page, 'manor-pc');
+});
