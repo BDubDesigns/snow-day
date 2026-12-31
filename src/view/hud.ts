@@ -45,7 +45,7 @@ import { type Came, GarageScreen } from './garage/garageScreen';
 import { AUTO, type Graphics } from './graphics';
 import type { DeviceKind } from './input/moves';
 import type { Nav, Pad, PadChanges } from './input/pad';
-import { AT, buttonName, noButton, type PadAction, yesButton } from './input/padLayout';
+import { AT, buttonName, capFor, noButton, type PadAction, yesButton } from './input/padLayout';
 import { dollars, JobBoard, NightScreen, toolName } from './jobBoard';
 import { MainScreen } from './mainScreen';
 import { PadTest } from './padTest';
@@ -140,6 +140,8 @@ const PROBLEM = line(
   '<path d="M8 9h32a3 3 0 0 1 3 3v19a3 3 0 0 1-3 3H25l-10 8v-8H8a3 3 0 0 1-3-3V12a3 3 0 0 1 3-3z" fill="currentColor" fill-opacity=".2"/><path d="M24 15v8M24 28.4v.1"/>',
 );
 
+/** Driving off this far puts the finish card away too (m). Backing out to have a look at it doesn't. */
+const OFF_M = 10;
 /** The finish card tucks itself away after this long, or as soon as they dig again (s). */
 const FINISH_S = 14;
 /** What each thing for the front of a truck is called in the middle of a sentence. */
@@ -329,6 +331,8 @@ export class Hud {
   #finishIn = 0;
   /** How long the finish card has been up (s). */
   #openS = 0;
+  /** Where they were when it came up. */
+  #openAt: { x: number; z: number } | null = null;
   #shown = '';
   /** What each button does right now, in the order shovel, second, grab, source, swap, tip left, tip right. */
   #now: (Label | null)[] = [];
@@ -741,6 +745,7 @@ export class Hud {
       else if (app && e.code === 'Escape' && panel === this.#el.menu) this.#leave();
       else if (e.code === 'Escape') this.pause();
       if (e.code === `Key${HIDE_KEY}` && !panel) this.#hints.dismiss();
+      if (e.code === 'Enter' && this.asking) this.closeFinish();
       if (!panel || !front) return;
       if (panel === home) this.#main.key(e);
       else if (panel === storms) this.#storms.key(e);
@@ -1589,9 +1594,8 @@ export class Hud {
           if (step === 'yes') this.#garage.press();
           else if (step === 'no') this.#garage.leave();
           // At the wheel that button slides the back out.
-        } else if (step === this.#spare('yes') && !this.#el.finish.hidden) {
-          if (!this.#hints.driving) this.#again();
-        } else if (step === this.#spare('no')) this.#hints.dismiss();
+        } else if (this.asking) this.#answer(step);
+        else if (step === this.#spare('no')) this.#hints.dismiss();
         continue;
       }
       if (panel === this.#el.lost) return;
@@ -1605,8 +1609,11 @@ export class Hud {
       } else if (step === 'up' || step === 'down') {
         const next = at < 0 ? 0 : at + (step === 'down' ? 1 : -1);
         this.#pick(all[Math.max(0, Math.min(all.length - 1, next))] ?? null);
-      } else if (step === 'yes') this.#picked?.click();
-      else if (step === 'left' || step === 'right') {
+      } else if (step === 'yes') {
+        // With nothing picked yet, it shows them where they are first.
+        if (at < 0) this.#pick(all[0] ?? null);
+        else this.#picked?.click();
+      } else if (step === 'left' || step === 'right') {
         const el = this.#picked;
         if (el instanceof HTMLInputElement && el.type === 'range') {
           const by = Number(el.dataset['by'] ?? 0.1);
@@ -1619,6 +1626,31 @@ export class Hud {
         this.#leave();
       }
     }
+  }
+
+  /** Whether the card at the end of a job is waiting for an answer, with the yard still going on behind it. */
+  get asking(): boolean {
+    return !this.#el.finish.hidden && !this.#panel() && !this.#indoors;
+  }
+
+  /** The card's buttons, and the one that's the usual way on: to carry on in Arcade, and to the board once they're paid. */
+  #answers(): { all: HTMLElement[]; usual: HTMLElement } {
+    const { finish } = this.#el;
+    const [on, again] = [...finish.querySelectorAll<HTMLElement>('.acts button')] as [
+      HTMLElement,
+      HTMLElement,
+    ];
+    // What comes next in a friend's yard is up to them.
+    if (this.#company === 'friend') return { all: [on], usual: on };
+    return { all: [on, again], usual: this.#paid ? again : on };
+  }
+
+  /** A controller at the finish card: along its buttons, yes for the one that's picked, and no to just carry on. */
+  #answer(step: Nav): void {
+    const { all, usual } = this.#answers();
+    if (step === 'no') this.closeFinish();
+    else if (step === 'yes') (all.find((el) => el === this.#picked) ?? usual).click();
+    else this.#pick(all.at(step === 'left' || step === 'up' ? 0 : -1) ?? usual);
   }
 
   /** What to press for something, on whatever they're using. */
@@ -1782,11 +1814,17 @@ export class Hud {
     const next = this.#next();
     const what = this.#mode === 'arcade' ? 'a new storm' : 'the job board';
     (finish.querySelector('.again') as HTMLElement).textContent = next;
-    (finish.querySelector('.again-key') as HTMLElement).textContent = pad
-      ? this.#spareName('yes') && `Press ${this.#spareName('yes')} for ${what}`
-      : this.#using === 'keys'
-        ? `Or press R for ${what}`
-        : '';
+    const cap = (name: string): string => `<kbd>${capFor(name)}</kbd>`;
+    const alone = this.#company === 'friend';
+    const yes = pad ? cap(buttonName(pad.brand, yesButton(pad.brand))) : cap('Enter');
+    (finish.querySelector('.again-key') as HTMLElement).innerHTML =
+      this.#using === 'touch'
+        ? ''
+        : alone
+          ? `${yes} to keep playing`
+          : pad
+            ? `${cap('Left')}${cap('Right')} to choose ${yes} to pick`
+            : `${yes} to keep playing ${cap('R')} for ${what}`;
     const rows = this.#guide()
       .filter(([, press]) => press)
       .map(([does, press]) => `<li><span>${does}</span><b>${press}</b></li>`);
@@ -1913,6 +1951,8 @@ export class Hud {
       }${job.helpedM3 > 0 ? ', between the two of you' : ''}`;
     box.hidden = false;
     this.#openS = 0;
+    this.#openAt = null;
+    this.#pick(null);
   }
 
   /** Every so often, how much salt they've got through. In Career the clipboard says, so only once it's all gone. */
@@ -1964,6 +2004,8 @@ export class Hud {
     this.#done = job?.done ?? false;
     this.#ready = !!job && job.ready && !job.done;
     if (job) this.#mini.update(job, p.board, this.bill(job.saltLb));
+    const signs = using !== 'pad' || !!this.#pad?.binds().board.length;
+    this.#mini.press(using === 'touch' || !signs ? '' : capFor(this.#name('board')));
     this.#root.classList.toggle('reading', p.board);
     this.#said = job ? toSay(job, this.#data) : 0;
     if (using !== this.#using) {
@@ -2154,6 +2196,14 @@ export class Hud {
     } else if (!this.#el.finish.hidden && (this.#openS += dt) > FINISH_S && !this.#paid)
       // In Career it's the way on, so it waits for them.
       this.closeFinish();
+    if (this.asking) {
+      this.#openAt ??= { x: p.x, z: p.z };
+      const gone = Math.hypot(p.x - this.#openAt.x, p.z - this.#openAt.z);
+      if (b.drives && gone > OFF_M) this.closeFinish();
+      // With a controller one of them's always picked, the same as in a menu.
+      const picked = this.#picked !== null && this.#el.finish.contains(this.#picked);
+      if (picked !== (using === 'pad')) this.#pick(picked ? null : this.#answers().usual);
+    }
 
     if (this.#yaw === null) this.#yaw = input.yaw;
     this.#awake ||= input.main || input.second || input.yaw !== this.#yaw;

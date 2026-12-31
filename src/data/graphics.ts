@@ -53,13 +53,15 @@ export const graphics = {
   // The numbers are guesses until they've met a few real devices. `room` is what's left for the work itself, which a
   // menu has none of: a blower's plume or a plow's bank costs as much again as a yard with nothing going on in it.
   ladder: {
-    version: 1,
+    version: 2,
     settle: { frames: 24, ms: 1500, firstMs: 3500 },
     frames: 9,
     room: 0.5,
     poorFps: 40,
+    fine: { fps: 50, again: 2 },
     aimFps: { touch: 120, desk: 90 },
     againS: 120,
+    backS: 30,
     idleS: 8,
     quicker: 0.6,
     strikes: 2,

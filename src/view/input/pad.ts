@@ -97,8 +97,19 @@ export class Pad implements Device {
   #id = '';
   /** Every controller's axes as last seen, by its number. */
   readonly #axes = new Map<number, number[]>();
+  /** How far in each button is, and was, for what they do in the yard. */
   #now: number[] = [];
   #before: number[] = [];
+  /** The same with nothing left out, for a menu or a card. */
+  #all: number[] = [];
+  #allBefore: number[] = [];
+  /**
+   * There's a card up with something to pick, and the yard goes on behind it. The arrows, yes and no are for the card
+   * for as long as it's there, whatever else they do. The sticks and the rest still walk, drive and shovel.
+   */
+  card = false;
+  /** The ones the card has. One that's down when it goes isn't the yard's till it's been let go. */
+  readonly #lent = new Set<number>();
   readonly #sticks: { left: Stick; right: Stick };
   #left = { x: 0, y: 0 };
   #right = { x: 0, y: 0 };
@@ -234,11 +245,16 @@ export class Pad implements Device {
     if (!pad) return;
     if (pad.index !== this.#index) {
       this.#index = pad.index;
-      this.#before = [];
-    } else this.#before = this.#now;
+      this.#before = this.#allBefore = [];
+    } else {
+      this.#before = this.#now;
+      this.#allBefore = this.#all;
+    }
     this.#raw = pad;
     this.#id = pad.id;
-    this.#now = buttonsOf(pad);
+    this.#all = buttonsOf(pad);
+    this.#lend();
+    this.#now = this.#all.map((v, b) => (this.#lent.has(b) ? 0 : v));
     if (active) this.#used();
     const { dead } = this.#data.controls.pad;
     const axis = (i: number): number => Math.max(-1, Math.min(1, pad.axes[i] ?? 0));
@@ -253,6 +269,7 @@ export class Pad implements Device {
         learn(button);
         // It was pressed to be learned, not to do its job.
         this.#before = this.#now;
+        this.#allBefore = this.#all;
       }
       return;
     }
@@ -331,10 +348,21 @@ export class Pad implements Device {
     return far < 0.06 ? 0 : far;
   }
 
+  /** Hands the card its buttons, or the yard has them back. Either way, one that's held goes on doing what it was. */
+  #lend(): void {
+    const up = (b: number): boolean => (this.#all[b] ?? 0) < this.#data.controls.pad.letGoAt;
+    if (!this.card) for (const b of this.#lent) if (up(b)) this.#lent.delete(b);
+    if (!this.card) return;
+    const { brand } = this;
+    const { up: north, down, dpadLeft, dpadRight } = AT;
+    for (const b of [north, down, dpadLeft, dpadRight, yesButton(brand), noButton(brand)])
+      if (up(b)) this.#lent.add(b);
+  }
+
   /** Whether a button has just gone down. */
-  #went(b: number): boolean {
+  #went(b: number, now = this.#now, before = this.#before): boolean {
     const { pressAt } = this.#data.controls.pad;
-    return (this.#now[b] ?? 0) >= pressAt && (this.#before[b] ?? 1) < pressAt;
+    return (now[b] ?? 0) >= pressAt && (before[b] ?? 1) < pressAt;
   }
 
   /** Whether any is held. A trigger lets go a little later than it bites, so it can't flutter. */
@@ -346,10 +374,11 @@ export class Pad implements Device {
   #navigate(dt: number, binds: PadBinds): void {
     const { brand } = this;
     if (binds.menu.some((b) => this.#went(b))) this.#navs.push('menu');
-    if (this.#went(yesButton(brand))) this.#navs.push('yes');
-    if (this.#went(noButton(brand))) this.#navs.push('no');
-    const { x, y } = this.#left;
-    const on = (b: number): boolean => (this.#now[b] ?? 0) > 0.5;
+    if (this.#went(yesButton(brand), this.#all, this.#allBefore)) this.#navs.push('yes');
+    if (this.#went(noButton(brand), this.#all, this.#allBefore)) this.#navs.push('no');
+    // They may be walking off while there's a card up, and that isn't picking anything.
+    const { x, y } = this.card ? { x: 0, y: 0 } : this.#left;
+    const on = (b: number): boolean => (this.#all[b] ?? 0) > 0.5;
     const way: Nav | null =
       on(AT.up) || y < -0.6
         ? 'up'
@@ -416,7 +445,8 @@ export class Pad implements Device {
   #forget(): void {
     this.#index = -1;
     this.#raw = null;
-    this.#now = this.#before = [];
+    this.#now = this.#before = this.#all = this.#allBefore = [];
+    this.#lent.clear();
     this.#left = this.#right = { x: 0, y: 0 };
     this.learn = null;
     this.release();

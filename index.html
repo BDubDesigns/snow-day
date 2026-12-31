@@ -781,10 +781,60 @@
         display: block;
         animation: nudge 1.3s infinite;
       }
+      /* And what to press for it, beside it: the button itself, round, getting a little bigger and smaller. */
+      .clip kbd {
+        display: none;
+        position: absolute;
+        left: calc(100% + 9px);
+        bottom: 1px;
+        min-width: 32px;
+        height: 32px;
+        margin: 0;
+        padding: 0 4px;
+        border-radius: 16px;
+        font:
+          600 16px/32px Fredoka,
+          system-ui,
+          sans-serif;
+        white-space: nowrap;
+        box-shadow:
+          0 0 0 2px var(--ink),
+          0 4px 0 1px var(--red),
+          0 5px 9px 2px rgb(23 51 92 / 40%);
+      }
+      /* A mark's a good deal smaller than a letter. */
+      .clip kbd.mark {
+        font-size: 26px;
+      }
+      .clip kbd.long {
+        padding: 0 11px;
+      }
+      .clip.ready kbd:not([hidden]) {
+        display: block;
+        animation: press-me 1.3s ease-in-out infinite;
+      }
+      @keyframes press-me {
+        50% {
+          transform: scale(1.16);
+        }
+      }
       /* Turned off in Settings. On glass there'd be no other way to get at it, so there it goes down to a
          small clip in the same place. */
       .no-mini .clip {
         display: none;
+      }
+      /* With something to sign, what to press for it still comes up, with none of the rest. */
+      .no-mini:not(.touch) .clip.ready {
+        display: block;
+        padding: 0;
+        background: none;
+        box-shadow: none;
+      }
+      .no-mini:not(.touch) .clip.ready :is(.jaw, ul, em) {
+        display: none;
+      }
+      .no-mini:not(.touch) .clip.ready b {
+        margin: 0;
       }
       .no-mini.touch .clip {
         display: block;
@@ -1078,6 +1128,18 @@
       .finish .again-key:empty {
         display: none;
       }
+      .finish .again-key {
+        margin: 10px 0 0;
+      }
+      .finish .again-key kbd {
+        margin: 0 3px 0 0;
+      }
+      .finish .again-key kbd ~ kbd {
+        margin-left: 8px;
+      }
+      .finish .again-key kbd + kbd {
+        margin-left: 2px;
+      }
       .picked {
         outline: 3px solid #ffb743;
         outline-offset: 3px;
@@ -1355,8 +1417,7 @@
         top: 66px;
         left: calc(var(--left) + 16px);
       }
-      .visiting .finish .again,
-      .visiting .finish .again-key {
+      .visiting .finish .again {
         display: none;
       }
       .tune-sign kbd {
