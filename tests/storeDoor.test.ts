@@ -121,6 +121,15 @@ describe("the store's doors", () => {
     expect(c.state.motor).toMatchObject({ x: car.x, z: car.z });
   });
 
+  it('let somebody in again who turns round out front, without having to stop first', () => {
+    const c = new Caller(way.x, 3).go(3, { moveZ: 1 });
+    leaveStore(c.state, data);
+    c.go(0.1, { yaw: c.yaw(true), moveZ: 1 });
+    expect(c.town.door.inside).toBe(false);
+    c.go(3, { moveZ: 1 });
+    expect(c.town.door.inside).toBe(true);
+  });
+
   it('let somebody out into the lot who went in from the job board', () => {
     // They were never out here at all.
     const c = new Caller(-40, 200);

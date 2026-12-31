@@ -9,6 +9,11 @@ const STRAIGHT = 5;
 const ACROSS = 7;
 /** Room for boots beside something solid (m). */
 const ROOM_M = 0.28;
+/**
+ * Where in a square to look for a way through it, from its middle (m). A path as wide as it has to be counts wherever
+ * it lies, not only where it happens to go over the middles of squares.
+ */
+const LOOK_M = [0, -0.05, 0.05, -0.1, 0.1];
 
 /** Everything about the ground that never changes: where a way can go, and how far it is with it all snowed in. */
 interface Ground {
@@ -115,18 +120,17 @@ export function wayThrough(snow: SnowField, data: GameData, deepM: number): numb
   const { cols, x0, z0, whole } = ground;
   const r = data.jobs[0].trail.wideM / 2;
   const seen = new Uint8Array(ground.kind.length);
+  const roomAt = (x: number, z: number): boolean =>
+    snow.depthAt(x, z) < deepM &&
+    snow.depthAt(x - r, z) < deepM &&
+    snow.depthAt(x + r, z) < deepM &&
+    snow.depthAt(x, z - r) < deepM &&
+    snow.depthAt(x, z + r) < deepM;
   const clear = (k: number): boolean => {
     if (!seen[k]) {
       const x = x0 + (k % cols) * STEP_M;
       const z = z0 + Math.floor(k / cols) * STEP_M;
-      seen[k] =
-        snow.depthAt(x, z) < deepM &&
-        snow.depthAt(x - r, z) < deepM &&
-        snow.depthAt(x + r, z) < deepM &&
-        snow.depthAt(x, z - r) < deepM &&
-        snow.depthAt(x, z + r) < deepM
-          ? 2
-          : 1;
+      seen[k] = LOOK_M.some((dz) => LOOK_M.some((dx) => roomAt(x + dx, z + dz))) ? 2 : 1;
     }
     return seen[k] === 2;
   };

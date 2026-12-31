@@ -1,20 +1,41 @@
 import type { GameData } from '../data';
 import { Bumps, crossroads, fallenDepth, plowed } from './ground';
 import { RoadSnow } from './roadSnow';
-import { hillAt, type Lane, lanesRound, NOWHERE, padsRound, sidewalksRound } from './town';
+import { FACES, hillAt, type Lane, lanesRound, NOWHERE, padsRound, sidewalksRound } from './town';
 
 /** What's left on ground somebody has cleared (m). */
 const SWEPT_M = 0.01;
 /** How far past its middle a pile slopes off (m). */
 const SIDE_M = 1.6;
+/** The same for a long drift: down its sides, up the end they come to it from, and down the far end. */
+const DRIFT = { sideM: 4.5, nearM: 2.6, farM: 9 };
 /** How far past the edge of a pad the top of what came off it is, and how wide that is (m). */
 export const HEAP = { offM: 1, wideM: 0.8 };
 
 /**
  * Which roads nobody has plowed since it snowed: none, all of them, or only the loop that the town never does. That's
- * shut off by a pile, till somebody's been through it. From then on it's `open`, and only needs plowing.
+ * shut off by a drift, till somebody's been through it. From then on it's `open`, and only needs plowing, and `done` once it's had that. With `+sides`
+ * the side streets are still to do as well.
  */
-export type Unplowed = boolean | 'loop' | 'open';
+export type Unplowed = boolean | 'loop' | 'open' | 'done' | 'loop+sides' | 'open+sides';
+
+/** Which that is, for somebody out on this road, or on none. */
+export const unplowedFor = (opened: boolean, route?: string): Unplowed =>
+  `${opened ? 'open' : 'loop'}${route === 'sides' ? '+sides' : ''}`;
+
+/** The drift is still there. */
+export const shutBy = (unplowed: Unplowed): boolean =>
+  !(['open', 'done', 'open+sides'] as Unplowed[]).includes(unplowed);
+
+/** How far out from the middle of a pile there's any of it (m). */
+export const pileReach = ({
+  w,
+  d,
+  gives,
+}: Pick<GameData['town']['closed'][number], 'w' | 'd' | 'gives'>): { x: number; z: number } => {
+  const side = gives ? DRIFT.sideM : SIDE_M;
+  return { x: w / 2 + side, z: d / 2 + side };
+};
 
 /** With less than this on it, a road drives as if it's been plowed (m). */
 const CLEAR_M = 0.05;
@@ -48,51 +69,60 @@ export class TownSnow {
   /** Last night's snow, for what's kept of it. */
   #snow: GameData['snow'];
 
+  /** The drift's still there, whether or not anybody could get through it. */
+  readonly drifted: boolean;
+
   /** Where it's `unplowed`, the banks are still there from the last time. */
   constructor({ town, street, snow, plow }: GameData, unplowed: Unplowed = false) {
     this.#unplowed = unplowed;
     this.#snow = snow;
     this.#street = street;
     this.#town = town;
-    this.#closed = town.closed.filter((p) => !p.gives || unplowed !== 'open');
+    this.#closed = town.closed.filter((p) => !p.gives || shutBy(unplowed));
+    this.drifted = this.#closed.some((p) => p.gives);
     this.#pads = town.pads.filter((p) => p.heapM > 0);
     this.#swells = new Bumps(town.seed);
-    this.lanes = lanesRound(town, NOWHERE);
-    this.buried = lanesRound(town, NOWHERE, true);
+    const sides = unplowed === 'loop+sides' || unplowed === 'open+sides';
+    const under = (s: (typeof town.streets)[number]): boolean =>
+      (s.snowed && unplowed !== 'done') || (sides && s.hired);
+    this.lanes = lanesRound(town, NOWHERE, false, under);
+    this.buried = lanesRound(town, NOWHERE, true, under);
     const walks = sidewalksRound(town, NOWHERE);
-    this.swept = [...walks, ...padsRound(town, NOWHERE)];
+    const pads = padsRound(town, NOWHERE, unplowed === 'done');
+    this.swept = [...walks, ...pads];
     this.tarred = [walks.length, walks.length + town.pads.filter((p) => p.tar).length];
-    this.roads = unplowed
-      ? new RoadSnow(
-          plow,
-          (x, z) => this.#lies(this.#snow, x, z).deep,
-          (x, z, sizeM) => {
-            const lanes = this.lanes.filter((l) => {
-              const [along, off] = l.alongX ? [x, z - l.at] : [z, x - l.at];
-              const reach = l.halfM + FAR_M;
-              return (
-                along + sizeM > l.from - reach &&
-                along < l.to + reach &&
-                off + sizeM > -reach &&
-                off < reach
+    this.roads =
+      unplowed && unplowed !== 'done'
+        ? new RoadSnow(
+            plow,
+            (x, z) => this.#lies(this.#snow, x, z).deep,
+            (x, z, sizeM) => {
+              const lanes = this.lanes.filter((l) => {
+                const [along, off] = l.alongX ? [x, z - l.at] : [z, x - l.at];
+                const reach = l.halfM + FAR_M;
+                return (
+                  along + sizeM > l.from - reach &&
+                  along < l.to + reach &&
+                  off + sizeM > -reach &&
+                  off < reach
+                );
+              });
+              const swept = this.swept.filter(
+                (w) =>
+                  x + sizeM > w.x - w.w / 2 - 1 &&
+                  x < w.x + w.w / 2 + 1 &&
+                  z + sizeM > w.z - w.d / 2 - 1 &&
+                  z < w.z + w.d / 2 + 1,
               );
-            });
-            const swept = this.swept.filter(
-              (w) =>
-                x + sizeM > w.x - w.w / 2 - 1 &&
-                x < w.x + w.w / 2 + 1 &&
-                z + sizeM > w.z - w.d / 2 - 1 &&
-                z < w.z + w.d / 2 + 1,
-            );
-            return (px, pz) => this.#lies(this.#snow, px, pz, lanes, swept).deep;
-          },
-        )
-      : null;
+              return (px, pz) => this.#lies(this.#snow, px, pz, lanes, swept).deep;
+            },
+          )
+        : null;
   }
 
-  /** There's a pile in somebody's way that they could plow through. */
+  /** There's a drift in somebody's way that they could get through. */
   get shut(): boolean {
-    return this.roads !== null && this.#closed.some((p) => p.gives);
+    return this.roads !== null && this.drifted;
   }
 
   /** It's morning again after this storm, and nobody has plowed. */
@@ -164,11 +194,43 @@ export class TownSnow {
   #pile(x: number, z: number): number {
     let most = 0;
     for (const p of this.#closed) {
+      if (p.gives) {
+        most = Math.max(most, this.#drift(p, x, z));
+        continue;
+      }
       const out = Math.hypot((x - p.x) / (p.w / 2 + SIDE_M), (z - p.z) / (p.d / 2 + SIDE_M));
       if (out >= 1) continue;
       const lumps = 1 + 0.35 * this.#swells.at(x * 0.9, z * 0.9);
       most = Math.max(most, p.h * lumps * smooth(Math.min(1, (1 - out) * 1.9)));
     }
     return most;
+  }
+
+  /** A long drift: steep where the plough left it, and blown into waves behind that, with long tails down its sides (m). */
+  #drift(
+    { x: midX, z: midZ, w, d, h, faces }: GameData['town']['closed'][number],
+    x: number,
+    z: number,
+  ): number {
+    const { x: fx, z: fz } = FACES[faces];
+    // How far in it is from the end they come to it from, and how far off its middle.
+    const [dx, dz] = [x - midX, z - midZ];
+    const long = fx ? w : d;
+    const wide = fx ? d : w;
+    const from = dx * fx + dz * fz + long / 2;
+    const aside = fx ? dz : dx;
+    const off = Math.abs(aside);
+    const { sideM, nearM, farM } = DRIFT;
+    const ramp = (v: number): number => smooth(Math.min(1, Math.max(0, v)));
+    // It wanders a bit from side to side, so it isn't the shape of a box.
+    const edge = 1.1 * this.#swells.at(from * 0.16 + 9, aside > 0 ? 3 : 7);
+    const high =
+      ramp((from + 0.6) / nearM) *
+      ramp((long + sideM - from) / farM) *
+      ramp((wide / 2 + sideM + edge - off) / sideM);
+    if (high <= 0) return 0;
+    const waves = this.#swells.at(x * 0.11, z * 0.2 + 4);
+    const lumps = this.#swells.at(x * 0.9, z * 0.9);
+    return h * high * (0.86 + 0.26 * waves + 0.07 * lumps);
   }
 }

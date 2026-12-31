@@ -1,5 +1,6 @@
 import type { GameData } from '../../data';
-import { type Device, type Feel, type Moves, gasOf, pastEdge, walk } from './moves';
+import { type Device, type Feel, type Moves, gasOf, pastEdge, type Point, walk } from './moves';
+import { Hold } from './wheel';
 
 /** The parts of the page the controls listen to. The HUD owns how they look. */
 export interface ControlParts {
@@ -9,11 +10,22 @@ export interface ControlParts {
   grab: HTMLElement;
   source: HTMLElement;
   tool: HTMLElement;
+  jump: HTMLElement;
   left: HTMLElement;
   right: HTMLElement;
   board: HTMLElement;
   stick: HTMLElement;
   knob: HTMLElement;
+}
+
+/** A finger on the button for tools: where its middle is, how far it has slid from that (px), and whether that's a slide. */
+interface Picker {
+  id: number;
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+  slid: boolean;
 }
 
 /**
@@ -24,7 +36,7 @@ export class Touch implements Device {
   readonly kind = 'touch';
   readonly #data: GameData;
   readonly #parts: ControlParts;
-  readonly #held = { main: new Set<number>(), second: new Set<number>() };
+  readonly #held = { main: new Set<number>(), second: new Set<number>(), jump: new Set<number>() };
   readonly #tapped = {
     grab: false,
     source: false,
@@ -34,18 +46,29 @@ export class Touch implements Device {
     board: false,
   };
   /** A press counts for at least this long (s), so a quick one can't fall between two frames. */
-  readonly #atLeast = { main: 0, second: 0 };
+  readonly #atLeast = { main: 0, second: 0, jump: 0 };
   readonly #turned = { x: 0, y: 0 };
   #stick: { id: number; x: number; y: number; dx: number; dy: number } | null = null;
   readonly #lookers = new Map<number, { x: number; y: number }>();
   /** The finger on a button, where it went down, and whether it has slid off to look. */
   #press: { id: number; x: number; y: number; far: boolean } | null = null;
+  readonly #hold: Hold;
+  /** The finger on the button for tools, and how far it has slid from the middle (px). */
+  #picker: Picker | null = null;
 
-  constructor(data: GameData, parts: ControlParts, paused: () => boolean, used: () => void) {
+  /** `cancelled`: the phone took away the finger that was picking a tool. */
+  constructor(
+    data: GameData,
+    parts: ControlParts,
+    paused: () => boolean,
+    used: () => void,
+    cancelled: () => void,
+  ) {
     this.#data = data;
     this.#parts = parts;
-    const { stage, main, second, grab, source, tool, left, right, board } = parts;
-    const button = (el: HTMLElement, which: 'main' | 'second'): void => {
+    this.#hold = new Hold(data);
+    const { stage, main, second, grab, source, tool, jump, left, right, board } = parts;
+    const button = (el: HTMLElement, which: 'main' | 'second' | 'jump'): void => {
       el.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         if (e.pointerType !== 'mouse') used();
@@ -70,6 +93,7 @@ export class Touch implements Device {
     };
     button(main, 'main');
     button(second, 'second');
+    button(jump, 'jump');
     for (const [el, which] of [
       [grab, 'grab'],
       [source, 'source'],
@@ -84,6 +108,24 @@ export class Touch implements Device {
         this.#tapped[which] = true;
       });
     }
+    // Held, or slid off, the one for tools opens the wheel, and the thumb points from wherever it landed.
+    tool.addEventListener('pointerdown', (e) => {
+      tool.setPointerCapture(e.pointerId);
+      this.#picker = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0, slid: false };
+      tool.classList.add('down');
+    });
+    tool.addEventListener('pointermove', (e) => {
+      if (this.#picker?.id === e.pointerId) this.#slide(this.#picker, e);
+    });
+    tool.addEventListener('pointerup', (e) => {
+      if (this.#picker?.id === e.pointerId) this.#letGo();
+    });
+    tool.addEventListener('pointercancel', (e) => {
+      if (this.#picker?.id !== e.pointerId) return;
+      this.#letGo();
+      this.#hold.drop();
+      cancelled();
+    });
 
     stage.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'mouse' || paused()) return;
@@ -120,6 +162,25 @@ export class Touch implements Device {
         { passive: false },
       );
     }
+  }
+
+  #letGo(): void {
+    this.#picker = null;
+    this.#parts.tool.classList.remove('down');
+  }
+
+  #slide(p: Picker, e: PointerEvent): void {
+    const { reachPx, slidePx } = this.#data.controls.toolWheel;
+    const dx = e.clientX - p.x;
+    const dy = e.clientY - p.y;
+    const d = Math.hypot(dx, dy);
+    p.slid ||= d > slidePx;
+    // The middle follows a thumb that's gone past the rim, as the walking stick's does.
+    const over = Math.max(0, 1 - reachPx / Math.max(d, 1e-3));
+    p.x += dx * over;
+    p.y += dy * over;
+    p.dx = dx * (1 - over);
+    p.dy = dy * (1 - over);
   }
 
   #push(s: { x: number; y: number; dx: number; dy: number }, e: PointerEvent): void {
@@ -170,13 +231,18 @@ export class Touch implements Device {
   release(): void {
     this.#held.main.clear();
     this.#held.second.clear();
-    this.#atLeast.main = this.#atLeast.second = 0;
+    this.#held.jump.clear();
+    this.#atLeast.main = this.#atLeast.second = this.#atLeast.jump = 0;
     this.#lookers.clear();
     this.#press = null;
+    this.#letGo();
+    this.#hold.drop();
+    this.#tapped.tool = false;
     this.#stick = null;
     this.#draw();
     this.#parts.main.classList.remove('down');
     this.#parts.second.classList.remove('down');
+    this.#parts.jump.classList.remove('down');
   }
 
   read(dt: number, feel: Feel): Moves {
@@ -191,16 +257,25 @@ export class Touch implements Device {
     this.#turned.x = this.#turned.y = 0;
     // The button sits in a corner, so a thumb sliding off it to aim soon runs out of glass. Held
     // against an edge, the view keeps turning that way.
-    const at = this.#press?.far ? this.#lookers.get(this.#press.id) : undefined;
-    if (at) {
-      lookX += pastEdge(at.x, w, c.edge.px) * c.edge.radPerS * dt;
-      lookY -= pastEdge(at.y, h, c.edge.px) * c.edge.radPerS * dt * 0.6;
+    const edge = this.#press?.far ? this.#lookers.get(this.#press.id) : undefined;
+    if (edge) {
+      lookX += pastEdge(edge.x, w, c.edge.px) * c.edge.radPerS * dt;
+      lookY -= pastEdge(edge.y, h, c.edge.px) * c.edge.radPerS * dt * 0.6;
     }
-    const { grab, source, tool, left, right, board } = this.#tapped;
+    const { grab, source, left, right, board } = this.#tapped;
+    const at = this.#picker;
+    const picking = feel.picks.length > 0;
+    const tool = this.#hold.step(this.#tapped.tool, at !== null, picking, dt, at?.slid);
+    const { reachPx } = c.toolWheel;
+    const wheel: Point | null = this.#hold.isOpen()
+      ? { x: (at?.dx ?? 0) / reachPx, y: (at?.dy ?? 0) / reachPx }
+      : null;
     this.#tapped.left = this.#tapped.right = this.#tapped.board = false;
     this.#tapped.grab = this.#tapped.source = this.#tapped.tool = false;
     const main = this.#held.main.size > 0 || this.#atLeast.main > 0;
     const second = this.#held.second.size > 0 || this.#atLeast.second > 0;
+    const jump = this.#held.jump.size > 0 || this.#atLeast.jump > 0;
+    this.#atLeast.jump -= dt;
     this.#atLeast.main -= dt;
     this.#atLeast.second -= dt;
     const way = walk(this.#stick?.dx ?? 0, this.#stick?.dy ?? 0, c);
@@ -212,8 +287,10 @@ export class Touch implements Device {
       lookY,
       main,
       second,
+      jump,
       grab,
       swap: false,
+      wheel,
       source,
       tool,
       toolBack: false,

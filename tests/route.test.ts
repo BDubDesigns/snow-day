@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { buttonsFor } from '../src/core/buttons';
-import { throughPile } from '../src/core/blockade';
 import { parkedOut } from '../src/core/drive';
 import type { GameEvent } from '../src/core/events';
 import { atHouse } from '../src/core/house';
-import { jobOn } from '../src/core/job';
+import { jobOn, toSay } from '../src/core/job';
 import { newPlow } from '../src/core/plow';
 import { arcadeJob } from '../src/core/recipe';
 import { letOut, townOf } from '../src/core/roam';
@@ -20,28 +19,35 @@ import { data } from './play';
 
 const TICK = data.timing.tickS;
 const solids = new Solids(data);
-const loopOnly = townOf(data, 'loop', solids);
 const opened = townOf(data, 'open', solids);
-const [route] = data.routes;
-if (!route) throw new Error('There is no road to plow');
+const sides = townOf(data, 'loop+sides', solids);
+const routeOf = (id: string): (typeof data.routes)[number] => {
+  const found = data.routes.find((r) => r.id === id);
+  if (!found) throw new Error(`There is no road called ${id}`);
+  return found;
+};
+const route = routeOf('loop');
 const pile = data.town.closed.find((p) => p.gives);
 if (!pile) throw new Error('Nothing shuts it off');
 
-/** The job as it starts: at the wheel, blade down, with the pile dead ahead. */
+/** The job as it starts: at the wheel with the blade down, and the road dead ahead. */
 class Shift {
   readonly state: GameState;
-  readonly #at = atHouse(data, route?.house);
+  readonly #at = atHouse(data, route.house);
   readonly events: GameEvent[] = [];
   s = 0;
+  /** How far they weave to either side, and which way they start (0 is dead straight). */
+  weaves = 0;
+  whim = 1;
 
-  constructor(storm = 'fresh', open = false) {
+  constructor(storm = 'fresh', id = 'loop') {
     const field = new SnowField(this.#at, stormOf(this.#at, storm));
     field.fall(stormOf(this.#at, storm), false);
     this.state = newGame(this.#at, 'loop', field);
-    letOut(this.state, this.#at, open ? opened : loopOnly);
+    letOut(this.state, this.#at, id === 'sides' ? sides : opened);
     this.state.motor = parkedOut(data, 'drive', ['truck', 'car'], true)[0] ?? null;
     this.state.plow = newPlow(data, 'truck');
-    this.state.route = newRoute(data, 'loop', open);
+    this.state.route = newRoute(data, id);
     this.state.job.off = true;
     startOut(this.state, this.state.route);
   }
@@ -71,26 +77,28 @@ class Shift {
   /** At a spot for one tick, with the gas down as long as it's slower than `most` (m/s). */
   toward(x: number, z: number, most = 9): this {
     const m = this.truck;
-    const off = Math.atan2(x - m.x, -(z - m.z)) - m.yaw;
+    const way = Math.atan2(x - m.x, -(z - m.z));
+    const by =
+      this.weaves *
+      (0.6 * Math.sin(this.s * 0.9 + this.whim) + 0.7 * Math.sin(this.s * 0.37 + 2 * this.whim));
+    const off = Math.atan2(x + Math.cos(way) * by - m.x, -(z + Math.sin(way) * by - m.z)) - m.yaw;
     const turn = Math.atan2(Math.sin(off), Math.cos(off)) * 2.5;
-    const gas = Math.hypot(m.vx, m.vz) < most ? 1 : 0;
+    const speed = Math.hypot(m.vx, m.vz);
+    const gas = speed < most ? 1 : this.weaves && speed > most + 1 ? -1 : 0;
     return this.go(TICK, { gas, moveX: Math.max(-1, Math.min(1, turn)) });
   }
 
-  /** Runs at the pile and backs off, over and over, till there's a way through. Returns how many hits that took. */
-  ram(mostS = 60): number {
-    let hits = 0;
-    const until = this.s + mostS;
-    while (!this.checked.includes('gate') && this.s < until) {
-      const before = this.events.length;
-      for (let t = 0; t < 3 && !this.checked.includes('gate'); t += TICK) {
-        this.toward(340, this.truck.z + 8);
-        if (this.events.slice(before).some((e) => e.type === 'rammed')) break;
-      }
-      if (this.events.slice(before).some((e) => e.type === 'rammed')) hits++;
-      if (!this.checked.includes('gate')) this.go(1.5, { gas: -1 });
-    }
-    return hits;
+  /** Once round each way with the blade swung over in between, and back out the way they came. */
+  laps(out = 0.8): this {
+    this.follow([[339.2, this.truck.z], [339.2, -129], ...lap(out), [330, -128.8]]);
+    this.tap({ bladeLeft: true }).tap({ bladeLeft: true });
+    return this.follow([[332, -128], ...lap(-out), [340.8, -127.2], [340.8, -196]]);
+  }
+
+  /** How much of what counts is really clear. */
+  get clear(): number {
+    const on = this.state.route;
+    return on ? on.many / on.clear.length : 0;
   }
 
   /** Along a line of corners, looking a little way ahead down it, and slowing for each. */
@@ -139,9 +147,10 @@ describe('a road to plow as a job', () => {
       drives: true,
       tool: { label: 'Lift blade' },
     });
-    const deep = (x: number, z: number): number => loopOnly.snow.at(state.snow.under, x, z).deep;
+    const deep = (x: number, z: number): number => opened.snow.at(state.snow.under, x, z).deep;
     expect(deep(0, 60)).toBeLessThan(0.05);
     expect(deep(300, -210)).toBeLessThan(0.05);
+    expect(deep(126, 40)).toBeLessThan(0.05);
     for (const [x, z] of [
       [340, -160],
       [306, -90],
@@ -149,82 +158,59 @@ describe('a road to plow as a job', () => {
       [340, -52],
     ] as const)
       expect(deep(x, z)).toBeGreaterThan(0.25);
-    expect(jobOn(state).lines.map((l) => l.label)).toEqual(['Blockade', 'The loop']);
-    expect(shift.events.some((e) => e.type === 'shutOff')).toBe(true);
-  });
-
-  it('breaks through the pile in a few hits, whatever fell', () => {
-    for (const { id } of data.storms) {
-      const shift = new Shift(id);
-      const hits = shift.ram();
-      expect(shift.checked, id).toContain('gate');
-      expect(hits, id).toBeGreaterThanOrEqual(2);
-      expect(hits, id).toBeLessThanOrEqual(10);
-      const roads = loopOnly.snow.roads;
-      expect(roads && throughPile(pile, roads, 2, 0.3), id).toBeGreaterThan(0.75);
-      // And it's a way through for the truck.
-      shift.follow([
-        [340, shift.truck.z],
-        [340, -180],
-      ]);
-      expect(shift.truck.z, id).toBeGreaterThan(-184);
-    }
-  });
-
-  it('has to be hit at a run, with the blade down', () => {
-    const up = new Shift().go(0.1, {}).tap({ blade: true });
-    for (let t = 0; t < 8; t += TICK) up.toward(340, up.truck.z + 8);
-    expect(up.events.some((e) => e.type === 'rammed')).toBe(false);
-    expect(up.truck.z).toBeLessThan(pile.z);
-    // Only leaning on it does nothing, and they're told what will.
-    const leans = new Shift();
-    for (let t = 0; t < 10; t += TICK) leans.toward(340, leans.truck.z + 8);
-    expect(leans.checked).not.toContain('gate');
-    expect(leans.events.filter((e) => e.type === 'needsRun').length).toBe(1);
-  });
-
-  it('says so once, the moment there is a way through, whatever they came out for', () => {
-    for (const job of [true, false]) {
-      const shift = new Shift();
-      if (!job) shift.state.route = null;
-      for (let n = 0; n < 12 && !shift.state.town?.opened; n++) {
-        // Back for a run at it, and in.
-        shift.go(1.6, { gas: -1 }).go(0.6, {}).go(2.6, { gas: 1 });
-      }
-      shift.go(3, {});
-      expect(shift.events.filter((e) => e.type === 'opened')).toHaveLength(1);
-    }
-  });
-
-  it('has no pile once it has been opened, only the road to plow', () => {
-    const shift = new Shift('deep', true).go(0.2, {});
-    const { state } = shift;
-    expect(jobOn(state).lines.map((l) => l.label)).toEqual(['The loop']);
-    expect(shift.events.some((e) => e.type === 'shutOff')).toBe(false);
-    const deep = (x: number, z: number): number => opened.snow.at(state.snow.under, x, z).deep;
+    // Somebody's dug out the drift, or there'd be no plowing it.
     expect(deep(pile.x, pile.z)).toBeLessThan(0.7);
-    expect(deep(340, -160)).toBeGreaterThan(0.25);
-    // Straight in, round it both ways, and sign.
-    shift.follow([[339, shift.truck.z], [339, -129], ...lap(1), [330, -129]]);
-    shift.tap({ bladeLeft: true }).tap({ bladeLeft: true });
-    shift.follow([[332, -128], ...lap(-1), [341, -127], [341, -196]]);
-    expect(shift.events.some((e) => e.type === 'rammed' || e.type === 'opened')).toBe(false);
+    expect(jobOn(state).lines.map((l) => [l.id, l.label])).toEqual([['road', 'Rosewater Ln']]);
+    expect(shift.events.some((e) => e.type === 'toPlow')).toBe(true);
+    expect(shift.events.some((e) => e.type === 'shutOff')).toBe(false);
+  });
+
+  it('has two side streets for the plow before there is any way in to the loop', () => {
+    const shift = new Shift('deep', 'sides').go(0.2, {});
+    const { state } = shift;
+    const deep = (x: number, z: number): number => sides.snow.at(state.snow.under, x, z).deep;
+    for (const [x, z] of [
+      [126, 40],
+      [126, -60],
+      [40, -124],
+    ] as const)
+      expect(deep(x, z)).toBeGreaterThan(0.25);
+    // Not that the drift's gone, or that the main street wants doing.
+    expect(deep(pile.x, pile.z)).toBeGreaterThan(1.5);
+    expect(deep(0, 60)).toBeLessThan(0.05);
+    expect(jobOn(state).lines.map((l) => l.label)).toEqual(['Side streets']);
+    // Up the one and along the other, and back down the other side of them.
+    shift.follow([
+      [state.motor?.x ?? 0, 88],
+      [126.8, 88],
+      [126.8, -123.2],
+      [-64, -123.2],
+    ]);
+    expect(jobOn(state).ready).toBe(false);
+    // Round in the main street, and home.
+    state.motor = { ...shift.truck, x: -60, z: -124.8, yaw: Math.PI / 2, vx: 0, vz: 0, spin: 0 };
+    shift.go(0.1, {}).tap({ bladeLeft: true }).tap({ bladeLeft: true });
+    shift.follow([
+      [-60, -124.8],
+      [125.2, -124.8],
+      [125.2, 84],
+    ]);
     expect(shift.checked).toEqual(['road']);
     shift.tap({ board: true });
     expect(jobOn(state).done).toBe(true);
-  }, 30_000);
+  }, 60_000);
 
   it('is still a wall to anybody without a plow', () => {
     const plain = townOf(data, false, solids);
     const state = newGame(atHouse(data, 'drive'), 'walks');
     letOut(state, atHouse(data, 'drive'), plain);
     const at = plain.solids.keepOut(pile.x + 1, pile.z, 0.3);
-    expect(Math.abs(at.z - pile.z)).toBeGreaterThan(pile.d / 2);
+    const inIt = Math.abs(at.x - pile.x) < pile.w / 2 && Math.abs(at.z - pile.z) < pile.d / 2;
+    expect(inIt).toBe(false);
   });
 
   it('is cleared in a lap each side, and signed for from the wheel', () => {
     const shift = new Shift('deep');
-    shift.ram();
     shift.follow([[339, shift.truck.z], [339, -129], ...lap(1), [330, -129]]);
     expect(jobOn(shift.state).ready).toBe(false);
     // The other way for the way back round, off the inside.
@@ -232,7 +218,7 @@ describe('a road to plow as a job', () => {
     expect(shift.state.plow?.way).toBe(-1);
     shift.follow([[332, -128], ...lap(-1), [341, -127], [341, -196]]);
     const job = jobOn(shift.state);
-    expect(shift.checked).toEqual(['gate', 'road']);
+    expect(shift.checked).toEqual(['road']);
     expect(job.ready).toBe(true);
     expect(shift.events.some((e) => e.type === 'ready' && e.wheel)).toBe(true);
     // Nobody's asked for the yards.
@@ -243,7 +229,101 @@ describe('a road to plow as a job', () => {
     expect(job.liftedM3).toBeGreaterThan(100);
   }, 30_000);
 
-  it('counts the middle of the road, and nothing the pile leaves lying about', () => {
+  it('is good enough after two laps by somebody who weaves all over it', () => {
+    for (const storm of ['fresh', 'deep'])
+      for (const whim of [1, 3]) {
+        const shift = new Shift(storm);
+        Object.assign(shift, { weaves: 1, whim });
+        shift.laps();
+        expect(shift.checked, `${storm} ${String(whim)}`).toEqual(['road']);
+        // They've left plenty of it.
+        expect(shift.clear).toBeLessThan(0.85);
+      }
+  }, 60_000);
+
+  it('says the one number everywhere, and never takes a check back', () => {
+    const shift = new Shift('fresh');
+    const { state } = shift;
+    const job = jobOn(state);
+    const said: number[] = [];
+    const look = (): void => {
+      const [line] = job.lines;
+      const percent = Math.round(toSay(job, data) * 100);
+      expect(line?.percent).toBe(percent);
+      expect(percent === 100).toBe(job.ready);
+      if (percent !== said.at(-1)) said.push(percent);
+    };
+    const go = shift.go.bind(shift);
+    shift.go = (s, input) => {
+      go(s, input);
+      look();
+      return shift;
+    };
+    shift.laps();
+    expect(said.at(-1)).toBe(100);
+    expect(said.length).toBeGreaterThan(30);
+    // All of it back on there wouldn't undo it, so there's no harm in stacking it up.
+    const roads = opened.snow.roads;
+    for (let z = -120; z <= -60; z += 1) roads?.drop(306, z, 1.5, 1.2, () => 'road');
+    shift.go(3, {});
+    expect(shift.clear).toBeLessThan(0.7);
+    expect(said.at(-1)).toBe(100);
+    expect(shift.events.filter((e) => e.type === 'checked')).toHaveLength(1);
+    expect(shift.events.filter((e) => e.type === 'erased')).toHaveLength(0);
+    // Not till they sign is there any help with it.
+    const high = (x: number, z: number): number => roads?.heightAt(x, z) ?? 9;
+    expect(high(306, -90)).toBeGreaterThan(0.3);
+    shift.tap({ board: true });
+    expect(job.done).toBe(true);
+  }, 30_000);
+
+  it('leaves everything as it is till it is signed for, then clears the road and not the banks', () => {
+    const shift = new Shift('deep');
+    shift.weaves = 1;
+    shift.laps().go(4, {});
+    const roads = opened.snow.roads;
+    if (!roads) throw new Error('No snow on the roads');
+    const sum = (): number => roads.total();
+    const before = sum();
+    shift.go(3, {});
+    expect(sum()).toBeCloseTo(before, 3);
+    const spots = routeSpots(data, route);
+    const left = (): number => {
+      let n = 0;
+      for (let k = 0; k < spots.length; k += 2)
+        if (roads.corner(spots[k] ?? 0, spots[k + 1] ?? 0) > 0.03) n++;
+      return n;
+    };
+    expect(left()).toBeGreaterThan(300);
+    /** The highest there is beside the west street, all the way down it. */
+    const bank = (side: number): number[] =>
+      Array.from({ length: 25 }, (_, n) =>
+        Math.max(
+          ...[2, 2.25, 2.5, 2.75, 3].map((o) => roads.heightAt(306 + side * o, -115 + 2 * n) ?? 0),
+        ),
+      );
+    const banks = [...bank(-1), ...bank(1)];
+    expect(Math.max(...banks)).toBeGreaterThan(0.8);
+    shift.tap({ board: true }).go(2, {});
+    expect(left()).toBe(0);
+    [...bank(-1), ...bank(1)].forEach((high, n) => {
+      expect(high).toBeGreaterThan((banks[n] ?? 0) - 0.02);
+    });
+    expect(shift.events.filter((e) => e.type === 'swept').length).toBeGreaterThan(10);
+    // Right through where the streets meet, too, and it stays that way.
+    shift.go(3, {});
+    for (const [x, z] of [
+      [306, -128],
+      [305, -53],
+      [374, -52],
+      [340, -128],
+      [340, -200],
+    ] as const)
+      expect(roads.heightAt(x, z), `${String(x)} ${String(z)}`).toBeLessThan(0.03);
+    expect(left()).toBe(0);
+  }, 30_000);
+
+  it('counts the middle of the road, and all of it', () => {
     const spots = routeSpots(data, route);
     const seen = new Set<string>();
     for (let k = 0; k < spots.length; k += 2) {
@@ -253,13 +333,12 @@ describe('a road to plow as a job', () => {
         const [along, off] = s.runs === 'east' ? [x, z - s.at] : [z, x - s.at];
         return (
           route.streets.includes(s.id) &&
-          Math.abs(off) <= route.wideM / 2 + 1e-6 &&
+          Math.abs(off) <= (route.road?.wideM ?? 0) / 2 + 1e-6 &&
           along >= s.from &&
           along <= s.to
         );
       });
       expect(on).toBe(true);
-      expect(z).toBeGreaterThan(pile.z + pile.d / 2);
     }
     expect(seen.size).toBe(spots.length / 2);
     expect(seen.size).toBeGreaterThan(2000);
@@ -267,7 +346,7 @@ describe('a road to plow as a job', () => {
 
   it('has markers down both sides, and none of them in a road', () => {
     const marks = markersAlong(data.town);
-    expect(marks.length).toBeGreaterThan(40);
+    expect(marks.length).toBeGreaterThan(80);
     for (const { x, z } of marks)
       for (const s of data.town.streets) {
         const [along, off] = s.runs === 'east' ? [x, z - s.at] : [z, x - s.at];
@@ -279,6 +358,11 @@ describe('a road to plow as a job', () => {
   it('comes with the truck, and needs a road that is there', () => {
     const picked = { house: 'hall', storm: 'fresh', icy: false } as const;
     expect(arcadeJob(data, { ...picked, route: 'loop' }).rides).toEqual(['truck', 'car']);
+    // In Arcade it's all theirs to try, so past the drift there's a way in already.
+    expect(arcadeJob(data, { ...picked, route: 'loop' }).opened).toBe(true);
+    expect(arcadeJob(data, { ...picked, route: 'drift' }).opened).toBeUndefined();
+    expect(arcadeJob(data, { ...picked, route: 'sides' }).opened).toBeUndefined();
+    expect(arcadeJob(data, { ...picked, house: 'manor' }).opened).toBe(true);
     const bad = (change: object): unknown => ({
       ...rawGameData,
       routes: [{ ...route, ...change }],

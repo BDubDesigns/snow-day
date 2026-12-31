@@ -123,6 +123,7 @@ export class Together {
 
   /** The yard as it lies right now is what both of them start from. */
   #open(state: GameState, data: GameData, plan: Plan, epoch: number): void {
+    if (this.#yard && this.#yard.state.snow !== state.snow) this.#close(this.#yard.state.snow);
     this.#yard = { state, data, plan };
     this.#epoch = epoch;
     this.#filling = null;
@@ -168,10 +169,13 @@ export class Together {
     this.#say({ t: 'bye', why });
     this.part(why);
     const snow = this.#yard?.state.snow;
-    if (snow) {
-      snow.heard = null;
-      snow.melts = true;
-    }
+    if (snow) this.#close(snow);
+  }
+
+  /** Done with a yard's snow, so it goes back to being nobody's but the game's own. */
+  #close(snow: GameState['snow']): void {
+    snow.heard = null;
+    snow.melts = true;
   }
 
   /** They've put the page away, or come back to it. */

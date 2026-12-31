@@ -23,6 +23,8 @@ export class StoreScreen {
   /** They're only here to look, since every tool's theirs already. */
   #looking = false;
   #newsS = 0;
+  /** How long till they can buy something else. */
+  #waitS = 0;
   #drawn = '';
 
   constructor(root: HTMLElement, data: GameData, desk: Desk, hooks: Hooks) {
@@ -55,6 +57,7 @@ export class StoreScreen {
     this.#get('.purse').hidden = looking;
     this.#drawn = '';
     this.#ware = null;
+    this.#waitS = 0;
     this.tell(
       looking
         ? 'Have a look round. In Arcade, all of it is yours already'
@@ -74,8 +77,10 @@ export class StoreScreen {
   /** Buys what they're looking at, if they've the money. */
   buy(): void {
     const { career } = this.#desk;
-    if (this.#looking || !this.#ware || waitsFor(this.#ware, career)) return;
-    if (this.#ware.price <= career.money) this.#hooks.buy(this.#ware);
+    if (this.#looking || !this.#ware || this.#waitS > 0 || waitsFor(this.#ware, career)) return;
+    if (this.#ware.price > career.money) return;
+    this.#waitS = this.#data.store.againS;
+    this.#hooks.buy(this.#ware);
   }
 
   /** Puts a line up, bottom left, for a little while. */
@@ -88,6 +93,7 @@ export class StoreScreen {
   update(at: WareId | null, keys: { buy: string; leave: string }, dt: number): void {
     const { money } = this.#desk.career;
     this.#newsS -= dt;
+    this.#waitS -= dt;
     this.#get('.news').classList.toggle('on', this.#newsS > 0);
     const ware = this.#wares.find((w) => w.tool === at) ?? null;
     this.#ware = ware;
@@ -95,7 +101,8 @@ export class StoreScreen {
     this.#root.dataset['at'] = ware?.tool ?? '';
     this.#get('.ware').classList.toggle('on', ware !== null);
     // The words stay put while the card fades.
-    const key = JSON.stringify([ware?.tool, money, keys, this.#looking, this.left.length]);
+    const waits = this.#waitS > 0;
+    const key = JSON.stringify([ware?.tool, money, keys, this.#looking, this.left.length, waits]);
     if (key === this.#drawn) return;
     this.#drawn = key;
     this.#get('.purse b').textContent = dollars(money);
@@ -108,7 +115,7 @@ export class StoreScreen {
     }
     const short = ware.price - money;
     const first = waitsFor(ware, this.#desk.career) as WareId | undefined;
-    buy.disabled = this.#looking || short > 0 || first !== undefined;
+    buy.disabled = this.#looking || waits || short > 0 || first !== undefined;
     buy.classList.toggle('short', short > 0 || first !== undefined);
     this.#get('.ware h3').textContent = wareName(this.#data, ware.tool);
     this.#get('.ware i').textContent = dollars(ware.price);

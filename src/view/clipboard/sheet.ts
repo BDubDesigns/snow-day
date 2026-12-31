@@ -221,5 +221,8 @@ export const percentFor = (line: Job['lines'][number]): string =>
   line.checked ? '' : `${String(line.percent)}%`;
 
 /** What's penciled in under a line: how far along it is, and what else it needs if that isn't just shoveling. */
-export const noteFor = (line: Job['lines'][number]): string =>
-  line.shut ? `${percentFor(line)}, but the car can\u2019t get out yet` : percentFor(line);
+export const noteFor = (line: Job['lines'][number]): string => {
+  if (line.shut) return `${percentFor(line)}, but the car can\u2019t get out yet`;
+  if (line.thin && !line.checked) return `${percentFor(line)}. Go wider or dig another`;
+  return percentFor(line);
+};

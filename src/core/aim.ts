@@ -11,7 +11,7 @@ export interface Vec {
 /** Where the eyes are. */
 export function eyeOf(state: GameState, data: GameData): Vec {
   const p = state.player;
-  return { x: p.x, y: p.y + data.player.eyeM, z: p.z };
+  return { x: p.x, y: p.y + p.up + data.player.eyeM, z: p.z };
 }
 
 /** The way a yaw and pitch look. Yaw 0 is north (−z), and turning right goes east (+x). */
@@ -24,6 +24,24 @@ export function lookDir(yaw: number, pitch: number): Vec {
 export function landingAt(state: GameState, x: number, z: number): number {
   const { car, snow } = state;
   return Math.max(snow.heightAt(x, z), car.surface(x - car.shape.x, z - car.shape.z));
+}
+
+/**
+ * How far ahead of the feet a blade can go, up to `far` (m), before there's something solid in between. So it never
+ * goes in through a fence, a hedge or a tree they're standing right up against, to work on the far side of it.
+ */
+export function wayTo(
+  snow: GameState['snow'],
+  p: { x: number; z: number },
+  yaw: number,
+  far: number,
+): number {
+  const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
+  for (let r = 0; r < far; r += 0.03) {
+    const [x, z] = [p.x + sin * r, p.z - cos * r];
+    if (snow.holds(x, z) && snow.blocked(x, z)) return r;
+  }
+  return far;
 }
 
 /**

@@ -1,4 +1,4 @@
-import type { LineId, RideId, ShovelId, VehicleId } from '../data';
+import type { Fitted, LineId, RideId, ShovelId, VehicleId } from '../data';
 import type { ToolId } from './belt';
 import type { Face } from './carSnow';
 import type { Why } from './neighbors';
@@ -24,22 +24,39 @@ export type GameEvent =
   | { type: 'blade'; down: boolean }
   | { type: 'angle'; way: -1 | 0 | 1 }
   | { type: 'plowStuck'; kg: number }
-  | ({ type: 'rammed'; speed: number; volume: number } & At)
-  /** They're leaning on a pile that has to be rammed. */
-  | { type: 'needsRun' }
-  /** They've come to plow a road that's shut off, and they're at the wheel. */
+  /** The same for the big blower on the front of a truck. */
+  | { type: 'throwerReady'; down: boolean }
+  | { type: 'intake'; down: boolean }
+  | { type: 'spout'; way: -1 | 1 }
+  /** They're up against a drift that what they've got can't shift, with a plow or without. */
+  | { type: 'tooDeep'; plow: boolean }
+  /** They've come to dig out a road that's shut off, or to plow one, and they're at the wheel. */
   | { type: 'shutOff' }
-  /** There's a way through the pile that shut a road off, whether or not that's the job they're on. */
+  | { type: 'toPlow' }
+  /** There's a way through the drift for one car, and then for everybody, whether or not that's the job they're on. */
+  | { type: 'through' }
   | { type: 'opened' }
+  /** It's been signed for, and what was left standing in the way in is coming down. */
+  | { type: 'fellIn' }
   | { type: 'gotIn'; is: RideId }
   /** They want to know about something with a sign on it. */
   | { type: 'forSale'; is: VehicleId }
-  | { type: 'plowForSale' }
+  /** Or about something for the front of the truck. */
+  | { type: 'gearForSale'; what: Fitted }
   | { type: 'gotOut' }
   /** The store's doors have started to slide open, or shut again, and they've walked in through them. */
   | { type: 'storeDoor'; open: boolean }
-  | { type: 'wentIn' }
+  | { type: 'wentIn'; to: 'store' | 'home' }
+  /** The one on the garage at home has started to roll up, or back down. */
+  | { type: 'garageDoor'; open: boolean }
   | ({ type: 'step'; deep: number; run: boolean } & At)
+  /** Off the ground, and back down again: how fast (m/s), and how deep the snow is there. */
+  | ({ type: 'hop' } & At)
+  | ({ type: 'landed'; speed: number; deep: number } & At)
+  /** Down into a trampoline: how fast, how many times in a row, and how much snow that shook off (m³). `muffled` under snow. */
+  | ({ type: 'bounce'; speed: number; times: number; muffled: boolean; volume: number } & At)
+  /** They've got up on one, or it's changed under them: how clear it is (0 to 1), and whether that's enough. */
+  | { type: 'onMat'; clear: number; springs: boolean }
   | ({ type: 'stab'; tool: string } & At)
   /** `firm` is how much of it a pusher had packed. */
   | ({
@@ -130,8 +147,8 @@ export type GameEvent =
   | { type: 'waved'; house: string; why: Why }
   | { type: 'thanked'; house: string; says: string }
   | { type: 'flinched'; house: string }
-  /** They changed what's in hand. */
-  | { type: 'tool'; to: ToolId }
+  /** They changed what's in hand: how they did it, and how many things they had to pick from. */
+  | { type: 'tool'; to: ToolId; by: 'step' | 'last' | 'wheel'; of: number }
   | { type: 'noCar' }
   /** They tried to dig out in the town, where nobody can yet. They asked for the clipboard in a yard that isn't the job. */
   | { type: 'noYard' }
@@ -152,4 +169,11 @@ export type GameEvent =
   | { type: 'ready'; wheel: boolean }
   /** The driveway's clear enough, but a car couldn't get out of it. */
   | { type: 'shut' }
-  | ({ type: 'swept'; volume: number; w: number; dir: { x: number; z: number } } & At);
+  /** `high` is how tall what's coming down there stood, if it's more than scraps (m). */
+  | ({
+      type: 'swept';
+      volume: number;
+      w: number;
+      dir: { x: number; z: number };
+      high?: number;
+    } & At);

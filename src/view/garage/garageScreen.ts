@@ -1,0 +1,319 @@
+import { alongOn, icyToday, type Offer } from '../../core/career';
+import {
+  backOf,
+  extrasFor,
+  leftHome,
+  loadFor,
+  needsFor,
+  type No,
+  type Sight,
+  stow,
+} from '../../core/garage';
+import type { GameData, ToolId } from '../../data';
+import type { Desk } from '../desk';
+import { dollars, toolName, wareName } from '../jobBoard';
+
+/** How they came to be in here: they've just got up, a job's waiting, they popped back from one, or they walked in. */
+export type Came = 'up' | 'packing' | 'job' | 'lot';
+
+interface Hooks {
+  /** Something was loaded, or hung back up. */
+  stowed: () => void;
+  /** The board with the calls on it. */
+  calls: () => void;
+  /** Off to the job, or back out to wherever they were. */
+  go: () => void;
+}
+
+/** Any of their tools that has a name to put on a button. */
+type Named = Exclude<ToolId, 'hands'>;
+
+/**
+ * The words over the garage: how full the back of the car is, a button for each of their tools, a card about whatever
+ * they're looking at, and one button for whatever comes next.
+ */
+export class GarageScreen {
+  readonly #data: GameData;
+  readonly #desk: Desk;
+  readonly #root: HTMLElement;
+  readonly #hooks: Hooks;
+  readonly #get: (sel: string) => HTMLElement;
+  #came: Came = 'up';
+  #at: Sight | null = null;
+  #newsS = 0;
+  #drawn = '';
+
+  constructor(root: HTMLElement, data: GameData, desk: Desk, hooks: Hooks) {
+    this.#data = data;
+    this.#desk = desk;
+    this.#root = root;
+    this.#hooks = hooks;
+    root.innerHTML = `<header><button class="out"><span></span><kbd></kbd></button><p class="purse"><b></b><small></small></p></header>
+      <p class="news" role="status"></p>
+      <div class="pegs" role="group"></div>
+      <article class="ware"><h3></h3><i></i><p></p><button class="buy"><span></span><kbd></kbd></button></article>
+      <button class="go"><span></span><kbd></kbd></button>`;
+    this.#get = (sel) => root.querySelector(sel) as HTMLElement;
+    this.#get('.out').addEventListener('click', () => {
+      this.leave();
+    });
+    this.#get('.buy').addEventListener('click', () => {
+      this.press();
+    });
+    this.#get('.go').addEventListener('click', () => {
+      this.#next();
+    });
+  }
+
+  /** The job they're loading for, if there is one. */
+  get #offer(): Offer | null {
+    return this.#desk.out;
+  }
+
+  /** What that calls for, and isn't in yet. */
+  get wanted(): ToolId[] {
+    const offer = this.#offer;
+    return offer ? leftHome(this.#data, this.#desk.career, offer) : [];
+  }
+
+  /** What one press would load. Null when there's nothing more that it could. */
+  get #pack(): ToolId[] | null {
+    const offer = this.#offer;
+    if (!offer) return null;
+    const best = loadFor(this.#data, this.#desk.career, offer);
+    return this.wanted.some((t) => best.includes(t)) ? best : null;
+  }
+
+  open(came: Came): void {
+    this.#came = came;
+    this.#at = null;
+    this.#drawn = '';
+    this.#root.hidden = false;
+    this.#news();
+  }
+
+  close(): void {
+    this.#root.hidden = true;
+  }
+
+  /** What to know as they come in: what the job needs, or what there is to do in here. */
+  #news(): void {
+    const offer = this.#offer;
+    const { career } = this.#desk;
+    const back = backOf(this.#data, career).name.toLowerCase();
+    if (offer) {
+      const named = (tools: ToolId[]): string =>
+        list(tools.map((t) => toolName(this.#data, t as Named)));
+      const extras = extrasFor(career, offer);
+      const more = extras.length ? `. The ${named(extras)} would help` : '';
+      this.tell(
+        `${offer.neighbor.name}: bring the ${named(needsFor(this.#data, career, offer))}${more}`,
+      );
+    } else
+      this.tell(
+        career.tools.length > 1
+          ? `Good morning! What's in the ${back} comes with you`
+          : 'Good morning! Your shovel is loaded',
+      );
+  }
+
+  tell(news: string): void {
+    this.#get('.news').textContent = news;
+    this.#newsS = this.#data.garage.newsS;
+  }
+
+  /** Out by the button at the top. */
+  leave(): void {
+    if (this.#came === 'up' || this.#came === 'packing') this.#hooks.calls();
+    else this.#hooks.go();
+  }
+
+  /** The one button: whatever they're looking at, and otherwise whatever comes next. */
+  press(): void {
+    const at = this.#at;
+    if (at === null || at === 'back') this.#next();
+    else if (at === 'calls') {
+      if (this.#offer) this.#next();
+      else this.#hooks.calls();
+    } else this.#stow(at);
+  }
+
+  #next(): void {
+    const pack = this.#pack;
+    if (pack) {
+      this.#desk.load(pack);
+      this.#hooks.stowed();
+      this.tell('All loaded up!');
+    } else if (this.#offer || this.#came === 'lot') this.#hooks.go();
+    else this.#hooks.calls();
+  }
+
+  #stow(tool: ToolId): void {
+    const why = this.#stuck(tool);
+    const next = stow(this.#data, this.#desk.career, tool);
+    if (why || typeof next === 'string') {
+      this.tell(why);
+      return;
+    }
+    this.#desk.load(next.load);
+    this.#hooks.stowed();
+  }
+
+  /** Why that one can't be loaded or hung up right now, or nothing if it can. */
+  #stuck(tool: ToolId): string {
+    const { career } = this.#desk;
+    if (!career.tools.includes(tool)) return "That one's still at the store";
+    const next = stow(this.#data, career, tool);
+    return typeof next === 'string' ? this.#why(next) : '';
+  }
+
+  #why(no: No): string {
+    const back = backOf(this.#data, this.#desk.career).name.toLowerCase();
+    if (no === 'full') return `The ${back} is full. Take something out first`;
+    if (no === 'tooBig') return `That won't fit in the ${back}`;
+    return 'One shovel always comes along';
+  }
+
+  /** One frame. `keys` is what presses and what leaves on whatever they're using, or nothing on glass. */
+  update(at: Sight | null, keys: { press: string; leave: string }, dt: number): void {
+    const { career } = this.#desk;
+    this.#newsS -= dt;
+    this.#get('.news').classList.toggle('on', this.#newsS > 0);
+    this.#at = at;
+    this.#root.dataset['at'] = at ?? '';
+    const key = JSON.stringify([
+      backOf(this.#data, career).room,
+      at,
+      career.load,
+      career.tools,
+      keys,
+      this.#came,
+      !!this.#offer,
+    ]);
+    if (key === this.#drawn) return;
+    this.#drawn = key;
+    const back = backOf(this.#data, career);
+    this.#root.dataset['load'] = career.load.join(' ');
+    this.#get('.purse b').textContent = `${String(career.load.length)} of ${String(back.room)}`;
+    this.#get('.purse small').textContent = `in the ${back.name.toLowerCase()}`;
+    const board = this.#came === 'up' || this.#came === 'packing';
+    this.#get('.out span').textContent = board
+      ? 'Job board'
+      : this.#came === 'job'
+        ? 'Back to the job'
+        : 'Go outside';
+    this.#get('.out kbd').textContent = keys.leave;
+    this.#pegs();
+    const next = this.#says();
+    this.#get('.go span').textContent = next;
+    this.#get('.go kbd').textContent = keys.press;
+    this.#card(at, next, keys.press);
+  }
+
+  /** Whether this job could be done without it. */
+  #extra(tool: ToolId): boolean {
+    const offer = this.#offer;
+    return offer !== null && extrasFor(this.#desk.career, offer).includes(tool);
+  }
+
+  /** What an extra's good for on this job. */
+  #helps(tool: ToolId): string {
+    return tool === 'brush'
+      ? `You don't need it, but the car's worth ${dollars(this.#data.career.carPays)}.`
+      : "You don't need it, but it melts the ice.";
+  }
+
+  /** What the big button does right now. */
+  #says(): string {
+    if (this.#pack)
+      return this.wanted.every((t) => this.#extra(t))
+        ? 'Load what would help'
+        : 'Load what it needs';
+    if (this.#offer) return this.#came === 'job' ? 'Back to the job' : 'Head out';
+    return this.#came === 'lot' ? 'Go outside' : 'See who called';
+  }
+
+  /** A button for each tool, lit while it's loaded, so nobody has to walk up to anything. */
+  #pegs(): void {
+    const { career } = this.#desk;
+    const pegs = this.#get('.pegs');
+    pegs.setAttribute('aria-label', `In the ${backOf(this.#data, career).name.toLowerCase()}`);
+    pegs.hidden = career.tools.length < 2;
+    pegs.replaceChildren(
+      ...career.tools.map((tool) => {
+        const el = document.createElement('button');
+        el.textContent = wareName(this.#data, tool as Named);
+        el.setAttribute('aria-pressed', String(career.load.includes(tool)));
+        // It looks switched off, and a press on it still says why.
+        el.setAttribute('aria-disabled', String(this.#stuck(tool) !== ''));
+        el.addEventListener('click', () => {
+          this.#stow(tool);
+        });
+        return el;
+      }),
+    );
+  }
+
+  #card(at: Sight | null, next: string, press: string): void {
+    const { career } = this.#desk;
+    const card = this.#get('.ware');
+    card.classList.toggle('on', at !== null);
+    this.#get('.go').classList.toggle('on', at === null);
+    if (at === null) return;
+    const set = (title: string, price: string, says: string, does: string, can = true): void => {
+      this.#get('.ware h3').textContent = title;
+      this.#get('.ware i').textContent = price;
+      this.#get('.ware p').textContent = says;
+      this.#get('.buy span').textContent = does;
+      this.#get('.buy').setAttribute('aria-disabled', String(!can));
+      this.#get('.buy kbd').textContent = press;
+    };
+    const back = backOf(this.#data, career);
+    const offer = this.#offer;
+    if (at === 'back') {
+      const names = career.load.map((t) => toolName(this.#data, t as Named));
+      set(back.name, '', `In there now: ${list(names)}.`, next);
+    } else if (at === 'calls') {
+      const says = offer
+        ? `${offer.neighbor.name}, ${dollars(offer.pays)}.`
+        : `${String(this.#desk.offers().length)} waiting for somebody with a shovel.`;
+      set('Who called', '', says, offer ? next : 'See who called');
+    } else {
+      const name = wareName(this.#data, at as Named);
+      if (!career.tools.includes(at)) {
+        const price = this.#data.career.shop.find((w) => w.tool === at)?.price ?? 0;
+        set(name, dollars(price), 'Its place on the wall is waiting.', 'At the store', false);
+        return;
+      }
+      const inIt = career.load.includes(at);
+      const why = this.#stuck(at);
+      const wants = this.wanted.includes(at);
+      set(
+        name,
+        '',
+        why ||
+          (inIt
+            ? `It's in the ${back.name.toLowerCase()}.`
+            : wants
+              ? this.#extra(at)
+                ? this.#helps(at)
+                : 'This job needs it.'
+              : 'On its peg.'),
+        inIt ? 'Take it out' : 'Load it',
+        why === '',
+      );
+    }
+  }
+
+  /** What they'll have in their hands on the job, with this load. */
+  get along(): ToolId[] {
+    const { career } = this.#desk;
+    return alongOn(career, icyToday(this.#data, career) && !this.#offer?.neighbor.route);
+  }
+}
+
+/** One thing, or two with an "and" between them, or more with commas. */
+export const list = (names: readonly string[]): string =>
+  names.length < 3
+    ? names.join(' and ')
+    : `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`;

@@ -149,8 +149,9 @@ The owner often starts and steers work from a phone, away from the laptop the ag
   qc-kit. Changes from away are rows somebody added, so they're checked against the dial's range, and
   nothing else in them is ever used.
 - **Cheap phones count.** Every 3D screen must run on a budget phone (Galaxy A15 class): cap the
-  pixel ratio, and when the game grows a graphics tier, tiers change only what's drawn, never the
-  rules, so a round plays the same on every phone.
+  pixel ratio. Graphics levels (README, "Graphics levels") change only what's drawn, never the rules, so a round
+  plays the same on every phone. What's too dear for a phone goes in a higher level, not away. Every new thing that's
+  drawn reads its amounts from the level's tier, and can change while the page is open.
 - **No save migrations before launch.** A save that doesn't fit the data is discarded and logged.
 - Exact dependency versions; TypeScript strict; match the surrounding code's style and comments.
 
@@ -187,7 +188,8 @@ test must pass both ways, so write them for both:
 - Fake touches at a finger's pace: wait about 30 ms between the `touchMove`s of a CDP drag. Moves
   sent in the same instant read as a wild swipe on a GPU-drawn page, and Chrome then swallows the
   next tap's click.
-- Pin the graphics tier when a test depends on it: an automatic pick chooses High on a GPU.
+- The graphics level is pinned to Medium for every test, in `playwright.config.ts`: an automatic pick depends on the
+  machine.
 - A test hook (`data-*`) changes the frame its state does, never only when some text redraws. The
   page sets `data-view="ready"` on `<body>` after its first frame.
 
@@ -249,6 +251,7 @@ src/
   server/     limits in front of the log endpoint, and where two players' phones find each other
   coop/       two players in one yard: what crosses over, checked and with no rendering
   report/     Report a problem: what goes in one, telling a stutter, and waiting its turn to be sent
+  quality/    how much is drawn, for any game: picks a level by timing frames, sharpness, far shadows, corner shade
   tuning/     live tuning, for any game: dials, history, changes from away, the panel
   view/app.ts what the desktop app hands the page, and all the page knows of it
   main.ts     loads the data, runs the frame loop

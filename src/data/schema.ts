@@ -87,7 +87,7 @@ export const yardSchema = z.object({
   seed: z.string().min(1),
   /** Which way the view builds the house. */
   style: z
-    .enum(['gold', 'blue', 'single', 'red', 'hall', 'brick', 'sage', 'white', 'butter'])
+    .enum(['gold', 'blue', 'single', 'red', 'hall', 'brick', 'sage', 'white', 'butter', 'manor'])
     .default('gold'),
   /** Where the player can walk. */
   walk: z.object({ minX: z.number(), maxX: z.number(), minZ: z.number(), maxZ: z.number() }),
@@ -137,6 +137,9 @@ export const yardSchema = z.object({
         'column',
         'flagpole',
         'marker',
+        'fountain',
+        'lantern',
+        'topiary',
       ]),
       r: positive,
       h: positive,
@@ -148,6 +151,14 @@ export const yardSchema = z.object({
   legs: z.array(patch).default([]),
   /** Somewhere to dig a way through to, over the lawn from the walk: just outside a door. */
   trail: z.object({ x: z.number(), z: z.number() }).optional(),
+  /**
+   * A round trampoline standing on the lawn: `r` is out to the edge of its frame, `matR` how much of that is the mat, and
+   * `h` how high it stands. The snow has drifted in round it, up to `driftM` out, and what's on the mat is a `share` of what
+   * fell, up to `mostM`.
+   */
+  trampoline: spot
+    .extend({ r: positive, matR: positive, h: positive, driftM: positive, share, mostM: positive })
+    .optional(),
   /** What the walk is laid in. */
   paving: z.enum(['concrete', 'worn']).default('concrete'),
   steps: stepsSchema.optional(),
@@ -223,12 +234,14 @@ export const townSchema = z.object({
         walks: z.array(compass).default([]),
         /** It's there under the snow, but no plough has been along it. */
         snowed: z.boolean().default(false),
+        /** A side street, that the town pays somebody with a plow of their own to do. It does the rest itself. */
+        hired: z.boolean().default(false),
       }),
     )
     .min(1),
   /**
-   * Piles too deep for a car or a person, where a road is shut. `faces` is the side you'd come up to it from, and
-   * with `gives` a plow can break through.
+   * Piles too deep for a car or a person, where a road is shut. `faces` is the side you'd come up to it from. One that
+   * `gives` is a long drift, which a truck blower can eat its way through.
    */
   closed: z
     .array(patch.extend({ h: positive, faces: compass, gives: z.boolean().default(false) }))
@@ -247,16 +260,34 @@ export const townSchema = z.object({
       wall: colour,
       door: colour,
       roof: colour,
+      /** A great big one: two tall floors in stone under a steep roof, that shows from a long way off. */
+      grand: z.boolean().default(false),
     }),
   ),
+  /**
+   * Grounds with an iron fence all round them, and a tall clipped hedge inside that. `x`, `z`, `w` and `d` are where the
+   * hedge runs. There's one gate, across the `street` that goes in, `gapM` wide between its posts, with the `name` over it.
+   */
+  grounds: z
+    .array(
+      patch.extend({
+        name: z.string().min(1),
+        street: z.string().min(1),
+        gapM: positive,
+        hedge: z.object({ highM: positive, wideM: positive, everyM: positive }),
+        fence: z.object({ highM: positive, outM: positive }),
+        posts: z.object({ sideM: positive, highM: positive }),
+      }),
+    )
+    .default([]),
   /** Buildings with a look of their own, and no yard to play in. `w` is along the street. */
   landmarks: z.array(
     lotSchema.extend({
-      id: z.enum(['bar', 'station', 'store', 'welcome']),
+      id: z.enum(['bar', 'station', 'store', 'welcome', 'home']),
       /** What the map calls it, if it's a place to go to. */
       name: z.string().min(1).optional(),
-      /** Where a car stops for it, from its own middle, if that isn't by the road out front. `noseIn` is facing it. */
-      stop: spot.extend({ noseIn: z.boolean().default(false) }).optional(),
+      /** Where a car stops for it, from its own middle, if that isn't by the road out front. `nose` is facing it, or backed up to it. */
+      stop: spot.extend({ nose: z.enum(['in', 'out', 'along']).default('along') }).optional(),
       frontM: positive,
       w: positive,
       d: positive,
@@ -279,7 +310,14 @@ export const townSchema = z.object({
    * With `tar` it's a parking lot, and any concrete lies over that.
    */
   pads: z
-    .array(patch.extend({ tar: z.boolean().default(false), heapM: z.number().min(0).default(0) }))
+    .array(
+      patch.extend({
+        tar: z.boolean().default(false),
+        heapM: z.number().min(0).default(0),
+        /** It's by a road that's still under the snow, so it is too, till that's been plowed. */
+        snowed: z.boolean().default(false),
+      }),
+    )
     .default([]),
   /** Hills that rise straight up out of the flat, past where anybody can walk: `h` is how high, all along the middle. */
   hills: z.array(patch.extend({ h: positive })).default([]),
@@ -348,6 +386,28 @@ export const playerSchema = z.object({
     sideM: positive,
     radiusM: positive,
     pack: share,
+  }),
+  /** A hop: how fast they leave the ground, what pulls them back, and how much of that very deep snow takes (0 to 1). */
+  hop: z.object({ upMps: positive, gravity: positive, deepTakes: share }),
+  /** A trampoline. `sagPerS` is how quickly the mat gives and comes back: higher is stiffer. */
+  bounce: z.object({
+    /** Snow thinner than this on it doesn't matter, and this much of the mat has to be that clear before it springs. */
+    thinM: positive,
+    clearShare: share,
+    sagPerS: positive,
+    /** Off a mat at rest, what each bounce adds with the button down, and the most there ever is (m/s). */
+    firstMps: positive,
+    gainMps: positive,
+    mostMps: positive,
+    /** How much of it's left with the button up, and through snow, and slower than this it's over. */
+    keeps: share,
+    muffled: share,
+    restMps: positive,
+    /** How far the mat gives under somebody standing on it (m), and how much of the last of the snow each landing shakes off. */
+    standsM: positive,
+    shakes: share,
+    /** How fast they get about in the air over it, as a share of walking. */
+    walkShare: share,
   }),
   /** Stamina runs from 0 to 1. */
   stamina: z.object({
@@ -703,23 +763,42 @@ export const jobSchema = z.object({
   stakes: z.object({ everyM: positive, outM: z.number().min(0), highM: positive }),
 });
 
-/** Roads to plow as a job. routes.ts says what each one does. */
+/** What can go on the front of a truck. Only one of them's on it at a time. */
+const fitted = z.enum(['plow', 'thrower']);
+
+/** Roads to clear as a job. routes.ts says what each one does. */
 export const routeSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   /** What it's called where they pick it. */
   pick: z.string().min(1),
+  /** What has to be on the front of the truck for it. */
+  needs: fitted,
   streets: z.array(z.string().min(1)).min(1),
   house: z.string().min(1),
   start: spot.extend({ yawDeg: z.number() }),
-  wideM: positive,
-  clearM: positive,
-  cornerM: z.number().min(0),
-  doneShare: share,
-  eraseShare: share,
-  gate: z.object({ wideM: positive, overM: positive }),
+  /** The road itself, if that's to be cleared from one end to the other. */
+  road: z
+    .object({
+      label: z.string().min(1),
+      wideM: positive,
+      clearM: positive,
+      cornerM: z.number().min(0),
+      doneShare: share,
+    })
+    .optional(),
+  /** Or the drift that shuts it off, if that's the job. */
+  gate: z
+    .object({
+      label: z.string().min(1),
+      wideM: positive,
+      laneM: positive,
+      leastM: positive,
+      overM: positive,
+      doneShare: share,
+    })
+    .optional(),
   everyTicks: count,
-  lines: z.object({ gate: z.string().min(1), road: z.string().min(1) }),
   /** Something to say to anybody who digs through what shuts it off by hand. routes.ts says more. */
   dugByHand: z.string(),
 });
@@ -741,9 +820,9 @@ export const recipeSchema = z.object({
   tools: z.array(toolId).min(1),
   /** Nobody has plowed the roads yet, and there's something with a blade on it out front. */
   plow: z.boolean().optional(),
-  /** What they drive has a blade on it, whatever the job is. The town plows for itself, all but the loop. */
-  blade: z.boolean().optional(),
-  /** They've been through the pile that shut the loop off, so there isn't one any more. */
+  /** What's on the front of what they drive, whatever the job is. The town plows for itself, all but the loop. */
+  fitted: fitted.optional(),
+  /** They've been through the drift that shut the loop off, so there isn't one any more. */
   opened: z.boolean().optional(),
   /** The road they're to plow, if that's the job and not the yard. */
   route: z.string().min(1).optional(),
@@ -760,6 +839,8 @@ export const careerSchema = z.object({
   quitPays: share,
   roundTo: count,
   carPays: count,
+  /** The most jobs there are to pick from at once, which is as many as fit across a phone. */
+  most: count,
   ice: z.object({ needs: toolId, everyDays: count, pays: count, meltPerLb: positive }),
   neighbors: z
     .array(
@@ -772,10 +853,12 @@ export const careerSchema = z.object({
         route: z.string().min(1).optional(),
         pays: count,
         firstCalls: z.number().int().min(0),
-        /** What they say once it's a contract: a road that stays open, and wants plowing again after every snowfall. */
-        contract: z.string().min(1).optional(),
         /** They only call somebody who has one of these. */
-        needs: z.enum([...toolId.options, 'plow']).optional(),
+        needs: z.enum([...toolId.options, ...fitted.options]).optional(),
+        /** They only call before there's a way through to the loop, or only after. */
+        loop: z.enum(['shut', 'open']).optional(),
+        /** They pay when it's finished, and nothing at all for some of it. */
+        whole: z.boolean().default(false),
         /** They don't call every day: the first day they do, how many days apart, and never after these. */
         comes: z
           .object({ from: count, every: count, notAfter: z.array(stormId).default([]) })
@@ -842,6 +925,7 @@ export const achievementSchema = z.object({
 /** Something on the store's floor: its middle, and how far it runs each way (m). */
 const solid = z.object({ x: z.number(), z: z.number(), w: positive, d: positive });
 const slot = z.object({ x: z.number(), y: positive });
+const peg = z.object({ z: z.number(), y: positive });
 
 /** The store they buy tools in. store.ts says what each one does. */
 export const storeSchema = z.object({
@@ -876,6 +960,7 @@ export const storeSchema = z.object({
     easeS: positive,
   }),
   takeS: positive,
+  againS: positive,
   newsS: positive,
   solids: z.object({
     rack: solid,
@@ -895,6 +980,41 @@ export const storeSchema = z.object({
   }),
   tills: z.array(z.number()).min(1),
   runs: z.array(solid),
+});
+
+/** What one of the things they drive has room for. */
+const holds = z.object({
+  room: count,
+  /** What the back of it is called. */
+  name: z.string().min(1),
+  tooBig: z.array(toolId),
+});
+
+/** Home, and the garage their tools hang in. garage.ts says what each one does. */
+export const garageSchema = z.object({
+  holds: z.object({ car: holds, truck: holds }),
+  lifts: z.array(toolId).min(1),
+  starts: z.literal('car'),
+  way: storeSchema.shape.way,
+  room: storeSchema.shape.room,
+  opening: z.object({ x: z.number(), w: positive }),
+  start: storeSchema.shape.start,
+  door: storeSchema.shape.door,
+  wall: z.object({
+    x: z.number(),
+    from: z.number(),
+    to: z.number(),
+    low: positive,
+    high: positive,
+  }),
+  slots: z.record(z.enum(['red', 'pusher', 'steel', 'brush', 'salt']), peg),
+  parks: solid,
+  calls: z.object({ x: z.number(), y: positive, w: positive, h: positive }),
+  look: storeSchema.shape.look,
+  stowS: positive,
+  nextS: positive,
+  newsS: positive,
+  solids: z.object({ bench: solid, step: solid, shelves: solid, bay: solid }),
 });
 
 /** ice.ts says what each one does. */
@@ -958,7 +1078,11 @@ export const houseSchema = z.object({
   /** What the job is here, if it isn't the front walk. */
   job: jobSchema
     .pick({ name: true, area: true, insetM: true })
-    .extend({ car: z.boolean().default(false) })
+    .extend({
+      car: z.boolean().default(false),
+      /** What its line on the clipboard says, if that isn't the usual thing. */
+      line: z.string().min(1).optional(),
+    })
     .optional(),
   /** Whether it's one to pick in Arcade. */
   arcade: z.boolean().default(true),
@@ -1135,20 +1259,50 @@ export const plowSchema = z.object({
     scrape: z.number().min(0),
   }),
   stuck: z.object({ mps: positive, s: positive }),
-  rams: z.object({
-    fromMps: positive,
-    overM: positive,
-    fromM: positive,
-    perMps: z.number().min(0),
-    mostM: positive,
-    widerM: z.number().min(0),
-    leavesM: z.number().min(0),
-    flankM: positive,
-    keeps: share,
-    creepMps: positive,
-  }),
   mounts: z.partialRecord(z.enum(['car', ...vehicleId.options]), plowMount),
   /** Who's selling one, and where it stands till it's sold, the same way something to drive does. */
+  sale: z.object({
+    name: z.string().min(1),
+    says: z.string().min(1),
+    price: count,
+    stands,
+  }),
+});
+
+/** The big blower for the front of a truck. thrower.ts says what each number does. */
+export const throwerSchema = z.object({
+  name: z.string().min(1),
+  w: positive,
+  h: positive,
+  leavesM: z.number().min(0),
+  liftS: positive,
+  liftsM: positive,
+  pace: z.object({
+    mps: positive,
+    halfKg: positive,
+    hardness: positive,
+    creepMps: positive,
+    easeS: positive,
+  }),
+  drift: z.object({ kgPerM3: positive, fresh: share }),
+  chute: z.object({
+    aroundDeg: z.number().min(30).max(120),
+    swingDegPerS: positive,
+    upM: positive,
+    backM: positive,
+  }),
+  out: z.object({
+    farM: positive,
+    halfKgPerM3: positive,
+    scatterM: z.number().min(0),
+    wideM: positive,
+    everyS: positive,
+    flightS: positive,
+    flightPerM: z.number().min(0),
+    packs: share,
+  }),
+  stands: positive,
+  mounts: z.partialRecord(z.enum(['car', ...vehicleId.options]), plowMount.omit({ heavy: true })),
   sale: z.object({
     name: z.string().min(1),
     says: z.string().min(1),
@@ -1313,6 +1467,8 @@ const tier = z.object({
   shadowHz: positive,
   /** The same behind a snowblower and brushing a car, where something always moves, but slowly. */
   slowHz: positive,
+  /** Whether what they drive throws the sun's shadow, drawn again every frame it moves, or only a soft one under it. */
+  rideShade: z.boolean(),
   /** Snow away from the player is drawn at every 2nd or 3rd grid square. */
   snowStep: z.union([z.literal(2), z.literal(3)]),
   flakes: count,
@@ -1329,6 +1485,25 @@ const tier = z.object({
     lumps: z.number().int().min(0),
     banksShade: z.boolean(),
   }),
+  /** How soft the picture may go at this level, before the level itself gives way. */
+  softest: positive,
+  /** How closely the snow's drawn: without its glitter and grit, as usual, or down to the grains up close. */
+  snow: z.enum(['plain', 'usual', 'fine']),
+  /** A second shadow map, over the whole street: how big, how far each way (m), and how often it's drawn again (s). */
+  farShade: z.object({ px: count, reachM: positive, everyS: positive }).nullable(),
+  /** The light that can't get into corners and under things. src/quality/finish.ts says what each is. */
+  finish: z
+    .object({
+      samples: z.number().int().min(0).max(8),
+      nearM: positive,
+      wideM: positive,
+      dark: share,
+      darkInside: share,
+      spots: z.number().int().min(4).max(32),
+      handsM: positive,
+      farM: positive,
+    })
+    .nullable(),
 });
 
 const thrown = z.object({
@@ -1340,10 +1515,30 @@ const thrown = z.object({
   sits: z.tuple([z.number(), z.number()]),
 });
 
-/** The desktop app's choice of tiers, in Settings, the plainest first. `start` is the one it opens with. */
+/**
+ * How much is drawn, the plainest first. `start` is where a phone and a computer begin, and `top` as far as each goes
+ * by itself. `ladder` is how it picks: src/quality/ladder.ts says what each is.
+ */
 const graphicsSchema = z.object({
-  start: z.string().min(1),
+  start: z.object({ touch: z.string().min(1), desk: z.string().min(1) }),
+  top: z.object({ touch: z.string().min(1), desk: z.string().min(1) }),
   levels: z.array(z.object({ id: z.string().min(1), name: z.string().min(1), tier })).min(1),
+  ladder: z.object({
+    version: z.number().int().positive(),
+    settle: z.object({ frames: count, ms: positive, firstMs: positive }),
+    frames: z.number().int().min(3),
+    room: share,
+    poorFps: positive,
+    aimFps: z.object({ touch: positive, desk: positive }),
+    againS: positive,
+    idleS: positive,
+    quicker: share,
+    strikes: z.number().int().positive(),
+    again: z.object({ days: count, most: count }),
+    otherScreen: z.number().min(1),
+  }),
+  /** What's extra in a level comes and goes over this long (s). */
+  fadeS: positive,
 });
 
 export const lookSchema = z.object({
@@ -1437,6 +1632,13 @@ export const lookSchema = z.object({
     easyFps: positive,
     /** What counts as a fast screen, and the shares of what it can show that are late and easy there. */
     fast: z.object({ fps: positive, late: share, easy: share, least: positive }),
+    /** A second's even if this `share` of its frames are `within` this much of the middle one, and the page was `busy` no more. */
+    pace: z.object({ within: share, share, busy: share }),
+    /**
+     * A slow pace that's `same`, give or take, however sharp it is (over `lookS` seconds) is all this device is let
+     * show, and that's so for as long as it `holds` this much of it.
+     */
+    cap: z.object({ same: share, holds: share, lookS: z.number().int().positive() }),
     afterS: positive,
     trialS: z.number().int().min(2),
     /** The share of the frame rate that has to be left for it to stay, and the longest wait between tries. */
@@ -1492,6 +1694,26 @@ export const controlsSchema = z.object({
     /** How far in a trigger counts as pressed, and how far out as let go. */
     pressAt: share,
     letGoAt: share,
+  }),
+  /**
+   * The wheel of tools. Its button held for `holdS` opens it, and a push past `pushAt` of the way points at a tool.
+   * One that's been let go of stays picked for `lingerS`, so a flick counts.
+   */
+  toolWheel: z.object({
+    holdS: positive,
+    pushAt: share,
+    lingerS: positive,
+    /** It points at the nearest tool within `withinDeg`, and another has to be nearer by `stickyDeg` to take over. */
+    withinDeg: z.number().min(23).max(90),
+    stickyDeg: z.number().min(0).max(20),
+    /** On glass: a slide this long opens it at once, and how far a full push is. The same for a mouse (px). */
+    slidePx: positive,
+    reachPx: positive,
+    mousePx: positive,
+    /** A stick that was pointing is no use for walking or looking till it's let go, or for this long (s). */
+    settleS: positive,
+    /** Where each tool always is: degrees round from the top, clockwise. */
+    at: z.record(toolId, z.number().min(0).max(359)),
   }),
   /** How long a tap on a small button stays pressed (s). */
   tapS: positive,
@@ -1689,6 +1911,7 @@ export const gameDataShape = z.object({
   car: carSchema,
   drive: driveSchema,
   plow: plowSchema,
+  thrower: throwerSchema,
   vehicles: z.record(vehicleId, vehicleSchema),
   tuning: tuningSchema,
   player: playerSchema,
@@ -1702,6 +1925,7 @@ export const gameDataShape = z.object({
   editions: editionsSchema,
   achievements: z.array(achievementSchema),
   store: storeSchema,
+  garage: garageSchema,
   timing: timingSchema,
   logs: logsSchema,
   look: lookSchema,
@@ -1743,7 +1967,9 @@ export type Pickup = Vehicle['body'];
 export type ShovelId = keyof GameData['tools']['shovels'];
 export type ToolId = z.output<typeof toolId>;
 /** What a line on the clipboard is about. */
-export type LineId = keyof GameData['jobs'][number]['lines'] | keyof Route['lines'];
+export type LineId = keyof GameData['jobs'][number]['lines'] | 'gate' | 'road';
 export type Route = GameData['routes'][number];
 export type Tier = z.output<typeof tier>;
 export type PlowMount = z.output<typeof plowMount>;
+/** What's on the front of their truck. */
+export type Fitted = z.output<typeof fitted>;

@@ -1,0 +1,178 @@
+import { expect, type Page, test } from '@playwright/test';
+import { garage as home } from '../src/data/garage';
+import { controls } from '../src/data/look';
+import { nextFrame, openMain } from './yard';
+
+const picture = async (page: Page, name: string): Promise<void> => {
+  await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
+};
+
+const garageOf = (page: Page) => page.getByRole('region', { name: 'Garage' });
+const boardOf = (page: Page) => page.getByRole('region', { name: 'Job board' });
+
+/** Holds some keys until something's so. */
+async function hold(page: Page, keys: readonly string[], till: () => Promise<void>): Promise<void> {
+  for (const key of keys) await page.keyboard.down(key);
+  await till();
+  for (const key of keys) await page.keyboard.up(key);
+}
+
+test('a job that needs something off the wall is packed for in the garage, and home is there halfway through', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await openMain(page, '/?with=salt');
+  await page.getByRole('button', { name: 'Career' }).tap();
+  const board = boardOf(page);
+  await expect(board.locator('.call').first()).toContainText('Bring: Steel');
+  await expect(board.locator('.call').first()).toContainText('Extra: ice melt');
+  await picture(page, 'what-to-bring');
+  await board.locator('.call').first().tap();
+  const garage = garageOf(page);
+  await expect(garage).toBeVisible();
+  await expect(garage.locator('.purse')).toContainText('3 of 3');
+  await expect(garage.locator('.news')).toContainText(
+    'bring the steel shovel. The ice melt shaker would help',
+  );
+  await picture(page, 'packing');
+  // Picking the job leaves them facing their tools, the way they were.
+  await hold(page, ['KeyW'], async () => {
+    await expect(garage).toHaveAttribute('data-at', /red|pusher|steel|brush|salt/);
+  });
+  // Up close it's all about that one tool, so back to where they were.
+  await hold(page, ['KeyS'], async () => {
+    await expect(garage).toHaveAttribute('data-at', '');
+  });
+  // There's no room for another till something comes out, and a shovel always comes along.
+  const peg = (name: string) => garage.locator('.pegs').getByRole('button', { name });
+  // Both of those look switched off, and still say why. (`force`, or it'd wait for them to look switched on.)
+  await expect(peg('Ice melt shaker')).toBeDisabled();
+  await peg('Ice melt shaker').tap({ force: true });
+  await expect(garage.locator('.news')).toContainText('The trunk is full');
+  await expect(peg('Steel shovel')).toBeDisabled();
+  await expect(peg('Steel shovel')).toHaveAttribute('aria-pressed', 'true');
+  await peg('Steel shovel').tap({ force: true });
+  await expect(garage.locator('.news')).toContainText('One shovel always comes along');
+  await picture(page, 'why-not');
+  // One press does all of it.
+  await garage.getByRole('button', { name: 'Load what would help' }).tap();
+  await expect(garage).toHaveAttribute('data-load', /steel.*salt/);
+  await page.waitForTimeout(1500);
+  await picture(page, 'packed');
+  await garage.getByRole('button', { name: 'Head out' }).tap();
+  await expect(garage).toBeHidden();
+  const body = page.locator('body');
+  await expect(body).toHaveAttribute('data-main', 'Shovel');
+  await picture(page, 'at-the-job');
+  // Home for something else, and back to the same spot.
+  const at = await body.getAttribute('data-at');
+  await page.getByRole('button', { name: 'Settings' }).tap();
+  await page.getByRole('button', { name: 'Go home for a tool' }).tap();
+  await expect(garage).toBeVisible();
+  await peg('Ice melt shaker').tap();
+  await peg('Snow brush').tap();
+  await expect(garage).toHaveAttribute('data-load', /brush/);
+  await garage.locator('.out').tap();
+  await expect(garage).toBeHidden();
+  await expect(body).toHaveAttribute('data-at', at ?? '');
+  await expect(body).toHaveAttribute('data-main', 'Shovel');
+  // It's kept.
+  const saved = await page.evaluate(() => localStorage.getItem('snow-day-career'));
+  expect((JSON.parse(saved ?? '{}') as { load: string[] }).load).toContain('brush');
+  expect(errors).toEqual([]);
+});
+
+test('a morning at home: up to the tools, out by the big door, and back in again', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.addInitScript(() => {
+    localStorage.setItem('snow-day-settings', JSON.stringify({ full: false }));
+  });
+  await page.goto('/?home&with=brush');
+  await expect(page.locator('body')).toHaveAttribute('data-view', 'ready');
+  const garage = garageOf(page);
+  await expect(garage).toBeVisible();
+  await expect(garage).toContainText('Good morning!');
+  await expect(garage.getByRole('button', { name: 'See who called' })).toBeVisible();
+  await picture(page, 'morning');
+  // Up to the wall. What's on the way there depends on how fast this machine is, but it's one of the tools.
+  await hold(page, ['KeyW'], async () => {
+    await expect(garage).toHaveAttribute('data-at', /red|pusher|steel|brush|salt/);
+  });
+  await picture(page, 'at-the-wall');
+  // Left and on together goes straight out by the door from where they started, so back there first.
+  await page.reload();
+  await expect(garage).toBeVisible();
+  await hold(page, ['KeyW', 'KeyA'], async () => {
+    await expect(garage).toBeHidden();
+  });
+  await expect(page.getByRole('button', { name: 'Job board' })).toBeVisible();
+  await picture(page, 'driveway');
+  // The door's still open behind them.
+  await hold(page, ['KeyS'], async () => {
+    await expect(garage).toBeVisible();
+  });
+  await picture(page, 'back-in');
+  // And out again by the key, which has them gone partway through a frame.
+  await hold(page, ['KeyE'], async () => {
+    await expect(garage).toBeHidden();
+  });
+  await expect(boardOf(page)).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test("the room stays where it is, whoever's job they pick from in there", async ({ page }) => {
+  await openMain(page, '/?with=salt');
+  await page.getByRole('button', { name: 'Career' }).tap();
+  const [garage, board] = [garageOf(page), boardOf(page)];
+  await board.getByRole('button', { name: 'Garage' }).tap();
+  await expect(board).toBeHidden();
+  // A slide of the thumb turns them round to the big door.
+  const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
+  const { radPerPx, perShortSidePx } = controls.touch;
+  const turn = ((-180 - home.start.yawDeg) * Math.PI) / 180;
+  const turnPx = (turn * Math.max(280, height)) / (radPerPx * perShortSidePx);
+  const thumb = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove', x: number): Promise<unknown> =>
+    thumb.send('Input.dispatchTouchEvent', { type, touchPoints: [{ x, y: height / 2 }] });
+  await touch('touchStart', width * 0.75);
+  for (let i = 1; i <= 8; i++) await touch('touchMove', width * 0.75 + (turnPx * i) / 8);
+  await thumb.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await nextFrame(page);
+  const first = await floor(page);
+  const calls = board.locator('.call', { hasText: 'Bring:' });
+  const houses = new Set<string | null>();
+  for (let i = 0; i < 3; i++) {
+    await garage.getByRole('button', { name: 'Job board' }).tap();
+    await calls.nth(i).tap();
+    await expect(board).toBeHidden();
+    await nextFrame(page);
+    houses.add(await page.locator('body').getAttribute('data-yard'));
+    // The concrete's still there, with nothing of the town's come up through it.
+    const now = await floor(page);
+    const changed = now.filter((v, at) => Math.abs(v - (first[at] ?? 0)) > 30).length / now.length;
+    expect(changed).toBeLessThan(0.02);
+  }
+  expect(houses.size).toBe(3);
+});
+
+/** A piece of the garage's floor, just in from the big door, as it is on the screen: red, green, blue, and round again. */
+async function floor(page: Page): Promise<number[]> {
+  await page.waitForTimeout(500);
+  const { width, height } = page.viewportSize() ?? { width: 0, height: 0 };
+  const clip = { x: width * 0.3, y: height * 0.86, width: width * 0.25, height: height * 0.12 };
+  const shot = await page.screenshot({ clip });
+  await picture(page, 'to-the-door');
+  return page.evaluate(async (png) => {
+    const image = await createImageBitmap(
+      await (await fetch(`data:image/png;base64,${png}`)).blob(),
+    );
+    const flat = new OffscreenCanvas(image.width, image.height).getContext('2d');
+    if (!flat) throw new Error('No canvas');
+    flat.drawImage(image, 0, 0);
+    return [...flat.getImageData(0, 0, image.width, image.height).data].filter((_, i) => i % 4 < 3);
+  }, shot.toString('base64'));
+}

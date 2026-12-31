@@ -15,6 +15,7 @@ test('driving to the store, walking in through its doors, and back out to the ca
   });
   await openYard(page);
   const body = page.locator('body');
+  await expect(page.getByRole('button', { name: 'Map' })).toBeVisible();
   await page.keyboard.press('KeyM');
   const map = page.getByRole('region', { name: 'Map' });
   await map.getByRole('button', { name: 'Store' }).tap();

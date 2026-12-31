@@ -7,7 +7,9 @@ import { SnowField } from '../../src/core/snowField';
 import { type GameState, IDLE, newGame } from '../../src/core/state';
 import { step } from '../../src/core/step';
 import { stormOf } from '../../src/core/storm';
+import { newThrower } from '../../src/core/thrower';
 import { type Spot, toYard } from '../../src/core/town';
+import { unplowedFor } from '../../src/core/townSnow';
 import type { GameData, RideId } from '../../src/data';
 import type { GameView } from '../../src/view/gameView';
 
@@ -32,11 +34,15 @@ export function plowing(
   const state = newGame(at, 'snow-day', new SnowField(at, fell));
   state.snow.fall(fell, false);
   const view = draw(at, state);
-  const on = Object.keys(data.plow.mounts)[0] as RideId;
-  letOut(state, at, townOf(data, 'loop'));
-  view.dawn('loop');
+  const { needs } = route.route;
+  const on = Object.keys(data[needs].mounts)[0] as RideId;
+  // The way in to the loop's been dug by the time anybody plows it.
+  const unplowed = unplowedFor(id === 'loop', id);
+  letOut(state, at, townOf(data, unplowed));
+  view.dawn(unplowed);
   state.motor = parkedOut(data, route.route.house, [on], true)[0] ?? null;
-  state.plow = newPlow(data, on);
+  if (needs === 'plow') state.plow = newPlow(data, on);
+  else state.thrower = newThrower(data, on);
   state.route = route;
   state.job.off = true;
   startOut(state, route);
@@ -46,7 +52,7 @@ export function plowing(
   const gone = (): number =>
     Math.hypot((state.motor?.x ?? 0) - off.x, (state.motor?.z ?? 0) - off.z);
   // However deep it is, that's long enough.
-  for (let t = 0; t < 30 && gone() < goneM; t += 1 / 60) {
+  for (let t = 0; t < 60 && gone() < goneM; t += 1 / 60) {
     step(state, { ...IDLE, gas: 0.75 }, 1 / 60 + 1e-6, at);
     view.react(state.events.splice(0));
     view.render(state, 1 / 60, false);

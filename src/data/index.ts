@@ -6,6 +6,7 @@ import { career } from './career';
 import { coop } from './coop';
 import { drive } from './drive';
 import { achievements, editions } from './editions';
+import { garage } from './garage';
 import { graphics } from './graphics';
 import { houses } from './houses';
 import { ice } from './ice';
@@ -21,6 +22,7 @@ import { snow } from './snow';
 import { store } from './store';
 import { storms } from './storms';
 import { town } from './town';
+import { thrower } from './thrower';
 import { tuning } from './tuning';
 import { vehicles } from './vehicles';
 import { parseGameData } from './validate';
@@ -49,8 +51,10 @@ export const rawGameData: GameDataInput = {
   editions,
   achievements,
   store,
+  garage,
   drive,
   plow,
+  thrower,
   vehicles,
   tuning,
   timing,

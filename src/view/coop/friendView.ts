@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Friend } from '../../coop/friend';
 import type { GameState, Player } from '../../core/state';
+import { matAt } from '../../core/hop';
 import type { GameData } from '../../data';
 import { REACH_M } from '../gear/arm';
 import { asGear, GLOVE, joinGear, KNIT, NYLON, PLASTIC } from '../gear/material';
@@ -226,7 +227,7 @@ export class FriendView {
     // Their arms and tools go by the same rules as your own, on the same yard.
     this.held.update({ ...state, player: p }, dt, false);
     this.#stand(p, dt);
-    const now = `${p.x.toFixed(2)} ${p.z.toFixed(2)} ${p.yaw.toFixed(1)} ${p.pitch.toFixed(1)} ${p.act.kind}`;
+    const now = `${p.x.toFixed(2)} ${p.z.toFixed(2)} ${p.up.toFixed(2)} ${p.yaw.toFixed(1)} ${p.pitch.toFixed(1)} ${p.act.kind}`;
     const moved = now !== this.#was || p.act.kind !== 'none';
     this.#was = now;
     return moved;
@@ -305,7 +306,11 @@ export class FriendView {
       const way = new THREE.Vector3(p.vx / speed, 0, p.vz / speed).applyAxisAngle(UP, p.yaw);
       this.#way.lerp(way, 1 - Math.exp(-12 * dt));
     }
-    const step = this.#stride;
+    // Off the ground their feet hang and their knees come up a little. As their knees give, or a mat does, they don't.
+    const off = Math.max(0, p.up);
+    const tuck = Math.min(0.14, off * 0.5);
+    const give = p.up < 0 && !matAt(this.#data, p, true) ? -p.up : 0;
+    const step = this.#stride * (1 - Math.min(1, off * 8));
     this.#legs.forEach((leg, i) => {
       const side = i ? -1 : 1;
       const at = this.#phase + (i ? Math.PI : 0);
@@ -315,7 +320,7 @@ export class FriendView {
       const lift = Math.max(0, Math.cos(at)) * step * (0.09 + 0.1 * run);
       const foot = new THREE.Vector3(
         side * (HIPS_M + 0.02 + 0.03 * stoop),
-        -eyeM + lift,
+        -eyeM + lift + tuck + give,
         this.#hips.z * 0.6,
       )
         .addScaledVector(this.#way, swing)

@@ -1,9 +1,12 @@
 import * as THREE from 'three';
+import { type High, SETTLES_M } from './ruts';
 
 /** How many prints there are before the oldest goes. */
 const MOST = 160;
 /** A boot's print, across and along (m). */
 const BOOT = { w: 0.13, d: 0.31 };
+/** How many of them are looked at again each frame. */
+const EACH = 8;
 
 /**
  * Bootprints out between the yards, where the snow's only a picture and can't be trodden down. They're in
@@ -12,6 +15,9 @@ const BOOT = { w: 0.13, d: 0.31 };
 export class Tracks {
   readonly mesh: THREE.InstancedMesh;
   #next = 0;
+  /** Where each one is, and how high the snow lay there when that was last looked at (m). */
+  readonly #at: { x: number; y: number; z: number; laid: number | null }[] = [];
+  #again = 0;
   readonly #put = new THREE.Matrix4();
   readonly #turn = new THREE.Quaternion();
 
@@ -57,12 +63,33 @@ export class Tracks {
       new THREE.Vector3(BOOT.w, 1, BOOT.d),
     );
     this.mesh.setMatrixAt(this.#next, this.#put);
+    this.#at[this.#next] = { x: at.x, y: at.y + 0.012, z: at.z, laid: null };
     this.mesh.count = Math.max(this.mesh.count, this.#next + 1);
     this.#next = (this.#next + 1) % MOST;
     this.mesh.instanceMatrix.needsUpdate = true;
   }
 
+  /** Looks at a few of them again each frame. A print goes with the snow it's in, and never hangs where that was. */
+  settle(lies: High): void {
+    for (let n = 0; n < Math.min(EACH, this.#at.length); n++) {
+      const i = this.#again % this.#at.length;
+      this.#again = i + 1;
+      const print = this.#at[i];
+      if (!print) continue;
+      const now = lies(print.x, print.z);
+      const drop = (print.laid ??= now) - now;
+      if (drop < 0.005) continue;
+      print.laid = now;
+      // Any more than a little, and the snow it was in is gone.
+      print.y = drop < SETTLES_M ? print.y - drop : -9;
+      this.mesh.getMatrixAt(i, this.#put);
+      this.mesh.setMatrixAt(i, this.#put.setPosition(print.x, print.y, print.z));
+      this.mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
   clear(): void {
+    this.#at.length = 0;
     this.mesh.count = this.#next = 0;
   }
 }

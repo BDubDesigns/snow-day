@@ -1,7 +1,7 @@
 import type { Log } from '@qcfailed/kit/logs';
 import {
   buy,
-  buyPlow,
+  buyGear,
   buyRide,
   type Career,
   careerJob,
@@ -13,12 +13,15 @@ import {
   type Offer,
   offers,
   openLoop,
+  paysFor,
   sleep,
+  stillWaits,
   toSave,
   type Worked,
 } from '../core/career';
 import { earned, isOver } from '../core/editions';
-import type { Edition, GameData, Recipe, ToolId, VehicleId, Ware } from '../data';
+import { packs } from '../core/garage';
+import type { Edition, Fitted, GameData, Recipe, ToolId, VehicleId, Ware } from '../data';
 import { app, storage } from './app';
 
 /**
@@ -32,6 +35,8 @@ export class Desk {
   readonly #edition: Edition;
   #career: Career;
   #out: Offer | null = null;
+  /** The save as this page last read or wrote it. */
+  #text: string | null = null;
 
   constructor(data: GameData, log: Log, edition: Edition) {
     this.#data = data;
@@ -55,7 +60,18 @@ export class Desk {
 
   /** The job they're out on, until it's paid. */
   get out(): Offer | null {
-    return this.#out;
+    // Nobody's paid for a car they can't clear.
+    return this.#out && { ...this.#out, pays: paysFor(this.#data, this.#career, this.#out) };
+  }
+
+  /** Changes what's in the back of the car. That's kept, so it's still in there tomorrow. */
+  load(load: readonly ToolId[]): void {
+    this.catchUp();
+    // Played on somewhere else, and there's a bigger or a smaller back to put it in, or it isn't all theirs.
+    if (!packs(this.#data, this.#career, load)) return;
+    this.#career = { ...this.#career, load };
+    this.#save();
+    this.#log.log('career.loaded', { load: load.join(), day: this.#career.day });
   }
 
   /** They haven't done a thing in it yet. */
@@ -77,6 +93,21 @@ export class Desk {
     return careerJob(this.#data, this.#career, offer.neighbor);
   }
 
+  /**
+   * The game can be open twice on one device. If the other one's been played since, this carries on from there, so
+   * an old tab never puts back a career they've left behind.
+   */
+  catchUp(): void {
+    let text: string | null;
+    try {
+      text = storage.getItem(this.#edition.save);
+    } catch {
+      return;
+    }
+    if (text === null || text === this.#text) return;
+    this.#career = this.#load(this.#edition.save) ?? this.#career;
+  }
+
   take(offer: Offer): Recipe {
     this.#out = offer;
     return this.job(offer);
@@ -89,9 +120,12 @@ export class Desk {
 
   /** Done there, or as good as: paid for whatever share of it (whole percent), less the ice melt they used (lb). */
   paid(percent: number, meltLb: number): Worked | null {
-    const offer = this.#out;
+    const offer = this.out;
     if (!offer) return null;
     this.#out = null;
+    this.catchUp();
+    // Paid for already, or that day's over, somewhere else.
+    if (!stillWaits(this.#data, this.#career, offer)) return null;
     const hour = hourOf(this.#data, this.#career);
     this.#career = getPaid(this.#data, this.#career, offer, percent, meltLb);
     this.#save();
@@ -103,6 +137,7 @@ export class Desk {
 
   /** Buys something from the shop, if they can. */
   buy({ tool, price }: Ware): boolean {
+    this.catchUp();
     const next = buy(this.#data, this.#career, tool);
     if (!next) return false;
     this.#career = next;
@@ -113,6 +148,7 @@ export class Desk {
 
   /** Buys something to drive, if they can. */
   buyRide(ride: VehicleId): boolean {
+    this.catchUp();
     const next = buyRide(this.#data, this.#career, ride);
     if (!next) return false;
     this.#career = next;
@@ -122,19 +158,21 @@ export class Desk {
     return true;
   }
 
-  /** Buys the plow, if they can. */
-  buyPlow(): boolean {
-    const next = buyPlow(this.#data, this.#career);
+  /** Buys something for the front of the truck, if they can. */
+  buyGear(what: Fitted): boolean {
+    this.catchUp();
+    const next = buyGear(this.#data, this.#career, what);
     if (!next) return false;
     this.#career = next;
     this.#save();
-    const { price } = this.#data.plow.sale;
-    this.#log.log('career.bought', { plow: true, price, day: next.day, money: next.money });
+    const { price } = this.#data[what].sale;
+    this.#log.log('career.bought', { [what]: true, price, day: next.day, money: next.money });
     return true;
   }
 
   /** They're through what shut the loop off. That's kept at once, whatever becomes of the job they're on. */
   openLoop(): void {
+    this.catchUp();
     if (this.#career.opened) return;
     this.#career = openLoop(this.#career);
     this.#save();
@@ -170,6 +208,7 @@ export class Desk {
     try {
       const text = storage.getItem(key);
       if (text === null) return null;
+      if (key === this.#edition.save) this.#text = text;
       const career = fromSave(this.#data, text);
       if (career) {
         const { day, money, worked } = career;
@@ -195,7 +234,7 @@ export class Desk {
     }
     const tool = ask.get('with');
     if (!tool) return null;
-    const career = justBought(this.#data, tool as ToolId | VehicleId | 'plow');
+    const career = justBought(this.#data, tool as ToolId | VehicleId | Fitted | 'loop');
     if (career) this.#log.log('career.ahead', { tool, jobs: career.worked.length });
     return career;
   }
@@ -203,7 +242,9 @@ export class Desk {
   #save(): void {
     for (const { id } of earned(this.#data, this.#career)) app?.earn(id);
     try {
-      storage.setItem(this.#edition.save, toSave(this.#career));
+      const text = toSave(this.#career);
+      storage.setItem(this.#edition.save, text);
+      this.#text = text;
     } catch {
       // The same.
     }

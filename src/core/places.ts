@@ -1,5 +1,5 @@
 import type { GameData, RideId } from '../data';
-import { type Motor, parkedAt, standing } from './drive';
+import { type Motor, parkedAt, rideOf, standing } from './drive';
 import { houseOf } from './house';
 import { begin } from './player';
 import type { GameState } from './state';
@@ -34,10 +34,9 @@ export function stopAt(data: GameData, id: string, is: RideId = 'car'): Motor {
   const { halfM = 0 } = data.town.streets.find((s) => s.id === mark.street) ?? {};
   const at = mark.stop ?? { x: 0, z: mark.frontM - halfM + data.drive.parked.offM };
   const spot = toTown(place, at);
-  const nose = toTown(
-    place,
-    mark.stop?.noseIn ? { x: at.x, z: at.z - 1 } : { x: at.x - 1, z: at.z },
-  );
+  const ahead = { in: { x: 0, z: -1 }, out: { x: 0, z: 1 }, along: { x: -1, z: 0 } };
+  const way = ahead[mark.stop?.nose ?? 'along'];
+  const nose = toTown(place, { x: at.x + way.x, z: at.z + way.z });
   return standing(spot, Math.atan2(nose.x - spot.x, -(nose.z - spot.z)), is);
 }
 
@@ -52,11 +51,21 @@ export function reached(data: GameData, m: Motor): string | null {
   return near?.id ?? null;
 }
 
+/** Whether something they aren't in stands where this would go. */
+const taken = ({ others }: GameState, data: GameData, m: Motor): boolean =>
+  others.some(
+    (o) => Math.hypot(o.x - m.x, o.z - m.z) < (rideOf(data, o.is).d + rideOf(data, m.is).d) / 2,
+  );
+
 /** Takes them and their car straight to one of them. Whatever was on the shovel stays behind. */
 export function goTo(state: GameState, data: GameData, id: string): void {
   const { town, player: p } = state;
   if (!town || !state.motor) return;
-  const m = stopAt(data, id, state.motor.is);
+  let m = stopAt(data, id, state.motor.is);
+  // Something else of theirs may be parked there already, so this goes a bit further along.
+  if (data.town.homes.some((h) => h.house === id))
+    for (let nth = 1; nth <= state.others.length && taken(state, data, m); nth++)
+      m = parkedAt(data, id, m.is, nth);
   m.on = true;
   state.motor = m;
   begin(p, 'none');

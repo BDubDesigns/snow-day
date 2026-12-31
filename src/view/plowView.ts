@@ -5,6 +5,7 @@ import { bladeAt, pileHigh, type Plow } from '../core/plow';
 import type { GameData } from '../data';
 import { asGear, joinGear, METAL, PLASTIC } from './gear/material';
 import { seen } from './rideView';
+import { softShade } from './softShade';
 
 /** The curve of the blade from its edge on the road up to its lip: how far forward and how high, as shares of its height. */
 const CURVE = [
@@ -234,7 +235,18 @@ export class PlowView {
     if (snow) this.#pile.material = snow;
     this.#pile.frustumCulled = false;
     this.#pile.receiveShadow = true;
-    this.group.add(this.#blade, this.#post, this.#arms, this.#ram, this.#pile);
+    this.#under = softShade(data.plow.blade.w + 0.3, 1.1, 0.6, 0.5);
+    this.#under.visible = false;
+    this.group.add(this.#blade, this.#post, this.#arms, this.#ram, this.#pile, this.#under);
+  }
+
+  /** What it throws on the snow where the sun's own shadow of it isn't drawn. */
+  readonly #under: THREE.Mesh;
+
+  /** Whether it throws the sun's own shadow, or a soft one that goes along with it. */
+  set casts(on: boolean) {
+    for (const mesh of [this.#blade, this.#post, this.#arms, this.#ram]) mesh.castShadow = on;
+    this.#under.visible = !on;
   }
 
   #snowy: boolean;
@@ -264,6 +276,8 @@ export class PlowView {
     const up = plow.up * plow.up * (3 - 2 * plow.up) * (liftsM + m.y);
     this.#blade.position.set(at.x, up, at.z);
     this.#blade.rotation.set(0, -at.yaw, 0);
+    this.#under.position.set(at.x, m.y + 0.03, at.z);
+    this.#under.rotation.y = -at.yaw;
     this.#hang(now.yaw, at, m.y, up);
 
     const speed = Math.hypot(m.vx, m.vz);

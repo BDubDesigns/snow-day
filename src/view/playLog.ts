@@ -36,7 +36,9 @@ export class PlayLog {
   #job: Job | null = null;
   #started = false;
   #nextS = 0;
-  #count = { scoops: 0, throws: 0, snowballs: 0, chops: 0, slabs: 0 };
+  #count = { scoops: 0, throws: 0, snowballs: 0, chops: 0, slabs: 0, hops: 0 };
+  /** This go on the trampoline, until they stop. */
+  #bounces = { times: 0, topMps: 0 };
   /** Brushing the car: how long, and how much has fallen off it since the last line. */
   #brush = { s: 0, nextS: Infinity, shedM3: 0 };
   /** Salt shaken since the last line about it: how long, and how much. */
@@ -64,7 +66,12 @@ export class PlayLog {
       });
     }
     for (const e of events) this.#react(e);
-    if (events.some((e) => e.type === 'blade')) this.#plowing(state);
+    const { times, topMps } = this.#bounces;
+    if (times > 0 && state.player.hop.at === 'ground') {
+      if (times > 1) this.#log.log('mat.bounced', { times, topMps: tenth(topMps) });
+      this.#bounces = { times: 0, topMps: 0 };
+    }
+    if (events.some((e) => e.type === 'blade' || e.type === 'intake')) this.#plowing(state);
     this.#drive.frame(state.motor, dt);
     this.#brushing(state, scene, dt);
     if (!job.started) return;
@@ -88,8 +95,14 @@ export class PlayLog {
     };
   }
 
-  /** The blade went down or came up: which way it throws, and how much it's moved since they started. */
-  #plowing({ plow }: GameState): void {
+  /** The blade or the blower went down or came up: which way it throws, and how much it's moved since they started. */
+  #plowing({ plow, thrower }: GameState): void {
+    if (thrower)
+      this.#log.log(thrower.down ? 'thrower.down' : 'thrower.up', {
+        throws: thrower.way < 0 ? 'left' : 'right',
+        metres: Math.round(thrower.went),
+        m3: tenth(thrower.moved),
+      });
     if (!plow) return;
     this.#log.log(plow.down ? 'plow.down' : 'plow.up', {
       throws: plow.way < 0 ? 'left' : plow.way > 0 ? 'right' : 'ahead',
@@ -136,7 +149,7 @@ export class PlayLog {
     // They may have come back to one they'd put some time in on already.
     const { progressS } = this.#data.logs;
     this.#nextS = (Math.floor(job.workedS / progressS) + 1) * progressS;
-    this.#count = { scoops: 0, throws: 0, snowballs: 0, chops: 0, slabs: 0 };
+    this.#count = { scoops: 0, throws: 0, snowballs: 0, chops: 0, slabs: 0, hops: 0 };
     this.#with = {};
     this.#brush = { s: 0, nextS: progressS, shedM3: 0 };
     this.#sprinkled = { s: 0, lb: 0 };
@@ -157,6 +170,16 @@ export class PlayLog {
   #react(e: GameEvent): void {
     const log = this.#log;
     switch (e.type) {
+      case 'hop':
+        this.#count.hops++;
+        break;
+      case 'onMat':
+        log.log('mat.on', { clear: percent(e.clear), springs: e.springs });
+        break;
+      case 'bounce':
+        this.#bounces.times = e.times;
+        this.#bounces.topMps = Math.max(this.#bounces.topMps, e.speed);
+        break;
       case 'lift':
         this.#count.scoops++;
         log.log('snow.scoop', { tool: e.tool, litres: litres(e.volume) });
@@ -191,7 +214,7 @@ export class PlayLog {
         log.log(`tool.${e.type}`, { tool: e.shovel });
         break;
       case 'tool':
-        log.log('tool.switch', { to: e.to });
+        log.log('tool.switch', { to: e.to, by: e.by });
         break;
       case 'shoved':
         log.log('snow.push', {
@@ -256,7 +279,7 @@ export class PlayLog {
         this.#brush.shedM3 += e.volume;
         break;
       case 'wentIn':
-        log.log('store.walkedIn');
+        log.log(`${e.to}.walkedIn`);
         break;
       case 'carClear':
         log.log('car.cleared', { brushS: tenth(this.#brush.s) });
@@ -278,11 +301,11 @@ export class PlayLog {
       case 'plowStuck':
         log.log('plow.stuck', { kg: Math.round(e.kg) });
         break;
-      case 'rammed':
-        log.log('plow.rammed', { mps: tenth(e.speed), m3: tenth(e.volume) });
+      case 'through':
+        log.log('drift.through');
         break;
-      case 'needsRun':
-        log.log('cant.ram');
+      case 'tooDeep':
+        log.log('cant.getThrough', { plow: e.plow });
         break;
       case 'stuck':
         log.log('cant.push');

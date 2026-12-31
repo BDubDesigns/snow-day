@@ -1,5 +1,6 @@
 import type { GameData, Goes, RideId, VehicleId } from '../data';
-import { besidePlow } from './plowSale';
+import { besideGear } from './gearSale';
+import { onFoot } from './hop';
 import type { GameState, Input } from './state';
 import { lotAt, type Place, placeOf, type Spot, toTown, toYard } from './town';
 
@@ -212,6 +213,7 @@ export function drive(state: GameState, data: GameData, input: Input, dt: number
       p.grabSpent = true;
       if (door.way === 'in') {
         takeOver(state, door.motor);
+        onFoot(p);
         door.motor.on = true;
         state.events.push({ type: 'gotIn', is: door.motor.is });
       } else if (door.way === 'out') getOut(state, data, door.motor, town.place);
@@ -254,8 +256,10 @@ function getOut(state: GameState, data: GameData, m: Motor, place: Place): void 
   p.x = at.x;
   p.z = at.z;
   p.y = state.snow.heightAt(p.x, p.z, true);
+  onFoot(p);
   // Whatever they're still holding was for the car.
   p.mainSpent = p.secondSpent = p.swapSpent = p.sourceSpent = p.toolSpent = p.dumpSpent = true;
+  p.pickDue = null;
   state.events.push({ type: 'gotOut' });
 }
 
@@ -392,7 +396,7 @@ function knock(state: GameState, data: GameData, m: Motor): void {
     const { minX, maxX, minZ, maxZ } = data.town.walk;
     let kept = solids.keepOut(x, z, round.r);
     for (const o of state.others) kept = besideCar(o, data, kept, round.r);
-    kept = besidePlow(state, data, kept, round.r);
+    kept = besideGear(state, data, kept, round.r);
     const to = { x: clamp(kept.x, minX, maxX), z: clamp(kept.z, minZ, maxZ) };
     const [dx, dz] = [to.x - x, to.z - z];
     const by = Math.hypot(dx, dz);

@@ -1,22 +1,27 @@
 import { atHouse, houseOf } from './core/house';
 import { arcadeJob, arcadeRides, type Mode } from './core/recipe';
 import { behind, forSaleAt, type Motor, parkedOut, rideOf, takeOver } from './core/drive';
+import { backUp, comeBackWith, drives, type Homebody, stepGarage, wakeUp } from './core/garage';
 import { goTo, reached, stopAt } from './core/places';
-import { jobOn } from './core/job';
+import { jobOn, sign as signJob } from './core/job';
+import { picks } from './core/picks';
 import { newPlow, wearsPlow } from './core/plow';
-import { plowStand } from './core/plowSale';
+import { gearStand } from './core/gearSale';
+import { newThrower } from './core/thrower';
 import { cross, crossing, letOut, townOf } from './core/roam';
 import { newRoute, type RouteJob, startOut } from './core/route';
+import { gearFor } from './core/career';
 import { newGame, restart, type GameState } from './core/state';
 import { SnowField } from './core/snowField';
 import { walkedIn, walkedOut, walkIn, walkOut } from './core/threshold';
 import { step } from './core/step';
 import { enterStore, type Shopper, stepStore } from './core/store';
-import { comeOut, leaveStore } from './core/storeDoor';
+import { comeOut, leaveStore, shutDoor } from './core/storeDoor';
 import { stormOf } from './core/storm';
-import { toTown } from './core/town';
-import type { Unplowed } from './core/townSnow';
-import { loadGameData, type Recipe, type RideId, type VehicleId } from './data';
+import { pastDrift, toTown } from './core/town';
+import { type Unplowed, unplowedFor } from './core/townSnow';
+import { type Fitted, loadGameData, type Recipe, type RideId, type VehicleId } from './data';
+import { Pace } from './quality/pace';
 import { where } from './report/where';
 import { app, storage } from './view/app';
 import { Controls } from './view/controls';
@@ -24,13 +29,14 @@ import { Company } from './view/coop/company';
 import { Desk } from './view/desk';
 import { ACTIONS } from './view/input/padLayout';
 import { GameView } from './view/gameView';
+import { Graphics } from './view/graphics';
 import { Hud, type Saved } from './view/hud';
 import { Install, keepOffline } from './view/install';
 import type { Scene } from './view/playLog';
 import { Playtest } from './view/playtest';
 import { Reports } from './view/report/reports';
 import { Sound } from './view/sound';
-import { Sharpness } from './view/sharpness';
+import { WheelView } from './view/wheelView';
 import { Tuning } from './view/tuning';
 import { WideScreen } from './view/wideScreen';
 import { Yards } from './yards';
@@ -56,7 +62,6 @@ function settings(start: number, coarse: boolean, rides: readonly string[]): Sav
     tuning: false,
     mini: true,
     full: coarse || app !== null,
-    graphics: '',
     pads: {},
     hints: [],
     labels: {},
@@ -85,7 +90,6 @@ function settings(start: number, coarse: boolean, rides: readonly string[]): Sav
     if (Array.isArray(old.been)) saved.been = old.been.filter((b) => typeof b === 'string');
     if (Array.isArray(old.driven)) saved.driven = old.driven.filter((r) => rides.includes(r));
     if (typeof old.full === 'boolean') saved.full = old.full;
-    if (typeof old.graphics === 'string') saved.graphics = old.graphics;
     if (Array.isArray(old.hints)) saved.hints = old.hints.filter((h) => typeof h === 'string');
     for (const [id, l] of Object.entries(old.labels ?? {}))
       if (typeof l.uses === 'number' && typeof l.s === 'number')
@@ -115,11 +119,6 @@ function start(): void {
   const edition = data.editions[EDITION];
   if (!edition.arcade) saved.mode = 'career';
   saved.tuning &&= edition.workshop;
-  // The desktop app lets them choose how much is drawn. The web page goes by what it's on.
-  const { start: usual, levels } = data.graphics;
-  if (!levels.some((l) => l.id === saved.graphics)) saved.graphics = usual;
-  const picked = app && levels.find((l) => l.id === saved.graphics);
-  const tier = picked ? picked.tier : data.look.tiers[coarse ? 'phone' : 'pc'];
 
   // The data as it stands at the house they're at. Only the yard's own numbers differ.
   let here = atHouse(data, saved.house);
@@ -136,7 +135,10 @@ function start(): void {
   canvas.addEventListener('webglcontextlost', () => {
     reports.broke(new Error('The 3D view was lost'));
   });
-  const view = new GameView(canvas, here, state, tier);
+  const dots = host.clientWidth * host.clientHeight * window.devicePixelRatio ** 2;
+  const graphics = new Graphics(data, storage, notes, coarse, dots);
+  const view = new GameView(canvas, here, state, graphics.tier);
+  graphics.meet(view);
   const sound = new Sound();
   sound.muted = saved.muted;
   sound.snow = state.snow.storm.sound;
@@ -152,6 +154,9 @@ function start(): void {
   /** Them, while they're in the store. The yard waits outside. */
   let shopper: Shopper | null = null;
   let buying = false;
+  /** The same in the garage at home, and where what they drive was before it was backed up to the door. */
+  let homebody: Homebody | null = null;
+  let parked: Motor | null = null;
   const screen = new WideScreen(element('turn'), saved.full, coarse);
 
   /** What's being played, for the log. */
@@ -183,6 +188,12 @@ function start(): void {
       hud.share();
     },
     visit: (plan) => {
+      // Let in while they were off in the store: they're out of it now.
+      if (shopper) {
+        shopper = null;
+        view.visit(null, hud.forSale);
+        sound.indoors(false);
+      }
       play('arcade', arcadeJob(data, plan), true);
       const { player: p, snow } = state;
       p.x += data.coop.friend.besideM;
@@ -203,6 +214,13 @@ function start(): void {
     },
   });
 
+  /** Puts one thing or the other on the front of whatever of theirs it goes on. It takes the place of what was there. */
+  const putOn = (what: Fitted | undefined, rides: readonly RideId[]): void => {
+    const on = what && rides.find((r) => data[what].mounts[r]);
+    state.plow = on && what === 'plow' ? newPlow(data, on) : null;
+    state.thrower = on && what === 'thrower' ? newThrower(data, on) : null;
+  };
+
   /**
    * What they came in is by the road out front, and behind it anything else of theirs. What isn't theirs yet is
    * where it's for sale. In Arcade there's nothing to pay, so they can hop in.
@@ -210,24 +228,35 @@ function start(): void {
   const bring = (
     from: Mode,
     rides: readonly RideId[],
-    plow = false,
+    fitted?: Fitted,
     route: RouteJob | null = null,
   ): void => {
-    const [motor = null, ...rest] = parkedOut(data, house, rides, plow);
+    const [motor = null, ...rest] = parkedOut(data, house, rides, fitted !== undefined);
     state.motor = motor;
     const sign: Motor['sign'] = from === 'arcade' ? 'try' : 'sale';
     state.others = [
       ...rest,
       ...forSale.filter((v) => !rides.includes(v)).map((v) => forSaleAt(data, v, sign)),
     ];
-    // With the roads still to plow, one of them has the blade on it.
-    const wears = rides.find((r) => data.plow.mounts[r]);
-    state.plow = plow && wears ? newPlow(data, wears) : null;
-    // Till it's theirs, there's one for sale. Arcade lends it out for nothing (the storm picker's switch).
-    state.sale = from === 'career' && !plow ? plowStand(data) : null;
+    putOn(fitted, rides);
+    // Till they're theirs, there's one or the other for sale. Arcade lends them out for nothing.
+    const selling = from === 'career' ? gearFor(desk.career) : null;
+    state.sale = selling && gearStand(data, selling);
     state.route = route;
     if (route && motor) startOut(state, route);
     else if (motor) hud.reached(house, false);
+    // Home's only somewhere to go in Career. In Arcade it's shut up, and everything's along already.
+    if (state.town) state.town.home = from === 'career' ? shutDoor() : null;
+    if (from === 'career') hud.reached('home', false);
+    parked = null;
+  };
+
+  /** Puts them back out of doors, as far as what's seen and heard goes. */
+  const outside = (): void => {
+    if (!homebody) return;
+    homebody = null;
+    view.stayHome(null);
+    sound.indoors(false, false);
   };
 
   /**
@@ -236,12 +265,22 @@ function start(): void {
    */
   const play = (from: Mode, job: Recipe, shared = false): void => {
     mode = from;
-    const route = !shared && job.route !== undefined ? newRoute(data, job.route, job.opened) : null;
+    if (from === 'arcade') outside();
+    const route = !shared && job.route !== undefined ? newRoute(data, job.route) : null;
     house = route?.route.house ?? job.house;
     const { icy, tools, hour, rides = [] } = job;
     const plow = !shared && !route && job.plow === true;
-    // With a plow of their own, there's always the loop to go and plow.
-    const unplowed: Unplowed = route || job.blade ? (job.opened ? 'open' : 'loop') : plow;
+    // With something on the front of their truck, there's always the loop to go and have a look at.
+    // The road to a house out past the drift has been done by the time anybody shovels there.
+    const past = !route && pastDrift(data.town, house);
+    const unplowed: Unplowed = past
+      ? plow
+        ? 'open'
+        : 'done'
+      : route || job.fitted
+        ? unplowedFor(job.opened === true, job.route)
+        : plow;
+    const fitted = route ? route.route.needs : (job.fitted ?? (plow ? 'plow' : undefined));
     view.setHour(hour);
     const storm = stormOf(data, job.storm);
     const next = atHouse(data, house);
@@ -263,11 +302,12 @@ function start(): void {
     state.snow.snowedIn = plow;
     if (!same || state.ticks > 0) restart(state, here, 'snow-day', storm, icy, tools);
     if (shared) {
-      state.town = state.snow.beyond = state.motor = state.plow = state.route = state.sale = null;
+      state.town = state.snow.beyond = state.motor = state.route = state.sale = null;
+      state.plow = state.thrower = null;
       state.others = [];
     } else {
       letOut(state, here, townWith(unplowed));
-      bring(from, rides, unplowed !== false, route);
+      bring(from, rides, fitted, route);
       // Nobody's asked for any of the yards.
       state.job.off = route !== null;
     }
@@ -295,7 +335,7 @@ function start(): void {
   };
 
   const desk = new Desk(data, notes, edition);
-  const hud = new Hud(element('hud'), data, saved, desk, tuning, company.panel, reports, {
+  const hud = new Hud(element('hud'), data, saved, desk, tuning, company.panel, reports, graphics, {
     sensitivity: (v) => {
       controls.sensitivity = v;
     },
@@ -324,7 +364,51 @@ function start(): void {
     hour: (hour) => {
       view.setHour(hour);
     },
+    garage: (how) => {
+      if (how === 'wake' || how === 'pop' || how === 'in') {
+        const walked = how === 'in' ? walkedIn(state, data, 'home') : null;
+        const fresh = homebody === null || how === 'wake';
+        if (!homebody) sound.indoors(true, false);
+        if (fresh || !homebody) homebody = wakeUp(data);
+        // Whatever they drive is backed up to the door, however they got here.
+        parked ??= backUp(state, data);
+        if (how === 'in') parked = null;
+        if (walked) {
+          walkIn(homebody, data, walked, 'home');
+          controls.carryOn();
+        } else if (fresh) controls.clear();
+        // Laying out the job turned them to face the yard, and they're still in here.
+        controls.face(homebody.yaw, homebody.pitch);
+        return;
+      }
+      const { along } = hud;
+      if (mode === 'career' && along.join() !== state.tools.join())
+        comeBackWith(state, here, along);
+      if (how === 'out') {
+        const walked = walkedOut(state, data, homebody, 'home');
+        comeOut(state, data, 'home');
+        if (walked) walkOut(state, data, walked, 'home');
+      } else if (parked) state.motor = parked;
+      parked = null;
+      outside();
+      controls.clear();
+      controls.face(state.player.yaw, state.player.pitch);
+    },
+    toDrive: (morning) => {
+      play('career', morning);
+      state.job.off = true;
+      backUp(state, data);
+      comeOut(state, data, 'home');
+      parked = null;
+      outside();
+      controls.clear();
+      controls.face(state.player.yaw, state.player.pitch);
+    },
+    stowed: () => {
+      sound.stow();
+    },
     store: (inside) => {
+      outside();
       // Their feet and eyes start fresh on either side of the door, unless they walked through it.
       const walked = inside ? walkedIn(state, data) : walkedOut(state, data, shopper);
       shopper = inside ? enterStore(data) : null;
@@ -341,6 +425,7 @@ function start(): void {
     },
     toLot: (morning) => {
       shopper = null;
+      outside();
       play('career', morning);
       // Nobody's waiting on them out here.
       state.job.off = true;
@@ -359,10 +444,11 @@ function start(): void {
       const theirs = state.others.find((m) => m.is === ride);
       if (theirs) takeOver(state, theirs);
     },
-    boughtPlow: () => {
-      const wears = [state.motor, ...state.others].find((m) => m && data.plow.mounts[m.is]);
+    boughtGear: (what) => {
       state.sale = null;
-      if (wears) state.plow = newPlow(data, wears.is);
+      // They swap one for the other at home, so if there's something on there already this is brought round to them.
+      const theirs = [state.motor, ...state.others].flatMap((m) => (m && !m.sign ? [m.is] : []));
+      if (!state.plow && !state.thrower) putOn(what, theirs);
     },
     opened: (open) => {
       menu = open;
@@ -384,15 +470,20 @@ function start(): void {
     sign: () => {
       controls.sign();
     },
+    signFor: (job) => {
+      signJob(state, 1, job);
+    },
     scrawl: (strokes) => {
       view.scrawl(strokes);
     },
     here: () => {
       const { town: around, player, motor } = state;
-      if (!around) return { x: 0, z: 0, yaw: 0 };
+      if (!around) return { x: 0, z: 0, yaw: 0, shut: true };
       const { faces } = around.place;
+      const shut = around.snow.drifted && !around.opened;
       const at = toTown(around.place, player);
-      return { ...at, yaw: motor?.on ? motor.yaw : player.yaw - Math.atan2(faces.x, faces.z) };
+      const yaw = motor?.on ? motor.yaw : player.yaw - Math.atan2(faces.x, faces.z);
+      return { ...at, yaw, shut };
     },
     goTo: (id) => {
       goTo(state, data, id);
@@ -407,6 +498,7 @@ function start(): void {
     pads: saved.pads,
   });
   hud.meet(controls.pad);
+  const wheel = new WheelView(element('hud'), data);
   // Escape frees the mouse before the page hears of it, and so does another window coming up. Either is a break.
   if (app)
     document.addEventListener('pointerlockchange', () => {
@@ -423,6 +515,10 @@ function start(): void {
   };
   install.onChange();
   hud.goHome();
+  // A link can start them off in the garage: ?home.
+  const link = new URLSearchParams(location.search);
+  if (link.has('home')) hud.wake();
+  else if (link.has('bounce') && edition.arcade) toBounce();
   // Last, since a friend's link opens a panel of its own.
   company.watch();
   company.tellTests(() => state);
@@ -432,11 +528,32 @@ function start(): void {
     });
   }
 
+  /** Out on a lawn, looking at the drift there's a trampoline under, for a link that starts there: ?bounce. */
+  function toBounce(): void {
+    const at = data.houses.find((h) => h.yard?.trampoline);
+    if (!at) return;
+    hud.start({ storm: 'fresh', icy: false, plow: false, house: at.id });
+    const { trampoline: t } = here.yard;
+    const { player: p, snow } = state;
+    if (!t) return;
+    Object.assign(p, { x: t.x - t.r - 2.4, z: t.z + 0.3, yaw: Math.PI / 2, pitch: -0.28 });
+    p.y = snow.heightAt(p.x, p.z, true);
+    controls.face(p.yaw, p.pitch);
+  }
+
   /** What they're playing with, and what's up, for the log. */
   const scene = (): Scene => ({
     using: controls.using,
     ...(controls.using === 'pad' && { brand: controls.pad.brand }),
-    screen: menu ? 'menu' : screen.upright ? 'upright' : shopper ? 'store' : 'yard',
+    screen: menu
+      ? 'menu'
+      : screen.upright
+        ? 'upright'
+        : shopper
+          ? 'store'
+          : homebody
+            ? 'garage'
+            : 'yard',
     house,
     ...(mode && { mode }),
   });
@@ -450,6 +567,7 @@ function start(): void {
         ...scene(),
         ...(company.role && { company: company.role, together: company.together }),
         shopper,
+        homebody,
         words: hud.words(),
       }),
   });
@@ -464,35 +582,57 @@ function start(): void {
   let ready = false;
   /** How much of the name was written last frame. */
   let wrote = 0;
-  const rate = { frames: 0, s: 0, settled: 0 };
-  const sharpness = new Sharpness(data.look.sharp, coarse);
+  const pace = new Pace(data.look.sharp.pace);
+  let settled = 0;
 
   function frame(now: number): void {
+    // Asked for first, so something going wrong costs one frame and not the whole game.
+    requestAnimationFrame(frame);
+    const began = performance.now();
     const dt = Math.max(0, (now - last) / 1000);
     last = now;
     const { kind } = state.player.act;
     controls.aiming = state.player.load > 0 && kind !== 'dig';
     controls.busy = ['dig', 'wind', 'shove', 'chop', 'blow'].includes(kind);
+    controls.holdsUp = state.player.load > 0 || kind === 'dig' || kind === 'wind';
+    // What they were holding a moment ago is as good as what they're holding now.
+    // On glass, tipping a load out has buttons of its own.
+    const tips = state.last.main && controls.using !== 'touch';
+    controls.picks = shopper || homebody ? [] : picks(state, data, tips);
     // The controller is looked at even while a menu is up, since it can work the menu.
     const input = controls.read(dt);
     company.before();
     hud.nav(controls.pad.navs());
     if (controls.pad.pinched()) hud.loadTuning();
+    // Indoors, that button on a controller buys something, or leaves.
+    if ((shopper || homebody) && controls.using === 'pad') input.jump = false;
     if (shopper && !controls.paused) {
       stepStore(shopper, input, dt, data, hud.forSale);
       view.visit(shopper, hud.forSale);
       if (shopper.trod) sound.tread(input.run ? 1.3 : 1);
-      // A press buys once, however long it's held.
-      const buy = input.grab || (input.main && controls.using !== 'touch');
+      // A press buys once, however long it's held, and the click that catches the mouse only does that.
+      const buy = input.grab || (input.main && controls.using !== 'touch' && !controls.catching);
       hud.shopping(shopper.at, buy && !buying, dt);
       buying = buy;
       if (shopper.out) hud.walkOut();
+    } else if (homebody && !shopper) {
+      if (!controls.paused) {
+        stepGarage(homebody, input, dt, data);
+        if (homebody.trod) sound.tread(input.run ? 1.1 : 0.8);
+        const press =
+          input.grab || (input.main && controls.using !== 'touch' && !controls.catching);
+        const pressed = press && !buying;
+        buying = press;
+        // One or the other, since the press can be what takes them out, and then there's no garage left to be in.
+        if (homebody.out) hud.leaveGarage(true);
+        else hud.tidying(homebody.at, pressed, dt);
+      }
     } else if (!shopper && (!controls.paused || company.together))
       // With somebody else in it the yard goes on behind a menu, and they only stand there.
       step(state, input, dt, here);
     // The view turns as smoothly as the screen does, however often the rules tick.
     if (state.motor?.on && !controls.paused) state.player.yaw = input.yaw;
-    const still = controls.paused || shopper !== null;
+    const still = controls.paused || shopper !== null || homebody !== null;
     const events = state.events.splice(0);
     for (const e of events)
       if (e.type === 'gotIn') {
@@ -503,9 +643,9 @@ function start(): void {
     view.react(events);
     const theirs = company.after(events);
     view.friend(company.friend, theirs, state, Math.min(dt, data.timing.maxStepS));
-    if (events.some((e) => e.type === 'wentIn')) hud.walkIn();
+    for (const e of events) if (e.type === 'wentIn') hud.walkIn(e.to);
     if (mode === 'career' && events.some((e) => e.type === 'opened')) desk.openLoop();
-    if (!shopper && !controls.paused) {
+    if (!shopper && !homebody && !controls.paused) {
       walkOn();
       if (state.motor?.on && state.town) {
         const { camera } = rideOf(data, state.motor.is).goes;
@@ -517,9 +657,27 @@ function start(): void {
     const { playing, waiting, share } = data.timing.readyMs;
     yards.work(
       state,
-      Math.max(controls.paused || shopper ? waiting : playing, share * Math.min(dt, 0.1) * 1000),
+      Math.max(
+        controls.paused || shopper || homebody ? waiting : playing,
+        share * Math.min(dt, 0.1) * 1000,
+      ),
     );
+    const { career } = desk;
+    view.carry(mode === 'career' ? career.load : null);
+    // Behind a menu it can be a moment before the garage is all there. On their feet in it, it has to be.
+    if (homebody && !shopper && (view.homeReady || !controls.paused))
+      view.stayHome({
+        homebody,
+        tools: career.tools,
+        load: career.load,
+        is: drives(data, career),
+        wanted: hud.wanted,
+      });
+    const idle = controls.paused && !company.together;
+    // A room's far quicker to draw than a yard, so nothing's worked out from one.
+    graphics.before(idle && !shopper && !homebody, dt * 1000);
     view.render(state, Math.min(dt, data.timing.maxStepS));
+    graphics.after();
     const hit = view.knocked();
     if (hit !== null) events.push({ type: 'knock', speed: hit, ...state.player });
     const asked = controls.pad.asked();
@@ -532,39 +690,48 @@ function start(): void {
     const { motor } = state;
     sound.drive(still ? null : motor, motor ? rideOf(data, motor.is).goes.sound : undefined);
     sound.plow(still || wearsPlow(state) !== motor ? null : state.plow, motor);
-    sound.blower(still || state.player.shovel !== 'blower' ? null : state.player);
+    sound.blower(still ? null : blowing(state));
     const { ready: due, done, signed } = jobOn(state);
     sound.write(signed > wrote && signed < 1 && !controls.paused ? signed : null);
     wrote = signed;
     hud.react(events);
-    hud.signAt(due && !done && state.player.board && !shopper ? view.signAt() : null, dt);
+    hud.signAt(due && !done && state.player.board && !still ? view.signAt() : null, dt);
+    if (wheel.update(controls.wheel, state)) sound.tick();
     hud.update(state, controls.using, controls.kept, input, still ? 0 : dt);
     notes.frame(state, events, scene(), still ? 0 : dt, {
       ms: dt * 1000,
       pixelRatio: view.pixelRatio,
     });
 
-    rate.frames++;
-    rate.s += dt;
-    if (rate.s >= 1) {
-      const fps = rate.frames / rate.s;
-      hud.frameRate(fps, view.pixelRatio);
+    const second = pace.frame(dt * 1000, performance.now() - began);
+    if (second) {
+      hud.frameRate(second.fps, view.pixelRatio);
       // The first few seconds are shaders compiling, not how it plays.
-      if (++rate.settled > 4)
-        view.pixelRatio = sharpness.next(fps, view.pixelRatio, view.fullRatio);
-      rate.frames = rate.s = 0;
+      if (++settled > 4) graphics.second(second, idle);
     }
     // Test hook: where they are in the yard, to the nearest metre.
     const at = `${String(Math.round(state.player.x))} ${String(Math.round(state.player.z))}`;
     if (document.body.dataset['at'] !== at) document.body.dataset['at'] = at;
+    const { at: feet } = state.player.hop;
+    if (document.body.dataset['feet'] !== feet) document.body.dataset['feet'] = feet;
     // Test hook: set once the first frame is drawn.
     if (!ready) {
       ready = true;
       document.body.dataset['view'] = 'ready';
     }
-    requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
+}
+
+/** Whichever snowblower they're at the back of, or behind the wheel of, as far as how it sounds goes. */
+function blowing({ motor, thrower, player }: GameState): Parameters<Sound['blower']>[0] {
+  if (motor?.on && thrower?.on === motor.is) {
+    const { down, strain, flow } = thrower;
+    return down ? { works: true, strain, much: Math.min(1, flow / 1.6), big: true } : null;
+  }
+  if (motor?.on || player.shovel !== 'blower') return null;
+  const { strain, flow } = player.blow;
+  return { works: player.act.kind === 'blow', strain, much: Math.min(1, flow / 0.07) };
 }
 
 function fail(error: unknown): void {

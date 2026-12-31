@@ -394,6 +394,31 @@ describe('two players in one yard', () => {
     expect(two.friend.state.job.sweptS).toBeGreaterThan(0);
   });
 
+  it('keeps the line up however long somebody stands about', () => {
+    const two = new Two(new Line());
+    two.connect();
+    two.run(1);
+    // A quarter of an hour without touching a tool.
+    two.host.state.player.act.s = 2000;
+    two.run(5);
+    expect(two.friend.parted).toEqual([]);
+    expect(two.friend.game.friend).not.toBeNull();
+  });
+
+  it("leaves salt working in a yard that they've gone on from", () => {
+    const two = new Two(new Line());
+    two.connect();
+    two.run(1);
+    const { snow } = two.friend.state;
+    expect(snow.melts).toBe(false);
+    const next: Plan = { house: 'steps', storm: 'fresh', icy: false };
+    two.host.lay(next);
+    two.host.game.begin(two.host.state, two.host.data, next);
+    two.run(1);
+    expect(two.friend.state.snow).not.toBe(snow);
+    expect(snow).toMatchObject({ melts: true, heard: null });
+  });
+
   it('goes on together to the next yard', () => {
     const two = new Two(new Line());
     two.connect();

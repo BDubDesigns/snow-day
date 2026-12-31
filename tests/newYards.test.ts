@@ -164,6 +164,17 @@ describe('a way through to the henhouse', () => {
     expect(share(t)).toBeLessThan(0.95);
   });
 
+  it('counts a path one shovel wide wherever it lies, and not only where it lines up with something', () => {
+    for (const off of [0, 0.05, 0.1, 0.15, 0.2]) {
+      const s = new Script('hens', hens);
+      for (const a of inFront)
+        s.state.snow.wipe(
+          a.w > a.d ? { ...a, z: a.z + off, d: 0.42 } : { ...a, x: a.x + off, w: 0.42 },
+        );
+      expect(share(s), String(off)).toBeGreaterThan(hens.jobs[0].doneShare);
+    }
+  });
+
   it("isn't made by walking up and down it", () => {
     const s = new Script('hens', hens);
     for (let n = 0; n < 4; n++) {
@@ -184,8 +195,9 @@ describe('a way through to the henhouse', () => {
     for (const leg of walkLegs(hens.yard)) s.state.snow.wipe(leg);
     s.run(1);
     expect(s.state.job.ready).toBe(true);
-    // A whole load dumped in the middle of it.
-    for (let i = 0; i < 6; i++) s.state.snow.add(1, -0.9 + (i - 3) * 0.12, 0.2, 0.05);
+    // A couple of loads dumped in the middle of it.
+    for (const x of [1, 1.4])
+      for (let i = 0; i < 6; i++) s.state.snow.add(x, -0.9 + (i - 3) * 0.12, 0.2, 0.05);
     s.run(1);
     expect(line('trail')?.checked).toBe(false);
     expect(s.state.job.ready).toBe(false);

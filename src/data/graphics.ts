@@ -3,32 +3,33 @@ import type { GameDataInput } from './schema';
 
 const { phone, pc } = look.tiers;
 
-// What the desktop app offers in Settings, the plainest first. High is what the web page draws on a computer. The app
-// lays its page out about 720 px tall whatever the screen, so a pixel ratio of 1 is 720p, 1.5 is 1080p, 2 is 1440p
-// and 3 is 4K, and no level draws more than the screen has. Guesses: nobody has timed Low, Medium or Ultra on a real
-// computer yet.
+// How much is drawn, the plainest first. Medium is what phones have always had, and High what computers have. The game
+// picks one by timing real frames (src/quality/ladder.ts), and Settings has them all. A pixel ratio of 1 is a dot for
+// every CSS pixel, and no level draws more than the screen has. The desktop app lays its page out about 720 px tall
+// whatever the screen, so there 1.5 is 1080p, 2 is 1440p and 3 is 4K.
 export const graphics = {
-  start: 'high',
+  start: { touch: 'medium', desk: 'high' },
+  // A phone that could draw Ultra would soon be too hot to hold. It's there to be picked by hand.
+  top: { touch: 'high', desk: 'ultra' },
   levels: [
     {
       id: 'low',
       name: 'Low',
-      tier: { ...phone, maxPixelRatio: 1, flakes: 350, antialias: false },
-    },
-    {
-      id: 'medium',
-      name: 'Medium',
       tier: {
-        ...pc,
-        maxPixelRatio: 1.5,
+        ...phone,
+        maxPixelRatio: 1.25,
         shadowPx: 1024,
-        shadowHz: 60,
-        snowStep: 3,
-        flakes: 900,
-        farPines: 70,
-        plow: { puffs: 850, powder: 1.8, puffPx: 380, lumps: 200, banksShade: true },
+        shadowHz: 15,
+        slowHz: 12,
+        flakes: 350,
+        farPines: 24,
+        antialias: false,
+        plow: { puffs: 320, powder: 0.8, puffPx: 160, lumps: 0, banksShade: false },
+        softest: 0.75,
+        snow: 'plain',
       },
     },
+    { id: 'medium', name: 'Medium', tier: phone },
     { id: 'high', name: 'High', tier: pc },
     {
       id: 'ultra',
@@ -40,7 +41,30 @@ export const graphics = {
         flakes: 2400,
         farPines: 160,
         plow: { puffs: 1600, powder: 2.4, puffPx: 720, lumps: 640, banksShade: true },
+        snow: 'fine',
+        farShade: { px: 4096, reachM: 84, everyS: 1.5 },
+        finish: {
+          ...{ samples: 4, nearM: 0.3, wideM: 2, dark: 0.9, darkInside: 0.5 },
+          ...{ spots: 16, handsM: 1.15, farM: 80 },
+        },
       },
     },
   ],
+  // The numbers are guesses until they've met a few real devices. `room` is what's left for the work itself, which a
+  // menu has none of: a blower's plume or a plow's bank costs as much again as a yard with nothing going on in it.
+  ladder: {
+    version: 1,
+    settle: { frames: 24, ms: 1500, firstMs: 3500 },
+    frames: 9,
+    room: 0.5,
+    poorFps: 40,
+    aimFps: { touch: 120, desk: 90 },
+    againS: 120,
+    idleS: 8,
+    quicker: 0.6,
+    strikes: 2,
+    again: { days: 1, most: 32 },
+    otherScreen: 1.4,
+  },
+  fadeS: 0.7,
 } satisfies GameDataInput['graphics'];

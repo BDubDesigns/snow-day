@@ -1,7 +1,6 @@
 import type { Motor } from '../core/drive';
 import type { GameEvent } from '../core/events';
 import type { Plow } from '../core/plow';
-import type { Player } from '../core/state';
 import type { Goes, Storm } from '../data';
 
 interface Engine {
@@ -71,6 +70,11 @@ export class Sound {
       // No sound on this device. The game plays on without it.
       this.#ctx = null;
     }
+  }
+
+  /** Pointing at another tool on the wheel: one small wooden tick. */
+  tick(): void {
+    this.#tone(1150, 820, 0.05, 0.035, 'triangle');
   }
 
   setMuted(muted: boolean): void {
@@ -186,30 +190,34 @@ export class Sound {
     e.slide.gain.gain.setTargetAtTime(0.24 * Math.min(1, skid) * loud, t, 0.06);
   }
 
-  /** How the snowblower they're behind sounds right now, or with null, nothing. */
-  blower(p: Pick<Player, 'act' | 'blow'> | null): void {
+  /**
+   * How a snowblower sounds right now: the one they're behind, or the `big` one on the front of the truck. With null,
+   * nothing. `works` is whether it's turning, `strain` how hard that is and `much` how thick the snow's coming out (0 to 1).
+   */
+  blower(b: { works: boolean; strain: number; much: number; big?: boolean } | null): void {
     const [ctx, e] = [this.#ctx, this.#blower];
     if (!ctx || !e) return;
     const t = ctx.currentTime;
-    if (!p || this.muted) {
+    if (!b || this.muted) {
       for (const { gain } of [e, e.tyres, e.slide]) gain.gain.setTargetAtTime(0, t, 0.09);
       return;
     }
-    const { strain, flow } = p.blow;
-    const works = p.act.kind === 'blow';
+    const { works, strain, big = false } = b;
+    // The big one is lower and louder, with more of a roar to it.
+    const [deep, loudly] = big ? [0.74, 1.55] : [1, 1];
     // It ticks over till it's asked to work. Then the revs come up, and the deeper it digs the further they drop.
-    const hz = (works ? 57 - 19 * strain : 31) * (1 + (Math.random() - 0.5) * 0.02);
+    const hz = (works ? 57 - 19 * strain : 31) * deep * (1 + (Math.random() - 0.5) * 0.02);
     for (const { o, by } of e.hums) o.frequency.setTargetAtTime(hz * by, t, works ? 0.16 : 0.1);
-    e.low.frequency.setTargetAtTime(works ? 620 - 190 * strain : 260, t, 0.12);
-    e.gain.gain.setTargetAtTime(works ? 0.062 + 0.034 * strain : 0.026, t, 0.1);
+    e.low.frequency.setTargetAtTime((works ? 620 - 190 * strain : 260) * deep, t, 0.12);
+    e.gain.gain.setTargetAtTime((works ? 0.062 + 0.034 * strain : 0.026) * loudly, t, 0.1);
     const { pitch, loud } = this.snow;
     // The snow rushing up the chute, and the auger chewing at it.
-    const much = works ? Math.min(1, flow / 0.07) : 0;
-    e.tyres.band.frequency.setTargetAtTime((1500 + 500 * much) * pitch, t, 0.08);
-    e.tyres.gain.gain.setTargetAtTime(0.17 * much ** 0.6 * loud, t, 0.08);
-    e.slide.band.frequency.setTargetAtTime(410 * pitch, t, 0.08);
+    const much = works ? b.much : 0;
+    e.tyres.band.frequency.setTargetAtTime((1500 + 500 * much) * pitch * deep, t, 0.08);
+    e.tyres.gain.gain.setTargetAtTime(0.17 * much ** 0.6 * loud * loudly, t, 0.08);
+    e.slide.band.frequency.setTargetAtTime(410 * pitch * deep, t, 0.08);
     e.slide.gain.gain.setTargetAtTime(
-      0.2 * much ** 0.7 * loud * (0.7 + 0.5 * Math.random()),
+      0.2 * much ** 0.7 * loud * loudly * (0.7 + 0.5 * Math.random()),
       t,
       0.04,
     );
@@ -300,6 +308,15 @@ export class Sound {
   }
 
   /** Snow under a boot is a run of tiny cracks, not one hiss. */
+  /** A mat taking somebody's weight and giving it back, with its springs creaking round the edge. */
+  #boing(hard: number): void {
+    this.#puff(150, 1, 0.1 + 0.14 * hard, 0.006, 0.12, 0, 80);
+    this.#tone(118 - 26 * hard, 172 + 46 * hard, 0.05 + 0.07 * hard, 0.34, 'triangle');
+    this.#tone(236 - 40 * hard, 330 + 70 * hard, 0.014 + 0.02 * hard, 0.26, 'sine', 0.02);
+    for (let i = 0; i < 3; i++)
+      this.#puff(1500 + i * 420 + Math.random() * 200, 9, 0.02 * hard, 0.01, 0.07, 0.03 + i * 0.05);
+  }
+
   #crunch(vol: number, low: number): void {
     const { pitch, loud } = this.snow;
     for (let i = 0; i < 5; i++) {
@@ -331,8 +348,9 @@ export class Sound {
   }
 
   /** The bell over the store's door, on the way in and the way out. The wind stays outside. */
-  indoors(inside: boolean): void {
+  indoors(inside: boolean, bell = true): void {
     if (this.#ctx) this.#gusts?.gain.setTargetAtTime(inside ? 0.15 : 1, this.#ctx.currentTime, 0.2);
+    if (!bell) return;
     this.#ding(1980, 0.05, 1, 0.05);
     this.#ding(2230, 0.04, 0.9, 0.19);
     this.#ding(1980, 0.025, 0.8, 0.36);
@@ -344,6 +362,22 @@ export class Sound {
     this.#puff(open ? 520 : 640, 0.9, 0.075, 0.09, 0.62, 0, open ? 760 : 430);
     this.#puff(2600, 1.6, 0.012, 0.1, 0.55, 0.04);
     this.#puff(210, 1.2, open ? 0.07 : 0.12, 0.006, 0.1, 0.68, 120);
+  }
+
+  /** The big door at home: the opener's motor, the rollers clattering up the track, and a bump at the end. */
+  #rollDoor(open: boolean): void {
+    this.#tone(open ? 74 : 82, open ? 82 : 70, 0.05, 1.8, 'triangle');
+    this.#puff(340, 0.8, 0.07, 0.1, 1.7, 0, open ? 430 : 280);
+    for (let i = 0; i < 9; i++)
+      this.#puff(1500 + (i % 3) * 260, 2.2, 0.03, 0.004, 0.05, 0.1 + i * 0.19);
+    this.#puff(160, 1.1, open ? 0.1 : 0.2, 0.006, 0.16, 1.84, 90);
+  }
+
+  /** A tool going down in the back of the car, or up on its peg. */
+  stow(): void {
+    this.#puff(900, 1.4, 0.05, 0.08, 0.2, 0.05, 1500);
+    this.#puff(300, 1.2, 0.16, 0.004, 0.09, 0.56, 150);
+    this.#puff(2300, 3, 0.05, 0.002, 0.07, 0.57);
   }
 
   /** A sale: keys, the drawer, and its bell. */
@@ -441,6 +475,22 @@ export class Sound {
           break;
         case 'storeDoor':
           this.#slideDoor(e.open);
+          break;
+        case 'garageDoor':
+          this.#rollDoor(e.open);
+          break;
+        case 'hop':
+          this.#puff(520, 0.9, 0.05, 0.03, 0.1, 0, 900);
+          break;
+        case 'landed':
+          this.#crunch(0.14 + Math.min(0.16, e.speed * 0.03 + e.deep * 0.5), 800);
+          this.#puff(120, 0.9, 0.1 + 0.03 * e.speed, 0.005, 0.09, 0, 70);
+          break;
+        case 'bounce':
+          if (e.muffled) {
+            this.#crunch(0.16, 700);
+            this.#puff(140, 1, 0.24, 0.006, 0.16, 0, 70);
+          } else this.#boing(Math.min(1, e.speed / 5));
           break;
         case 'step':
           this.#crunch(0.11 + Math.min(0.14, e.deep * 0.7), 950);
@@ -551,15 +601,17 @@ export class Sound {
           this.#puff(520, 0.8, 0.16 + 0.3 * hard, 0.003, 0.12, 0, 200);
           break;
         }
-        case 'rammed': {
-          // A deep thump, the blade ringing, and a lot of snow coming down after.
-          const hard = Math.min(1, e.speed / 6);
-          this.#tone(95, 34, 0.32 + 0.3 * hard, 0.3, 'triangle');
-          this.#tone(410, 330, 0.05 + 0.05 * hard, 0.28, 'triangle');
-          this.#flump(420, 0.5, 0.35 + 0.3 * hard, 0.005, 0.5, 120);
-          this.#puff(900, 0.6, 0.16 + 0.16 * hard, 0.12, 0.8, 0.12, 260);
+        case 'through':
+        case 'opened':
+          // The last of it falls away.
+          this.#flump(420, 0.5, 0.5, 0.005, 0.5, 120);
+          this.#puff(900, 0.6, 0.22, 0.12, 0.8, 0.12, 260);
           break;
-        }
+        case 'fellIn':
+          // A wall of it going over, and all the way along.
+          this.#flump(300, 0.5, 0.6, 0.02, 1.1, 90);
+          this.#puff(700, 0.5, 0.3, 0.15, 1.3, 0.1, 200);
+          break;
         case 'plough':
           this.#flump(360, 0.5, 0.2 + Math.min(0.3, e.speed * 0.02), 0.01, 0.4, 150);
           break;

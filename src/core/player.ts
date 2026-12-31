@@ -8,12 +8,14 @@ import {
   lookDir,
   releasePoint,
   tossReach,
+  wayTo,
 } from './aim';
-import { inHand, nextTool } from './belt';
+import { belt, inHand, lastTool, nextTool, type ToolId } from './belt';
 import { blowerOf, blowOn, startBlow, steerBlower, takeHold, walkBehind } from './blower';
 import { sweep } from './brush';
 import { canChop, chop, edgeAhead, iceSpot, pry, ride, spread, stopPrying, takeOn } from './ice';
 import { jobOn, sign } from './job';
+import { aloft, besideMat, matAt, stepHop, stepUp } from './hop';
 import { heave, inTheWay, shove, startShove } from './pusher';
 import { heaviness, spawnBody } from './bodies';
 import { noWork, type ActKind, type GameState, type Input, type Player } from './state';
@@ -76,27 +78,33 @@ export function walk(state: GameState, data: GameData, input: Input, dt: number)
   }
   const here = state.snow.heightAt(p.x, p.z, true);
   if (speed > 0) {
-    const rise = state.snow.heightAt(p.x + wx * d.probeM, p.z + wz * d.probeM, true) - here;
+    const to = { x: p.x + wx * d.probeM, z: p.z + wz * d.probeM };
+    // The side of a trampoline is something to hop up on, or to go round.
+    const onto = stepUp(state, data, to);
+    const rise = onto ?? state.snow.heightAt(to.x, to.z, true) - here;
     if (rise > 0) speed *= 1 - d.climbSlow * clamp(rise / d.climbM, 0, 1);
-    if (rise > d.climbM) speed = 0;
+    if (rise > d.climbM && onto === null) speed = 0;
+    if (aloft(p) && matAt(data, p)) speed *= d.bounce.walkShare;
   }
   const ease = 1 - Math.exp(-d.accelPerS * dt);
   p.vx += (wx * speed - p.vx) * ease;
   p.vz += (wz * speed - p.vz) * ease;
-  const next = pushOut(state, data, p.x + p.vx * dt, p.z + p.vz * dt, d.radiusM);
+  const out = pushOut(state, data, p.x + p.vx * dt, p.z + p.vz * dt, d.radiusM);
+  const next = besideMat(state, data, out);
   const moved = Math.hypot(next.x - p.x, next.z - p.z);
   p.x = next.x;
   p.z = next.z;
 
   // Feet rest on the snow as a boot packs it. The eyes ease to that height.
   const stand = state.snow.heightAt(p.x, p.z, true);
-  p.y += (stand - p.y) * (1 - Math.exp(-d.heightPerS * dt));
+  const down = stepHop(state, data, input, stand, dt);
+  if (down) p.y += (stand - p.y) * (1 - Math.exp(-d.heightPerS * dt));
   const { snow } = state;
   // On steps, only the snow counts: the next one up isn't something to wade through.
   const on = snow.stepped ? stand - snow.footing(p.x, p.z, 0, 0) : stand;
   p.sunkM = Math.max(0, snow.depthAt(p.x + p.vx * 0.12, p.z + p.vz * 0.12) - on);
 
-  p.strideM += moved;
+  if (down) p.strideM += moved;
   if (p.strideM > (running ? d.step.runStrideM : d.step.strideM)) {
     p.strideM = 0;
     p.leftFoot = !p.leftFoot;
@@ -337,6 +345,9 @@ function startScoop(state: GameState, data: GameData): void {
     while (clear > least && !at(clear)) clear -= 0.03;
     if (clear < full || !at(full + blade.strokeM * 0.5))
       p.scoop.reach = clamp(clear - Math.max(0, blade.strokeM) * 0.45, least, full);
+    // Up against anything else, it goes in on this side of it.
+    const way = wayTo(state.snow, p, p.yaw, p.scoop.reach);
+    if (way < p.scoop.reach) p.scoop.reach = Math.max(BOOTS_M, way - 0.04);
   }
   // Looking at a step, it goes in at the front of that step, so there's all of it to push across.
   if (state.snow.stepped && blade.strokeM > 0) {
@@ -367,6 +378,9 @@ const RISER_M = 0.05;
 
 /** The nearest a blade ever goes in: just past the boots. */
 const SHORT_M = 0.62;
+
+/** As close to their boots as a blade ever goes in, with something solid right there (m). */
+const BOOTS_M = 0.2;
 
 const spotAhead = (p: Player, reach: number): { x: number; z: number } => ({
   x: p.x + Math.sin(p.yaw) * reach,
@@ -722,11 +736,18 @@ function putDown(state: GameState, data: GameData): void {
   state.events.push({ type: 'putDown', shovel: item.id });
 }
 
-/** Puts away what's in hand and takes out the next thing they carry, or the one before it. */
-function changeTool(state: GameState, data: GameData, way: 1 | -1): void {
+/** Puts away what's in hand and takes out something else they carry. */
+function changeTool(
+  state: GameState,
+  data: GameData,
+  to: ToolId,
+  by: 'step' | 'last' | 'wheel',
+): void {
   const p = state.player;
-  const to = nextTool(state, way);
-  if (to === inHand(state)) return;
+  const from = inHand(state);
+  const all = belt(state);
+  if (to === from || !all.includes(to)) return;
+  p.hadTool = from;
   dropSnow(state, data);
   p.sweep.on = false;
   p.brush = to === 'brush';
@@ -734,7 +755,7 @@ function changeTool(state: GameState, data: GameData, way: 1 | -1): void {
   p.shovel = to === 'brush' || to === 'hands' || to === 'salt' ? null : to;
   begin(p, 'none');
   takeHold(state, data);
-  state.events.push({ type: 'tool', to });
+  state.events.push({ type: 'tool', to, by, of: all.length });
 }
 
 /** Whether the shovel in hand could tip a load out to one side: it's filling, or loaded, with its button held. */
@@ -779,6 +800,7 @@ function useBoard(
     p.grabSpent ||= input.grab;
     p.swapSpent ||= input.swap;
     p.toolSpent ||= input.tool || input.toolBack;
+    p.pickDue = null;
     p.sweep.on = false;
     begin(p, 'none');
     state.events.push({ type: 'board', up });
@@ -816,6 +838,11 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
   if (!input.second) p.secondSpent = false;
   if (!input.grab) p.grabSpent = false;
   if (!input.swap) p.swapSpent = false;
+  if (!input.pick) p.pickSpent = false;
+  else if (!p.pickSpent) {
+    p.pickSpent = true;
+    p.pickDue = input.pick;
+  }
   if (!input.source) p.sourceSpent = false;
   if (!input.tool && !input.toolBack) p.toolSpent = false;
   const tip = input.dumpLeft || input.dumpRight;
@@ -823,6 +850,12 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
   if (!input.board) p.boardSpent = false;
   const act = p.act;
   act.s += dt;
+  // Up in the air there's nothing to brace against, so whatever they've asked for waits for the ground.
+  if (aloft(p)) {
+    // Signing off in a panel takes no hands.
+    if (input.sign) sign(state, 1, jobOn(state));
+    return;
+  }
   const free =
     act.kind === 'none' || act.kind === 'sweep' || (act.kind === 'throw' && act.s >= t.recoverS);
   if (free && act.kind === 'throw') begin(p, 'none');
@@ -850,10 +883,16 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
 
   const change = (input.tool || input.toolBack) && !p.toolSpent;
   // With nothing to put down, the button for it changes tools as well.
-  const next = (input.swap && !p.swapSpent) || (!tl.putsDown && input.grab && !p.grabSpent);
-  if (free && (change || next)) {
+  const next = !tl.putsDown && input.grab && !p.grabSpent;
+  const last = input.swap && !p.swapSpent;
+  if (free && (change || next || last || p.pickDue)) {
+    const picked = p.pickDue;
     p.toolSpent = p.swapSpent = p.grabSpent = true;
-    changeTool(state, data, change && input.toolBack ? -1 : 1);
+    p.pickDue = null;
+    if (picked) changeTool(state, data, picked, 'wheel');
+    else if (change || next)
+      changeTool(state, data, nextTool(state, change && input.toolBack ? -1 : 1), 'step');
+    else changeTool(state, data, lastTool(state), 'last');
     return;
   }
   if (free && input.grab && !p.grabSpent) {

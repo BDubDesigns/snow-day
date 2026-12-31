@@ -1,12 +1,17 @@
 import * as THREE from 'three';
 import { CarShape } from '../core/carShape';
 import type { Motor } from '../core/drive';
-import type { GameData, Look, RideId } from '../data';
+import type { GameData, Look, RideId, ToolId } from '../data';
+import { openBoot } from './car/boot';
 import { Shell } from './car/body';
 import { modelled } from './car/carView';
 import { carMaterial, glassMaterial } from './car/paint';
 import { hubs, wheel } from './car/parts';
+import { cargoAt, packable, type Packed } from './cargo';
+import { hanging } from './gear/hanging';
+import { gearMaterial } from './gear/material';
 import { pickupModel } from './pickup/model';
+import { softShade } from './softShade';
 
 /** What something to drive looks like: its body, its windows, and wheels that turn. It faces +z. */
 export interface Model {
@@ -22,6 +27,9 @@ export interface Model {
   /** What says it's for sale, for something that ever is. */
   sign: THREE.BufferGeometry | null;
 }
+
+/** The sun's own shadow of it takes over between these, nearer than any of those run out (m). */
+const FAR_M = { from: 6, to: 11 };
 
 /** How much snow still clings to the little car, of 255. They've brushed it off, but not well. */
 const CLINGS = 46;
@@ -71,7 +79,8 @@ function modelOf(
 
 /**
  * Something of theirs to drive, in the town's own metres, on wheels that steer and roll. It has a soft shadow
- * of its own, so nothing else's has to be drawn again as it goes.
+ * of its own, so nothing else's has to be drawn again as it goes. Where the level can afford the sun's (`casts`), that
+ * takes over from the long side of it.
  */
 export class RideView {
   readonly group = new THREE.Group();
@@ -81,12 +90,26 @@ export class RideView {
   readonly #brake = { value: 0 };
   readonly #r: number;
   readonly #sign: THREE.Mesh | null;
+  readonly #glass: THREE.Mesh;
+  readonly #data: GameData;
+  readonly #is: RideId;
+  readonly #noise: THREE.Texture;
+  /** Their tools, made as each first goes in the back. */
+  readonly #cargo = new Map<Packed, THREE.Mesh>();
+  #gear: THREE.MeshStandardMaterial | null = null;
+  #boot: THREE.Group | null = null;
+  #loaded = '';
+  #around: THREE.Texture | null = null;
+  #turned = 0;
 
   constructor(data: GameData, is: RideId, noise: THREE.Texture) {
+    this.#data = data;
+    this.#is = is;
+    this.#noise = noise;
     const model = modelOf(data, is, noise, this.#brake);
     const { skin, panes } = model;
     this.#r = model.tyreM;
-    const glass = new THREE.Mesh(model.glass, panes);
+    const glass = (this.#glass = new THREE.Mesh(model.glass, panes));
     glass.renderOrder = 1;
     this.#shiny = [skin, panes];
     this.#body.add(new THREE.Mesh(model.solid, skin), glass);
@@ -108,48 +131,66 @@ export class RideView {
     if (this.#sign) this.#sign.visible = on;
   }
 
+  /** Whether it throws the sun's own shadow. */
+  set casts(on: boolean) {
+    this.#casts = on;
+    // Glass lets it through.
+    this.#body.traverse((o) => (o.castShadow = on && o !== this.#glass));
+  }
+  #casts = false;
+
+  /** Puts these in the back of it. The car's only show with its boot up, and the truck's do all the time. */
+  load(load: readonly ToolId[], open: boolean): void {
+    const all = load.filter(packable);
+    const key = `${all.join()}${String(open)}`;
+    if (key === this.#loaded) return;
+    this.#loaded = key;
+    const car = this.#is === 'car';
+    if (car && open && !this.#boot) {
+      this.#boot = openBoot(this.#data);
+      this.#body.add(this.#boot);
+    }
+    if (this.#boot) this.#boot.visible = open;
+    this.casts = this.#casts;
+    for (const mesh of this.#cargo.values()) mesh.visible = false;
+    if (car && !open) return;
+    for (const id of all) {
+      const mesh = this.#cargo.get(id) ?? this.#pack(id);
+      mesh.visible = true;
+      mesh.matrix.copy(cargoAt(this.#is, id, all, mesh.geometry, this.#data));
+    }
+  }
+
+  #pack(id: Packed): THREE.Mesh {
+    if (!this.#gear) {
+      this.#gear = gearMaterial(this.#noise);
+      this.#gear.envMap = this.#around;
+      this.#gear.envMapRotation.y = this.#turned;
+    }
+    const mesh = new THREE.Mesh(hanging(id, this.#data), this.#gear);
+    mesh.matrixAutoUpdate = false;
+    mesh.castShadow = this.#casts;
+    this.#cargo.set(id, mesh);
+    this.#body.add(mesh);
+    return mesh;
+  }
+
   /** What it throws on the snow: dark close in under it, and softer off to the side away from the sun. */
   readonly #under = new THREE.Group();
+  #long!: ReturnType<typeof softShade>;
   #shadow({ halfW, halfD }: Model): THREE.Group {
-    const mat = (soft: number, dark: number): THREE.MeshBasicMaterial => {
-      const m = new THREE.MeshBasicMaterial({
-        color: 0x1c2a48,
-        transparent: true,
-        depthWrite: false,
-        polygonOffset: true,
-        polygonOffsetFactor: -6,
-        polygonOffsetUnits: -6,
-      });
-      m.onBeforeCompile = (shader) => {
-        shader.vertexShader = shader.vertexShader
-          .replace('#include <common>', '#include <common>\nvarying vec2 vOn;')
-          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvOn = uv * 2. - 1.;');
-        shader.fragmentShader = shader.fragmentShader
-          .replace('#include <common>', '#include <common>\nvarying vec2 vOn;')
-          .replace(
-            '#include <color_fragment>',
-            `vec2 q = abs(vOn);
-            diffuseColor.a = ${dark.toFixed(2)} * smoothstep(1., ${soft.toFixed(2)}, q.x) * smoothstep(1., ${(1 - (1 - soft) * 0.45).toFixed(2)}, q.y);`,
-          );
-      };
-      m.customProgramCacheKey = () => `under${String(soft)}${String(dark)}`;
-      return m;
-    };
-    const sheet = (w: number, d: number, m: THREE.Material): THREE.Mesh => {
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), m);
-      mesh.renderOrder = 1;
-      return mesh;
-    };
     this.#under.add(
-      sheet(halfW * 2 + 0.5, halfD * 2 + 0.45, mat(0.55, 0.62)),
-      sheet(halfW * 2 + 1.3, halfD * 2 + 1.1, mat(0.45, 0.42)),
+      softShade(halfW * 2 + 0.5, halfD * 2 + 0.45, 0.55, 0.62),
+      (this.#long = softShade(halfW * 2 + 1.3, halfD * 2 + 1.1, 0.45, 0.42)),
     );
     return this.#under;
   }
 
   /** Takes on a new light: what's in the paint, and where the sun is over the town. */
   setLook(look: Look, around: THREE.Texture): void {
+    this.#around = around;
     for (const m of this.#shiny) m.envMap = around;
+    if (this.#gear) this.#gear.envMap = around;
     // The long side of the shadow falls away from the sun, about as far as the roof is high.
     const { x, y, z } = look.sun;
     const far = Math.min(1.1, 0.8 * (Math.hypot(x, z) / Math.max(0.2, y)));
@@ -160,11 +201,13 @@ export class RideView {
 
   /** How far the town is turned from the way things are drawn (radians), so what's in the paint turns with it. */
   turn(by: number): void {
+    this.#turned = by;
     for (const m of this.#shiny) m.envMapRotation.y = by;
+    if (this.#gear) this.#gear.envMapRotation.y = by;
   }
 
-  /** Puts it where it is `ahead` seconds after the last tick. */
-  update(m: Motor, ahead: number, dt: number): void {
+  /** Puts it where it is `ahead` seconds after the last tick. `farM` is how far off they are. */
+  update(m: Motor, ahead: number, dt: number, farM = 0): void {
     const { x, z, yaw } = seen(m, ahead);
     this.group.position.set(x, m.y, z);
     this.#body.rotation.set(-m.pitch, Math.PI - yaw, -m.roll);
@@ -181,7 +224,12 @@ export class RideView {
     const forward = m.vx * Math.sin(m.yaw) - m.vz * Math.cos(m.yaw) > 0.4;
     const braking = m.on && ((m.gas < -0.1 && forward) || m.slide);
     this.#brake.value += ((braking ? 1 : 0) - this.#brake.value) * (1 - Math.exp(-22 * dt));
-    const [close, long] = this.#under.children as [THREE.Object3D, THREE.Object3D];
+    const [close, long] = [this.#under.children[0] as THREE.Object3D, this.#long];
+    // The sun's shadows only go so far, and past there this one's back.
+    long.material.opacity = this.#casts
+      ? THREE.MathUtils.smoothstep(farM, FAR_M.from, FAR_M.to)
+      : 1;
+    long.visible = long.material.opacity > 0;
     this.#under.position.y = 0.03;
     close.rotation.y = long.rotation.y = Math.PI - yaw;
     long.position.copy(this.#off).multiplyScalar(0.55);

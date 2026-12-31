@@ -153,9 +153,50 @@ describe('hints about one tool', () => {
   it('wait until that tool is in hand', () => {
     const hints = new Hints(data.look.screen, [], () => undefined);
     expect(hints.update(false, true, 0.1)).toBe(say('fill'));
-    hints.react({ type: 'tool', to: 'pusher' });
+    hints.react({ type: 'tool', to: 'pusher', by: 'wheel', of: 5 });
     expect(hints.update(false, true, 0.1)).toBe(say('lane'));
-    hints.react({ type: 'tool', to: 'red' });
+    hints.react({ type: 'tool', to: 'red', by: 'wheel', of: 5 });
     expect(hints.update(false, true, 0.1)).toBe(say('fill'));
+  });
+
+  it('about driving are for the wheel, and the rest for on foot', () => {
+    const hints = new Hints(data.look.screen, ['fill'], () => undefined);
+    const now = () => hints.update(false, true, 0.1);
+    hints.react({ type: 'gotIn', is: 'car' });
+    hints.driving = true;
+    expect(now()).toBe(say('drive'));
+    // Off to the next job, without ever getting out.
+    hints.driving = false;
+    expect(now()).toBeNull();
+    hints.react({ type: 'toss' } as Parameters<Hints['react']>[0]);
+    expect(now()).toBe(say('dump'));
+    hints.driving = true;
+    expect(now()).toBe(say('drive'));
+  });
+
+  it('about the trampoline come up as they get on it, and what was up before waits its turn', () => {
+    const hints = new Hints(data.look.screen, [], () => undefined);
+    const now = () => hints.update(false, true, 0.1);
+    expect(now()).toBe(say('fill'));
+    hints.react({ type: 'onMat', clear: 0, springs: false });
+    expect(now()).toBe(say('mat'));
+    hints.react({ type: 'onMat', clear: 0.8, springs: true });
+    expect(now()).toBe(say('bounce'));
+    const at = { x: 0, y: 0, z: 0, speed: 4, volume: 0 };
+    hints.react({ type: 'bounce', ...at, times: 4, muffled: false });
+    expect(now()).toBe(say('fill'));
+  });
+
+  it('says there is a wheel once they go through a lot of tools one at a time, and not to someone who found it', () => {
+    const hear = (by: 'step' | 'wheel', of: number): string | null => {
+      const hints = new Hints(data.look.screen, ['fill'], () => undefined);
+      hints.react({ type: 'tool', to: 'hands', by, of });
+      hints.react({ type: 'tool', to: 'red', by: 'step', of });
+      const up = hints.update(false, true, 0.1);
+      return up && typeof up !== 'string' ? up.pad : up;
+    };
+    expect(hear('step', 7)).toBe('Hold {tool} to pick from all your tools');
+    expect(hear('step', 2)).toBeNull();
+    expect(hear('wheel', 7)).toBeNull();
   });
 });

@@ -345,4 +345,67 @@ export const houses = [
     // A small puddle, to suit a small walk.
     iceAt: { x: 2.35, z: 5.6, w: 1.4, d: 1.5 },
   },
+  {
+    id: 'manor',
+    name: 'Stone manor',
+    // The big house on Rosewater Ln. Its front court goes all round a fountain, with a clipped hedge on three sides, so
+    // the snow has to go over that, or out by one of the two ways through it: down the drive, or into the side garden.
+    job: { name: 'Front court', area: 'path', insetM: 0.05, line: 'Front court' },
+    yard: {
+      seed: 'snow-day-yard',
+      style: 'manor',
+      walk: { minX: -11.35, maxX: 11.35, minZ: -8.2, maxZ: 12 },
+      spawn: { x: 0, z: 9.6, yawDeg: 0, pitchDeg: -6 },
+      boxes: {
+        house: { x: 0, z: -11.4, w: 22, d: 9.6, h: 12.2 },
+        car: { x: 7.3, z: -2.5, w: 1.72, d: 4.3, h: 1.37 },
+      },
+      blocks: [
+        { x: -6, z: 1.55, w: 0.85, d: 9.1, h: 1.05, on: 'wood', is: 'hedge' },
+        { x: 6, z: -2.35, w: 0.85, d: 2.9, h: 1.05, on: 'wood', is: 'hedge' },
+        { x: 6, z: 4.1, w: 0.85, d: 4, h: 1.05, on: 'wood', is: 'hedge' },
+        { x: -4.35, z: 5.9, w: 4, d: 0.85, h: 1.05, on: 'wood', is: 'hedge' },
+        { x: 4.35, z: 5.9, w: 4, d: 0.85, h: 1.05, on: 'wood', is: 'hedge' },
+      ],
+      decks: [{ x: 0, z: -5.1, w: 6.4, d: 3, h: 0.48 }],
+      noCar: true,
+      posts: [
+        { kind: 'column', x: -2.75, z: -3.95, r: 0.27, h: 5.2 },
+        { kind: 'column', x: -1.95, z: -3.95, r: 0.27, h: 5.2 },
+        { kind: 'column', x: 1.95, z: -3.95, r: 0.27, h: 5.2 },
+        { kind: 'column', x: 2.75, z: -3.95, r: 0.27, h: 5.2 },
+        { kind: 'fountain', x: 0, z: 0.9, r: 1.3, h: 2.3 },
+        { kind: 'lantern', x: -1.98, z: 6, r: 0.36, h: 1.75 },
+        { kind: 'lantern', x: 1.98, z: 6, r: 0.36, h: 1.75 },
+        { kind: 'topiary', x: -4.6, z: -4.2, r: 0.5, h: 2.5 },
+        { kind: 'topiary', x: 4.6, z: -4.2, r: 0.5, h: 2.5 },
+        { kind: 'topiary', x: -10.2, z: -4.9, r: 0.6, h: 3.2 },
+        { kind: 'topiary', x: 10.2, z: -4.9, r: 0.6, h: 3.2 },
+        { kind: 'birch', x: -10.4, z: 10.2, r: 0.2, h: 6.4 },
+        { kind: 'pine', x: 10.2, z: 11.6, r: 0.26, h: 6.6 },
+        { kind: 'mailbox', x: 2.7, z: 18.2, r: 0.12, h: 1.2 },
+      ],
+      driveway: { x: 0, z: 40, w: 1, d: 1, lessM: 0 },
+      paving: 'worn',
+      // In between the hedges, then the court, in four pieces round the fountain.
+      path: { x: 0, z: 5.95, w: 3.2, d: 2.5 },
+      legs: [
+        { x: 0, z: 3.5, w: 9.8, d: 2.4 },
+        { x: -3.15, z: 0.9, w: 3.5, d: 2.8 },
+        { x: 3.15, z: 0.9, w: 3.5, d: 2.8 },
+        { x: 0, z: -1.7, w: 9.8, d: 2.4 },
+      ],
+      steps: { x: 0, z: -2.9, w: 3.2, rises: 2, riseM: 0.16, treadM: 0.34, topM: 0.36 },
+      // Whoever plowed the road did the drive as well, up to here.
+      apron: { x: 0, z: 13.2, w: 3.6, d: 12, leftM: 0.02, toZ: 17.5 },
+      // Out on the front lawn, off to the right of the drive, in the sun, and well clear of the court. Nobody's dug it out yet.
+      trampoline: {
+        ...{ x: 7.3, z: 9, r: 1.5, matR: 1.2, h: 0.56 },
+        ...{ driftM: 1.3, share: 0.8, mostM: 0.17 },
+      },
+      shovelSpots: [],
+      snowman: { x: 9, z: 2.2, yawDeg: -30 },
+    },
+    iceAt: { x: -3.1, z: 1.2, w: 2.2, d: 2.4 },
+  },
 ] satisfies GameDataInput['houses'];

@@ -76,27 +76,39 @@ export const look = {
       shadowPx: 1024,
       shadowHz: 30,
       slowHz: 20,
+      rideShade: false,
       snowStep: 3,
       flakes: 500,
       farPines: 46,
       antialias: true,
       plow: { puffs: 620, powder: 1.35, puffPx: 240, lumps: 0, banksShade: false },
+      softest: 1.2,
+      snow: 'usual',
+      farShade: null,
+      finish: null,
     },
     pc: {
       maxPixelRatio: 2,
       shadowPx: 2048,
       shadowHz: 240,
       slowHz: 240,
+      rideShade: true,
       snowStep: 2,
       flakes: 1400,
       farPines: 110,
       antialias: true,
       plow: { puffs: 1100, powder: 2.2, puffPx: 520, lumps: 420, banksShade: true },
+      softest: 0.9,
+      snow: 'usual',
+      farShade: null,
+      finish: null,
     },
   },
   // The picture softens a step after two slow seconds, and tries a step sharper after 20 easy ones. It keeps
   // that if it cost no more than a frame in twenty. A screen that has shown 100 or more is a fast one, and frames
   // that keep missing it look like a stutter long before 42, so on a phone it goes down a step for that too, but no further.
+  // Slow frames that come like a clock, 30 a second when a laptop's saving power, may have nothing to do with the
+  // picture: if softer is no faster, it stays sharp.
   sharp: {
     slowFps: 42,
     slowS: 2,
@@ -104,6 +116,8 @@ export const look = {
     step: 0.85,
     easyFps: 55,
     fast: { fps: 100, late: 0.68, easy: 0.85, least: 1.4 },
+    pace: { within: 0.12, share: 0.9, busy: 0.5 },
+    cap: { same: 0.05, holds: 0.9, lookS: 2 },
     afterS: 20,
     trialS: 6,
     keeps: 0.95,
@@ -140,6 +154,20 @@ export const controls = {
     swingS: 0.35,
     pressAt: 0.4,
     letGoAt: 0.25,
+  },
+  // Every tool has a place of its own for good, so the hand learns it, and one they haven't got leaves a gap.
+  // The shovels go over the top in the order they're bought.
+  toolWheel: {
+    holdS: 0.17,
+    pushAt: 0.5,
+    lingerS: 0.22,
+    withinDeg: 50,
+    stickyDeg: 7,
+    slidePx: 19,
+    reachPx: 38,
+    mousePx: 60,
+    settleS: 0.4,
+    at: { red: 315, steel: 0, pusher: 45, blower: 90, salt: 135, brush: 225, hands: 270 },
   },
   tapS: 0.25,
   // A plow's buttons do something every time, so two quick presses have to be two.

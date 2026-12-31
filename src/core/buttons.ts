@@ -1,7 +1,7 @@
 import type { GameData } from '../data';
 import { inHand, nextTool, type ToolId } from './belt';
 import { atDoor, rideOf } from './drive';
-import { atPlow } from './plowSale';
+import { atGear } from './gearSale';
 import { canChop } from './ice';
 import { dumps, shovelInReach } from './player';
 import { isPushed } from './aim';
@@ -14,6 +14,7 @@ export type ButtonIcon =
   | 'chop'
   | 'salt'
   | 'dig'
+  | 'jump'
   | 'tipLeft'
   | 'tipRight'
   | 'toss'
@@ -31,6 +32,15 @@ export type ButtonIcon =
   | 'throwLeft'
   | 'throwRight';
 
+/** What a tool goes by on a button. */
+export function faceOf(id: ToolId, data: GameData): { icon: ButtonIcon; label: string } {
+  if (id === 'brush') return { icon: 'sweep', label: 'Brush' };
+  if (id === 'salt') return { icon: 'salt', label: 'Salt' };
+  if (id === 'hands') return { icon: 'scoop', label: 'Hands' };
+  const { push, blow, name, short } = data.tools.shovels[id];
+  return { icon: blow ? 'blow' : push ? 'push' : 'dig', label: short ?? name };
+}
+
 /** What each button does right now, from what's in hand. The one place that decides it. */
 export function buttonsFor(
   state: GameState,
@@ -40,7 +50,7 @@ export function buttonsFor(
   second: { icon: ButtonIcon; label: string } | null;
   grab: string | null;
   source: 'near' | 'carried' | null;
-  /** What changing tools would put in their hands. Null with nothing to change to. */
+  /** What going on to the next tool would put in their hands. Null with nothing to change to. */
   tool: { icon: ButtonIcon; label: string } | null;
   /** There's a load up that can be tipped out to either side. */
   tip: boolean;
@@ -52,20 +62,24 @@ export function buttonsFor(
   const p = state.player;
   const door = atDoor(state, data);
   if (state.motor?.on) {
-    const plow = state.plow?.on === state.motor.is ? state.plow : null;
+    const { is } = state.motor;
+    const plow = state.plow?.on === is ? state.plow : null;
+    const thrower = state.thrower?.on === is ? state.thrower : null;
+    const gear = plow ?? thrower;
+    const what = plow ? 'blade' : 'blower';
     return {
       main: { icon: 'drift', label: 'Drift' },
       second: null,
       grab: door ? 'Get out' : null,
       source: null,
       tool:
-        plow &&
-        (plow.down
-          ? { icon: 'bladeUp', label: 'Lift blade' }
-          : { icon: 'bladeDown', label: 'Drop blade' }),
+        gear &&
+        (gear.down
+          ? { icon: 'bladeUp', label: `Lift ${what}` }
+          : { icon: 'bladeDown', label: `Drop ${what}` }),
       tip: false,
       drives: true,
-      ...(plow && { sides: { left: plow.way > -1, right: plow.way < 1 } }),
+      ...(gear && { sides: { left: gear.way > -1, right: gear.way < 1 } }),
     };
   }
   if (p.board) {
@@ -80,30 +94,23 @@ export function buttonsFor(
     };
   }
   const near = shovelInReach(state, data);
-  const selling = atPlow(state, data);
+  const selling = atGear(state, data);
   const grab = door
     ? door.way === 'ask'
       ? `For sale: ${rideOf(data, door.motor.is).name.toLowerCase()}`
       : 'Get in'
     : selling
-      ? `For sale: ${data.plow.sale.name.toLowerCase()}`
+      ? `For sale: ${data[selling].sale.name.toLowerCase()}`
       : near
         ? `Grab ${data.tools.shovels[near.id].name.toLowerCase()}`
         : p.shovel && data.tools.putsDown
           ? `Put ${isPushed(data.tools.shovels[p.shovel]) ? (data.tools.shovels[p.shovel].push ? 'pusher' : 'snowblower') : 'shovel'} down`
           : null;
-  const face = (id: ToolId): { icon: ButtonIcon; label: string } => {
-    if (id === 'brush') return { icon: 'sweep', label: 'Brush' };
-    if (id === 'salt') return { icon: 'salt', label: 'Salt' };
-    if (id === 'hands') return { icon: 'scoop', label: 'Hands' };
-    const { push, blow, name, short } = data.tools.shovels[id];
-    return { icon: blow ? 'blow' : push ? 'push' : 'dig', label: short ?? name };
-  };
   const to = nextTool(state);
-  const next = to === inHand(state) ? null : face(to);
+  const next = to === inHand(state) ? null : faceOf(to, data);
   if (p.brush || p.salting)
     return {
-      main: face(p.brush ? 'brush' : 'salt'),
+      main: faceOf(p.brush ? 'brush' : 'salt', data),
       second: null,
       grab: near || door || selling ? grab : null,
       source: null,

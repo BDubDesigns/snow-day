@@ -22,7 +22,8 @@ export function atHouse(from: GameData, id?: string): GameData {
   const [usual, ...others] = data.jobs;
   const { w, d } = data.ice.patch;
   const patch = { ...data.ice.patch, ...iceAt, w: iceAt?.w ?? w, d: iceAt?.d ?? d };
-  const jobs: GameData['jobs'] = [{ ...usual, ...job }, ...others];
+  const lines = job?.line ? { ...usual.lines, [job.area]: job.line } : usual.lines;
+  const jobs: GameData['jobs'] = [{ ...usual, ...job, lines }, ...others];
   const at = { ...data, yard, street, jobs, ice: { ...data.ice, patch } };
   plain.set(at, data);
   return at;

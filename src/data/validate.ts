@@ -171,6 +171,20 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
     ) {
       issue([...at, 'onRoad'], 'The player could push snow off the end of the road');
     }
+    const { trampoline: mat } = yard;
+    if (mat) {
+      const { hop, climbM } = data.player;
+      if (mat.matR >= mat.r) issue([...at, 'trampoline'], 'The mat is wider than its frame');
+      if (mat.h >= climbM + hop.upMps ** 2 / (2 * hop.gravity))
+        issue([...at, 'trampoline'], 'Nobody could hop up onto it');
+      const near = ({ x, z, w, d }: { x: number; z: number; w: number; d: number }): boolean =>
+        Math.hypot(
+          Math.max(0, Math.abs(x - mat.x) - w / 2),
+          Math.max(0, Math.abs(z - mat.z) - d / 2),
+        ) < mat.r;
+      if ([yard.path, ...yard.legs, yard.driveway, ...yard.blocks].some(near))
+        issue([...at, 'trampoline'], 'It stands on the walk, or in something');
+    }
     if (yard.steps && yard.steps.riseM >= data.player.climbM) {
       issue([...at, 'steps', 'riseM'], 'The steps are too tall to climb');
     }
@@ -203,7 +217,8 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
       issue(['storms', i, 'id'], 'Two storms share this id');
     }
   });
-  data.routes.forEach(({ house, streets }, i) => {
+  data.routes.forEach(({ house, streets, road, gate }, i) => {
+    if (!road && !gate) issue(['routes', i], 'There is nothing to clear on this road');
     if (!data.houses.some((h) => h.id === house))
       issue(['routes', i, 'house'], 'There is no house with this id');
     streets.forEach((id, j) => {
@@ -222,10 +237,14 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
     if (route !== undefined && !data.routes.some((r) => r.id === route)) {
       issue(['career', 'neighbors', i, 'route'], 'There is no road to plow with this id');
     }
-    if (route !== undefined && needs !== 'plow') {
-      issue(['career', 'neighbors', i, 'needs'], 'Nobody can plow a road without the plow');
+    const wants = data.routes.find((r) => r.id === route)?.needs;
+    if (wants && needs !== wants) {
+      issue(
+        ['career', 'neighbors', i, 'needs'],
+        'Nobody can clear this road without what it needs',
+      );
     }
-    if (needs === 'plow') return;
+    if (needs === 'plow' || needs === 'thrower') return;
     if (needs && !career.tools.includes(needs) && !career.shop.some((w) => w.tool === needs)) {
       issue(['career', 'neighbors', i, 'needs'], 'There is no way to get this tool');
     }
@@ -255,9 +274,13 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
       issue(['achievements', i, 'id'], 'Two achievements share this id');
     }
   });
-  const { start, levels } = data.graphics;
-  if (!levels.some((l) => l.id === start)) {
-    issue(['graphics', 'start'], 'There is no level with this id');
+  const { start, top, levels } = data.graphics;
+  for (const by of ['touch', 'desk'] as const) {
+    const [from, to] = [start, top].map((l) => levels.findIndex(({ id }) => id === l[by]));
+    if (from === -1) issue(['graphics', 'start', by], 'There is no level with this id');
+    if (to === -1) issue(['graphics', 'top', by], 'There is no level with this id');
+    else if ((from as number) > (to as number))
+      issue(['graphics', 'start', by], 'It starts higher than it goes');
   }
   // Only a shovel that lifts gets a walk down to the concrete.
   if (!career.tools.some((t) => t === 'red' || t === 'steel')) {
@@ -279,13 +302,21 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
       issue(['career', 'shop', i, 'tool'], 'The shop sells this twice');
     }
   });
-  const { mounts, sale, blade } = data.plow;
-  if (!Object.keys(data.vehicles).some((v) => mounts[v as keyof typeof mounts]))
-    issue(['plow', 'sale'], 'Nothing they can buy has anywhere to put it');
+  for (const what of ['plow', 'thrower'] as const) {
+    const { mounts } = data[what];
+    if (!Object.keys(data.vehicles).some((v) => mounts[v as keyof typeof mounts]))
+      issue([what, 'sale'], 'Nothing they can buy has anywhere to put it');
+  }
+  const { sale, blade } = data.plow;
   // The plow stands there with what holds it on behind it, about as far back as it's wide.
   const selling = [
     ...Object.entries(data.vehicles).map(([id, v]) => ({ at: ['vehicles', id, 'stands'], ...v })),
     { at: ['plow', 'sale', 'stands'], stands: sale.stands, size: { w: blade.w, d: 1.6 } },
+    {
+      at: ['thrower', 'sale', 'stands'],
+      stands: data.thrower.sale.stands,
+      size: { w: data.thrower.w, d: 1.7 },
+    },
   ];
   for (const { at, stands, size } of selling) {
     const mark = data.town.landmarks.find((m) => m.id === stands.at);
@@ -321,6 +352,23 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
   if (store.start.z >= store.room.d / 2 - store.door.leaveM) {
     issue(['store', 'start'], 'They would walk in and straight out again');
   }
+  const { garage } = data;
+  const home = data.town.landmarks.find((m) => m.id === 'home');
+  if (!home?.stop) issue(['town', 'landmarks'], 'There has to be a home, with somewhere to park');
+  for (const tool of career.tools.filter((t) => garage.lifts.includes(t)).slice(0, 1))
+    if (garage.holds.car.tooBig.includes(tool))
+      issue(['garage', 'holds'], 'The shovel they start with has to go in the car');
+  if (!career.tools.some((t) => garage.lifts.includes(t)))
+    issue(['garage', 'lifts'], 'They have to start with one of these');
+  for (const [id, { z, y }] of Object.entries(garage.slots))
+    if (z < garage.wall.from || z > garage.wall.to || y > garage.wall.high)
+      issue(['garage', 'slots', id], 'This peg is off the board');
+  for (const { tool } of career.shop)
+    if (!(tool in garage.slots)) issue(['garage', 'slots'], `There's no peg for ${tool}`);
+  if (garage.start.z >= garage.room.d / 2 - garage.door.leaveM)
+    issue(['garage', 'start'], 'They would wake up and go straight out');
+  if (Math.abs(garage.way.x - garage.room.x - garage.door.x) > 0.05)
+    issue(['garage', 'door'], "This door isn't where it is out front");
   // A blade narrower than two grid squares can miss every one of them.
   for (const [name, tool] of Object.entries({ hands: data.tools.hands, ...data.tools.shovels })) {
     if (Math.min(tool.bladeW, tool.bladeL) < data.snow.cellM * 2) {
@@ -360,6 +408,10 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
       ['logs', 'report', 'picture', 'maxBytes'],
       'A picture this big leaves no room for the log',
     );
+  }
+  const round = Object.values(data.controls.toolWheel.at).sort((a, b) => a - b);
+  if (round.some((a, i) => ((round[(i + 1) % round.length] ?? 0) - a + 360) % 360 < 40)) {
+    issue(['controls', 'toolWheel', 'at'], 'Two tools are too close together to point at');
   }
   if (report.stutter.badS > report.stutter.ofS) {
     issue(['logs', 'report', 'stutter', 'badS'], 'It can never be bad for that many');

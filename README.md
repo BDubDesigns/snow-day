@@ -19,17 +19,23 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   there. `src/core/roadSnow.ts` is the snow on the roads, kept only where a blade has been and handed to a yard's own
   snow at its edge. `src/view/plowView.ts` and `src/view/roadView.ts` draw them. `src/view/plowSpray.ts` throws up the
   powder, and `src/view/tumblers.ts` the lumps that roll down the banks. How much of that there is goes by the
-  machine: `tiers` in `src/data/look.ts`. In Arcade, **Plow the roads** leaves last night's snow on the streets and
+  graphics level ("Graphics levels" below). In Arcade, **Plow the roads** leaves last night's snow on the streets and
   parks the pickup out front with the plow on it, and a link with `/?plow` comes with that on
-- `src/core/route.ts` a road to plow as a job, done from behind the wheel, with the roads in `src/data/routes.ts`: one
-  more is one more entry. It keeps track of which spots down the middle are clear. `src/core/blockade.ts` is the pile
-  that shuts one off, which has to be rammed (`rams` in `src/data/plow.ts`), and `src/view/closedBoard.ts` the sign in
-  front of it. In Arcade, **Plow the loop** starts there, and so does a link with `/?route=loop`. In Career it's a
-  neighbor's job (`route` in `src/data/career.ts`) once the plow's theirs. There they break through the pile once, and it
-  stays gone for that career (`opened` in the save): from then on it's a contract, with only the road to plow
-- `src/core/plowSale.ts` the plow for sale, out on the lot beside the bar till it's bought, and `src/view/plowForSale.ts`
-  draws it. What it costs and what's said about it is `sale` in `src/data/plow.ts`. From then on the truck wears it to
-  every job
+- `src/core/thrower.ts` the big blower that goes on the front of a truck in place of the plow, with its numbers in
+  `src/data/thrower.ts`: it eats whatever's in front of it down to the road, at a pace the snow sets, and throws it off to
+  one side out of a chute. `src/view/throwerView.ts` draws it, and `src/view/blowerPlume.ts` what comes out
+- `src/core/route.ts` a road to clear as a job, done from behind the wheel, with the roads in `src/data/routes.ts`: one
+  more is one more entry. Each `needs` something on the front of the truck, and that's put on before they set off
+  (`fittedFor` in `src/core/career.ts`). It keeps track of which spots down the middle are clear. `src/core/drift.ts` is the
+  drift that shuts Rosewater Ln off, which only the blower gets through, in one wide lane or a few narrow ones. What's left
+  standing comes down when it's signed for (`fall` in `route.ts`). `src/view/closedBoard.ts` is the sign in front of
+  it. In Arcade they're picked under **Road job**, or with a link: `/?route=sides`, `/?route=drift` or `/?route=loop`. In
+  Career they're neighbors' jobs (`route` in `src/data/career.ts`). The drift is only there once, and it stays gone for
+  that career (`opened` in the save). `loop` there says who calls before that, and who after
+- `src/view/groundsView.ts` the hedge, the fence and the gate round Rosewater Ln, from `grounds` in `src/data/town.ts`, and
+  `src/view/grandHouse.ts` the big stone houses in there
+- `src/core/gearSale.ts` what's for sale for the front of a truck, out on the lot beside the bar till it's bought: the plow,
+  and then the blower. `src/view/gearForSale.ts` draws it. What each costs and what's said about it is `sale` in its data
 - `src/data/vehicles.ts` everything else to drive, one entry each: the old pickup's price, where it's for sale, its size
   and how it goes, in the same numbers the car has. One more is one more entry. `src/view/rideView.ts` draws any of them,
   and `src/view/pickup/` is what a pickup is built of: its panels, its paint and rust, and the signs on it
@@ -41,13 +47,20 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   `carSnow.ts` is the snow on it, and `brush.ts` what the snow brush does to that
 - `src/view/` three.js: draws the state, plus touch, mouse and keyboard, buttons and sound
 - `src/view/order.ts` what's painted before what: hands first, then the snow by their feet, and the sky last, so nothing
-  dear is painted where something else ends up hiding it. `src/view/sharpness.ts` softens the picture a step when frames
+  dear is painted where something else ends up hiding it. `src/quality/sharpness.ts` softens the picture a step when frames
   come late, and `src/view/mirror.ts` takes the pictures that shiny things reflect
 - `src/data/storms.ts` what can fall overnight, as what each storm changes. `src/data/houses.ts` the
   houses to pick from, and `src/data/ice.ts` the icy patch. Each can be taken out by itself
 - A yard's `blocks` are what else in it is solid, and `is` says what to draw there: a hedge, a gate, a bench.
   `src/view/yardThings.ts` builds those, and the old maple. Snow can't be thrown over anything taller than
-  `tools.toss.overM`, which is what makes a tall hedge or a narrow passage play differently (`openWay` in `src/core/world.ts`)
+  `tools.toss.overM`, which is what makes a tall hedge or a narrow passage play differently (`openWay` in `src/core/world.ts`).
+  No tool reaches through any of them either (`wayTo` in `src/core/aim.ts`)
+- `src/core/hop.ts` getting off the ground: a small hop, and the trampoline, with their numbers under `hop` and `bounce` in
+  `src/data/play.ts` (and sliders for them in live tuning). A hop only ever takes them up. What stops them and what they can
+  climb goes by the same rules as walking, so it gets nobody over anything, and their hands wait till they're down. The one thing
+  it gets them up on is a trampoline: `trampoline` in a yard's data, and the snow drifts in round it by itself (`drifted` in
+  `src/core/snowField.ts`). It springs once enough of it's been dug clear. `src/view/trampoline.ts` draws it. `/?bounce`
+  starts in Arcade right beside it, on the stone manor's front lawn
 - `src/core/pusher.ts` the wide pusher (`snowField.ts` packs what it pushes; `src/view/clods.ts` is the loose lumps on the
   pile and `src/view/ride.ts` keeps how far each bit of it has been pushed, so its clods stay put in it), `src/core/stuckPiles.ts` the piles it got stuck in,
   `src/core/ice.ts` chopping, prying and salting
@@ -70,8 +83,9 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   data: one more thing to buy is one more line. A neighbor with `needs` only calls once that's been bought, and
   something in the shop with `needs` can't be bought before it. `ice` there says who gets icy jobs, how often, what they
   add and what ice melt costs a pound, which comes off the job's pay and never out of savings. Opening
-  `/?with=pusher`, `/?with=brush`, `/?with=steel`, `/?with=salt`, `/?with=truck` or `/?with=plow` with no save starts a career right there, for playtests, and `/?money=65`
-  starts one with that much saved. The sky for each
+  `/?with=pusher`, `/?with=brush`, `/?with=steel`, `/?with=salt`, `/?with=truck`, `/?with=plow`,
+  `/?with=thrower` or `/?with=loop` (once the drift's gone) with no save starts a career right there, for playtests, and
+  `/?money=65` starts one with that much saved. The sky for each
   part of the day is `hours` in `src/data/look.ts`
 - `src/data/store.ts` the store they buy tools in: its name, its size, where the pegs are, the runs of shelves and
   what else is in the way. `src/core/store.ts` walks them round it and knows what they're looking at. `src/view/store/` builds the
@@ -83,8 +97,17 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   through the glass. Its paint is one word, `paint` in `src/data/store.ts`. `src/core/storeDoor.ts` slides its doors open for
   anybody on foot, takes them in and brings them back out, `src/core/threshold.ts` keeps them walking as they go
   through, and `src/view/storeShell.ts` draws those doors and the walls round them
+- `src/data/garage.ts` home, and the garage every Career day starts in: how many tools go in the back of what they drive
+  (`holds.car.room` is the one to try first), which shovels always come along, and where each tool hangs. `src/core/garage.ts` has
+  the rules of loading, with no drawing, `src/view/garage/` builds the room and the words over it, `src/view/homeFront.ts` is the
+  house from outside with its big door, and `src/view/cargo.ts` says how each tool lies in the trunk or the truck bed. What's
+  swapped on the front of a truck belongs in there too: the floor along the right-hand wall is left clear for it. Opening `/?home`
+  starts in the garage, and it goes with `with` and `money` above
 - `src/view/input/` one file per way to play: touch, mouse and keyboard, game controller. Each turns
   into the same `Moves`, `src/view/controls.ts` adds them up, and the rules never know which it was
+- `src/view/input/wheel.ts` the wheel of tools: its button held opens it, on any of them. A quick tap goes back to the last
+  tool, or on glass on to the next. Where each tool sits is `toolWheel` in `src/data/look.ts`, `src/core/picks.ts` says when there's anything to pick,
+  and `src/view/wheelView.ts` draws it. Its pictures are taken from the game's own tools: `npm run wheel` retakes them
 - `src/view/car/` the car, its glass and its snow. `src/view/held.ts` keeps whatever's in hand out of it
 - `src/view/wideScreen.ts` a tap goes full screen and turns the phone wide. Where the page can't turn
   it (iPhones), it asks them to
@@ -237,6 +260,39 @@ presses Join.
 Both phones need the same build. `tests/coop.test.ts` plays two whole games against each other over a poor line,
 `tests/meeting.test.ts` is finding each other, and `e2e/coop.spec.ts` is two real pages.
 
+## Graphics levels
+
+Low, Medium, High and Ultra, in `src/data/graphics.ts`. They change only what's drawn, never the rules. Medium is what
+phones have always had, and High what computers have. Settings, **Graphics** has them all, and **Auto**, which is what
+everybody starts on. It's remembered on the device. A link with `/?graphics=low` (or any other, or `auto`) picks one for
+that visit only.
+
+- **Auto times real frames, not the name of the chip.** `src/quality/ladder.ts` does the picking. While a menu's up it
+  draws the next level with whatever's new in it at no strength at all, so nobody sees it, and times nine whole frames,
+  right to when the graphics chip has finished. If the middle one takes no more than half of a frame's time (`room`), it
+  keeps the level and what's new fades in
+- **It can't go back and forth.** While somebody's playing it only ever goes down: sharpness first
+  (`src/quality/sharpness.ts`), then a level. A level that's been too much twice isn't tried again on that visit
+- **It does get another chance.** After coming down in the middle of play it looks again a few seconds into the next
+  menu, or first thing on the next visit. A level that's had both its tries gets one more, once a visit, if the device
+  turns out to draw the one it's on in 0.6 of the time it used to (it's been plugged in, or it's cooled off). Failing
+  that it gets one a day later, then after two days, four, and so on up to 32
+- **A steady 30 isn't slow.** A power saver, or a browser's, can hold a fast computer to 30 frames a second.
+  `src/quality/pace.ts` hears that they come like a clock with time to spare, and `sharpness.ts` tries a softer picture
+  for three seconds. If that's no faster it goes back to sharp, and it costs no level either
+- **Settings says what Auto has picked**, right on its button
+- **The truck's shadow** (`rideShade`) is a soft patch that goes along under it on Low and Medium
+  (`src/view/softShade.ts`), and the sun's own on High and Ultra, drawn again every frame it moves.
+- **Ultra's extras** are `src/quality/farShade.ts` (shadows a lot further off, in a second map) and
+  `src/quality/finish.ts` (edges smoothed off the screen, then the light taken off corners and cracks), both off for
+  every other level, plus finer snow (`src/view/snowDetail.ts`), more pines, flakes, powder and lumps
+- **`src/quality/` stays free of anything about this game**, like `src/tuning/`. `src/view/graphics.ts` is what joins it
+  to Settings, what's kept and the picture
+- **Changed what a level draws a lot?** Put the ladder's `version` up, and every device finds out again
+- **In the log** each change is a `graphics.level` line: the level, why (`timed`, `slow`, `picked`) and how long the frame
+  took
+- `tools/shots/levels.ts` draws the same spots at every level and prints what each costs
+
 ## Desktop app
 
 `desktop/` is the same game as a Windows (and Linux) app, for Steam: Electron, with its own `package.json`, so nothing
@@ -249,7 +305,7 @@ here or on the web page needs it. The web page is built exactly as before.
 - **Saves** are small JSON files (`desktop/saves.js`), in `Its Sticking/saves` in the system's own place for them:
   `%APPDATA%` on Windows and `~/.config` on Linux. Both editions share the folder. The full game carries on from the
   demo's career the first time it's opened, and never writes to it
-- **Graphics** (Settings) are the levels in `src/data/graphics.ts`. The page is laid out 720 px tall and scaled up, so words
+- **Graphics** (Settings) are the same levels as on the web page ("Graphics levels" above). The page is laid out 720 px tall and scaled up, so words
   are as big on any screen, and the level decides how sharp the 3D is
 - **Nothing on the internet is needed.** The only thing that ever goes out is a report or a playtest log, when somebody
   presses Send, and the app passes that on to the live site
@@ -271,6 +327,32 @@ another. The first time one is opened Windows says it doesn't know who made it: 
 
 **On a Steam Deck** the Linux app has to be started with `--no-sandbox`, since Steam doesn't keep the permissions
 Chromium's sandbox needs. That goes in the launch options on Steam's side. Nobody has tried it on one yet.
+
+## Store page
+
+The pictures, trailer and art for Steam are filmed from the real game by a simulated player, so they can all be taken again
+when the look changes. It's one command, about an hour and a half on a machine with no graphics card, and none of it is in
+the page or the app:
+
+```bash
+npx playwright install chromium            # once, or CHROMIUM=<path to one>
+python3 -m pip install pillow numpy scipy  # once, for the lettering. The trailer needs ffmpeg too
+npm run steam -- --font Fredoka-SemiBold.ttf --out /tmp/steam
+```
+
+The font is Google's Fredoka, the one the game uses. `--only pictures,screens,art,clips,trailer` does some of it over, and
+`node tools/steam/take.mjs p1-walk --size 960x540 --ratio 1` is a quick look at one shot.
+
+- `tools/steam/shots.ts` is the shot list: where each one is, and what the player does there. Everything's played with the
+  game's own rules, from where a player's eyes really are
+- `tools/steam/stage.ts` sets a scene and plays it, and `tape.ts` keeps every frame and the game's own sounds, so a slow
+  machine films as smoothly as a fast one
+- `tools/steam/screens.mjs` takes the ones with words and buttons on, from the real page as the desktop app shows it
+- `tools/steam/cut.mjs` is the trailer: which clip, from when to when, and what it says over it
+- `tools/steam/art/` is the name in snowy letters, and where it goes on each size Valve asks for
+
+Leave the brick house and the sign on the town hall out of them, and the store till it has its real name (`u2-store` is ready
+for when it does).
 
 ## Build and deploy
 

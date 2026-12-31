@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { WIDE_M } from '../core/snowField';
 import { NOWHERE, placeOf, toTown } from '../core/town';
-import { HEAP, TownSnow, type Unplowed } from '../core/townSnow';
+import { HEAP, pileReach, TownSnow, type Unplowed } from '../core/townSnow';
 import type { GameData, House, Look } from '../data';
 import { type Hole, RoadView } from './roadView';
 import { asLane, dressSnow, snowMaterial, snowUniforms, type Uniforms } from './snowMesh';
@@ -177,8 +177,8 @@ export class GroundView {
           }
           // The piles that shut a road off are too steep for big squares.
           for (const p of town.closed) {
-            if (!meet(square, spread(p, 3))) continue;
-            const [mid, half] = alongX ? [p.z, p.d / 2 + 2] : [p.x, p.w / 2 + 2];
+            if (!meet(square, spread(p, 5))) continue;
+            const [mid, half] = alongX ? [p.z, pileReach(p).z + 0.4] : [p.x, pileReach(p).x + 0.4];
             for (let o = -half; o <= half; o += 0.7) out.push(mid + o);
           }
           const edges = inIt.flatMap((h) => (alongX ? [h.z0, h.z1] : [h.x0, h.x1]));

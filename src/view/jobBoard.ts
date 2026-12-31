@@ -1,13 +1,15 @@
 import {
   affordable,
+  gearWanted,
   hourOf,
   icyToday,
   lastNight,
   madeToday,
   type Offer,
-  plowWanted,
   rideInReach,
 } from '../core/career';
+import { faceOf } from '../core/buttons';
+import { extrasFor, leftHome, needsFor } from '../core/garage';
 import type { GameData, Hour, WareId } from '../data';
 import { cardPicture } from './cardPictures';
 import type { Desk } from './desk';
@@ -63,6 +65,7 @@ export class JobBoard {
     hooks: {
       take: (offer: Offer) => void;
       store: () => void;
+      home: () => void;
       bed: () => void;
       over: () => void;
       back: () => void;
@@ -74,12 +77,13 @@ export class JobBoard {
     root.innerHTML = `<header><h2></h2><ol class="day"></ol><p class="purse"><b></b><small>saved</small></p></header>
       <p class="news"></p>
       <div class="calls"></div>
-      <footer><button class="out">Main screen</button><button class="over">Start over</button><button class="door">Visit the store</button><button class="bed">Go to sleep</button></footer>`;
+      <footer><button class="out">Main screen</button><button class="over">Start over</button><button class="shed">Garage</button><button class="door">Visit the store</button><button class="bed">Go to sleep</button></footer>`;
     const on = (sel: string, does: () => void): void => {
       root.querySelector(sel)?.addEventListener('click', does);
     };
     on('.out', hooks.back);
     on('.over', hooks.over);
+    on('.shed', hooks.home);
     on('.door', hooks.store);
     on('.bed', hooks.bed);
   }
@@ -115,19 +119,25 @@ export class JobBoard {
         ? `${storm.name} last night${icyToday(this.#data, career) ? ', and it froze hard underneath' : ''}. ${waiting.length > 1 ? 'Who gets cleared next?' : 'One neighbor called.'}`
         : `That's ${String(parts.length)} jobs and ${dollars(madeToday(career))} today. Get some rest, there's more snow coming.`,
     );
-    // Who's selling the plow, once there's a truck to put it on.
-    if (waiting.length && plowWanted(this.#data, career))
-      set(
-        '.news',
-        `${storm.name} last night. The old guy at the Plowed Inn is selling his plow for ${dollars(this.#data.plow.sale.price)}.`,
-      );
+    // What's for sale for the front of the truck, once there's a truck.
+    const gear = waiting.length ? gearWanted(this.#data, career) : null;
+    if (gear) {
+      const asks = dollars(this.#data[gear].sale.price);
+      const news =
+        gear === 'plow'
+          ? `The old guy at the Plowed Inn is selling his plow for ${asks}.`
+          : `The old guy at the Plowed Inn has a big blower for your truck, for ${asks}.`;
+      const froze = icyToday(this.#data, career) ? ', and it froze hard underneath' : '';
+      set('.news', `${storm.name} last night${froze}. ${news}`);
+    }
     const calls = this.#root.querySelector('.calls') as HTMLElement;
     calls.innerHTML = '';
     this.#calls = waiting.map((offer) => {
       const { neighbor, pays, car, icy } = offer;
+      const bring = this.#bring(desk, offer);
       const el = document.createElement('button');
       el.className = 'call';
-      el.innerHTML = `<img src="${cardPicture(neighbor.route ?? neighbor.house, storm.id, hour) ?? ''}" alt=""><b>${plain(neighbor.name)}</b><i>${dollars(pays)}</i><small>${plain(career.opened && neighbor.contract ? neighbor.contract : neighbor.says)}${car ? '. Clear the car too' : ''}${icy ? '. Icy' : ''}</small>`;
+      el.innerHTML = `<img src="${cardPicture(neighbor.route ?? neighbor.house, storm.id, hour) ?? ''}" alt=""><b>${plain(neighbor.name)}</b><i>${dollars(pays)}</i><small>${plain(neighbor.says)}${car && !bring ? '. Clear the car too' : ''}${icy ? '. Icy' : ''}</small>${bring}`;
       el.addEventListener('click', () => {
         this.#hooks.take(offer);
       });
@@ -143,6 +153,23 @@ export class JobBoard {
     bed.classList.toggle('due', hour === 'evening');
     (this.#root.querySelector('.over') as HTMLElement).hidden = desk.fresh && career.money === 0;
     return this.#calls[0] ?? bed;
+  }
+
+  /** What to bring to it, for somebody who can't just bring the lot: what it needs, and then what's only worth having. */
+  #bring({ career }: Desk, offer: Offer): string {
+    if (career.tools.every((t) => career.load.includes(t))) return '';
+    const left = leftHome(this.#data, career, offer);
+    const needs = needsFor(this.#data, career, offer).map(
+      (t) => plain(faceOf(t, this.#data).label) + (left.includes(t) ? ' (at home)' : ''),
+    );
+    if (!needs.length) return '';
+    const extras = extrasFor(career, offer).map((t) =>
+      t === 'brush'
+        ? `brush for the car (worth ${dollars(this.#data.career.carPays)})`
+        : 'ice melt',
+    );
+    const more = extras.length ? `<br>Extra: ${extras.join(', ')}` : '';
+    return `<small class="bring">Bring: ${needs.join(', ')}${more}</small>`;
   }
 
   /** Puts some news up instead of the weather, until it's next drawn. */

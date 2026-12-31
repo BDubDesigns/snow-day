@@ -17,7 +17,7 @@ const WHEEL = { y: 0.195, z: 0.72, r: 0.195, x: 0.235 };
 export const BAR = { y: 1.0, z: 0.94, x: 0.17 };
 
 const v = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z);
-const pipe = (points: THREE.Vector3[], r: number, round = 10): THREE.BufferGeometry =>
+export const pipe = (points: THREE.Vector3[], r: number, round = 10): THREE.BufferGeometry =>
   tube(
     points,
     points.map(() => r),
@@ -25,7 +25,7 @@ const pipe = (points: THREE.Vector3[], r: number, round = 10): THREE.BufferGeome
   );
 
 /** A flat outline, back from the front and up from the ground, given some width from `x` on. */
-function slab(outline: [number, number][], x: number, wide: number): THREE.BufferGeometry {
+export function slab(outline: [number, number][], x: number, wide: number): THREE.BufferGeometry {
   const shape = new THREE.Shape(outline.map(([z, y]) => new THREE.Vector2(z, y)));
   const g = new THREE.ExtrudeGeometry(shape, { depth: wide, bevelEnabled: false });
   // Its own x is back and its own depth is across.
@@ -244,7 +244,7 @@ function augerGeometry(w: number): THREE.BufferGeometry {
 }
 
 /** A duct through some sections, each with its middle, which way it leans (radians) and half its width and depth. */
-function duct(
+export function duct(
   sections: { y: number; z: number; lean: number; w: number; d: number }[],
   out: 1 | -1,
 ): THREE.BufferGeometry {

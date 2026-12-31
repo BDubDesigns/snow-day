@@ -7,10 +7,11 @@ import { allTools } from './recipe';
 import { Rng } from './rng';
 import type { Motor } from './drive';
 import type { Plow } from './plow';
-import type { PlowStand } from './plowSale';
+import type { GearStand } from './gearSale';
 import type { Around } from './roam';
 import type { RouteJob } from './route';
 import type { StuckPile } from './stuckPiles';
+import type { Thrower } from './thrower';
 import { newSnowman, type Snowman } from './snowman';
 import { SnowField } from './snowField';
 
@@ -20,6 +21,8 @@ export interface Input {
   moveX: number;
   moveZ: number;
   run: boolean;
+  /** Off the ground. Held, a trampoline goes on bouncing. */
+  jump: boolean;
   /** Where they look (radians). Yaw 0 faces north, and turning right is positive. */
   yaw: number;
   pitch: number;
@@ -28,11 +31,13 @@ export interface Input {
   second: boolean;
   /** Pick up or put down a shovel, or change tools while there's no putting them down. */
   grab: boolean;
-  /** Change tools. */
+  /** Back to the tool they had before this one. */
   swap: boolean;
+  /** Straight to this tool, picked off the wheel. */
+  pick: ToolId | null;
   /** Make snowballs from the snow near you, or from the ones you carry. */
   source: boolean;
-  /** Change tools too, and `toolBack` goes the other way round. */
+  /** On to the next tool, and `toolBack` goes the other way round. */
   tool: boolean;
   toolBack: boolean;
   /** With a load up on a shovel, roll it over and tip the snow out to that side. */
@@ -48,7 +53,7 @@ export interface Input {
   /** In the car: go, or stop and back up (-1 to 1), and let the back of it slide. */
   gas: number;
   slide: boolean;
-  /** With a plow on it: the blade up or down, and round to throw to that side. */
+  /** With a plow on it, or the big blower: that up or down, and round to throw to that side. */
   blade: boolean;
   bladeLeft: boolean;
   bladeRight: boolean;
@@ -58,12 +63,14 @@ export const IDLE: Input = {
   moveX: 0,
   moveZ: 0,
   run: false,
+  jump: false,
   yaw: 0,
   pitch: 0,
   main: false,
   second: false,
   grab: false,
   swap: false,
+  pick: null,
   source: false,
   tool: false,
   toolBack: false,
@@ -109,6 +116,9 @@ export interface Player {
   pitch: number;
   /** How far into the snow the feet are (m). */
   sunkM: number;
+  /** How far off that they are (m): up in the air, or a little below it as their knees or a trampoline give. */
+  up: number;
+  hop: Hop;
   strideM: number;
   leftFoot: boolean;
   stamina: number;
@@ -234,6 +244,11 @@ export interface Player {
   secondSpent: boolean;
   grabSpent: boolean;
   swapSpent: boolean;
+  pickSpent: boolean;
+  /** Picked off the wheel, and waiting for their hands to be free. */
+  pickDue: ToolId | null;
+  /** What they had in hand before this. */
+  hadTool: ToolId | null;
   sourceSpent: boolean;
   toolSpent: boolean;
   dumpSpent: boolean;
@@ -242,6 +257,28 @@ export interface Player {
   board: boolean;
   boardDue: boolean;
 }
+
+/** Getting off the ground (hop.ts). */
+export interface Hop {
+  /** Feet on the ground, up in the air, or down in the mat of a trampoline on the way to the next bounce. */
+  at: 'ground' | 'air' | 'mat';
+  /** How fast they're going up (m/s), how high their feet are over everything (m), and how stiffly the mat's pushing back. */
+  mps: number;
+  y: number;
+  stiff: number;
+  /** They'd the button down when the mat was lowest. */
+  asked: boolean;
+  /** How many bounces it's been without stopping. */
+  bounces: number;
+  /** They have to let go of the button before the next hop. */
+  spent: boolean;
+  /** How much of the mat under them was clear when they last looked (0 to 1). Null with no mat under them. */
+  clear: number | null;
+}
+
+export const newHop = (): Hop => ({
+  ...{ at: 'ground', mps: 0, y: 0, stiff: 0, asked: false, bounces: 0, spent: false, clear: null },
+});
 
 export interface Blow {
   /** The way it's pointing (radians), which takes a moment to follow the way they look. */
@@ -344,8 +381,10 @@ export interface GameState {
   motor: Motor | null;
   /** The blade on the front of it, if it has one. */
   plow: Plow | null;
-  /** The plow that's for sale, if it's still out there. */
-  sale: PlowStand | null;
+  /** Or the big blower, which goes on in place of that. */
+  thrower: Thrower | null;
+  /** What's for sale for the front of a truck, if anything is. */
+  sale: GearStand | null;
   /** Anything else to drive that's standing about: another of theirs, or something for sale. */
   others: Motor[];
   /** Where the other player is, while two share the yard. */
@@ -423,6 +462,8 @@ export function newGame(
       yaw,
       pitch,
       sunkM: 0,
+      up: 0,
+      hop: newHop(),
       strideM: 0,
       leftFoot: false,
       stamina: 1,
@@ -494,6 +535,9 @@ export function newGame(
       secondSpent: false,
       grabSpent: false,
       swapSpent: false,
+      pickSpent: false,
+      pickDue: null,
+      hadTool: null,
       sourceSpent: false,
       toolSpent: false,
       dumpSpent: false,
@@ -523,6 +567,7 @@ export function newGame(
     town: null,
     motor: null,
     plow: null,
+    thrower: null,
     sale: null,
     others: [],
     friend: null,
@@ -543,11 +588,12 @@ export function restart(
 ): void {
   state.snow.fall(storm, icy);
   state.car.fall(storm);
-  const { town, motor, plow, sale, others } = state;
+  const { town, motor, plow, thrower, sale, others } = state;
   Object.assign(state, newGame(data, seed, state.snow, state.car, tools), {
     town,
     motor,
     plow,
+    thrower,
     sale,
     others,
   });

@@ -43,6 +43,8 @@ const LEAST_M = 0.004;
 /** Less than this at the edge of a lane is only crumbs, and this much is left once they're pressed into the bank (m). */
 const CRUMBS_M = 0.15;
 const SWEPT_M = 0.01;
+/** How far out from a strip that's cleared the banks beside it are trimmed (m). */
+const LEANS_M = 1;
 const LOOSE = 1;
 const CLEARED = 2;
 /** How much of what's too steep slides each time, and how many times a tick. */
@@ -287,6 +289,33 @@ export class RoadSnow {
     return true;
   }
 
+  /**
+   * Clears a strip of the road down to `leaves` (m), between two corners of it. Whatever stands beside it stays where it
+   * is, but for what would hang over: from the edge out, nothing's steeper than `cut`. Returns how much went (m³).
+   */
+  wipe(
+    { x, z, w, d }: { x: number; z: number; w: number; d: number },
+    leaves: number,
+    cut: number,
+    whose: Whose,
+  ): number {
+    const { cell } = this;
+    let volume = 0;
+    for (let j = Math.ceil((z - d / 2 - LEANS_M) / cell); j * cell <= z + d / 2 + LEANS_M; j++)
+      for (let i = Math.ceil((x - w / 2 - LEANS_M) / cell); i * cell <= x + w / 2 + LEANS_M; i++) {
+        const past = Math.hypot(
+          Math.max(0, Math.abs(i * cell - x) - w / 2),
+          Math.max(0, Math.abs(j * cell - z) - d / 2),
+        );
+        const high = this.corner(i, j);
+        const most = leaves + past * cut;
+        if (high <= most || !whose(i * cell, j * cell)) continue;
+        this.#set(i, j, most, past ? undefined : CLEARED);
+        volume += (high - most) * cell * cell;
+      }
+    return volume;
+  }
+
   /** All the snow in the squares that are kept (m³). */
   total(): number {
     let sum = 0;
@@ -307,31 +336,6 @@ export class RoadSnow {
       return;
     }
     this.#sliding.push({ ...a });
-  }
-
-  /** Takes a bite out of what's in front of a spot, `w` wide and `reach` deep, down to `leaves`. Returns how much (m³). */
-  bite(at: BladeAt, w: number, reach: number, leaves: number, whose: Whose): number {
-    const { cell } = this;
-    const [s, c] = [Math.sin(at.yaw), Math.cos(at.yaw)];
-    const r = Math.hypot(w / 2, reach) + cell;
-    const [i0, i1] = [Math.floor((at.x - r) / cell), Math.ceil((at.x + r) / cell)];
-    const [j0, j1] = [Math.floor((at.z - r) / cell), Math.ceil((at.z + r) / cell)];
-    let volume = 0;
-    for (let j = j0; j <= j1; j++)
-      for (let i = i0; i <= i1; i++) {
-        const [dx, dz] = [i * cell - at.x, j * cell - at.z];
-        const [along, ahead] = [dx * c + dz * s, dx * s - dz * c];
-        if (ahead < -cell || ahead > reach || Math.abs(along) > w / 2) continue;
-        if (!whose(i * cell, j * cell)) continue;
-        const high = this.corner(i, j);
-        // It goes furthest in the middle, so the hole has a round end to it.
-        const round = 1 - 0.35 * (Math.abs(along) / (w / 2)) ** 2;
-        if (high <= leaves || ahead > reach * round) continue;
-        this.#set(i, j, leaves, CLEARED);
-        volume += (high - leaves) * cell * cell;
-      }
-    this.#slide({ i0, i1, j0, j1 });
-    return volume;
   }
 
   /**

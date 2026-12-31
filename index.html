@@ -224,8 +224,20 @@
       .tool.alone {
         bottom: var(--low);
       }
-      .tool svg {
+      .tool svg,
+      .jump svg {
         width: 32px;
+      }
+      /* Straight up from the big button, where the same thumb rolls onto it. */
+      .jump {
+        right: calc(var(--gap) + 14px);
+        bottom: calc(var(--low) + 116px);
+        width: 72px;
+        height: 72px;
+        font-size: 13px;
+      }
+      .driving .jump {
+        display: none;
       }
       /* With a load up, by the walking thumb, since the other one is holding the shovel. Clear of
          where that thumb rests, so setting off with a load never tips it out. */
@@ -266,12 +278,13 @@
         right: var(--gap);
         bottom: calc(var(--low) + 116px);
       }
-      /* With three round buttons up, it moves over to make room. */
-      #hud:has(.tool:not([hidden]):not(.alone)) .grab {
+      /* On foot it's up beside the one for jumping, clear of the row under that. */
+      #hud:has(.jump:not([hidden])) .grab {
+        right: calc(var(--gap) + 100px);
         bottom: calc(var(--low) + 172px);
       }
       /* The finish card needs the room on a short screen. */
-      .finish:not([hidden]) ~ .grab {
+      .finish:not([hidden]) ~ :is(.grab, .jump) {
         visibility: hidden;
       }
       .grab.near {
@@ -326,7 +339,7 @@
         }
       }
       /* With a mouse or a controller in use, the buttons make way for a list of what to press. */
-      #hud:not(.touch) :is(.main, .second, .tool, .tip, .grab, .source, .stick),
+      #hud:not(.touch) :is(.main, .second, .tool, .jump, .tip, .grab, .source, .stick),
       .touch .tips,
       .pad:not(.no-menu) :is(.gear, .problem) {
         display: none;
@@ -503,6 +516,15 @@
       .touch .hint.on {
         pointer-events: auto;
       }
+      /* On a short phone that's where the clipboard is, so it goes beside it. */
+      @media (max-height: 400px) {
+        .touch .hint {
+          left: calc(max(14px, env(safe-area-inset-left)) + 140px);
+        }
+        .touch .hint > span {
+          max-width: 220px;
+        }
+      }
       .touch .hint > small {
         position: relative;
       }
@@ -516,6 +538,114 @@
         padding: 0 3px 0 0;
         box-shadow: none;
         font-size: 14px;
+      }
+
+      /* The wheel of tools: a ring of the same packed snow in the middle of the screen, there only while its
+         button's held. Each tool sits in a hollow, and the one they're pointing at comes up out of it, with the
+         shovel's red showing under it like a key cap's. Only transforms and opacity move. */
+      .wheel {
+        --wheel: min(316px, 90vh, 90vw);
+        position: absolute;
+        left: calc(50% - var(--wheel) / 2);
+        top: calc(50% - var(--wheel) / 2);
+        width: var(--wheel);
+        height: var(--wheel);
+        border-radius: 50%;
+        background:
+          radial-gradient(closest-side, #fff0 36.5%, rgb(23 51 92 / 22%) 37%, #fff0 40%),
+          radial-gradient(closest-side, var(--snow-top) 40%, var(--snow-low) 92%);
+        box-shadow:
+          inset -3px -5px 0 var(--snow-shade),
+          0 0 0 0.5px rgb(23 51 92 / 18%),
+          0 6px 22px rgb(23 51 92 / 34%);
+        opacity: 0;
+        transform: scale(0.88);
+        transition:
+          opacity 0.1s ease-out,
+          transform 0.1s ease-out;
+        will-change: opacity, transform;
+      }
+      .wheel.up {
+        opacity: 1;
+        transform: none;
+        transition-duration: 0.07s, 0.13s;
+        transition-timing-function: ease-out, cubic-bezier(0.3, 1.6, 0.5, 1);
+      }
+      .wheel i {
+        position: absolute;
+        width: 25%;
+        height: 25%;
+        margin: -12.5%;
+        border-radius: 48% 52% 50% 50% / 51% 48% 52% 49%;
+        display: grid;
+        place-content: center;
+        background: rgb(195 208 238 / 55%);
+        box-shadow:
+          inset 1.5px 2.5px 3px rgb(23 51 92 / 26%),
+          inset -1px -1.5px 0 #fff;
+        transition: transform 0.09s ease-out;
+      }
+      .wheel i img {
+        display: block;
+        width: calc(var(--wheel) * 0.215);
+        height: calc(var(--wheel) * 0.215);
+      }
+      /* What's in their hands now. */
+      .wheel i.had {
+        outline: 2.5px solid rgb(23 51 92 / 62%);
+        outline-offset: -1px;
+      }
+      /* One they haven't got: a small dent where it'll go. */
+      .wheel i.empty {
+        transform: scale(0.22);
+        outline: 0;
+      }
+      .wheel .empty img {
+        display: none;
+      }
+      .wheel i.over {
+        z-index: 1;
+        transform: scale(1.2);
+        outline: 0;
+        background: linear-gradient(#fff, #f2f6fe);
+        box-shadow:
+          0 0 0 1px rgb(23 51 92 / 26%),
+          0 3px 0 var(--red),
+          0 4px 0 rgb(23 51 92 / 34%),
+          0 7px 12px rgb(23 51 92 / 30%);
+      }
+      .wheel b {
+        position: absolute;
+        inset: 33%;
+        display: grid;
+        place-content: center;
+        text-align: center;
+        font-size: 16px;
+        font-weight: 600;
+        line-height: 1.12;
+        color: rgb(23 51 92 / 62%);
+      }
+      .wheel b.over {
+        color: var(--ink);
+      }
+      /* Which way they're pushing. */
+      .wheel u {
+        position: absolute;
+        inset: 0;
+        opacity: 0;
+      }
+      .wheel u.on {
+        opacity: 1;
+      }
+      .wheel u::before {
+        content: '';
+        position: absolute;
+        left: calc(50% - 8px);
+        top: 31%;
+        width: 16px;
+        height: 9px;
+        background: var(--red);
+        clip-path: polygon(50% 0, 100% 100%, 0 100%);
       }
 
       .ring {
@@ -960,28 +1090,29 @@
         padding: 6px 0;
       }
       .levels {
-        display: flex;
-        gap: 8px;
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 6px;
         margin-top: 6px;
       }
       .levels button {
-        flex: 1;
         min-height: 40px;
         border-radius: 12px;
         background: rgb(23 51 92 / 9%);
         font-size: 15px;
         font-weight: 600;
       }
+      /* Auto has a row to itself, with room for what it's picked, so nothing moves when it changes its mind. */
+      .levels button:first-child {
+        grid-column: 1 / -1;
+      }
+      .levels span {
+        font-weight: 500;
+        opacity: 0.8;
+      }
       .levels [aria-pressed='true'] {
         background: var(--ink);
         color: #fff;
-      }
-      .afresh button {
-        padding: 2px 10px;
-        border-radius: 10px;
-        background: var(--red);
-        color: #fff;
-        font-weight: 600;
       }
       .settings {
         display: grid;
@@ -1042,6 +1173,19 @@
       .goals button:enabled i {
         background: var(--ink);
       }
+      .above em {
+        position: absolute;
+        translate: -50% -50%;
+        color: var(--ink);
+        font-size: 10.5px;
+        font-style: normal;
+        font-weight: 600;
+        white-space: nowrap;
+        text-shadow:
+          0 0 3px #fff,
+          0 0 3px #fff,
+          0 0 5px #fff;
+      }
       /* Them, pointing the way they're facing. */
       .above b {
         position: absolute;
@@ -1081,10 +1225,15 @@
         background: none;
         opacity: 0.6;
       }
-      /* On a phone held sideways the list goes two by two, so it's all there with nothing to scroll. */
+      /* On a phone held sideways the list goes two by two, and Close goes up beside the name, so it's all there with
+         nothing to scroll. */
       @media (max-height: 520px) {
+        .goals {
+          position: relative;
+        }
         .goals h2 {
-          margin-bottom: 2px;
+          margin: 0 92px 2px 0;
+          white-space: nowrap;
         }
         .goals p {
           max-width: none;
@@ -1092,13 +1241,34 @@
         }
         .goals ul {
           grid-template-columns: 1fr 1fr;
-          margin: 6px 0;
+          gap: 3px 4px;
+          margin: 6px 0 0;
         }
         .goals li button {
           min-height: 31px;
         }
         .goals .acts {
-          margin-top: 4px;
+          position: absolute;
+          top: -5px;
+          right: 0;
+          margin: 0;
+        }
+        .goals .acts button {
+          min-height: 34px;
+          padding: 0 18px;
+        }
+      }
+      @media (max-height: 520px) and (max-width: 720px) {
+        .goals h2 {
+          font-size: 17px;
+        }
+        .goals p {
+          margin-top: 6px;
+          font-size: 12px;
+        }
+        .goals li button {
+          padding-right: 4px;
+          font-size: 14px;
         }
       }
       @media (max-width: 620px) {
@@ -1798,10 +1968,10 @@
       .calls:has(.call:nth-child(5)) .call :is(b, small) {
         grid-column: 1 / -1;
       }
-      @media (max-width: 720px) {
+      @media (max-width: 780px) {
         .calls:has(.call:nth-child(5)) .call b {
           margin-left: 5px;
-          font-size: 16px;
+          font-size: 15px;
         }
         .calls:has(.call:nth-child(5)) .call small {
           margin-left: 5px;
@@ -1851,8 +2021,8 @@
         display: flex;
         align-items: center;
         gap: 12px;
-        /* Past the settings button. */
-        padding-left: 52px;
+        /* Past the buttons for settings and for a report. */
+        padding-left: 110px;
       }
       .store .out {
         min-height: 44px;
@@ -1935,14 +2105,63 @@
         background: var(--ink);
         color: #fff;
       }
-      #hud .ware button:disabled {
+      #hud .ware button:is(:disabled, [aria-disabled='true']) {
         background: #dbe7f7;
         color: inherit;
         box-shadow: none;
         cursor: default;
       }
-      .ware button:disabled kbd {
+      .ware button:is(:disabled, [aria-disabled='true']) kbd {
         display: none;
+      }
+      /* In the garage: a button for each tool along the top, lit while it's loaded, and one for whatever's next. */
+      .shed .pegs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 9px;
+        margin-top: 13px;
+      }
+      .shed .pegs[hidden] {
+        display: none;
+      }
+      #hud .shed .pegs button {
+        min-height: 40px;
+        padding: 0 13px;
+        font-size: 14px;
+      }
+      #hud .shed .pegs [aria-pressed='true'] {
+        background: var(--ink);
+        color: #fff;
+      }
+      /* One that has to stay put says why when it's pressed, so it only looks switched off. */
+      #hud .shed .pegs [aria-disabled='true'] {
+        background: #dbe7f7;
+        color: rgb(23 51 92 / 62%);
+        box-shadow: none;
+        cursor: default;
+      }
+      #hud .shed .pegs [aria-pressed='true'][aria-disabled='true'] {
+        background: #5f7190;
+        color: #fff;
+      }
+      .shed .go {
+        position: absolute;
+        right: max(20px, env(safe-area-inset-right));
+        bottom: max(26px, env(safe-area-inset-bottom));
+        min-height: 54px;
+        padding: 0 24px;
+        font-size: 21px;
+        visibility: hidden;
+      }
+      #hud .shed .go {
+        background: var(--ink);
+        color: #fff;
+      }
+      .shed .go.on {
+        visibility: visible;
+      }
+      .call .bring {
+        margin-top: 2px;
       }
       /* The yard's own buttons and hints wait outside, and a menu covers the store's. */
       .in-store
@@ -2242,6 +2461,14 @@
           column-gap: 8px;
         }
       }
+      .roads {
+        align-items: center;
+      }
+      .roads span {
+        padding: 0 4px 0 10px;
+        font-size: 14px;
+        opacity: 0.75;
+      }
       .which [aria-pressed='true'] {
         background: #fff;
         box-shadow: 0 1px 3px rgb(20 38 66 / 25%);
@@ -2283,7 +2510,7 @@
         transform: translateX(20px);
       }
       /* A short one, with the houses on a row of their own. */
-      @media (max-height: 395px) {
+      @media (max-height: 440px) {
         .card svg {
           max-height: 21vh;
         }
@@ -2294,8 +2521,19 @@
           padding-block: 12px;
         }
         .extras {
-          row-gap: 7px;
+          gap: 7px 8px;
           margin-top: 9px;
+        }
+        .extras .switch {
+          gap: 8px;
+          padding: 7px 9px 7px 13px;
+          font-size: 14px;
+        }
+      }
+      /* And one that's narrow as well needs another row for what's under them. */
+      @media (max-height: 440px) and (max-width: 800px) {
+        .card svg {
+          max-height: 12vh;
         }
       }
       .test {
