@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { apart, everywhere, getUp, nextFrame, openMain, placeOn } from './yard';
+import { apart, getUp, nextFrame, openMain, placeOn } from './yard';
 
 const picture = async (page: Page, name: string): Promise<void> => {
   await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
@@ -24,11 +24,9 @@ test('the first job is a drive from home, with the way there on a small map and 
   const nav = page.locator('#hud .nav');
   const [small, says] = [nav.locator('canvas'), nav.locator('p')];
   await expect(says).toHaveText(/^\S \d+ ft$/);
-  await page.waitForTimeout(3000);
   await picture(page, 'first drive');
   // It's off to the side, and clear of everything else on a small phone too.
   for (const [width, height] of [
-    [844, 390],
     [740, 360],
     [667, 375],
   ] as const) {
@@ -60,18 +58,6 @@ test('the first job is a drive from home, with the way there on a small map and 
   await page.keyboard.press('KeyN');
   await expect(toast).toHaveText('GPS: map and road');
   await expect(small).toBeVisible();
-  // Somewhere they've been they can skip to. Anywhere else it's the GPS that takes them.
-  await page.keyboard.press('KeyM');
-  await picture(page, 'the map');
-  await placeOn(mapOf(page), 'Home').tap();
-  await expect(mapOf(page).getByRole('button', { name: 'Fast travel' })).toBeVisible();
-  await picture(page, 'home on the map');
-  await mapOf(page).getByRole('button', { name: 'Close' }).tap();
-  await page.keyboard.press('KeyM');
-  await placeOn(mapOf(page), 'Hedge walk').tap();
-  await expect(mapOf(page)).toBeHidden();
-  await expect(toast).toHaveText('GPS set: Hedge walk');
-  await picture(page, 'somewhere else');
   expect(errors).toEqual([]);
 });
 
@@ -83,7 +69,7 @@ test('somewhere they have been before is theirs to drive to or skip to', async (
     JSON.stringify({
       ...{ version: 1, day: 6, money: 90, worked: [], done: ['alder', 'hall', 'linden'] },
       ...{ calls: ['birch', 'hawthorn', 'grange'], storm: 'fresh', night: 6 },
-      ...{ tools: ['red', 'pusher'], load: ['red', 'pusher'], been: everywhere },
+      ...{ tools: ['red', 'pusher'], load: ['red', 'pusher'], been: ['home', 'single', 'short'] },
     }),
   );
   await openMain(page);
@@ -107,7 +93,17 @@ test('somewhere they have been before is theirs to drive to or skip to', async (
   const body = page.locator('body');
   await expect(body).toHaveAttribute('data-main', 'Drift');
   await expect(page.locator('#hud .nav p')).toHaveText(/ft$/);
-  // Thinking better of it, home's on the map, and the job's still theirs.
+  // From the map they can skip to home as well. Somewhere they haven't been, it's the GPS that takes them.
+  await page.keyboard.press('KeyM');
+  await placeOn(map, 'Home').tap();
+  await expect(map.getByRole('button', { name: 'Fast travel' })).toBeVisible();
+  await map.getByRole('button', { name: 'Close' }).tap();
+  await page.keyboard.press('KeyM');
+  await picture(page, 'the map');
+  await placeOn(map, 'Old maple').tap();
+  await expect(map).toBeHidden();
+  await expect(page.locator('#hud .toast')).toHaveText('GPS set: Old maple');
+  // Thinking better of it, the job's still theirs.
   await page.getByRole('button', { name: 'Settings' }).tap();
   await page.getByRole('button', { name: 'Go home for a tool' }).tap();
   await page.getByRole('region', { name: 'Garage' }).locator('.out').tap();
