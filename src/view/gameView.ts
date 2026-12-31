@@ -828,6 +828,10 @@ export class GameView {
     this.#throws(parked, dt);
     this.#porches(state, dt);
     for (const yard of this.#yards.values()) yard.blow(dt);
+    // Nobody's about, so whatever was open is shut.
+    this.#peeks = false;
+    this.#town.storeDoors(0);
+    if (this.#town.garageDoor(0)) this.#shadowDue = true;
     this.#town.update(dt);
     this.#particles.update(dt);
     this.#snowfall(dt, cam.position);

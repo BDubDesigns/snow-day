@@ -52,6 +52,8 @@ test('Arcade asks what fell, can be backed out of, and remembers it was played l
   const alarm = page.getByRole('region', { name: 'Alarm' });
   await page.keyboard.press('2');
   await expect(alarm).toBeVisible();
+  // The look round town makes way for it.
+  await expect(page.locator('body')).not.toHaveAttribute('data-tour');
   await page.keyboard.press('Space');
   await expect(page.getByRole('region', { name: 'Garage' })).toBeVisible();
   await page.keyboard.down('e');
