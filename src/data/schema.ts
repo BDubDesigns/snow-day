@@ -87,7 +87,21 @@ export const yardSchema = z.object({
   seed: z.string().min(1),
   /** Which way the view builds the house. */
   style: z
-    .enum(['gold', 'blue', 'single', 'red', 'hall', 'brick', 'sage', 'white', 'butter', 'manor'])
+    .enum([
+      ...([
+        'gold',
+        'blue',
+        'single',
+        'red',
+        'hall',
+        'brick',
+        'sage',
+        'white',
+        'butter',
+        'manor',
+      ] as const),
+      ...(['grange', 'slate', 'cedar'] as const),
+    ])
     .default('gold'),
   /** Where the player can walk. */
   walk: z.object({ minX: z.number(), maxX: z.number(), minZ: z.number(), maxZ: z.number() }),
@@ -114,7 +128,7 @@ export const yardSchema = z.object({
     .array(
       boxSchema.extend({
         on: z.enum(['wall', 'wood']),
-        is: z.enum(['hedge', 'gate', 'bench', 'coop', 'woodpile']).optional(),
+        is: z.enum(['hedge', 'gate', 'bench', 'coop', 'woodpile', 'woodshed', 'bins']).optional(),
       }),
     )
     .default([]),
@@ -146,9 +160,12 @@ export const yardSchema = z.object({
     }),
   ),
   driveway: patch.extend({ lessM: z.number().min(0) }),
-  /** The front walk, from the street. It can turn: `legs` are the rest of it, in order, and then `steps`. */
+  /**
+   * The front walk, from the street. It can turn: `legs` are the rest of it, in order, and then `steps`. One with a
+   * `line` goes off somewhere else, and gets a check of its own on the clipboard.
+   */
   path: patch,
-  legs: z.array(patch).default([]),
+  legs: z.array(patch.extend({ line: z.enum(['shed', 'bins']).optional() })).default([]),
   /** Somewhere to dig a way through to, over the lawn from the walk: just outside a door. */
   trail: z.object({ x: z.number(), z: z.number() }).optional(),
   /**
@@ -737,6 +754,9 @@ export const jobSchema = z.object({
     driveway: z.string().min(1),
     car: z.string().min(1),
     trail: z.string().min(1),
+    /** Walks that go off somewhere else in the yard (`line` on a leg of it). */
+    shed: z.string().min(1),
+    bins: z.string().min(1),
   }),
   trail: z.object({
     wideM: positive,

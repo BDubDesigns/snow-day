@@ -202,7 +202,7 @@ interface Sash {
 }
 
 /** A tall old window with lace behind it, in a wall facing +z at z = 0. */
-function sash(p: Pieces, lit: Pieces, { x, y, w, h, panes, plain, dim }: Sash): void {
+export function sash(p: Pieces, lit: Pieces, { x, y, w, h, panes, plain, dim }: Sash): void {
   const bar = (bw: number, bh: number, bx: number, by: number, d: number): void => {
     p.box(bw, bh, d, { colour: TRIM, at: [bx, by, d / 2] });
   };

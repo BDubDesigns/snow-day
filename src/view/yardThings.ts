@@ -306,13 +306,14 @@ export function sideDoor(p: Pieces, lit: Pieces, door: number, glows: Glow[]): v
   glows.push({ x: 0.86, y: 1.86, z: 0.22, colour: 0xffb765, size: 1.5 });
 }
 
-/** Split logs stacked for the winter, cut ends to the front (+z), with snow along the top. */
-export function woodpile(p: Pieces, { w, d, h }: Box): void {
+/** Split logs stacked for the winter, cut ends to the front (+z), with snow along the top unless they're `inside`. */
+export function woodpile(p: Pieces, { w, d, h }: Pick<Box, 'w' | 'd' | 'h'>, inside = false): void {
   const rng = new Rng('woodpile');
   const bark = 0x5b4a3d;
   const top = h - 0.1;
   if (p.far) {
     p.box(w - 0.1, top, d - 0.06, { colour: 0x8a6d50, at: [0, top / 2, 0] });
+    if (inside) return;
     p.soft(w, 0.24, d, 0.1, { colour: WHITE, at: [0, h, 0] }, 5);
     return;
   }
@@ -349,7 +350,115 @@ export function woodpile(p: Pieces, { w, d, h }: Box): void {
       });
     }
   }
+  if (inside) return;
   p.soft(w + 0.06, 0.26, d + 0.05, 0.11, { colour: WHITE, at: [0, h - 0.01, 0] }, 10);
+}
+
+/**
+ * A lean-to for the firewood, open to the front (+z): board walls on three sides, a tin roof that slopes to the back,
+ * two rows of split logs, and a block to split them on with the axe left in it.
+ */
+export function woodshed(p: Pieces, lit: Pieces, { w, d, h }: Box, glows: Glow[]): void {
+  const wood = { colour: 0x75604c, pattern: PLANKS };
+  const [bw, bd] = [w - 0.3, d - 0.35];
+  const [high, low] = [h - 0.1, h - 0.55];
+  const [front, back] = [bd / 2, -bd / 2];
+  p.box(bw, low, 0.05, { ...wood, at: [0, low / 2, back] });
+  for (const s of [-1, 1]) {
+    const x = s * (bw / 2);
+    // The sides go up with the roof.
+    const side = new THREE.Shape([
+      new THREE.Vector2(-bd / 2, 0),
+      new THREE.Vector2(bd / 2, 0),
+      new THREE.Vector2(bd / 2, high),
+      new THREE.Vector2(-bd / 2, low),
+    ]);
+    const board = new THREE.ExtrudeGeometry(side, { depth: 0.05, bevelEnabled: false });
+    p.add(board, { ...wood, at: [x + 0.025, 0, 0], turn: [0, -Math.PI / 2, 0], keep: true });
+    p.box(0.12, high, 0.12, { colour: GREY_WOOD, at: [x, high / 2, front - 0.02] });
+  }
+  p.box(0.1, high, 0.1, { colour: GREY_WOOD, at: [0, high / 2, front - 0.02] });
+  p.box(bw + 0.1, 0.16, 0.09, { colour: GREY_WOOD, at: [0, high - 0.09, front] });
+  // Dark at the back of it, and bare earth on the floor.
+  p.box(bw - 0.1, low - 0.05, 0.02, { colour: 0x2a221c, at: [0, low / 2, back + 0.05] });
+  p.box(bw - 0.06, 0.03, bd - 0.05, { colour: 0x4b3c30, at: [0, 0.015, 0] });
+  const tilt = Math.atan2(high - low, bd);
+  const run = Math.hypot(high - low, bd) + 0.42;
+  const top = (high + low) / 2 + 0.05;
+  p.box(w, 0.04, run, { colour: 0x6f767c, at: [0, top, 0.02], turn: [-tilt, 0, 0], keep: true });
+  p.soft(
+    w + 0.05,
+    0.26,
+    run + 0.02,
+    0.12,
+    { colour: WHITE, at: [0, top + 0.13, 0.03], turn: [-tilt, 0, 0], keep: true },
+    9,
+  );
+  const was = p.frame.clone();
+  const put = (x: number, z: number, build: () => void): void => {
+    p.frame = was.clone().multiply(new THREE.Matrix4().makeTranslation(x, 0, z));
+    build();
+    p.frame = was;
+  };
+  put(-0.62, back + 0.52, () => {
+    woodpile(p, { w: 1.3, d: 0.85, h: 1.55 }, true);
+  });
+  put(0.68, back + 0.52, () => {
+    woodpile(p, { w: 1.2, d: 0.85, h: 1.15 }, true);
+  });
+  if (!p.far)
+    put(0.72, 0.62, () => {
+      p.post(0.2, 0.19, 0.42, { colour: 0x5b4a3d, pattern: BARK, at: [0, 0.21, 0] }, 14);
+      p.post(0.185, 0.185, 0.01, { colour: 0xc79e6b, at: [0, 0.425, 0] }, 14);
+      p.box(0.035, 0.62, 0.028, { colour: 0xb08a5a, at: [-0.19, 0.66, 0], turn: [0, 0, 0.62] });
+      p.box(0.17, 0.09, 0.03, { colour: 0x7c848b, at: [-0.02, 0.43, 0], turn: [0, 0, 0.62] });
+    });
+  // A bulb on a wire, so they can find it in the dark.
+  p.box(0.09, 0.05, 0.09, { colour: 0x2b2f35, at: [0.32, high - 0.2, front - 0.12] });
+  lit.ball(0.05, { colour: 0xffd79a, at: [0.32, high - 0.27, front - 0.12] }, 8);
+  glows.push({ x: 0.32, y: high - 0.27, z: front, colour: 0xffb765, size: 1.7 });
+}
+
+/** Two bins on wheels, side by side, with the lids snowed shut. */
+export function bins(p: Pieces, { w, d, h }: Box): void {
+  const each = w / 2 - 0.08;
+  for (const [s, body, lid] of [
+    [-1, 0x2f4d3a, 0x263f30],
+    [1, 0x2f5a86, 0x274b70],
+  ] as const) {
+    const x = s * (w / 4);
+    const tall = h - 0.14;
+    // Narrower at the foot than at the lip.
+    const tub = new THREE.CylinderGeometry(0.5, 0.42, tall - 0.08, 4, 1)
+      .rotateY(Math.PI / 4)
+      .toNonIndexed();
+    tub.computeVertexNormals();
+    tub.scale(each * Math.SQRT2, 1, (d - 0.12) * Math.SQRT2);
+    p.add(tub, { colour: body, at: [x, 0.08 + (tall - 0.08) / 2, 0], keep: true });
+    p.box(each + 0.03, 0.07, d - 0.09, { colour: body, at: [x, tall - 0.02, 0] });
+    p.box(each + 0.05, 0.05, d - 0.05, { colour: lid, at: [x, tall + 0.03, 0.01], keep: true });
+    p.box(each * 0.7, 0.04, 0.05, { colour: lid, at: [x, tall - 0.02, -d / 2 + 0.03] });
+    for (const f of [-1, 1])
+      p.post(
+        0.1,
+        0.1,
+        0.05,
+        {
+          colour: 0x1f2225,
+          at: [x + f * (each / 2 - 0.06), 0.1, -d / 2 + 0.16],
+          turn: [0, 0, Math.PI / 2],
+        },
+        12,
+      );
+    p.soft(
+      each + 0.02,
+      0.2,
+      d - 0.1,
+      0.09,
+      { colour: WHITE, at: [x, tall + 0.12, 0.01], keep: true },
+      8,
+    );
+  }
 }
 
 /** One hen, out for a look. She faces +z. */

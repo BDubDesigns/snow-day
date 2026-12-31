@@ -127,7 +127,7 @@ export function fencesOf({ boxes: b }: Yard): Box[] {
 }
 
 /** The part of a yard's front walk that's paved: every leg of it from the street, then any steps. */
-export function walkLegs(yard: Yard): { x: number; z: number; w: number; d: number }[] {
+export function walkLegs(yard: Yard): Yard['legs'] {
   const { path, legs, steps } = yard;
   const flight = steps
     ? [{ x: steps.x, z: steps.z - deepOf(steps) / 2, w: steps.w, d: deepOf(steps) }]

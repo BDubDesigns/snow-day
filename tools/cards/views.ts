@@ -16,6 +16,9 @@ export const VIEWS: Record<
   hens: { from: [-1.6, 6.6, 15.4], to: [0.6, 0.4, -0.6], fovDeg: 44 },
   drive: { from: [9.2, 4.4, 13.6], to: [5.6, 0.7, 0], fovDeg: 38 },
   manor: { from: [6.4, 7.4, 17.6], to: [-0.6, 1.4, -1.5], fovDeg: 46 },
+  grange: { from: [4.6, 5.6, 15.4], to: [-0.4, 2.3, 0], fovDeg: 42 },
+  double: { from: [10.4, 5, 14.6], to: [5.2, 0.7, -0.6], fovDeg: 40 },
+  shed: { from: [1.6, 6.4, 14.8], to: [0, 0.4, -0.4], fovDeg: 46 },
   sides: {
     from: [121.9, 3.7, 5.6],
     to: [126.4, 0.7, 14.4],

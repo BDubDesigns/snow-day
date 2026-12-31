@@ -1345,6 +1345,19 @@
           font-size: 14px;
         }
       }
+      /* And closer together on a small one. */
+      @media (max-height: 400px) {
+        .goals p {
+          margin-top: 2px;
+        }
+        .goals ul {
+          row-gap: 1px;
+          margin-top: 3px;
+        }
+        .goals li button {
+          min-height: 27px;
+        }
+      }
       @media (max-width: 620px) {
         .chart {
           grid-template-columns: 1fr;
@@ -2607,6 +2620,9 @@
       @media (max-height: 440px) and (max-width: 800px) {
         .card svg {
           max-height: 12vh;
+        }
+        .which button {
+          padding: 0 5px;
         }
       }
       .test {
