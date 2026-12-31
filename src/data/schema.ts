@@ -877,6 +877,13 @@ export const careerSchema = z.object({
     pays: positive,
     list: z.array(z.string().min(1)),
   }),
+  /** Who calls in the first days, by neighbor. career.ts says how it goes. */
+  firstDays: z.object({
+    opens: z.string().min(1),
+    few: z.array(z.string().min(1)).min(1),
+    after: z.array(z.string().min(1)),
+    longWalks: z.array(z.string().min(1)).min(1),
+  }),
   /** Somebody who can't wait. career.ts says how the days are picked. */
   urgent: z.object({
     who: z.array(z.string().min(1)).min(1),
@@ -927,9 +934,11 @@ export const careerSchema = z.object({
       .min(1),
     /** After that these are shuffled, and shuffled again once they've all fallen. The same for everybody, too. */
     deck: z.array(stormId).min(2),
-    /** One that never falls till that neighbor's been cleared once. Till then it's one of the others. */
-    waits: z.object({ storm: stormId, for: z.string().min(1), meanwhile: z.array(stormId).min(2) }),
+    /** One that never falls till they own that. Till then it's one of the others. */
+    waits: z.object({ storm: stormId, needs: toolId, meanwhile: z.array(stormId).min(2) }),
   }),
+  /** Tools that aren't for sale yet. */
+  later: z.array(toolId),
   shop: z.array(
     z.object({
       tool: z.enum([...shovelId.options, 'salt', 'brush']),
@@ -939,6 +948,44 @@ export const careerSchema = z.object({
       needs: toolId.optional(),
     }),
   ),
+});
+
+const lessonWhen = z.enum([
+  'fewCall',
+  'goldDue',
+  'everybodyCalls',
+  'urgent',
+  'firstTool',
+  'longWalk',
+  'storm',
+]);
+
+/** The cards about something new. lessons.ts says what each part is for. */
+export const lessonsSchema = z.object({
+  waitS: positive,
+  ok: line,
+  cards: z
+    .array(
+      z.object({
+        id: line,
+        at: z.enum(['board', 'yard']),
+        when: lessonWhen,
+        /** For one about the snow: which. */
+        storm: stormId.optional(),
+        title: line,
+        says: line,
+        shows: z
+          .array(
+            z.union([
+              z.object({ yard: line, storm: stormId.optional() }),
+              z.object({ tool: toolId }),
+            ]),
+          )
+          .min(1)
+          .max(3),
+      }),
+    )
+    .min(1),
 });
 
 /** The alarm that Career starts with. opening.ts says what each number is. */
@@ -2040,6 +2087,7 @@ export const gameDataShape = z.object({
   jobs: z.tuple([jobSchema]).rest(jobSchema),
   routes: z.array(routeSchema),
   career: careerSchema,
+  lessons: lessonsSchema,
   opening: openingSchema,
   people: peopleSchema,
   editions: editionsSchema,
@@ -2066,6 +2114,8 @@ export type House = z.output<typeof houseSchema>;
 export type Hour = z.output<typeof hour>;
 export type SkyHour = z.infer<typeof skyHour>;
 export type Recipe = z.output<typeof recipeSchema>;
+export type Lesson = GameData['lessons']['cards'][number];
+export type LessonWhen = Lesson['when'];
 export type Neighbor = GameData['career']['neighbors'][number];
 export type Ware = GameData['career']['shop'][number];
 export type EditionId = keyof GameData['editions'];

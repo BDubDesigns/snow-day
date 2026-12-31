@@ -181,6 +181,13 @@ export class JobBoard {
         ? `${gone.name} couldn't wait. Somebody else dug that one out.`
         : `Too late for ${inWords(gone.name)}${gold ? ". That one's back tomorrow" : ' today'}.`;
     }
+    // Whoever waited till the rest of them had been met.
+    const { opens, after } = this.#data.career.firstDays;
+    const late =
+      career.everybody === career.day &&
+      last.worked.at(-1)?.neighbor === opens &&
+      waiting.find((o) => after.includes(o.neighbor.id));
+    if (late) return `${late.neighbor.name} just called.`;
     // What's for sale for the front of the truck, once there's a truck. With the money for it, that's the news.
     const gear = gearWanted(this.#data, career);
     const price = gear ? this.#data[gear].sale.price : 0;
@@ -194,8 +201,8 @@ export class JobBoard {
     if (rush) return `${rush.neighbor.name} can't wait: that's due by ${this.#due(rush)}.`;
     const gold = waiting.find((o) => o.gold);
     if (gold) {
-      if (waiting.length === 1) return 'One neighbor called.';
       const by = this.#due(gold);
+      if (waiting.length === 1 && !by) return 'One neighbor called.';
       return by
         ? `The gold one's due by ${by}, or it waits till tomorrow.`
         : 'Gold jobs pay double, the first time.';

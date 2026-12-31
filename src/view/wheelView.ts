@@ -3,12 +3,7 @@ import type { GameState } from '../core/state';
 import type { GameData, ToolId } from '../data';
 import type { ToolWheel } from './input/wheel';
 import { wareName } from './jobBoard';
-
-const PICTURES = import.meta.glob<string>('./toolPictures/*.webp', {
-  eager: true,
-  query: '?url',
-  import: 'default',
-});
+import { toolPicture } from './toolPictures';
 
 /** How far out from the middle each tool sits, as a share of the whole wheel. */
 const OUT = 0.355;
@@ -39,7 +34,7 @@ export class WheelView {
       slot.style.left = `${(50 + 100 * OUT * Math.sin(turn)).toFixed(2)}%`;
       slot.style.top = `${(50 - 100 * OUT * Math.cos(turn)).toFixed(2)}%`;
       const img = new Image();
-      img.src = PICTURES[`./toolPictures/${id}.webp`] ?? '';
+      img.src = toolPicture(id) ?? '';
       img.alt = '';
       // Ready before the first time it opens. If one can't be, the name in the middle still says.
       img.decode().catch(() => undefined);

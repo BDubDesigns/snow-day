@@ -40,7 +40,7 @@ import { tick } from '../src/core/step';
 import { comeOut, isUp, rollHome, shutDoor, type StoreDoor } from '../src/core/storeDoor';
 import { lotAt, toTown, toYard } from '../src/core/town';
 import type { GameData, ToolId } from '../src/data';
-import { game as data, morning } from './play';
+import { game as data, morning, stocked } from './play';
 
 const start = newCareer(data);
 const { car, truck } = data.garage.holds;
@@ -89,7 +89,7 @@ describe('what goes along', () => {
 
   it('makes room for something new from the store, or leaves it on the wall', () => {
     let c: Career = { ...start, money: 1000 };
-    for (const tool of ['pusher', 'brush', 'steel'] as const) c = buy(data, c, tool) as Career;
+    for (const tool of ['pusher', 'brush', 'steel'] as const) c = buy(stocked, c, tool) as Career;
     // The steel shovel goes in where the red one was.
     expect(c.load).toEqual(['pusher', 'brush', 'steel']);
     c = buy(data, c, 'salt') as Career;
@@ -112,7 +112,7 @@ describe('what goes along', () => {
 
   it('can always be packed for whoever calls, with one press', () => {
     for (const tool of data.career.shop.map((w) => w.tool)) {
-      let c = justBought(data, tool) as Career;
+      let c = justBought(stocked, tool) as Career;
       for (let day = 0; day < 7; day++, c = sleep(data, c))
         for (const o of offers(data, c)) {
           const load = loadFor(data, c, o);
@@ -128,7 +128,9 @@ describe('what goes along', () => {
 
   it('knows what a job needs from what would only help, and all of that is worth packing', () => {
     let both = 0;
-    for (let c = owner, day = 0; day < 7; day++, c = sleep(data, c))
+    // With a snowblower at home too, there are cars to clear.
+    const c0 = morning(owner, { tools: [...all, 'blower'], rides: ['truck'] });
+    for (let c = c0, day = 0; day < 7; day++, c = sleep(data, c))
       for (const o of offers(data, c)) {
         const [needs, extras] = [needsFor(data, c, o), extrasFor(c, o)];
         expect(callsFor(data, c, o)).toEqual([...needs, ...extras]);
@@ -154,10 +156,14 @@ describe('what goes along', () => {
   });
 
   it('pays for the car only if the brush is there to clear it with', () => {
-    const linden = from(owner, 'linden');
+    const blows = morning(trucker, {
+      tools: [...all, 'blower'],
+      load: ['steel', 'brush', 'blower'],
+    });
+    const linden = from(blows, 'linden');
     expect(linden.car).toBe(true);
-    expect(asLoaded(data, owner, linden)).toEqual(linden);
-    const without = { ...owner, load: ['steel', 'pusher'] as ToolId[] };
+    expect(asLoaded(data, blows, linden)).toEqual(linden);
+    const without = { ...blows, load: ['steel', 'blower'] as ToolId[] };
     const less = asLoaded(data, without, linden);
     expect(less.pays).toBe(linden.pays - data.career.carPays);
     expect(less.usual).toBe(linden.usual - data.career.carPays);

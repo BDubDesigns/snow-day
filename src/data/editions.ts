@@ -15,8 +15,8 @@ export const editions = {
   //   { at: 'afford', tool: 'pusher' }   the moment they've saved up for it, or bought it
   //   { at: 'job', neighbor: 'linden' }  once they've been paid for that neighbor's job
   //   { at: 'day', day: 2 }              when that day's over
-  // Affording the pusher takes only about six minutes, before anybody's had a push with it. So this goes on until the
-  // first driveway, the job it's made for. Suggested, and the owner's to pick.
+  // Affording the pusher takes only about six minutes, before anybody's had a push with it. So this goes on for three
+  // days, with the town hall and a long walk or two. Suggested, and the owner's to pick.
   demo: {
     title: "It's Sticking!",
     under: 'A Snow Shoveling Game',
@@ -24,7 +24,7 @@ export const editions = {
     friends: false,
     workshop: false,
     save: 'snow-day-career-demo',
-    ends: { at: 'job', neighbor: 'linden' },
+    ends: { at: 'day', day: 3 },
   },
   // Carries on from the demo's save the first time it's opened, and leaves that one as it was.
   full: {
