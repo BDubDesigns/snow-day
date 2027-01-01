@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { lookDir } from '../core/aim';
 import { type Motor, rideOf, WHEEL_IN_M } from '../core/drive';
 import type { GameState } from '../core/state';
-import { toTown, toYard } from '../core/town';
+import { NOWHERE, toTown, toYard } from '../core/town';
 import type { GameData, Look, RideId, ToolId } from '../data';
 import { RideView, seen } from './rideView';
 import type { Burst } from './particles';
@@ -28,7 +28,7 @@ export class Driving {
   readonly #kit: Kit;
   #look: Look | null = null;
   /** What's in the paint and the glass: the sky, and the snow and roofs round about. */
-  #around: THREE.WebGLRenderTarget | null = null;
+  #around: THREE.Texture | null = null;
   readonly #ruts: Ruts;
   /** The way to wherever they're off to. */
   readonly #dye: Dye;
@@ -52,9 +52,10 @@ export class Driving {
   /** Takes on a new light. `look` has the sun where it is over the town. */
   setLook(look: Look): void {
     this.#look = look;
-    this.#around?.dispose();
-    this.#around = this.#kit.mirror.street(look);
-    for (const ride of this.#rides.values()) ride.setLook(look, this.#around.texture);
+    this.#kit.mirror.street(this, NOWHERE.faces, look, (around) => {
+      this.#around = around;
+      for (const ride of this.#rides.values()) ride.setLook(look, around);
+    });
   }
 
   /** Whether what they drive throws the sun's own shadow. */
@@ -82,7 +83,7 @@ export class Driving {
     let ride = this.#rides.get(is);
     if (!ride) {
       ride = new RideView(this.#data, is, this.#kit.noise);
-      if (this.#look && this.#around) ride.setLook(this.#look, this.#around.texture);
+      if (this.#look && this.#around) ride.setLook(this.#look, this.#around);
       ride.turn(this.#turned);
       ride.casts = this.#casts;
       this.#rides.set(is, ride);

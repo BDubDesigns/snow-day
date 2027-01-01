@@ -109,28 +109,52 @@ export class Yards {
   /** There's still something to get ready, as far as it knew the last time it looked. */
   busy = true;
 
+  /** What it's on, for the log, with how long it took over it last time and the longest it went without a look at the clock (ms). */
+  doing = '';
+  tookMs = 0;
+  stepMs = 0;
+
   /** Gets on with it for this long (ms). */
   work(state: GameState, ms: number): void {
+    this.tookMs = this.stepMs = 0;
     if (ms <= 0) return;
-    const until = performance.now() + ms;
+    const from = performance.now();
+    let now = from;
     do {
       this.#job ??= this.#next(state);
       this.busy = this.#job !== null;
       if (!this.#job) return;
+      const began = now;
       const got = this.#job.next();
+      now = performance.now();
+      this.tookMs = now - from;
+      this.stepMs = Math.max(this.stepMs, now - began);
       if (got.done) this.#job = null;
       // It's waiting for something, so there's no use in asking again before the next frame.
       else if (got.value === 'wait') return;
-    } while (performance.now() < until);
+    } while (now < from + ms);
   }
 
   #next(state: GameState): Generator | null {
+    const job = this.#pick(state);
+    if (!job) this.doing = '';
+    return job;
+  }
+
+  /** Says what it is, as it starts on it. */
+  *#as(what: string, job: Generator): Generator {
+    this.doing = what;
+    yield* job;
+  }
+
+  #pick(state: GameState): Generator | null {
     // The store takes its turn with them: when it's the nearest, or there's nothing else to do.
-    const store = this.#view.storeReady ? null : this.#view.raiseStore();
+    const store = this.#view.storeReady ? null : this.#as('store', this.#view.raiseStore());
     // Career starts in the garage at home, so that's first, unless they've gone straight off to play in a yard.
-    const home = this.#view.homeReady ? null : this.#view.raiseHome();
+    const home = this.#view.homeReady ? null : this.#as('home', this.#view.raiseHome());
     if (home && !this.#night?.everyYard) return home;
-    if (!this.#view.ridesReady) return this.#view.raiseRides();
+    if (!this.#view.ridesReady) return this.#as('rides', this.#view.raiseRides());
+    if (!this.#view.townReady) return this.#as('town', this.#view.raiseTown());
     const soon = this.#night && this.asked !== null ? [...this.wanted, this.asked] : this.wanted;
     const wanted = soon.find((house) => !this.shows(house));
     if (wanted) return this.#lay(state, wanted, this.#night);
@@ -159,6 +183,7 @@ export class Yards {
 
   *#make(house: House['id'], storm: Storm): Generator<unknown, Ground> {
     let ground = this.#grounds.get(house);
+    this.doing = `make ${house}`;
     if (!ground) {
       const data = atHouse(this.#data, house);
       yield;
@@ -168,6 +193,7 @@ export class Yards {
       this.#grounds.set(house, ground);
       yield;
     }
+    this.doing = `raise ${house}`;
     yield* this.#view.raise(ground.data, ground);
     this.#made.add(house);
     return ground;
@@ -178,6 +204,7 @@ export class Yards {
     const { storm, icy } = night ?? state.snow;
     const { data, snow, car } = yield* this.#make(house, storm);
     snow.snowedIn = night?.unplowed === true;
+    this.doing = `snow on ${house}`;
     yield* snow.falling(storm, icy);
     yield* car.falls(storm);
     yield;
@@ -185,6 +212,7 @@ export class Yards {
       ? ready(state, data, snow, car, night.everyYard)
       : { snow, car, snowman: newSnowman(data) };
     yield;
+    this.doing = `spread ${house}`;
     if (kept) yield* this.#view.spread(data, kept);
     this.#laid.add(house);
   }

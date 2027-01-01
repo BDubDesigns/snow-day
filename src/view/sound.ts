@@ -2,14 +2,20 @@ import type { Motor } from '../core/drive';
 import type { GameEvent } from '../core/events';
 import type { Plow } from '../core/plow';
 import type { Goes, Storm } from '../data';
+import { type Pitch, pitchOf, Voice } from './voice';
 
 interface Engine {
-  hums: { o: OscillatorNode; by: number }[];
-  low: BiquadFilterNode;
-  gain: GainNode;
-  tyres: { gain: GainNode; band: BiquadFilterNode };
-  slide: { gain: GainNode; band: BiquadFilterNode };
+  hums: { pitch: Pitch; by: number }[];
+  hum: Voice;
+  tyres: Voice;
+  slide: Voice;
 }
+
+/**
+ * How far ahead a phone gets its sound ready (s). Any less, and one busy moment on it is a gap in the sound. Any more,
+ * and a boot's heard after it's landed.
+ */
+const PHONE_AHEAD_S = 0.045;
 
 /** How fast it's going at the top of each gear (m/s). */
 const GEARS = [5, 9, 14, 24];
@@ -19,13 +25,13 @@ export class Sound {
   #ctx: AudioContext | null = null;
   #out: GainNode | null = null;
   #noise: AudioBuffer | null = null;
-  #dig: { gain: GainNode; band: BiquadFilterNode } | null = null;
+  #dig: Voice | null = null;
   #gusts: GainNode | null = null;
   #digFor = 0;
-  #brush: { gain: GainNode; band: BiquadFilterNode } | null = null;
-  #pencil: { gain: GainNode; band: BiquadFilterNode } | null = null;
+  #brush: Voice | null = null;
+  #pencil: Voice | null = null;
   /** A plow's blade: its edge on the road, and the snow rolling along it. */
-  #blade: Record<'edge' | 'snow', { gain: GainNode; band: BiquadFilterNode }> | null = null;
+  #blade: Record<'edge' | 'snow', Voice> | null = null;
   #engine: Engine | null = null;
   /** A snowblower's little engine, and the snow going through it. */
   #blower: Engine | null = null;
@@ -34,11 +40,23 @@ export class Sound {
   /** How loud the bristles are, and how long until they go quiet (s). */
   #sweeping = { loud: 0, s: 0 };
   /** The same for the other player's blade or brush, a way off. */
-  #theirs: { gain: GainNode; band: BiquadFilterNode } | null = null;
+  #theirs: Voice | null = null;
   #theirWork = { loud: 0, s: 0 };
   /** How much of a sound's loudness is heard: all of it, but for what's a way off. */
   #share = 1;
   muted = false;
+  /** On a phone, which has less to spare and is easier to knock out of step. */
+  readonly #phone: boolean;
+
+  constructor(phone = false) {
+    this.#phone = phone;
+  }
+
+  /** What the browser's playing it on, for the log. */
+  get heard(): AudioContext | null {
+    return this.#ctx;
+  }
+
   /** How the snow under foot sounds: dry powder hisses, wet snow slaps. */
   snow: Storm['sound'] = { pitch: 1, loud: 1, thud: 0 };
 
@@ -49,7 +67,7 @@ export class Sound {
       return;
     }
     try {
-      const ctx = new AudioContext();
+      const ctx = new AudioContext(this.#phone ? { latencyHint: PHONE_AHEAD_S } : {});
       this.#ctx = ctx;
       const out = ctx.createGain();
       out.gain.value = this.muted ? 0 : 0.8;
@@ -117,19 +135,14 @@ export class Sound {
     this.#loop(ctx, buf).connect(low).connect(g).connect(this.#gusts).connect(out);
   }
 
-  #scrunch(
-    ctx: AudioContext,
-    out: GainNode,
-    buf: AudioBuffer,
-  ): { gain: GainNode; band: BiquadFilterNode } {
+  /** Snow being moved, or a tyre on it. `q` is how narrow a hiss it is. */
+  #scrunch(ctx: AudioContext, out: GainNode, buf: AudioBuffer, q = 0.8): Voice {
     const band = ctx.createBiquadFilter();
     band.type = 'bandpass';
     band.frequency.value = 1900;
-    band.Q.value = 0.8;
-    const gain = ctx.createGain();
-    gain.gain.value = 0;
-    this.#loop(ctx, buf).connect(band).connect(gain).connect(out);
-    return { gain, band };
+    band.Q.value = q;
+    this.#loop(ctx, buf).connect(band);
+    return new Voice(ctx, out, band);
   }
 
   /** The car: a low burble that climbs with the revs, and its tyres on the snow. */
@@ -138,9 +151,6 @@ export class Sound {
     low.type = 'lowpass';
     low.frequency.value = 300;
     low.Q.value = 1.1;
-    const gain = ctx.createGain();
-    gain.gain.value = 0;
-    low.connect(gain).connect(out);
     const hums = (
       [
         ['sawtooth', 1, 0.5],
@@ -154,13 +164,14 @@ export class Sound {
       g.gain.value = much;
       o.connect(g).connect(low);
       o.start();
-      return { o, by };
+      return { pitch: pitchOf(o), by };
     });
-    const tyres = this.#scrunch(ctx, out, buf);
-    tyres.band.Q.value = 0.5;
-    const slide = this.#scrunch(ctx, out, buf);
-    slide.band.Q.value = 1.1;
-    return { hums, low, gain, tyres, slide };
+    return {
+      hums,
+      hum: new Voice(ctx, out, low),
+      tyres: this.#scrunch(ctx, out, buf, 0.5),
+      slide: this.#scrunch(ctx, out, buf, 1.1),
+    };
   }
 
   /** How the car sounds right now, or with null, nothing. */
@@ -169,7 +180,7 @@ export class Sound {
     if (!ctx || !e) return;
     const t = ctx.currentTime;
     if (!m?.on || this.muted) {
-      for (const { gain } of [e, e.tyres, e.slide]) gain.gain.setTargetAtTime(0, t, 0.12);
+      for (const v of [e.hum, e.tyres, e.slide]) v.loud(0, t, 0.12);
       return;
     }
     const speed = Math.hypot(m.vx, m.vz);
@@ -182,20 +193,16 @@ export class Sound {
     const loose = Math.min(0.5, Math.abs(m.aside) * 0.035 + (m.slide ? 0.12 : 0)) * pull;
     const revs = Math.min(1.15, Math.max(0, (speed - from) / (to - from)) + loose);
     const hz = (34 + 64 * revs + 5 * pull) * deep;
-    for (const { o, by } of e.hums) o.frequency.setTargetAtTime(hz * by, t, 0.07);
-    e.low.frequency.setTargetAtTime(170 + 260 * revs + 420 * pull * (0.4 + revs), t, 0.08);
-    e.gain.gain.setTargetAtTime((0.05 + 0.055 * pull + 0.03 * revs) * big, t, 0.08);
+    for (const { pitch: to, by } of e.hums) to.to(hz * by, t, 0.07);
+    e.hum.hz(170 + 260 * revs + 420 * pull * (0.4 + revs), t, 0.08);
+    e.hum.loud((0.05 + 0.055 * pull + 0.03 * revs) * big, t, 0.08);
     const { pitch, loud } = this.snow;
     const rush = Math.min(1, speed / 20);
-    e.tyres.band.frequency.setTargetAtTime((260 + 900 * rush) * pitch, t, 0.08);
-    e.tyres.gain.gain.setTargetAtTime(
-      (0.13 * rush + Math.min(0.12, m.deep * speed * 0.06)) * loud,
-      t,
-      0.09,
-    );
+    e.tyres.hz((260 + 900 * rush) * pitch, t, 0.08);
+    e.tyres.loud((0.13 * rush + Math.min(0.12, m.deep * speed * 0.06)) * loud, t, 0.09);
     const skid = Math.min(1, Math.abs(m.aside) / 9) + (m.slide ? 0.25 * rush : 0);
-    e.slide.band.frequency.setTargetAtTime((1250 + 900 * rush) * pitch, t, 0.05);
-    e.slide.gain.gain.setTargetAtTime(0.24 * Math.min(1, skid) * loud, t, 0.06);
+    e.slide.hz((1250 + 900 * rush) * pitch, t, 0.05);
+    e.slide.loud(0.24 * Math.min(1, skid) * loud, t, 0.06);
   }
 
   /**
@@ -207,7 +214,7 @@ export class Sound {
     if (!ctx || !e) return;
     const t = ctx.currentTime;
     if (!b || this.muted) {
-      for (const { gain } of [e, e.tyres, e.slide]) gain.gain.setTargetAtTime(0, t, 0.09);
+      for (const v of [e.hum, e.tyres, e.slide]) v.loud(0, t, 0.09);
       return;
     }
     const { works, strain, big = false } = b;
@@ -215,20 +222,16 @@ export class Sound {
     const [deep, loudly] = big ? [0.74, 1.55] : [1, 1];
     // It ticks over till it's asked to work. Then the revs come up, and the deeper it digs the further they drop.
     const hz = (works ? 57 - 19 * strain : 31) * deep * (1 + (Math.random() - 0.5) * 0.02);
-    for (const { o, by } of e.hums) o.frequency.setTargetAtTime(hz * by, t, works ? 0.16 : 0.1);
-    e.low.frequency.setTargetAtTime((works ? 620 - 190 * strain : 260) * deep, t, 0.12);
-    e.gain.gain.setTargetAtTime((works ? 0.062 + 0.034 * strain : 0.026) * loudly, t, 0.1);
+    for (const { pitch: to, by } of e.hums) to.to(hz * by, t, works ? 0.16 : 0.1);
+    e.hum.hz((works ? 620 - 190 * strain : 260) * deep, t, 0.12);
+    e.hum.loud((works ? 0.062 + 0.034 * strain : 0.026) * loudly, t, 0.1);
     const { pitch, loud } = this.snow;
     // The snow rushing up the chute, and the auger chewing at it.
     const much = works ? b.much : 0;
-    e.tyres.band.frequency.setTargetAtTime((1500 + 500 * much) * pitch * deep, t, 0.08);
-    e.tyres.gain.gain.setTargetAtTime(0.17 * much ** 0.6 * loud * loudly, t, 0.08);
-    e.slide.band.frequency.setTargetAtTime(410 * pitch * deep, t, 0.08);
-    e.slide.gain.gain.setTargetAtTime(
-      0.2 * much ** 0.7 * loud * loudly * (0.7 + 0.5 * Math.random()),
-      t,
-      0.04,
-    );
+    e.tyres.hz((1500 + 500 * much) * pitch * deep, t, 0.08);
+    e.tyres.loud(0.17 * much ** 0.6 * loud * loudly, t, 0.08);
+    e.slide.hz(410 * pitch * deep, t, 0.08);
+    e.slide.loud(0.2 * much ** 0.7 * loud * loudly * (0.7 + 0.5 * Math.random()), t, 0.04);
   }
 
   /** How a plow's blade sounds right now, or with null, nothing. */
@@ -241,12 +244,12 @@ export class Sound {
     const { pitch, loud } = this.snow;
     // Steel on asphalt growls, and the more snow there is in the way, the less of that gets out.
     const much = plow ? Math.min(1, plow.kg / 90) : 0;
-    b.edge.band.Q.setTargetAtTime(2.4, t, 0.05);
-    b.edge.band.frequency.setTargetAtTime(420 + 760 * rush, t, 0.06);
-    b.edge.gain.gain.setTargetAtTime(0.2 * Math.min(1, speed / 3) * (1 - 0.6 * much), t, 0.05);
-    b.snow.band.Q.setTargetAtTime(0.5, t, 0.05);
-    b.snow.band.frequency.setTargetAtTime((300 + 520 * rush) * pitch, t, 0.08);
-    b.snow.gain.gain.setTargetAtTime(0.42 * Math.min(1, speed / 4) * much * loud, t, 0.07);
+    b.edge.q(2.4, t, 0.05);
+    b.edge.hz(420 + 760 * rush, t, 0.06);
+    b.edge.loud(0.2 * Math.min(1, speed / 3) * (1 - 0.6 * much), t, 0.05);
+    b.snow.q(0.5, t, 0.05);
+    b.snow.hz((300 + 520 * rush) * pitch, t, 0.08);
+    b.snow.loud(0.42 * Math.min(1, speed / 4) * much * loud, t, 0.07);
   }
 
   /** One puff of filtered noise: most of what snow sounds like. */
@@ -267,8 +270,12 @@ export class Sound {
     const f = ctx.createBiquadFilter();
     f.type = 'bandpass';
     f.Q.value = q;
-    f.frequency.setValueAtTime(freq, t);
-    f.frequency.exponentialRampToValueAtTime(Math.max(40, slideTo), t + attack + decay);
+    // One that slides is worked out again for every sample. Most don't.
+    if (slideTo === freq) f.frequency.value = freq;
+    else {
+      f.frequency.setValueAtTime(freq, t);
+      f.frequency.exponentialRampToValueAtTime(Math.max(40, slideTo), t + attack + decay);
+    }
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol * this.#share), t + attack);
@@ -448,13 +455,13 @@ export class Sound {
   write(share: number | null): void {
     const ctx = this.#ctx;
     if (!ctx || !this.#pencil) return;
-    const { gain, band } = this.#pencil;
+    const pencil = this.#pencil;
     const t = ctx.currentTime;
     // It swells and drops with every hump of the writing.
     const swing = share === null ? 0 : 0.5 + 0.5 * Math.sin(share * 46);
-    band.Q.setTargetAtTime(2.6, t, 0.02);
-    band.frequency.setTargetAtTime(2700 + 1700 * swing, t, 0.02);
-    gain.gain.setTargetAtTime(share === null ? 0 : 0.025 + 0.05 * swing, t, 0.018);
+    pencil.q(2.6, t, 0.02);
+    pencil.hz(2700 + 1700 * swing, t, 0.02);
+    pencil.loud(share === null ? 0 : 0.025 + 0.05 * swing, t, 0.018);
   }
 
   /** What the other player's work sounds like from here, `share` as loud as their own. */
@@ -472,7 +479,7 @@ export class Sound {
       const loud = e.type === 'sweep' ? 0.2 : 0.26 * this.snow.loud;
       this.#theirWork = { loud: loud * share, s: 0.16 };
       const hz = e.type === 'scrape' ? 4200 : e.type === 'sweep' ? 2700 : e.bare ? 2900 : 1700;
-      this.#theirs?.band.frequency.setTargetAtTime(hz, ctx.currentTime, 0.03);
+      this.#theirs?.hz(hz, ctx.currentTime, 0.03);
     }
     this.#hear(rest, ctx);
     this.#share = 1;
@@ -485,20 +492,19 @@ export class Sound {
     this.#sweeping.s -= dt;
     this.#hear(events, ctx);
     const on = this.#digFor > 0 && !this.muted;
-    this.#dig?.gain.gain.setTargetAtTime(
+    this.#dig?.loud(
       on ? (0.2 + Math.random() * 0.12) * this.snow.loud : 0,
       ctx.currentTime,
       on ? 0.02 : 0.04,
     );
     const { loud, s } = this.#sweeping;
     const swish = s > 0 && !this.muted ? loud * (0.8 + Math.random() * 0.4) : 0;
-    this.#brush?.gain.gain.setTargetAtTime(swish, ctx.currentTime, swish > 0 ? 0.03 : 0.05);
+    this.#brush?.loud(swish, ctx.currentTime, swish > 0 ? 0.03 : 0.05);
     const off = this.#theirWork;
-    if (off.s <= 0 && !off.loud) return;
     off.s -= dt;
     if (off.s <= 0) off.loud = 0;
     const work = this.muted ? 0 : off.loud * (0.8 + Math.random() * 0.4);
-    this.#theirs?.gain.gain.setTargetAtTime(work, ctx.currentTime, 0.04);
+    this.#theirs?.loud(work, ctx.currentTime, 0.04);
   }
 
   #hear(events: readonly GameEvent[], ctx: AudioContext): void {
@@ -551,7 +557,7 @@ export class Sound {
           break;
         case 'cut':
           this.#digFor = 0.07;
-          this.#dig?.band.frequency.setTargetAtTime(
+          this.#dig?.hz(
             // A blade on bare concrete rasps. In snow it hushes.
             ((e.bare
               ? 2900
@@ -570,13 +576,13 @@ export class Sound {
           break;
         case 'scrape':
           this.#digFor = 0.05;
-          this.#dig?.band.frequency.setTargetAtTime(4200, ctx.currentTime, 0.02);
+          this.#dig?.hz(4200, ctx.currentTime, 0.02);
           break;
         case 'sweep': {
           // Snow muffles the bristles. On bare paint and glass they swish.
           const snowy = Math.min(1, e.volume * 2500);
           this.#sweeping = { loud: Math.min(1, e.speed / 1.6) * (0.16 + 0.1 * snowy), s: 0.07 };
-          this.#brush?.band.frequency.setTargetAtTime(
+          this.#brush?.hz(
             (e.face === 'top' ? 3300 : 4300) - 1900 * snowy + Math.min(900, e.speed * 420),
             ctx.currentTime,
             0.03,

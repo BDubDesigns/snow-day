@@ -147,7 +147,7 @@ function start(): void {
   const graphics = new Graphics(data, storage, notes, coarse, dots);
   const view = new GameView(canvas, here, state, graphics.tier, undefined, Tour.first(data, look));
   graphics.meet(view);
-  const sound = new Sound();
+  const sound = new Sound(coarse);
   sound.muted = saved.muted;
   sound.snow = state.snow.storm.sound;
 
@@ -950,7 +950,17 @@ function start(): void {
       pixelRatio: view.pixelRatio,
     });
 
-    const second = pace.frame(dt * 1000, performance.now() - began);
+    const pageMs = performance.now() - began;
+    notes.ran(
+      dt * 1000,
+      !controls.paused && !graphics.busy,
+      {
+        ...{ pageMs, readyMs: yards.tookMs, readying: yards.doing, stepMs: yards.stepMs },
+        ...view.holds,
+      },
+      sound.heard,
+    );
+    const second = pace.frame(dt * 1000, pageMs);
     if (second) {
       hud.frameRate(second.fps, view.pixelRatio);
       // The first few seconds are shaders compiling, not how it plays.

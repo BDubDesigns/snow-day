@@ -1049,7 +1049,7 @@ export function marker(p: Pieces, h: number, r: number): void {
 }
 
 /** An old birch whose twigs hang down in long strings, bare for the winter. */
-export function birch(p: Pieces, h: number, r: number): void {
+export function* birch(p: Pieces, h: number, r: number): Generator<void> {
   const rng = new Rng('birch');
   const up = new THREE.Vector3(0, 1, 0);
   /** A length of branch or twig from one spot to another. */
@@ -1140,6 +1140,7 @@ export function birch(p: Pieces, h: number, r: number): void {
     }
   };
   for (let i = 0; i < 15; i++) {
+    yield;
     const t = 0.34 + 0.56 * (i / 14);
     const k = Math.min(4, Math.floor(t * 5));
     const from = (trunk[k] as THREE.Vector3).clone().lerp(trunk[k + 1] as THREE.Vector3, t * 5 - k);

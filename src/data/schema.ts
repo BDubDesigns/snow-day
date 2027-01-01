@@ -1718,6 +1718,10 @@ export const logsSchema = z.object({
     slideMps: positive,
     slideS: positive,
   }),
+  /** A line for a frame that's lateMs late but not goneMs, at most every everyS and no more than `most` a visit. */
+  hitch: z.object({ lateMs: positive, goneMs: positive, everyS: positive, most: count }),
+  /** A look at the sound every everyS, unless the page was away for goneS, and a line if it's lost gapMs of it. */
+  sound: z.object({ everyS: positive, gapMs: positive, goneS: positive, most: count }),
   /** Frame rates (qc-kit's RecorderRules): a line at most every sampleS, skipping gaps over pauseMs. */
   frames: z.object({ sampleS: positive, minS: positive, slowMs: positive, pauseMs: positive }),
 });

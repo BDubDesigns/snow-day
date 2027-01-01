@@ -54,5 +54,10 @@ export const logs = {
   },
   // A drive gets a line this often. A slide is this far round (degrees), this fast (m/s), for this long.
   drive: { everyS: 30, slideDeg: 14, slideMps: 3, slideS: 0.35 },
+  // One frame this late (ms) gets a line with all that went on in it, at most this often (s) and this many a visit. Any
+  // later than goneMs and the page was away.
+  hitch: { lateMs: 50, goneMs: 5000, everyS: 0.5, most: 200 },
+  // The sound's looked at this often (s), and gets a line if it's lost this much (ms) since.
+  sound: { everyS: 2, gapMs: 40, goneS: 6, most: 100 },
   frames: { sampleS: 30, minS: 1, slowMs: 33, pauseMs: 1000 },
 } satisfies GameDataInput['logs'];

@@ -80,32 +80,39 @@ export class Sleeve {
     const out = wrist.clone().addScaledVector(back, 0.05);
     const mid = fore / whole;
     const soft = 0.16;
-    const at = (t: number): THREE.Vector3 => {
-      const cuff = 0.2;
+    // Every frame bends both arms, so the points on the way are worked out once and nothing's made anew for a ring.
+    const cuff = 0.2;
+    const far = start.clone().lerp(elbow, cuff / mid);
+    // A rounded elbow, blended between the two straight runs.
+    const before = start.clone().lerp(elbow, (mid - soft) / mid);
+    const after = elbow.clone().lerp(shoulder, soft / (1 - mid));
+    const on = new THREE.Vector3();
+    const at = (t: number, to: THREE.Vector3): THREE.Vector3 => {
       if (t < cuff) {
         const s = t / cuff;
-        const far = start.clone().lerp(elbow, cuff / mid);
-        return start.clone().lerp(out, s).lerp(out.clone().lerp(far, s), s);
+        return to.copy(start).lerp(out, s).lerp(on.copy(out).lerp(far, s), s);
       }
-      if (t < mid - soft) return start.clone().lerp(elbow, t / mid);
-      if (t > mid + soft) return elbow.clone().lerp(shoulder, (t - mid) / (1 - mid));
-      // A rounded elbow, blended between the two straight runs.
-      const a = start.clone().lerp(elbow, (mid - soft) / mid);
-      const b = elbow.clone().lerp(shoulder, soft / (1 - mid));
+      if (t < mid - soft) return to.copy(start).lerp(elbow, t / mid);
+      if (t > mid + soft) return to.copy(elbow).lerp(shoulder, (t - mid) / (1 - mid));
       const s = (t - (mid - soft)) / (2 * soft);
-      const p = a.clone().lerp(elbow, s);
-      return p.lerp(elbow.clone().lerp(b, s), s);
+      return to.copy(before).lerp(elbow, s).lerp(on.copy(elbow).lerp(after, s), s);
     };
-    let side = up.clone();
-    const v = new THREE.Vector3();
+    const side = up.clone();
+    const [v, p, dir, was, across] = [0, 1, 2, 3, 4].map(() => new THREE.Vector3()) as [
+      THREE.Vector3,
+      THREE.Vector3,
+      THREE.Vector3,
+      THREE.Vector3,
+      THREE.Vector3,
+    ];
     for (let j = 0; j < RINGS; j++) {
       const t = this.#t(j);
-      const p = at(t);
-      const dir = at(Math.min(1, t + 0.02))
-        .sub(at(Math.max(0, t - 0.02)))
+      at(t, p);
+      at(Math.min(1, t + 0.02), dir)
+        .sub(at(Math.max(0, t - 0.02), was))
         .normalize();
-      side = side.addScaledVector(dir, -side.dot(dir)).normalize();
-      const across = dir.clone().cross(side);
+      side.addScaledVector(dir, -side.dot(dir)).normalize();
+      across.copy(dir).cross(side);
       // The first ring closes up inside the glove, so there's never a gap at the wrist.
       const r = j === 0 ? 0.004 : this.#radius(t, t * whole);
       const squash = t <= CUFF ? 0.82 + 0.18 * (t / CUFF) : 1;
