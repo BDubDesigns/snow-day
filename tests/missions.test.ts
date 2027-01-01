@@ -712,7 +712,7 @@ describe('a walk of solid ice', () => {
     expect(steel).toBeLessThan(red / 1.5);
   }, 30000);
 
-  it('comes off quickest of all with ice melt, for a small share of the pay', () => {
+  it('comes off a lot quicker with ice melt than with the red shovel alone, for a small share of the pay', () => {
     const s = begin(['red', 'salt']);
     const { job, player: p } = s.state;
     const { path } = s.data.yard;
