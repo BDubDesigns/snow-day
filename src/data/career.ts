@@ -418,9 +418,8 @@ export const career = {
       price: 15,
     },
     {
-      // A STAND-IN for who really sells them (Brandon, Jan 1): one of the mill guys, out of his trunk in the Plowed Inn's
-      // lot, only at night, from the night after they've been dug out. Till that job's there, the store has them from the
-      // first day. Whoever it is, they're bought with `stockUp` (core/career.ts), so this line's all there is to move.
+      // The store only has these till one of the mill guys takes over (Brandon, Jan 1): from the night after he's been dug out
+      // he sells them out of his trunk, and only once it's dark (`sells` in leavers.ts, core/trunk.ts).
       tool: 'firecracker',
       says: 'Light one, throw it, stand back. Blows a hole in the snow and a mess everywhere else. Hold the button to buy a bunch.',
       price: 1,

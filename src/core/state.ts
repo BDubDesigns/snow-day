@@ -8,6 +8,7 @@ import { Rng } from './rng';
 import type { Motor } from './drive';
 import type { Plow } from './plow';
 import type { GearStand } from './gearSale';
+import type { Trunk } from './trunk';
 import type { Around } from './roam';
 import type { Purse } from './purse';
 import type { RouteJob } from './route';
@@ -417,6 +418,8 @@ export interface GameState {
   thrower: Thrower | null;
   /** What's for sale for the front of a truck, if anything is. */
   sale: GearStand | null;
+  /** Whoever's selling something out of their trunk tonight. */
+  trunk: Trunk | null;
   /** Anything else to drive that's standing about: another of theirs, or something for sale. */
   others: Motor[];
   /** Where the other player is, while two share the yard. */
@@ -610,6 +613,7 @@ export function newGame(
     plow: null,
     thrower: null,
     sale: null,
+    trunk: null,
     others: [],
     friend: null,
     neighbors: newNeighbors(data),
@@ -630,13 +634,14 @@ export function restart(
 ): void {
   state.snow.fall(storm, icy, job);
   state.car.fall(storm);
-  const { town, motor, plow, thrower, sale, others, purse } = state;
+  const { town, motor, plow, thrower, sale, trunk, others, purse } = state;
   Object.assign(state, newGame(data, seed, state.snow, state.car, tools, job), {
     town,
     motor,
     plow,
     thrower,
     sale,
+    trunk,
     others,
     purse,
   });

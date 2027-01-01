@@ -46,6 +46,8 @@ export type GameEvent =
   | { type: 'forSale'; is: VehicleId }
   /** Or about something for the front of the truck. */
   | { type: 'gearForSale'; what: Fitted }
+  /** Or what somebody has in his trunk. */
+  | { type: 'trunk'; sells: ToyId }
   | { type: 'gotOut' }
   /** The store's doors have started to slide open, or shut again, and they've walked in through them. */
   | { type: 'storeDoor'; open: boolean }

@@ -1,5 +1,5 @@
-import { isToy } from '../../core/belt';
-import { toOwn, waitsFor, wares } from '../../core/career';
+import { isToy, toyIds } from '../../core/belt';
+import { soldBy, toOwn, waitsFor, wares } from '../../core/career';
 import type { GameData, WareId, Ware } from '../../data';
 import type { Desk } from '../desk';
 import { dollars, toolName, wareName } from '../jobBoard';
@@ -97,8 +97,16 @@ export class StoreScreen {
             ? "You've bought it all! Except the truck out front"
             : "You've bought it all!",
     );
+    // What used to hang on that empty peg, said the first time they find it's gone.
+    const gone = looking ? undefined : toyIds.find((t) => soldBy(this.#data, this.#desk.career, t));
+    if (gone && !this.#toldGone)
+      this.tell(
+        `No more ${toolName(this.#data, gone)} here. Word is there's a guy at the Plowed Inn, after dark`,
+      );
+    this.#toldGone = gone !== undefined;
     this.#root.hidden = false;
   }
+  #toldGone = false;
 
   close(): void {
     this.#root.hidden = true;

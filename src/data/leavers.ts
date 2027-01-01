@@ -51,7 +51,7 @@ export const leavers = {
       later: { x: 18.1, z: 0.07, noseDeg: -90 },
     },
     {
-      // It's his trunk that the firecrackers come out of, at night, once that's built. So he's the one on the end, and it
+      // It's his trunk that the firecrackers come out of, at night (core/trunk.ts). So he's the one on the end, and it
       // points out at whoever walks into the lot.
       id: 'red',
       house: 'bar',

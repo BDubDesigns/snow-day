@@ -2,6 +2,7 @@ import type { GameData } from '../data';
 import { inHand, isToy, nextTool, type ToolId } from './belt';
 import { atDoor, rideOf } from './drive';
 import { atGear } from './gearSale';
+import { atTrunk } from './trunk';
 import { canChop } from './ice';
 import { atGarage } from './storeDoor';
 import { dumps, shovelInReach } from './player';
@@ -106,6 +107,7 @@ export function buttonsFor(
   }
   const near = shovelInReach(state, data);
   const selling = atGear(state, data);
+  const trunk = atTrunk(state, data);
   const grab = garage
     ? garage
     : door
@@ -114,11 +116,13 @@ export function buttonsFor(
         : 'Get in'
       : selling
         ? `For sale: ${data[selling].sale.name.toLowerCase()}`
-        : near
-          ? `Grab ${data.tools.shovels[near.id].name.toLowerCase()}`
-          : p.shovel && data.tools.putsDown
-            ? `Put ${isPushed(data.tools.shovels[p.shovel]) ? (data.tools.shovels[p.shovel].push ? 'pusher' : 'snowblower') : 'shovel'} down`
-            : null;
+        : trunk
+          ? `For sale: ${data.toys[trunk].name.toLowerCase()}`
+          : near
+            ? `Grab ${data.tools.shovels[near.id].name.toLowerCase()}`
+            : p.shovel && data.tools.putsDown
+              ? `Put ${isPushed(data.tools.shovels[p.shovel]) ? (data.tools.shovels[p.shovel].push ? 'pusher' : 'snowblower') : 'shovel'} down`
+              : null;
   const to = nextTool(state);
   const next = to === inHand(state) ? null : faceOf(to, data);
   if (p.brush || p.salting)
@@ -128,7 +132,7 @@ export function buttonsFor(
         ...(p.salting && !canBurn(state, 'melt') && { label: 'No money' }),
       },
       second: null,
-      grab: garage || near || door || selling ? grab : null,
+      grab: garage || near || door || selling || trunk ? grab : null,
       source: null,
       tool: next,
       tip: false,
@@ -147,7 +151,7 @@ export function buttonsFor(
                 : 'None left',
           },
       second: p.act.kind === 'wind' ? { icon: 'cancel', label: 'Put it out' } : null,
-      grab: garage || near || door || selling ? grab : null,
+      grab: garage || near || door || selling || trunk ? grab : null,
       source: null,
       tool: next,
       tip: false,

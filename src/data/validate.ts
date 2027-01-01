@@ -349,7 +349,12 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
     if (!missions.list.includes(last))
       issue(['career', 'chapters', i, 'last'], 'This is no mission, so it might never end');
   });
-  data.leavers.who.forEach(({ id, house }, i) => {
+  data.leavers.who.forEach(({ id, house, sells, later }, i) => {
+    if (sells && (!later || !career.shop.some((w) => w.tool === sells)))
+      issue(
+        ['leavers', 'who', i, 'sells'],
+        'They have nowhere to sell this from, or it has no price',
+      );
     if (!data.houses.some((h) => h.id === house))
       issue(['leavers', 'who', i, 'house'], 'There is no house with this id');
     if (data.leavers.who.findIndex((l) => l.id === id) !== i)

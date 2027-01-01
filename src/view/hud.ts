@@ -38,6 +38,7 @@ import type {
   Step,
   Storm,
   ToolId,
+  ToyId,
   VehicleId,
   WareId,
 } from '../data';
@@ -211,6 +212,9 @@ const ASKS_S = 8.5;
 /** The most one frame can take off how long words stay up (s), so a hitch on the way into a yard never eats what somebody says. */
 const HITCH_S = 0.5;
 const AGAIN_S = 0.5;
+
+/** As many as he'll hand over at once. They can ask again. */
+const TRUNKFUL = 10;
 
 /** What a controller's button goes by when there isn't one for that. */
 const NONE = 'nothing yet';
@@ -1826,6 +1830,43 @@ export class Hud {
     });
   }
 
+  /** What one of the mill guys has in his trunk. It stays up till they've got all they want. */
+  #trunk(toy: ToyId, again = false): void {
+    const { money, stash } = this.#desk.career;
+    const price = this.#data.career.shop.find((w) => w.tool === toy)?.price ?? 0;
+    const has = stash[toy] ?? 0;
+    const name = toolName(this.#data, toy);
+    const most = Math.min(TRUNKFUL, Math.floor(money / price));
+    const buy = (n: number): void => {
+      if (!this.#desk.stockUp(toy, n)) return;
+      this.#hooks.bought(toy);
+      this.#trunk(toy, true);
+    };
+    const back = (): void => {
+      this.#show(null);
+      if (again) this.#toast(`${some(this.#data, toy, has)} in your coat pocket`);
+    };
+    this.#put({
+      title: `${name}, ${dollars(price)} each`,
+      says: `${most ? (again ? 'Any more?' : "You didn't get these from me.") : "No money, no bang. I'm here every night."} You have ${dollars(money)}${has ? `, and ${some(this.#data, toy, has)}` : ''}.`,
+      yes: most ? `Buy ${String(most)}` : null,
+      no: again ? 'That will do' : 'Not tonight',
+      onYes: () => {
+        buy(most);
+      },
+      onNo: back,
+      ...(most > 1 && {
+        also: {
+          says: 'Just one',
+          does: () => {
+            buy(1);
+          },
+        },
+      }),
+    });
+    if (again && most) this.#pick(this.#el.ask.querySelector('.yes'));
+  }
+
   /** What's asked for something, and whether they can. Without `buy` they can't yet, whatever they have. */
   #offer(
     { name, says, price }: { name: string; says: string; price: number },
@@ -2755,6 +2796,7 @@ export class Hud {
       }
       if (e.type === 'forSale') this.#forSale(e.is);
       if (e.type === 'gearForSale') this.#gearForSale(e.what);
+      if (e.type === 'trunk') this.#trunk(e.sells);
       if (e.type === 'headOff') this.#toast('Knocked his block off!');
       else if (e.type === 'crumble') this.#toast('Down he goes!');
       else if (e.type === 'snowmanHit' && e.part === 'hat') this.#toast('Hat trick!');

@@ -6,6 +6,7 @@ import { decksOf, deepOf } from './core/ground';
 import { behind, forSaleAt, type Motor, parkedAt, parkedOut, rideOf, takeOver } from './core/drive';
 import { backUp, comeBackWith, drives, type Homebody, stepGarage, wakeUp } from './core/garage';
 import { leaversOn, type Leaving, leftFrom } from './core/leaving';
+import { openTrunk } from './core/trunk';
 import {
   type Gps,
   headFor,
@@ -386,6 +387,13 @@ function start(): void {
     controls.face(state.player.yaw, state.player.pitch);
   };
 
+  /** What the light's like outside. */
+  let light: Parameters<typeof view.setHour>[0] = 'morning';
+  const setHour = (hour: typeof light): void => {
+    light = hour;
+    view.setHour(hour);
+  };
+
   /** Whoever was snowed in round town, and where that's got to in their career. In Arcade they're all still stuck. */
   const whoLeft = (from: Mode): Leaving[] => {
     if (from !== 'career') return leaversOn(data);
@@ -411,7 +419,7 @@ function start(): void {
     // With something on the front of their truck, there's always the loop to go and have a look at.
     const unplowed = roadsFor(job, plow, route !== null);
     const fitted = route ? route.route.needs : (job.fitted ?? (plow ? 'plow' : undefined));
-    view.setHour(hour);
+    setHour(hour);
     const storm = stormOf(data, job.storm);
     const next = atHouse(data, house);
     const leavers = whoLeft(from);
@@ -482,6 +490,8 @@ function start(): void {
    * checked off, and for the rest it's once it's signed for.
    */
   const changeTown = (events: readonly GameEvent[]): void => {
+    const leavers = mode === 'career' ? state.town?.leavers : undefined;
+    state.trunk = leavers ? openTrunk(data, leavers, light === 'evening') : null;
     if (mode !== 'career') {
       view.helped(null);
       return;
@@ -549,7 +559,7 @@ function start(): void {
       ask(state, data, route === undefined ? job.house : null, jobIndex(job), icy);
       yards.asked = route === undefined ? job.house : null;
       headFor(state, route ?? job.house);
-      view.setHour(hour);
+      setHour(hour);
       heading(job.house);
     },
     headFor: (id) => {
@@ -562,7 +572,7 @@ function start(): void {
       stopBy(state, id === job ? null : id);
     },
     hour: (hour) => {
-      view.setHour(hour);
+      setHour(hour);
     },
     garage: (how) => {
       if (how === 'wake' || how === 'pop' || how === 'in') {
@@ -582,7 +592,7 @@ function start(): void {
           const wakes = how === 'wake';
           Object.assign(door, shutDoor(), wakes ? {} : { open: 1, opening: true });
           risesIn = wakes ? data.garage.button.wakeS : 0;
-          if (wakes) view.setHour('sunrise');
+          if (wakes) setHour('sunrise');
         }
         // Whatever they drive is backed up to the door, however they got here.
         parked ??= backUp(state, data);

@@ -3,6 +3,7 @@ import type {
   Fuel,
   GameData,
   Hour,
+  Leaver,
   Neighbor,
   Recipe,
   RideId,
@@ -640,7 +641,29 @@ export const wellTravelled = (data: GameData, career: Career): Career => ({
 
 /** What the shop still has for them: everything they don't own yet, and whatever they can never have too many of. */
 export const wares = (data: GameData, career: Career): Ware[] =>
-  data.career.shop.filter((w) => !owns(career, w.tool));
+  data.career.shop.filter((w) => !owns(career, w.tool) && !soldBy(data, career, w.tool));
+
+/**
+ * Who sells this now instead of the store: whoever has it in their trunk (leavers.ts), from the morning after they've been dug
+ * out. Nobody, as long as it's still the store.
+ */
+export function soldBy(
+  data: GameData,
+  { done, worked }: Pick<Career, 'done' | 'worked'>,
+  tool: string,
+): Leaver | undefined {
+  return data.leavers.who.find(
+    ({ sells, house }) =>
+      sells === tool &&
+      data.career.neighbors.some(
+        (n) =>
+          n.house === house &&
+          n.mission &&
+          done.includes(n.id) &&
+          !worked.some((w) => w.neighbor === n.id),
+      ),
+  );
+}
 
 /** The same, but only what there's any end to: what they'd be saving up for. */
 export const toOwn = (data: GameData, career: Career): Ware[] =>

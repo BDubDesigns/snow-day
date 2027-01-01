@@ -17,6 +17,7 @@ import { stepThrower } from './thrower';
 import { stepGarageDoor, stepStoreDoor } from './storeDoor';
 import { stepStuck } from './stuckPiles';
 import { stepFuse } from './toys';
+import { stepTrunk } from './trunk';
 
 /** One tick of the rules. */
 export function tick(state: GameState, input: Input, data: GameData): void {
@@ -24,6 +25,7 @@ export function tick(state: GameState, input: Input, data: GameData): void {
   stepGarageDoor(state, data, input);
   if (!drive(state, data, input, dt)) {
     stepGearSale(state, data, input);
+    stepTrunk(state, data, input);
     walk(state, data, input, dt);
     useHands(state, data, input, dt);
   } else rest(state.player, data, dt);

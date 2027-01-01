@@ -20,6 +20,7 @@ import {
   onTv,
   openLoop,
   sleep,
+  stockUp,
   stillWaits,
   takeRide,
   toSave,
@@ -308,6 +309,22 @@ export class Desk {
     this.#save();
     this.#log.log('career.bought', { tool, price, day: next.day, money: next.money });
     return true;
+  }
+
+  /** So many of a toy, from somebody who isn't the store. Returns how many they had the money for. */
+  stockUp(toy: ToyId, most: number): number {
+    this.catchUp();
+    let n = 0;
+    for (; n < most; n++) {
+      const next = stockUp(this.#data, this.#career, toy);
+      if (!next) break;
+      this.#career = next;
+    }
+    if (!n) return 0;
+    this.#save();
+    const { day, money } = this.#career;
+    this.#log.log('career.bought', { tool: toy, n, from: 'trunk', day, money });
+    return n;
   }
 
   /** Buys something to drive, if they can. */

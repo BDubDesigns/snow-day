@@ -41,6 +41,7 @@ import { Held } from './held';
 import { onFront, wearsPlow } from '../core/plow';
 import { chuteAt, mouthAt } from '../core/thrower';
 import { GearForSale } from './gearForSale';
+import { TrunkView } from './leaving/trunkView';
 import { ThrowerView } from './throwerView';
 import { PlowView } from './plowView';
 import { RideShade } from './rideShade';
@@ -168,6 +169,7 @@ export class GameView {
   #plow: PlowView | null = null;
   #thrower: ThrowerView | null = null;
   #sale: GearForSale | null = null;
+  #trunk: TrunkView | null = null;
   readonly #tracks = new Tracks();
   /** Their own car, made the first time there is one. */
   #driving: Driving | null = null;
@@ -2297,6 +2299,7 @@ export class GameView {
     const { roads } = this.#ground;
     if (this.#plow) this.#plow.group.visible = plow !== null && motor !== null;
     this.#selling(state, eyes);
+    this.#trading(state, eyes);
     if (!town) return;
     const eye = toTown(this.#at.place, eyes);
     const seenM = Math.min(this.#data.town.seenM, this.#fog.far);
@@ -2327,6 +2330,18 @@ export class GameView {
     this.#plow.update(plow, motor, lies, motor === state.motor ? state.spareS : 0, dt);
     roads?.behind(this.#plow.piled ? this.#plow.at : null);
     this.#sprays(plow, motor, lies, dt);
+  }
+
+  /** What one of the mill guys has out behind his car, on a night when he's there. */
+  #trading({ trunk, town }: GameState, eyes: Flat): void {
+    if (trunk && town && !this.#trunk) {
+      this.#trunk = new TrunkView(this.#data, this.#kit, trunk);
+      this.#town.group.add(this.#trunk.group);
+    }
+    if (!this.#trunk) return;
+    const eye = toTown(this.#at.place, eyes);
+    this.#trunk.group.visible =
+      trunk !== null && Math.hypot(trunk.x - eye.x, trunk.z - eye.z) < HAZE.value.y;
   }
 
   /** The one that's for sale, for as long as it is. */

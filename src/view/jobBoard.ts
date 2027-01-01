@@ -13,6 +13,7 @@ import {
   type Offer,
   rideFor,
   rideInReach,
+  soldBy,
   type Spent,
 } from '../core/career';
 import { faceOf } from '../core/buttons';
@@ -179,12 +180,14 @@ export class JobBoard {
     const waiting = desk.offers();
     const { storm } = lastNight(this.#data, career);
     const hour = hourOf(this.#data, career);
+    // Once it's dark, there's somebody they can go and see.
+    const open = hour === 'evening' && toyIds.some((t) => soldBy(this.#data, career, t));
     const froze = icyToday(this.#data, career) ? ', and it froze hard underneath' : '';
     set(
       '.news',
       waiting.length
         ? `${storm.name} last night${froze}. ${this.#says(desk, waiting)}`
-        : `That's ${String(parts.length)} jobs and ${dollars(madeToday(career))} today. Get some rest, there's more snow coming.`,
+        : `That's ${String(parts.length)} jobs and ${dollars(madeToday(career))} today. ${open ? "There's a guy at the Plowed Inn selling firecrackers out of his trunk." : "Get some rest, there's more snow coming."}`,
     );
     const calls = this.#root.querySelector('.calls') as HTMLElement;
     calls.innerHTML = '';
