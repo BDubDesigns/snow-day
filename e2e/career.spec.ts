@@ -209,7 +209,7 @@ test('two jobs buy the wide pusher, and it is still theirs after closing the pag
   await expect(board.locator('.call')).toHaveCount(2);
   await expect(board.locator('.purse')).toContainText('$0');
   // It's at home now, and the next thing to do is to put it in the car.
-  await expect(board.locator('.quest')).toContainText('Load the wide pusher');
+  await expect(board.locator('.quest:not([hidden])')).toContainText('Load the wide pusher');
   await picture(page, 'bought');
   await page.reload();
   await page.getByRole('button', { name: 'Career' }).tap();
@@ -224,7 +224,7 @@ test('two jobs buy the wide pusher, and it is still theirs after closing the pag
   await expect(garage.locator('.news')).toContainText('In it goes!');
   await expect(garage).toHaveAttribute('data-load', 'red pusher');
   await seeCalls(page);
-  await expect(board.locator('.quest')).toBeHidden();
+  await expect(board.locator('.quest:not([hidden])')).toHaveCount(1);
   await takeFirstJob(page);
   await expect(page.locator('body')).toHaveAttribute('data-main', 'Push');
   await expect(page.locator('#hud .tool')).toContainText('Shovel');
@@ -648,7 +648,7 @@ test('what is next in Career is on the screen wherever they are, and says the sa
   await board.getByRole('button', { name: 'Garage' }).tap();
   await expect(next).toContainText(says);
   await picture(page, 'next-garage');
-  await page.getByRole('button', { name: 'See who called' }).tap();
+  await seeCalls(page);
   await board.getByRole('button', { name: 'Visit the store' }).tap();
   await expect(page.getByRole('region', { name: 'Store' })).toBeVisible();
   await expect(next).toContainText(says);
