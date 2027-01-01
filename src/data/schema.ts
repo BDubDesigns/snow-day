@@ -1056,8 +1056,8 @@ const lessonWhen = z.enum([
 /** Every step there is to teach. When each is up, and what's done it, is in core/coach.ts. */
 // prettier-ignore
 const stepId = z.enum([
-  'calls', 'pick', 'go', 'line', 'stop', 'over', 'fill', 'throw', 'more', 'push',
-  'swap', 'ready', 'sign', 'home', 'inside', 'ware', 'buy', 'back', 'load', 'bed',
+  'calls', 'pick', 'go', 'line', 'stop', 'over', 'fill', 'throw', 'look', 'more',
+  'push', 'swap', 'ready', 'sign', 'home', 'inside', 'ware', 'buy', 'back', 'load', 'bed',
 ]);
 
 /** What on the screen a step can sit beside. */

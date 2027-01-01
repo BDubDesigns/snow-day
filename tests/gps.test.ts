@@ -75,10 +75,10 @@ describe('the GPS', () => {
   });
 
   it('keeps right, and says which way the next corner goes', () => {
-    // From home it's right onto the street out front, right again onto the main street, and up that.
+    // From home it's left onto the street out front, left again onto the main street, and up that.
     const { path = [], corners = [] } =
       pathFor(data, stopAt(data, 'home'), stopAt(data, 'hall'), flat) ?? {};
-    expect(corners.map((c) => c.side)).toEqual([1, 1]);
+    expect(corners.map((c) => c.side)).toEqual([-1, -1]);
     const up = path.filter((p) => p.z < 60 && p.z > 0);
     expect(up.length).toBeGreaterThan(40);
     for (const p of up) expect(p.x).toBeGreaterThan(1);
@@ -106,11 +106,11 @@ describe('the GPS', () => {
   it('finds another way when they miss a turn', () => {
     const trip = off('hall');
     trip.go(0.3, {});
-    // Left out of the driveway, where it says right.
+    // Out of the driveway and along to the corner all right, and then straight over it.
     trip.follow(
       [
-        [41, 88],
-        [90, 88],
+        [-40, 88],
+        [60, 88],
       ],
       9,
     );

@@ -11,7 +11,7 @@ export const everywhere = [
 ];
 
 /** Every card and step that Career has to teach, for somebody who's had them all. */
-const everyLesson = [...lessons.cards, ...lessons.steps].map((l): string => l.id);
+export const everyLesson = [...lessons.cards, ...lessons.steps].map((l): string => l.id);
 
 /**
  * Before the page opens: a career that hasn't begun, for somebody who's driven all over town already, and knows how it goes,

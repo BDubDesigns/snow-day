@@ -560,6 +560,16 @@ export function affordable(data: GameData, career: Career): Ware | undefined {
 export const treat = (data: GameData, career: Career): Ware | undefined =>
   wares(data, career).find((w) => w.beaten);
 
+/**
+ * The first thing in the shop, once they've the money for it and till it's theirs: the next thing to go and do. It waits for a
+ * gold job to be out of the way, so there's only ever the one.
+ */
+export function questOn(data: GameData, career: Career): Ware | undefined {
+  const next = affordable(data, career);
+  const first = next && next.tool === data.career.shop[0]?.tool;
+  return first && !offers(data, career).some((o) => o.gold) ? next : undefined;
+}
+
 /** Paid for, and theirs from now on. Null if they own it already, haven't the money, or it's no use to them yet. */
 export function buy(data: GameData, career: Career, tool: WareId): Career | null {
   const ware = wares(data, career).find((w) => w.tool === tool);

@@ -88,6 +88,8 @@ export const town = {
     { street: 'middle', side: 'south', at: 83, wall: 0xa9584a, door: 0xe7e2d5, roof: 0x555a66 },
     { street: 'middle', side: 'south', at: 106, wall: 0x7f9aa8, door: 0x6d2f2f, roof: 0x4c4540 },
     { street: 'middle', side: 'south', at: -48, wall: 0xb9a98c, door: 0x2f5d50, roof: 0x54505c },
+    // Between home and the first job. They do their own walk.
+    { street: 'lower', side: 'north', at: 35.5, wall: 0xa9584a, door: 0x2f5d50, roof: 0x4f4a48 },
     // The far side of the back street, and up by the upper one.
     { street: 'back', side: 'east', at: -92, wall: 0xb8bfc9, door: 0x6d2f2f, roof: 0x4f4a48 },
     { street: 'back', side: 'east', at: -56, wall: 0x8fa583, door: 0xe7e2d5, roof: 0x555a66 },
@@ -233,14 +235,15 @@ export const town = {
         { x: 32, z: -4, r: 0.9 },
       ] as Posts,
     },
-    // Their own house, next door to the first job: a low one with a garage on the end, and whatever they drive backed up to it.
+    // Their own house, over at the quiet end of the first job's street, with nobody they work for next door: a low one with a
+    // garage on the end, and whatever they drive backed up to it.
     {
       id: 'home',
       name: 'Home',
       stop: { x: 4.05, z: 7.25, nose: 'out' },
       street: 'lower',
       side: 'north',
-      at: 35.5,
+      at: -46,
       frontM: 16.9,
       w: 17.2,
       d: 7.6,
@@ -260,7 +263,7 @@ export const town = {
     { x: -240, z: -571, w: 14, d: 20.4, tar: true },
     { x: -258.75, z: -570.25, w: 28.5, d: 22.5 },
     // The driveway at home, from the road to the back of the garage.
-    { x: 40.8, z: 76.45, w: 6.1, d: 18.1, heapM: 0.35 },
+    { x: -40.7, z: 76.45, w: 6.1, d: 18.1, heapM: 0.35 },
     // The lot beside the bar, cleared right to the edges, and nobody in it.
     { x: -14.5, z: -169.8, w: 19, d: 11.6, heapM: 0.55 },
     // The end of the drive to the big house, from the road to where its yard begins.

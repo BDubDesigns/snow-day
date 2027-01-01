@@ -22,8 +22,16 @@ const over = (a: Box, b: Box): number =>
   Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) *
   Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
 
-const within = (v: number, size: number, all: number): number =>
-  Math.min(Math.max(EDGE, v), Math.max(EDGE, all - size - EDGE));
+const within = (v: number, size: number, from: number, to: number): number =>
+  Math.min(Math.max(from, v), Math.max(from, to - size));
+
+/** How much of each edge of the screen there's something in the way of, like the camera's cutout on a phone (px). */
+export interface Insets {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
 
 /**
  * The spot for something `w` by `h` beside `at`, on a screen `wide` by `high`, that covers as little as it can of what's to
@@ -35,19 +43,25 @@ export function beside(
   { wide, high }: { wide: number; high: number },
   leave: readonly Box[],
   view: Box = { x: 0, y: 0, w: 0, h: 0 },
+  cut: Insets = { top: 0, right: 0, bottom: 0, left: 0 },
 ): { x: number; y: number; side: Side | null } {
+  // Where it can be read: off the edges, and off whatever's cut out of them.
+  const from = { x: cut.left + EDGE, y: cut.top + EDGE };
+  const to = { x: wide - cut.right - EDGE, y: high - cut.bottom - EDGE };
+  const downBy = within(at.y + at.h / 2 - h / 2, h, from.y, to.y);
+  const acrossBy = within(at.x + at.w / 2 - w / 2, w, from.x, to.x);
   const mid = { x: at.x + at.w / 2, y: at.y + at.h / 2 };
   const covers = (x: number, y: number): number =>
     [...leave, at].reduce((sum, b) => sum + over({ x, y, w, h }, b), 0) * PRESSES +
     over({ x, y, w, h }, view);
   const sides: { x: number; y: number; side: Side }[] = [
-    { side: 'left', x: at.x - GAP - w, y: within(mid.y - h / 2, h, high) },
-    { side: 'right', x: at.x + at.w + GAP, y: within(mid.y - h / 2, h, high) },
-    { side: 'above', x: within(mid.x - w / 2, w, wide), y: at.y - GAP - h },
-    { side: 'below', x: within(mid.x - w / 2, w, wide), y: at.y + at.h + GAP },
+    { side: 'left', x: at.x - GAP - w, y: downBy },
+    { side: 'right', x: at.x + at.w + GAP, y: downBy },
+    { side: 'above', x: acrossBy, y: at.y - GAP - h },
+    { side: 'below', x: acrossBy, y: at.y + at.h + GAP },
   ];
   const fits = sides.filter(
-    ({ x, y }) => x >= EDGE && y >= EDGE && x + w <= wide - EDGE && y + h <= high - EDGE,
+    ({ x, y }) => x >= from.x && y >= from.y && x + w <= to.x && y + h <= to.y,
   );
   // Toward the middle of the screen first, since that's where there's room.
   const inward = (side: Side): number =>
@@ -63,11 +77,11 @@ export function beside(
     .sort((a, b) => inward(b.side) - inward(a.side))[0];
   if (clear) return clear;
   // Nowhere right next to it, so the nearest there's room for it, or the least of a cover-up.
-  let best = { x: EDGE, y: EDGE, bad: Infinity };
+  let best = { ...from, bad: Infinity };
   for (let i = 0; i <= TRIES; i++)
     for (let j = 0; j <= TRIES; j++) {
-      const x = within((i / TRIES) * wide, w, wide);
-      const y = within((j / TRIES) * high, h, high);
+      const x = within((i / TRIES) * wide, w, from.x, to.x);
+      const y = within((j / TRIES) * high, h, from.y, to.y);
       const far = Math.hypot(x + w / 2 - mid.x, y + h / 2 - mid.y);
       const bad = covers(x, y) + far / PRESSES;
       if (bad < best.bad) best = { x, y, bad };

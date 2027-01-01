@@ -23,6 +23,7 @@ import {
   newCareer,
   type Offer,
   offers,
+  questOn,
   openLoop,
   payFor,
   rideInReach,
@@ -325,6 +326,31 @@ describe('the first days', () => {
     for (const c of daysOf(second, 6, (x) => x)) expect(who(c)).toEqual([opens]);
     // Sent home from the first one, it has the second morning too.
     expect(who(sleep(data, getPaid(data, start, next(start), 30)))).toEqual([missions.list[0]]);
+  });
+
+  it('have buying the pusher as the next thing to do once there is the money, and one gold thing at a time', () => {
+    expect(questOn(data, start)).toBeUndefined();
+    expect(questOn(data, one)).toBeUndefined();
+    expect(questOn(data, two)?.tool).toBe('pusher');
+    // Going there isn't one of the day's jobs, and that's the end of it.
+    const bought = buy(data, two, 'pusher') as Career;
+    expect(bought.worked).toHaveLength(two.worked.length);
+    expect(questOn(data, bought)).toBeUndefined();
+    // Passed over, it's still there with the day's work done. In the morning the gold job goes first, and it's back after that.
+    const evening = getPaid(data, two, next(two), 100);
+    expect([offers(data, evening).length, questOn(data, evening)?.tool]).toEqual([0, 'pusher']);
+    const morning = sleep(data, evening);
+    expect([next(morning).gold, questOn(data, morning)]).toEqual([true, undefined]);
+    expect(questOn(data, getPaid(data, morning, next(morning), 100))?.tool).toBe('pusher');
+    // However somebody plays, and however long they leave it, it's never up beside a gold one.
+    let c = two;
+    for (let i = 0; i < 60; i++) {
+      c = offers(data, c).length ? getPaid(data, c, next(c), i % 3 ? 100 : 40) : sleep(data, c);
+      const gold = offers(data, c).filter((o) => o.gold).length;
+      expect(gold + (questOn(data, c) ? 1 : 0)).toBeLessThanOrEqual(1);
+    }
+    // And only the pusher's. What's after it is for them to find in the store.
+    expect(questOn(data, { ...bought, money: 2000 })).toBeUndefined();
   });
 
   it('has everybody calling for good from then on, whether that one was finished or not', () => {

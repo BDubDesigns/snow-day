@@ -2,7 +2,7 @@ import type { GameData, Step, ToolId, WareId } from '../data';
 import type { GameEvent } from './events';
 
 // Which how-to step is up in Career, if any (src/data/lessons.ts has their words). One at a time, and it stays till they've
-// done it, or hidden it. No drawing in here: the HUD says how things stand, and shows what it's told (view/hud.ts).
+// done it. They can make it small, and it's still what there is to do. No drawing in here: the HUD says how things stand, and shows what it's told (view/hud.ts).
 
 /** Where they are, as far as that goes. `yard` is the job's own, and `town` is anywhere with no job on. */
 export type Place = 'garage' | 'board' | 'wheel' | 'yard' | 'paid' | 'store' | 'town';
@@ -15,13 +15,17 @@ export interface Now {
   /** How many jobs they've done today, and whether that's all there's time for. */
   worked: number;
   evening: boolean;
-  /** Where the GPS is taking them, if it is, and whether that's where they've just pulled up. */
+  /** There's somebody on the board to pick. */
+  calls: boolean;
+  /** There's a line to follow to wherever the GPS is taking them, and whether that's where they've just pulled up. */
   going: boolean;
   there: boolean;
   /** How far they've driven since they got in (m). */
   droveM: number;
   /** They're on what's to be cleared, or as good as. */
   onIt: boolean;
+  /** How many loads they've thrown on this job. */
+  threw: number;
   /** There's snow on the shovel, up off the ground. */
   load: boolean;
   tool: ToolId;
@@ -34,7 +38,7 @@ export interface Now {
   store: boolean;
   can: WareId | null;
   sees: WareId | null;
-  /** The job needs something that's still on the wall. */
+  /** The job needs something that's still on the wall, and one press would load it. */
   packs: boolean;
 }
 
@@ -45,23 +49,29 @@ interface Rule {
   did?: (e: GameEvent) => boolean;
   /** Once it's been up: they've done it. `then` is how things stood when it came up. */
   done?: (now: Now, then: Now) => boolean;
+  /** What that shows they know as well. They can wander off from one of those without doing it, so it's had along with this. */
+  also?: readonly Step['id'][];
 }
 
 const SCOOPS: readonly ToolId[] = ['red', 'steel'];
 
 /** Far enough down the road to have got the hang of it (m). */
 const HANG_M = 8;
-/** A push that got somewhere (m). */
-const PUSH_M = 1.5;
+/** They've thrown enough by now to wonder what's left. */
+const THREW = 3;
+/** A push that got somewhere (m). Across a front walk is a short one. */
+const PUSH_M = 0.5;
 
 const digs = ({ at, tool, ready }: Now): boolean =>
   at === 'yard' && !ready && SCOOPS.includes(tool);
 
 const RULES: Record<Step['id'], Rule> = {
-  calls: { up: ({ at, out }) => at === 'garage' && !out, done: ({ at }) => at !== 'garage' },
+  // Back in the garage with nothing picked, they still need to find the board.
+  calls: { up: ({ at, out }) => at === 'garage' && !out, done: ({ out }) => out },
   pick: {
-    up: ({ at, out, evening }) => at === 'board' && !out && !evening,
+    up: ({ at, out, evening, calls }) => at === 'board' && !out && !evening && calls,
     done: ({ out }) => out,
+    also: ['calls'],
   },
   go: { up: ({ at }) => at === 'wheel', done: ({ droveM }) => droveM > HANG_M },
   line: {
@@ -81,6 +91,10 @@ const RULES: Record<Step['id'], Rule> = {
     up: (now) => digs(now) && now.load,
     did: (e) => e.type === 'toss' || e.type === 'dump',
   },
+  look: {
+    up: (now) => digs(now) && !now.board && now.threw >= THREW,
+    did: (e) => e.type === 'board' && e.up,
+  },
   more: {
     up: (now) => digs(now) && !now.board,
     did: (e) => e.type === 'progress' || e.type === 'checked' || e.type === 'ready',
@@ -94,8 +108,8 @@ const RULES: Record<Step['id'], Rule> = {
     did: (e) => e.type === 'tool',
   },
   ready: {
+    // The clipboard can be put down again without signing it.
     up: ({ at, ready, board }) => at === 'yard' && ready && !board,
-    done: ({ board }) => board,
     did: (e) => e.type === 'cleared',
   },
   sign: {
@@ -110,14 +124,15 @@ const RULES: Record<Step['id'], Rule> = {
   },
   ware: {
     up: ({ at, can, sees }) => at === 'store' && can !== null && sees !== can,
-    done: ({ can, sees }) => can !== null && sees === can,
   },
   buy: {
     up: ({ at, can, sees }) => at === 'store' && can !== null && sees === can,
     done: ({ owns }, then) => owns > then.owns,
+    also: ['ware'],
   },
   back: {
-    up: ({ at }) => at === 'town',
+    // Or sitting in the car with nowhere to go.
+    up: ({ at, out, going }) => at === 'town' || (at === 'wheel' && !out && !going),
     done: ({ at }) => at === 'board',
   },
   load: {
@@ -137,6 +152,8 @@ export class Coach {
   #then: Now | null = null;
   /** They've just done it, so it says so for this much longer (s). */
   #wellS = 0;
+  /** The ones they've made small. */
+  readonly #small = new Set<Step['id']>();
 
   constructor(
     data: GameData['lessons'],
@@ -154,11 +171,11 @@ export class Coach {
   }
 
   /** One frame. Null for `now` is somewhere there's nothing to teach, or something's up over it all. */
-  update(now: Now | null, dt: number): { step: Step; well: boolean } | null {
+  update(now: Now | null, dt: number): { step: Step; well: boolean; small: boolean } | null {
     if (!now) return null;
     if (this.#wellS > 0) {
       this.#wellS -= dt;
-      if (this.#wellS > 0 && this.#up) return { step: this.#up, well: true };
+      if (this.#wellS > 0 && this.#up) return this.#now(this.#up, true);
       this.#up = null;
     }
     const had = this.#had();
@@ -168,7 +185,7 @@ export class Coach {
       if (this.#then && rule.done?.(now, this.#then)) {
         this.#well(this.#up);
         // Where they've got to somewhere else, what they did is behind them.
-        if (rule.up(now)) return { step: this.#up, well: true };
+        if (rule.up(now)) return this.#now(this.#up, true);
         this.#up = null;
         this.#wellS = 0;
       } else if (had.includes(this.#up.id) || !rule.up(now)) this.#up = null;
@@ -179,18 +196,25 @@ export class Coach {
       this.#up = next ?? null;
       this.#then = now;
     }
-    return this.#up && { step: this.#up, well: false };
+    return this.#up && this.#now(this.#up, false);
   }
 
-  /** They'd rather not be told, so that one's had. */
-  hide(): void {
+  /** Out of the way, or back again. Either way it's still to do, and the next one comes up in full. */
+  shrink(): void {
     if (!this.#up || this.#wellS > 0) return;
-    this.#teach(this.#up.id);
-    this.#up = null;
+    const { id } = this.#up;
+    if (!this.#small.delete(id)) this.#small.add(id);
+  }
+
+  #now(step: Step, well: boolean): { step: Step; well: boolean; small: boolean } {
+    return { step, well, small: this.#small.has(step.id) };
   }
 
   #well(step: Step): void {
-    this.#teach(step.id);
+    for (const id of [step.id, ...(RULES[step.id].also ?? [])]) {
+      if (!this.#had().includes(id)) this.#teach(id);
+      this.#small.delete(id);
+    }
     if (step === this.#up) this.#wellS = this.#data.wellS;
   }
 }

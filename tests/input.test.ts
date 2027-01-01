@@ -56,7 +56,7 @@ class Pretend {
   /** One frame, with nothing to pick off the wheel of tools unless it's said. */
   frame(picks: readonly ToolId[] = []): ReturnType<Pad['read']> {
     this.pad.poll(DT);
-    return this.pad.read(DT, { aiming: false, picks });
+    return this.pad.read(DT, { aiming: false, signing: false, picks });
   }
 }
 
@@ -218,7 +218,7 @@ describe('a game controller', () => {
     });
     pad.poll(DT);
     expect(pad.report().status).toBe('blocked');
-    expect(pad.read(DT, { aiming: false, picks: [] }).main).toBe(false);
+    expect(pad.read(DT, { aiming: false, signing: false, picks: [] }).main).toBe(false);
   });
 
   it('can give a job to another button, and remembers it for that controller', () => {

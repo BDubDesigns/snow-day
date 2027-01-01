@@ -49,7 +49,8 @@ describe('the cars left out front of the bar', () => {
 
   it('have an empty lot beside them, cleared to its edges and open to the road', () => {
     const snow = new TownSnow(data);
-    const lot = town.pads.find((p) => p.heapM > 0);
+    // Home's driveway has its snow heaped the same way.
+    const lot = town.pads.find((p) => p.heapM > 0 && Math.abs(p.z - bar.at) < 30);
     if (!lot) throw new Error('no lot');
     for (let x = lot.x - lot.w / 2 + 0.5; x < 0; x += 0.5)
       for (let z = lot.z - lot.d / 2 + 0.5; z < lot.z + lot.d / 2; z += 0.5)
