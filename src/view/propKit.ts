@@ -152,6 +152,54 @@ export class Pieces {
   }
 }
 
+/**
+ * The same shape in blocks this wide (m), which share all their corners, so only the ones in sight are drawn. Everything
+ * in a block stays in the order it was in. It's done a little at a time.
+ */
+export function* inBlocks(
+  geo: THREE.BufferGeometry,
+  wideM: number,
+): Generator<void, THREE.BufferGeometry[]> {
+  const index = geo.index?.array;
+  const { array: pos } = geo.getAttribute('position');
+  if (!index?.length) return [geo];
+  const along = (t: number, axis: 0 | 2): number => {
+    let sum = 0;
+    for (let n = 0; n < 3; n++) sum += pos[(index[t + n] as number) * 3 + axis] as number;
+    return Math.floor(sum / 3 / wideM);
+  };
+  const blocks = new Map<number, number[]>();
+  for (let t = 0; t < index.length; t += 3) {
+    const key = along(t, 0) * 4096 + along(t, 2);
+    let block = blocks.get(key);
+    if (!block) blocks.set(key, (block = []));
+    block.push(index[t] as number, index[t + 1] as number, index[t + 2] as number);
+    if (t % 15_000 === 0) yield;
+  }
+  const all: THREE.BufferGeometry[] = [];
+  for (const own of blocks.values()) {
+    const block = new THREE.BufferGeometry();
+    for (const [name, list] of Object.entries(geo.attributes)) block.setAttribute(name, list);
+    block.setIndex(own);
+    const low = [Infinity, Infinity, Infinity];
+    const high = [-Infinity, -Infinity, -Infinity];
+    for (const k of own)
+      for (let n = 0; n < 3; n++) {
+        const v = pos[k * 3 + n] as number;
+        if (v < (low[n] as number)) low[n] = v;
+        if (v > (high[n] as number)) high[n] = v;
+      }
+    block.boundingBox = new THREE.Box3(
+      new THREE.Vector3().fromArray(low),
+      new THREE.Vector3().fromArray(high),
+    );
+    block.boundingSphere = block.boundingBox.getBoundingSphere(new THREE.Sphere());
+    all.push(block);
+    yield;
+  }
+  return all;
+}
+
 /** Whether a shape is thinner than a finger both ways, or smaller than a hand. */
 function speck(geo: THREE.BufferGeometry): boolean {
   geo.computeBoundingBox();

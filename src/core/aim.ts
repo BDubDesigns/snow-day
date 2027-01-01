@@ -1,5 +1,6 @@
 import type { GameData, Tool } from '../data';
 import type { GameState } from './state';
+import { stepAhead, stepBelow } from './treads';
 import { openWay } from './world';
 
 export interface Vec {
@@ -102,11 +103,18 @@ export function workSpot(state: GameState, data: GameData): (Vec & { r: number }
     const { push, blow, bladeW } = t.shovels[p.shovel];
     // The snowblower's right there in front of them.
     if (blow) return null;
-    // The pusher always goes down at the same distance, wherever they're looking.
+    // The pusher always goes down at the same distance, wherever they're looking, unless it's for a step.
     if (push) {
-      const x = p.x + Math.sin(p.yaw) * push.nearM;
-      const z = p.z - Math.cos(p.yaw) * push.nearM;
+      const near = Math.min(push.nearM, stepAhead(state, data) ?? push.nearM);
+      const x = p.x + Math.sin(p.yaw) * near;
+      const z = p.z - Math.cos(p.yaw) * near;
       return { x, y: state.snow.heightAt(x, z), z, r: bladeW * 0.62 };
+    }
+    const drop = stepBelow(state, data);
+    if (drop) {
+      const half = (drop.longM - drop.backM) / 2;
+      const [x, z] = [drop.x + Math.sin(drop.yaw) * half, drop.z - Math.cos(drop.yaw) * half];
+      return { x, y: state.snow.heightAt(x, z), z, r: bladeW * 0.5 };
     }
     return {
       ...aimAtSnow(state, data, t.minReachM, t.reachM),

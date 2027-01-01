@@ -192,6 +192,8 @@ describe('a car on the job', () => {
     while (inHand(s.state) !== 'brush') s.tap('tool').run(0.4);
     s.put(5.6, -2.5);
     brushCar(s, 150);
+    // The clipboard only looks every few ticks.
+    s.run(0.3);
     expect(line(s, 'car').checked).toBe(true);
     expect(line(s, 'driveway').checked).toBe(false);
   }, 20000);

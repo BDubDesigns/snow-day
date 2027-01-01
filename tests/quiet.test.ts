@@ -65,6 +65,20 @@ describe('hints', () => {
     expect(start(seen).wait(1)).toBeNull();
   });
 
+  it('says how to clear steps for as long as there are some below them, and then the usual', () => {
+    const { hints, seen, wait } = start();
+    expect(wait(1)).toBe(say('fill'));
+    hints.onSteps = true;
+    expect(wait(1)).toBe('On steps, start at the top and push down');
+    // That's nothing to do with any of the others.
+    hints.dismiss();
+    hints.react(land);
+    expect(wait(1)).toBe(say('stakes'));
+    hints.onSteps = false;
+    expect(wait(1)).toBe(say('stakes'));
+    expect(seen).toEqual(['fill']);
+  });
+
   it('takes turns when there is more than one, and none of them is lost', () => {
     const { hints, seen, wait } = start();
     wait(0.5);

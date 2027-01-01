@@ -2,7 +2,9 @@ import type { GameData, Tool } from '../data';
 import { bladeOf, wayTo } from './aim';
 import { begin, fitBlade } from './player';
 import type { GameState } from './state';
+import { stepAhead } from './treads';
 import { atStuck, freeLight, keepStuck } from './stuckPiles';
+import { slideAlong } from './walls';
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
@@ -18,29 +20,44 @@ const pushOf = (state: GameState, data: GameData): { tool: Tool; push: Push } =>
 const lowAt = (state: GameState, data: GameData, at: { x: number; z: number }): number =>
   state.snow.footing(at.x, at.z, state.player.yaw, bladeOf(state, data).bladeW);
 
-/** Where the middle of the edge is, `reach` ahead of the feet: up against a wall or the car, it stops short. */
+/**
+ * Where the middle of the edge is, `reach` ahead of the feet. Up against a wall or the car it stops short, and along
+ * the side of a hedge it slides, over toward them and clear of it.
+ */
 function edgeAt(
   state: GameState,
   data: GameData,
   reach: number,
 ): { x: number; z: number; reach: number; step: number } {
   const p = state.player;
-  const { bladeW } = bladeOf(state, data);
+  const { bladeW, bladeL } = bladeOf(state, data);
   const sin = Math.sin(p.yaw);
   const cos = Math.cos(p.yaw);
   const feet = lowAt(state, data, p);
   let up = false;
   for (let r = wayTo(state.snow, p, p.yaw, reach); ; r -= 0.03) {
-    const at = { x: p.x + sin * r, z: p.z - cos * r };
+    const way = { x: p.x + sin * r, z: p.z - cos * r };
+    const { stuck, ...at } = slideAlong(state.snow.walls, {
+      ...way,
+      yaw: p.yaw,
+      w: bladeW,
+      l: bladeL,
+    });
+    const shut = stuck || !state.snow.sees(p.x, p.z, at.x, at.z);
     const open = [-0.5, -0.25, 0, 0.25, 0.5].every(
-      (u) => !state.snow.blocked(at.x + cos * bladeW * u, at.z + sin * bladeW * u),
+      (u) => !state.snow.past(at.x + cos * bladeW * u, at.z + sin * bladeW * u),
     );
     const fit = fitBlade(state, data, at, p.yaw);
     // It can be pushed off a step, and never up one.
     const step = lowAt(state, data, at) > feet + 0.05;
     up ||= step;
-    if ((open && fit.back < 0.002 && !step) || r < 0.35)
-      return { ...at, reach: r, step: up ? clamp((0.75 - r) / 0.35, 0, 1) : 0 };
+    // However little room there is, it's somewhere by their feet.
+    if ((open && fit.back < 0.002 && !step && !shut) || (r < 0.35 && !shut) || r < 0)
+      return {
+        ...at,
+        reach: r + Math.min(0, (at.x - way.x) * sin - (at.z - way.z) * cos),
+        step: up ? clamp((0.75 - r) / 0.35, 0, 1) : 0,
+      };
   }
 }
 
@@ -72,7 +89,9 @@ function stuckAhead(state: GameState, data: GameData): number | null {
   const { tool, push } = pushOf(state, data);
   if (!state.stuckPiles.list.size) return null;
   const half = state.snow.cell / 2;
-  for (let r = CLOSE_M; r <= push.nearM + tool.strokeM + half; r += half)
+  // One on the far side of a fence is nothing to them.
+  const far = Math.max(CLOSE_M, wayTo(state.snow, p, p.yaw, push.nearM + tool.strokeM + half));
+  for (let r = CLOSE_M; r <= far; r += half)
     if (atStuck(state, data, ahead(p, r), p.yaw, tool.bladeW)) return Math.max(CLOSE_M, r - half);
   return null;
 }
@@ -86,6 +105,9 @@ function landing(state: GameState, data: GameData): number {
   const { tool, push } = pushOf(state, data);
   const stuck = stuckAhead(state, data);
   if (stuck !== null) return stuck;
+  // At the top of some steps, it goes down on the nearest one, and the lot goes on down ahead of it.
+  const step = stepAhead(state, data);
+  if (step !== null && step < push.nearM) return step;
   const high = piledM(state, data);
   for (let r = FEET_M; r < push.nearM; r += ROW_M)
     if (state.snow.ahead(ahead(p, r), p.yaw, tool.bladeW, ROW_M).dugM > high)
@@ -153,9 +175,10 @@ export function inTheWay(state: GameState, data: GameData, pressed: boolean): nu
   const stuck = stuckAhead(state, data);
   if (stuck !== null && (pressed || stuck < CLOSE_M + ROW_M)) return 1;
   const high = piledM(state, data);
+  const far = wayTo(state.snow, p, p.yaw, FEET_M + 0.9);
   let m3 = 0;
   let close = false;
-  for (let r = FEET_M; r < FEET_M + 0.9; r += ROW_M) {
+  for (let r = FEET_M; r < far; r += ROW_M) {
     const row = state.snow.ahead(ahead(p, r), p.yaw, tool.bladeW, ROW_M);
     if (row.theirsM <= high) continue;
     m3 += row.m3;
@@ -164,6 +187,27 @@ export function inTheWay(state: GameState, data: GameData, pressed: boolean): nu
   if (!close) return 0;
   const heavy = (m3 * state.snow.storm.kgPerM3) / state.snow.storm.stickKg;
   return clamp(heavy / WADE, 0, 1);
+}
+
+/** With the blade against a wall, they get no nearer behind it than this (m). */
+const LEANS_M = 0.6;
+
+/**
+ * The way out from a wall the blade's up against, once they've walked right up behind it, or null. It stops them as
+ * well then. They can still go along it, or away.
+ */
+export function offWall(state: GameState, data: GameData): { x: number; z: number } | null {
+  const p = state.player;
+  if (p.act.kind !== 'shove' || p.shove.reach >= LEANS_M) return null;
+  const { bladeW, bladeL } = bladeOf(state, data);
+  const on = ahead(p, LEANS_M);
+  const at = slideAlong(state.snow.walls, { ...on, yaw: p.yaw, w: bladeW, l: bladeL });
+  const [x, z] = [at.x - on.x, at.z - on.z];
+  const far = Math.hypot(x, z);
+  if (far < 0.01) return null;
+  // A fence is thin enough that the short way out of it is the far side.
+  const way = x * Math.sin(p.yaw) - z * Math.cos(p.yaw) > 0 ? -far : far;
+  return { x: x / way, z: z / way };
 }
 
 /** Whether a blade this far out has a stuck pile right in front of it. A hair's breadth off it still counts. */
@@ -279,8 +323,9 @@ function holdBack(state: GameState, data: GameData, reach: number): void {
   // Where it got stuck, it stays. Coming down on a stuck pile, it stops at the near side.
   const was = (p.digAt.x - p.x) * Math.sin(p.yaw) - (p.digAt.z - p.z) * Math.cos(p.yaw);
   let at = edgeAt(state, data, p.shove.stuck ? clamp(was, CLOSE_M, reach) : reach);
-  while (!p.shove.stuck && at.reach > CLOSE_M && atStuck(state, data, at, p.yaw, tool.bladeW))
-    at = edgeAt(state, data, at.reach - state.snow.cell / 2);
+  let r = at.reach;
+  while (!p.shove.stuck && r > CLOSE_M && atStuck(state, data, at, p.yaw, tool.bladeW))
+    at = edgeAt(state, data, (r -= state.snow.cell / 2));
   state.snow.brace(at, p.yaw, tool.bladeW, push.thickM);
   p.shove.reach = at.reach;
   p.digAt = { x: at.x, y: lowAt(state, data, at), z: at.z };

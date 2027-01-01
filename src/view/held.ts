@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { bladeOf, eyeOf } from '../core/aim';
 import { jobOn } from '../core/job';
-import type { GameState } from '../core/state';
+import type { GameState, Player } from '../core/state';
 import type { GameData, ShovelId } from '../data';
 import { Arm, REACH_M } from './gear/arm';
 import { SHAPES, type HandShape } from './gear/hand';
@@ -24,6 +24,7 @@ import {
   type V3,
 } from './gear/pose';
 import { bristleGeometry, BRISTLE_M, handleGeometry, headGeometry, JOINT_M } from './gear/brush';
+import { FUSE_TIP, firecrackerGeometry, lighterGeometry, WICK } from './gear/firecracker';
 import { SALT_GRIP_M, saltGeometry } from './gear/salt';
 import { Slabs } from './gear/slabs';
 import { BAR, BlowerView } from './gear/blower';
@@ -37,8 +38,15 @@ const BALL_R = 0.046;
 const GRIP_M = 0.03;
 /** Half the view on a phone held sideways (radians), which the carried poses are set for. */
 const HALF_VIEW = (29 * Math.PI) / 180;
+/** Further than this in one go, and a blade has slipped round something (m). */
+const SLIPPED_M = 0.07;
 /** How far below the bottom of the picture a shoulder stays, so the end of its sleeve never shows. */
 const OUT_OF_SIGHT_M = 0.1;
+/** The furthest they bow their head to see a step right below them, and how far up into view the blade comes then (radians). */
+const NOD = 0.42;
+const SEE_BLADE = 0.16;
+/** The steepest a blade gets stood up to go in close under a step (degrees). */
+const STOOD = 42;
 /** How far forward they'll bend over the shovel to see straight down past it. */
 const BEND_M = 0.27;
 
@@ -55,6 +63,9 @@ const BOARD_DOWN = {
 };
 /** How long it takes to come up, and to go (s). */
 const BOARD_S = 0.3;
+/** Lowered while they walk, this is how far down it goes (0 to 1), and how long they've to stand still before it's back (s). */
+const LOW = 0.86;
+const STAND_S = 0.25;
 /** The way a pencil runs back from its point, and the hand round it, on a page that faces them. */
 const PENCIL_BACK = new THREE.Vector3(0.52, -0.16, 0.84).normalize();
 const HOLDING = handPose([-0.124, -0.1, -0.03], [0.34, 0.94, -0.05], [-0.2, 0.05, -0.98]);
@@ -104,6 +115,19 @@ const SNAP = handPose([0.05, -0.12, -0.6], [-0.25, -0.35, -0.9], [0.05, 0.93, -0
 const ACROSS = handPose([-0.13, -0.38, -0.44], [-0.6, -0.7, -0.4], [-0.35, 0.65, -0.68]);
 // The other arm points the way during the windup, then tucks in.
 const POINT = mirrored(handPose([0.13, -0.17, -0.5], [-0.1, 0.18, -1], [0.45, 0.88, 0.1]));
+// Lighting a firecracker: it's held up in front, with the other hand bringing the lighter in under its fuse.
+const OFFERED = handPose([0.125, -0.165, -0.42], [-0.25, 0.62, -0.74], [0.2, -0.72, -0.66]);
+const LIGHTING = mirrored(
+  handPose([0.075, -0.235, -0.39], [-0.3, 0.35, -0.88], [0.94, 0.2, -0.24]),
+);
+/** How far along the fingers it lies from the palm, and how far out past the little one its fuse end sticks (m). */
+const CRACKER_AT = new THREE.Vector3(0.03, -GRIP_M * 0.95, -0.012);
+/** Where the middle of the lighter is in the fist round it, and how far under the end of the fuse that stops. */
+const FIST = new THREE.Vector3(0, -GRIP_M * 0.9, -0.03);
+const LIT_BY = new THREE.Vector3(0, 0.066, -0.004);
+/** A fresh one comes out of the pocket by then, and the lighter's lit by then (s). */
+const POCKET_S = 0.34;
+const STRIKE_S = 0.2;
 const TUCK = mirrored(handPose([0.21, -0.38, -0.3], [-0.6, 0.1, -0.8], [0.6, 0.75, 0.2]));
 
 /** What the body adds to the camera: small moves in metres and radians that never change the aim. */
@@ -128,6 +152,9 @@ export class Held {
   rolled = false;
   readonly #brush: { head: THREE.Mesh; bristles: THREE.Mesh; handle: THREE.Mesh };
   readonly #salt: THREE.Mesh;
+  readonly #toy: Record<'firecracker' | 'lighter', THREE.Mesh>;
+  /** They've let go of the last one, and the next is still in their pocket. */
+  #threw = false;
   readonly #right: Arm;
   readonly #left: Arm;
   readonly #heap: Heap;
@@ -151,10 +178,15 @@ export class Held {
   #slip = 0.4;
   /** How high the ice under the blade holds it (m). */
   #onIce = 0;
+  /** Where the rules had the blade a moment ago, and how far what's drawn still has to go to get there. */
+  #wasAt: THREE.Vector3 | null = null;
+  readonly #behind = new THREE.Vector3();
   #bob = 0;
   #time = 0;
   #stoop = 0;
   #pitch = 0;
+  /** How far they've bowed their head to see the step they're clearing (radians, and never up). */
+  #nod = 0;
   /** Half of how tall the view is (radians). */
   #halfView = 0.52;
   /** How far past reach the work is, for someone looking down at it. They bend over it to make that up. */
@@ -177,6 +209,10 @@ export class Held {
   /** The clipboard, how far up it is (0 to 1), and where its pencil has got to on the page. */
   readonly board: Board;
   #boardUp = 0;
+  /** They're walking with it, so it's down out of the way, and how far that's got (0 to 1). */
+  boardLow = false;
+  #low = 0;
+  #stoodS = 0;
   readonly #point = Board.rest(false);
   /** Where the hand was when it closed on a handful. */
   #scooped = newPose();
@@ -216,6 +252,10 @@ export class Held {
       handle: part(handleGeometry(data), 'brush handle'),
     };
     this.#salt = part(saltGeometry(), 'salt');
+    this.#toy = {
+      firecracker: part(firecrackerGeometry(), 'firecracker'),
+      lighter: part(lighterGeometry(), 'lighter'),
+    };
     this.board = new Board(gear);
     this.board.group.visible = this.board.pencil.visible = false;
     this.group.add(this.board.group, this.board.pencil);
@@ -260,6 +300,19 @@ export class Held {
   spout(): THREE.Vector3 {
     this.group.updateMatrixWorld();
     return new THREE.Vector3(0, 0.01, 0).applyMatrix4(this.#salt.matrixWorld);
+  }
+
+  /** The end of the fuse of what's in their hand, and the lighter's flame, in the world. Null for any that isn't burning. */
+  fire(p: Player): { fuse: THREE.Vector3 | null; flame: THREE.Vector3 | null } {
+    const { firecracker, lighter } = this.#toy;
+    const fuse = firecracker.visible && p.lit !== null;
+    const flame = lighter.visible && p.act.kind === 'light' && p.act.s > STRIKE_S;
+    if (!fuse && !flame) return { fuse: null, flame: null };
+    this.group.updateMatrixWorld();
+    return {
+      fuse: fuse ? FUSE_TIP.clone().applyMatrix4(firecracker.matrixWorld) : null,
+      flame: flame ? WICK.clone().applyMatrix4(lighter.matrixWorld) : null,
+    };
   }
 
   /** Where the hands and the shovel are, in the player's own space. */
@@ -308,7 +361,7 @@ export class Held {
     this.group.rotation.set(0, -p.yaw, 0);
 
     // A new move starts from wherever the last one had got to.
-    const mode = `${kind}/${p.shovel ?? ''}${p.brush ? 'brush' : p.salting ? 'salt' : ''}/${p.load > 0 && kind === 'none' ? 'full' : ''}/${p.ball && kind === 'none' ? 'ball' : ''}`;
+    const mode = `${kind}/${p.shovel ?? ''}${p.brush ? 'brush' : p.salting ? 'salt' : (p.toy ?? '')}/${p.load > 0 && kind === 'none' ? 'full' : ''}/${p.ball && kind === 'none' ? 'ball' : ''}`;
     if (mode !== this.#mode) {
       this.#mode = mode;
       this.#since = 0;
@@ -326,6 +379,7 @@ export class Held {
     this.#since += dt;
     this.#surroundings(state);
     this.#body(state, dt);
+    this.#pitch += this.#nod;
 
     const bob = new THREE.Vector3(
       Math.sin(this.#bob * 0.5) * amp,
@@ -344,10 +398,13 @@ export class Held {
     const wrote = this.board.update(
       state,
       dt,
-      p.board && this.#boardUp > 0.9,
+      p.board && this.#boardUp > 0.9 && this.#low < 0.1,
       p.board || this.#boardUp > 0,
     );
     this.#boardUp = clamp01(this.#boardUp + (p.board ? dt : -dt * 1.4) / BOARD_S);
+    this.#stoodS = this.boardLow ? 0 : this.#stoodS + dt;
+    const lower = p.board && this.#stoodS < STAND_S;
+    this.#low = clamp01(this.#low + (lower ? dt : -dt) / BOARD_S);
     const boarding = this.#boardUp > 0;
     this.board.group.visible = this.board.pencil.visible = boarding;
     if (boarding) {
@@ -361,6 +418,7 @@ export class Held {
     if (!p.brush) this.#brushOut = 0;
     if (!p.brush && !p.salting) this.#touch = 0;
     this.#salt.visible = p.salting;
+    if (!p.toy) this.#toy.firecracker.visible = this.#toy.lighter.visible = false;
     if (!p.shovel) this.#slabs.mesh.visible = false;
     this.#heap.colour(p.load > 0 ? p.wet : 0, p.load > 0 ? p.broken : 0);
     if (p.brush) this.#withBrush(state, carried, dt);
@@ -380,7 +438,9 @@ export class Held {
     let stoop = 0;
     if (kind === 'dig') {
       const bend = Math.min(BEND_M, Math.max(0.07, this.#strain));
-      Object.assign(to, { y: -0.1, z: -bend, pitch: -0.02, roll: 0.012 });
+      // Standing over a step they stay back from it, so the step isn't under their chin.
+      if (p.scoop.drop) Object.assign(to, { y: -0.03, z: 0.06, roll: 0.008 });
+      else Object.assign(to, { y: -0.1, z: -bend, pitch: -0.02, roll: 0.012 });
       stoop = 1;
       const { work } = p.scoop;
       const popped = Math.exp(-9 * work.sinceS);
@@ -462,9 +522,22 @@ export class Held {
       rate = 20;
     }
     const k = 1 - Math.exp(-rate * dt);
+    this.lean.pitch -= this.#nod;
     for (const key of ['x', 'y', 'z', 'pitch', 'roll'] as const) {
       this.lean[key] += (to[key] - this.lean[key]) * k;
     }
+    // On steps the work's right down by their boots, so they bow their head as far as it takes to see the blade. It stays
+    // down between one step and the next.
+    const { drop, onward } = p.scoop;
+    let nod = kind === 'none' && typeof onward === 'number' ? this.#nod : 0;
+    if (kind === 'dig' && drop) {
+      const below = eyeOf(state, this.#data).y - p.digAt.y;
+      const down = -Math.atan2(below, Math.max(0.3, p.scoop.reach)) + this.#halfView - SEE_BLADE;
+      nod = Math.max(-NOD, Math.min(0, down - p.pitch));
+    }
+    this.#nod += (nod - this.#nod) * (1 - Math.exp(-(nod < this.#nod ? 9 : 5) * dt));
+    if (nod === 0 && this.#nod > -1e-4) this.#nod = 0;
+    this.lean.pitch += this.#nod;
     this.#stoop += (stoop - this.#stoop) * (1 - Math.exp(-10 * dt));
   }
 
@@ -571,7 +644,7 @@ export class Held {
     this.#mode = '';
     this.#brushOut = this.#touch = this.#aside = this.#strain = 0;
 
-    const k = smooth(this.#boardUp);
+    const k = smooth(this.#boardUp) * (1 - LOW * smooth(this.#low));
     const pose = tipped(blend(BOARD_DOWN, BOARD_UP, k), this.#pitch);
     // It stays where they're looking however the body moves, with the least bit of sway.
     const lean = new THREE.Vector3(this.lean.x, this.lean.y, this.lean.z);
@@ -1041,12 +1114,27 @@ export class Held {
     // Where the rules say the blade's front edge is.
     const edge = new THREE.Vector3(p.digAt.x - eye.x, p.digAt.y - eye.y, p.digAt.z - eye.z);
     edge.applyAxisAngle(new THREE.Vector3(0, 1, 0), p.yaw);
+    // Slipping round a tree or the end of a hedge, it's past it all at once. The arms take a moment over that.
+    const was = s > dt && (kind === 'dig' || kind === 'shove') ? this.#wasAt : null;
+    this.#wasAt = edge.clone();
+    const slipped = was ? was.sub(edge).setY(0) : null;
+    if (!slipped) this.#behind.set(0, 0, 0);
+    else if (slipped.length() > SLIPPED_M) this.#behind.add(slipped);
+    edge.add(this.#behind.multiplyScalar(Math.exp(-11 * dt)));
 
     let to: Pose;
     let slip = 0.36;
     if (kind === 'dig') {
       const steep = 25;
       const flat = 7;
+      // Close in under the step above, it stands up on its edge, and a little off the step, so the back of it's clear of
+      // that one. Any steeper and the grip would be up in their face.
+      const { drop } = p.scoop;
+      const out = drop ? drop.backM + drop.wentM : 0;
+      const under = drop?.riseM ? smooth((blade.bladeL * 1.15 - out) / 0.1) : 0;
+      const clear = (drop?.riseM ?? 0) + 0.05;
+      const stood = Math.min(STOOD, (Math.atan2(clear, out) * 180) / Math.PI) * under;
+      const off = Math.max(0, clear - out * Math.tan((STOOD * Math.PI) / 180)) * under;
       if (s < blade.plungeS) {
         // Up a touch, then down and in, picking up speed.
         const t = clamp01(s / blade.plungeS);
@@ -1054,7 +1142,12 @@ export class Held {
         const low = Math.max(-eye.y, edge.y - blade.biteM);
         if (s <= dt || this.#heading === null) this.#heading = low;
         this.#heading += (low - this.#heading) * (1 - Math.exp(-14 * dt));
-        const goal = shovelPose([edge.x, this.#heading, edge.z], steep, 5, 0);
+        const goal = shovelPose(
+          [edge.x, this.#heading + off, edge.z],
+          Math.max(steep, stood),
+          5,
+          0,
+        );
         to = blend(from, goal, t * t * (1.6 - 0.6 * t));
         to.p.y += Math.sin(Math.PI * clamp01(t * 1.25)) * 0.05;
         this.#landed = null;
@@ -1079,15 +1172,15 @@ export class Held {
         this.#onIce += (ice - this.#onIce) * (1 - Math.exp(-30 * dt));
         const rock = work.on ? Math.sin(Math.PI * work.wiggle) * (0.55 + 0.45 * work.loose) : 0;
         const pop = Math.exp(-10 * work.sinceS);
-        const under = work.on ? 0.03 + 0.1 * work.loose : 0;
+        const along = work.on ? 0.03 + 0.1 * work.loose : 0;
         const lifts = this.#data.ice.pry.liftM * (work.on ? work.loose : 0);
         to = shovelPose(
           [
             edge.x + rock * 0.018,
-            edge.y + 0.006 + this.#onIce + lifts * 0.8 + 0.06 * pop + judder * 0.0025,
-            edge.z - under,
+            edge.y + 0.006 + off + this.#onIce + lifts * 0.8 + 0.06 * pop + judder * 0.0025,
+            edge.z - along,
           ],
-          mix(steep, flat, run) - 7 * (work.on ? work.loose : 0) - 9 * pop,
+          Math.max(mix(steep, flat, run), stood) - 7 * (work.on ? work.loose : 0) - 9 * pop,
           5 + judder * 0.5 + rock * 6.5,
           judder * 0.7 + rock * 4,
         );
@@ -1291,6 +1384,7 @@ export class Held {
     const from = this.#from;
     const spot = new THREE.Vector3(p.digAt.x - eye.x, p.digAt.y - eye.y, p.digAt.z - eye.z);
     spot.applyAxisAngle(new THREE.Vector3(0, 1, 0), p.yaw);
+    const grasp = p.toy ? SHAPES.grip : SHAPES.ball;
     const near = (a: Pose, by: number): Pose => ({
       p: a.p
         .clone()
@@ -1490,7 +1584,7 @@ export class Held {
       const into = smooth(this.#since / 0.16);
       r = blend(from.r, arm, into);
       l = blend(from.l, blend(restL, carried(POINT, 1), smooth(w * 1.5)), into);
-      shapeR = SHAPES.ball;
+      shapeR = grasp;
       shapeL = w > 0.3 ? SHAPES.open : SHAPES.relaxed;
       poleR = poleR.lerp(new THREE.Vector3(1, 0.12, 0.1), smooth(w * 1.6));
     } else if (kind === 'throw') {
@@ -1522,9 +1616,35 @@ export class Held {
         ],
         s,
       );
-      shapeR = s < R - 0.012 ? SHAPES.ball : s < R + 0.13 ? SHAPES.open : SHAPES.relaxed;
+      shapeR = s < R - 0.012 ? grasp : s < R + 0.13 ? SHAPES.open : SHAPES.relaxed;
       quick = s < R + 0.05 ? 60 : 14;
       poleR = new THREE.Vector3(1, 0.12, 0.1).lerp(poleR, smooth((s - R - 0.05) / 0.2));
+    } else if (kind === 'light') {
+      const k = smooth(s / 0.22);
+      r = blend(from.r, carried(OFFERED), k);
+      // The lighter goes to wherever the end of the fuse is, and the hand goes with it.
+      const held = carried(OFFERED);
+      const wick = FUSE_TIP.clone().add(CRACKER_AT).applyQuaternion(held.q).add(held.p);
+      const thumb = carried(LIGHTING);
+      thumb.p.copy(wick.sub(LIT_BY)).sub(FIST.clone().applyQuaternion(thumb.q));
+      l = blend(from.l, thumb, k);
+      shapeR = shapeL = SHAPES.grip;
+      quick = 24;
+    } else if (p.toy) {
+      // The last one's gone, so there's another to get out.
+      const k = this.#threw ? this.#since / POCKET_S : 1;
+      r =
+        k < 1
+          ? track(
+              [
+                [0, from.r],
+                [0.45, carried(HIP, 0)],
+                [1, carried(READY)],
+              ],
+              k,
+            )
+          : blend(from.r, carried(READY), smooth(this.#since / 0.22));
+      shapeR = SHAPES.grip;
     } else if (p.ball) {
       r = blend(from.r, carried(READY), smooth(this.#since / 0.22));
       shapeR = SHAPES.ball;
@@ -1541,6 +1661,7 @@ export class Held {
     this.#right.set(r, (wrist) => this.#shoulder(1, wrist), tipUp(poleR));
     this.#left.set(l, (wrist) => this.#shoulder(-1, wrist), tipUp(poleL));
 
+    if (p.toy) this.#withToy(p, r, l);
     this.#ball.visible = ball > 0.02;
     this.#ball.position.copy(ballAt ?? this.#inPalm(r));
     this.#ball.quaternion.copy(r.q);
@@ -1555,6 +1676,30 @@ export class Held {
       m.matrix.makeTranslation(heap.p.x, heap.p.y, heap.p.z - long / 2);
       m.matrixWorldNeedsUpdate = true;
     } else this.#heap.shape(1, 1, 0, 0, 0, 0);
+  }
+
+  /** The firecracker across their fingers, its fuse out to the left, and the lighter in the other hand while it's wanted. */
+  #withToy({ act }: Player, r: Pose, l: Pose): void {
+    const { firecracker, lighter } = this.#toy;
+    if (act.kind === 'throw' && act.done) this.#threw = true;
+    else if (act.kind === 'light' || act.kind === 'wind') this.#threw = false;
+    const out = !this.#threw || (act.kind === 'none' && this.#since > POCKET_S * 0.45);
+    if (out && this.#since > POCKET_S) this.#threw = false;
+    const put = (mesh: THREE.Mesh, { p, q }: Pose, at: THREE.Vector3): void => {
+      mesh.matrix.compose(at.applyQuaternion(q).add(p), q, new THREE.Vector3(1, 1, 1));
+      mesh.matrixWorldNeedsUpdate = true;
+    };
+    firecracker.visible = out;
+    put(firecracker, r, CRACKER_AT.clone());
+    lighter.visible = act.kind === 'light';
+    if (!lighter.visible) return;
+    // It stands up in the fist, whichever way that's turned.
+    lighter.matrix.compose(
+      FIST.clone().applyQuaternion(l.q).add(l.p),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.15, 0.3, -0.12)),
+      new THREE.Vector3(1, 1, 1),
+    );
+    lighter.matrixWorldNeedsUpdate = true;
   }
 
   #inPalm(hand: Pose): THREE.Vector3 {

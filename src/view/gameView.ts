@@ -52,16 +52,24 @@ import type { Alarm } from '../core/alarm';
 import type { Uses } from './store/readying';
 import { FarShade } from '../quality/farShade';
 import { Finish } from '../quality/finish';
+import { Sender } from '../quality/sender';
+import { PatchShade } from '../quality/patchShade';
+import type { Went } from './hitchLog';
+import { Tempo } from '../quality/tempo';
+import { leaveStill } from '../quality/still';
 import { FINELY, snowDetail } from './snowDetail';
 import { StoreView } from './store/storeView';
 import { THICK } from './storeFront';
 import { GroundView } from './groundView';
 import { HAZE } from './haze';
 import { Hills } from './hills';
+import { ToysView } from './toysView';
 import { townFrame, TownView } from './townView';
 import { Tracks } from './tracks';
 import type { Vista } from './vista';
 import { type Kit, type Lies, YardView } from './yardView';
+
+leaveStill();
 
 const MAX_BALLS = 24;
 const MAX_CLUMPS = 160;
@@ -105,6 +113,13 @@ const DRIVE_SHADE_M = 6;
 /** The shadows cover this much ground either side of them (m), and move along in steps, so they don't shimmer. */
 const SHADE = { x: 16.5, z: 13.5, insideM: 9, stepM: 2 };
 
+/** What draws something, as three.js has it. */
+interface Asked {
+  isReady: () => boolean;
+  getUniforms: () => unknown;
+  getAttributes: () => unknown;
+}
+
 interface Flat {
   x: number;
   z: number;
@@ -147,6 +162,7 @@ export class GameView {
   #met = false;
   readonly #particles: Particles;
   readonly #spray: PlowSpray;
+  readonly #toys: ToysView;
   /** What comes out of their snowblower, the other player's, and the big one on the truck. */
   readonly #plumes: readonly [mine: BlowerPlume, theirs: BlowerPlume, truck: BlowerPlume];
   /** Lumps off a plow, where the machine's good for them. */
@@ -166,6 +182,9 @@ export class GameView {
   #spotOn = 0;
   readonly #lit: Lit;
   #shadowDue = true;
+  readonly #tempo = new Tempo();
+  /** Where nothing but snow has moved, so that only the shadows there are due. */
+  readonly #patches: PatchShade;
   /** How long since the shadows were last drawn (s). */
   #shadeS = Infinity;
   /** How long since anything was dug, pushed or thrown (s). */
@@ -208,7 +227,6 @@ export class GameView {
   readonly #hills: Hills;
   readonly #gear: readonly [glove: THREE.MeshStandardMaterial, cloth: THREE.MeshStandardMaterial];
   readonly #dome: Sky;
-  #env: THREE.WebGLRenderTarget | null = null;
   #storm: Storm | null = null;
   /** How it looks under that, with the sun where it is over the town. */
   #look: Look;
@@ -289,6 +307,7 @@ export class GameView {
     sun.shadow.bias = -0.0006;
     sun.shadow.normalBias = 0.035;
     this.#sun = sun;
+    this.#patches = new PatchShade(sun);
     this.#sky = new THREE.HemisphereLight(
       look.ambient.sky,
       look.ambient.ground,
@@ -300,6 +319,11 @@ export class GameView {
     const cloth = gearMaterial(noise);
     cloth.defines = { GEAR_REST: '' };
     this.#gear = [gear, cloth];
+    this.#toys = new ToysView(gear, noise, tier.toys, {
+      sparks: most((t) => t.toys.sparks),
+      smoke: most((t) => t.toys.smoke),
+      scraps: most((t) => t.toys.scraps),
+    });
     this.#prop = prop;
     this.#town = new TownView(data, tier, noise, (walls) => this.#propFor(walls));
     this.#ground = new GroundView(data, noise);
@@ -318,6 +342,7 @@ export class GameView {
     const kit: Kit = {
       renderer: r,
       mirror: new Mirror(r, noise),
+      sender: new Sender(r, this.#tempo),
       noise,
       clods: this.#clods,
       gear,
@@ -355,7 +380,7 @@ export class GameView {
 
     this.#held = new Held(data, gear, cloth);
     scene.add(this.#held.group);
-    scene.add(this.#particles.points, this.#flakes);
+    scene.add(this.#particles.points, this.#flakes, this.#toys.group);
     this.#fit(tier);
     this.#lay(state);
     this.#dress(state.snow.storm);
@@ -435,6 +460,7 @@ export class GameView {
     snowDetail.set(tier.snow);
     const { puffs, powder, puffPx, lumps, banksShade } = tier.plow;
     this.#particles.limit(puffs, puffPx);
+    this.#toys.much = tier.toys;
     for (const s of [this.#spray, ...this.#plumes]) s.much = powder;
     if (this.#tumblers?.most !== lumps) {
       this.#tumblers?.mesh.removeFromParent();
@@ -508,8 +534,33 @@ export class GameView {
       drawn.ready = true;
     });
     while (!drawn.ready) yield 'wait';
+    yield* this.#ask();
     this.#compiled.add(yard.id);
   }
+
+  readonly #asked = new WeakSet();
+
+  /**
+   * three.js asks each thing that draws what it wants to know the first time it's used, and has to stop and wait for the
+   * graphics chip's answer. So that's asked now, one at a time.
+   */
+  *#ask(): Generator<undefined> {
+    for (const p of [...(this.#renderer.info.programs ?? [])] as unknown as Asked[]) {
+      if (this.#asked.has(p) || !p.isReady()) continue;
+      this.#asked.add(p);
+      p.getUniforms();
+      p.getAttributes();
+      yield;
+    }
+  }
+
+  /** Sends over all that stands in the town, a little at a time. */
+  *raiseTown(): Generator<'wait' | undefined> {
+    yield* this.#kit.sender.send(this.#town.group);
+    yield* this.#ask();
+    this.townReady = true;
+  }
+  townReady = false;
 
   /**
    * Makes ready whatever draws all this, and the shadows it throws, seen or not. Left till it's first wanted, each
@@ -536,7 +587,7 @@ export class GameView {
   }
 
   /** The same, for what's been laid on it since. From then on it's there to be seen. */
-  *spread(data: GameData, lies: Lies): Generator<void> {
+  *spread(data: GameData, lies: Lies): Generator {
     const yard = this.#yardOf(data);
     const { packSquash } = snowUnder(this.#data, lies.snow.storm);
     yield* yard.laying(lies, this.#look, packSquash);
@@ -670,6 +721,7 @@ export class GameView {
     this.#laid.add(was.id);
     const by = townFrame(this.#at.place).invert().multiply(townFrame(was.place));
     this.#particles.move(by);
+    this.#toys.move(by);
     const m = new THREE.Matrix4();
     for (let i = 0; i < this.#splats.count; i++) {
       this.#splats.getMatrixAt(i, m);
@@ -684,6 +736,24 @@ export class GameView {
   *raiseStore(): Generator<'wait' | undefined> {
     const store = this.#storeView();
     while (!store.ready) yield store.step();
+    yield* this.#ask();
+  }
+
+  /** What the graphics chip's holding, and which yards are close, for the log. */
+  get holds(): Pick<Went, 'has' | 'reflecting' | 'close'> {
+    const { programs, memory } = this.#renderer.info;
+    return {
+      has: {
+        programs: programs?.length ?? 0,
+        shapes: memory.geometries,
+        pictures: memory.textures,
+      },
+      reflecting: this.#kit.mirror.taker.busy,
+      close: [...this.#yards.values()]
+        .filter((y) => y.shown.props)
+        .map((y) => y.id)
+        .join(' '),
+    };
   }
 
   get storeReady(): boolean {
@@ -694,6 +764,7 @@ export class GameView {
   *raiseHome(): Generator<'wait' | undefined> {
     const garage = this.#garageView();
     while (!garage.ready) yield garage.step();
+    yield* this.#ask();
   }
 
   get homeReady(): boolean {
@@ -818,7 +889,10 @@ export class GameView {
     this.#time += dt;
     this.#placeShovels(state);
     this.#placeBodies(state);
-    if (this.#at.update(state, this.#company, dt)) this.#shadowDue = true;
+    const shifted = this.#at.update(state, this.#company, dt, (where) => {
+      this.#patches.part(where);
+    });
+    if (shifted) this.#shadowDue = true;
     this.#sight(cam.position, v.near);
     this.#shade(here(v.shade), SHADE.stepM);
     this.#over.position.set(cam.position.x, 0, cam.position.z);
@@ -1008,15 +1082,21 @@ export class GameView {
   #castShadows(dt: number, mostHz = this.#tier.shadowHz): void {
     this.#shadeS += dt;
     const { shadow } = this.#sun;
-    const moved = this.#shadowDue;
+    const moved = this.#shadowDue || this.#patches.due;
     // The far ones are drawn along with whatever else is, or by themselves if they've gone too far for the old ones.
     if (!this.#inside && this.#farShade.follow(this.#camera.position, this.#sun, moved, dt))
       this.#renderer.shadowMap.needsUpdate = true;
     // A frame that comes out a little short of the time still counts. Stills are always drawn as they are.
-    if (!(this.#shadowDue || this.#rideDue) || (dt && this.#shadeS < 1 / mostHz - dt * 0.4)) return;
+    if (!(moved || this.#rideDue) || (dt && this.#shadeS < 1 / mostHz - dt * 0.4)) return;
+    this.#patches.ready(this.#shadowDue || this.#rideDue);
     this.#renderer.shadowMap.needsUpdate = shadow.needsUpdate = true;
     this.#shadowDue = this.#rideDue = false;
     this.#shadeS = 0;
+  }
+
+  /** Whether the clipboard, if it's up, is down out of the way for now. */
+  lowerBoard(low: boolean): void {
+    this.#held.boardLow = low;
   }
 
   /** Where the room for a name is on the screen, while the clipboard is up (px). */
@@ -1075,10 +1155,10 @@ export class GameView {
     const { r, g, b } = this.#fog.color;
     this.#hills.dress(this.#fog, new THREE.Color(r / usual.r, g / usual.g, b / usual.b));
     dressSky(this.#dome, look);
-    // Close-up things reflect the sky: a tiny picture of it, taken once.
-    this.#env?.dispose();
-    this.#env = this.#kit.mirror.sky(look);
-    for (const m of this.#gear) m.envMap = this.#env.texture;
+    // Close-up things reflect the sky: a tiny picture of it.
+    this.#kit.mirror.sky(this, look, (sky) => {
+      for (const m of this.#gear) m.envMap = sky;
+    });
     this.#driving?.setLook(look);
     const snow = snowUnder(this.#data, storm);
     this.#ground.setLook(look, snow);
@@ -1148,6 +1228,7 @@ export class GameView {
   #scale(fovDeg = this.#vista?.fovDeg ?? this.#fov): void {
     const pxPerM = (this.#size.h * this.#ratio) / 2 / Math.tan((fovDeg * Math.PI) / 360);
     this.#particles.setScale(pxPerM);
+    this.#toys.setScale(pxPerM);
     const glows = [...this.#yards.values()].map((y) => y.glows);
     for (const p of [this.#flakes, ...glows, ...this.#town.glows]) {
       ((p.material as THREE.ShaderMaterial).uniforms['uScale'] as THREE.IUniform<number>).value =
@@ -1528,6 +1609,29 @@ export class GameView {
           });
           break;
         }
+        case 'spill': {
+          // Off the step all along the blade: lumps that tumble on down, and the crumbs and powder that come with them.
+          this.#loose.spill(e, this.#chunky);
+          const n = Math.max(1, Math.round(e.volume * 260));
+          for (let i = 0; i < n; i++) {
+            const off = (Math.random() - 0.5) * e.w * 0.9;
+            const at = { x: e.x - e.dir.z * off, y: e.y + 0.07, z: e.z + e.dir.x * off };
+            const dir = { x: e.dir.x * 0.8, y: 0.35, z: e.dir.z * 0.8 };
+            this.#puff({ at, n: 3, dir, spread: 0.45, size: 0.026, life: 0.5 });
+            if (i === 0)
+              this.#puff({
+                at,
+                n: 1,
+                dir,
+                spread: 0.3,
+                size: 0.19,
+                life: 0.7,
+                mist: 1,
+                alpha: 0.3,
+              });
+          }
+          break;
+        }
         case 'dump': {
           // It slides off low and to the side, with only a little powder.
           const at = held.heapAt();
@@ -1537,7 +1641,22 @@ export class GameView {
           this.#puff({ at, n: 3, dir, spread: 0.5, size: 0.17, life: 0.6, mist: 1, alpha: 0.26 });
           break;
         }
+        case 'bang':
+          this.#bang(e);
+          break;
+        case 'plop':
+          if (e.on === 'snow')
+            this.#puff({
+              at: e,
+              n: 7,
+              dir: { x: 0, y: 0.9, z: 0 },
+              spread: 0.5,
+              size: 0.02,
+              life: 0.4,
+            });
+          break;
         case 'throw': {
+          if (e.toy) break;
           const at = held.palm();
           this.#puff({ at, n: 4, spread: 0.7, size: 0.012, life: 0.35 });
           break;
@@ -1619,6 +1738,30 @@ export class GameView {
     }
   }
 
+  /** The powder that a bang throws up: a column of it, a skirt along the ground, and crumbs all over. */
+  #bang(e: Extract<GameEvent, { type: 'bang' }>): void {
+    this.#toys.bang(e);
+    const snowy = Math.min(1, e.deep / 0.12) * Math.min(1, e.r / 0.5);
+    if (snowy <= 0.05) return;
+    const much = snowy * (1 - 0.6 * e.wet) * this.#tier.plow.powder;
+    const at = { x: e.x, y: e.y + 0.1, z: e.z };
+    const cloud = { life: 1.3, mist: 1, fluffy: true };
+    const up = { x: 0, y: 7.5, z: 0 };
+    this.#puff({ at, n: 9 * much, dir: up, spread: 1.5, size: 0.5, alpha: 0.6, ...cloud });
+    this.#puff({
+      at,
+      n: 9 * much,
+      dir: { x: 0, y: 1.1, z: 0 },
+      spread: 4.6,
+      size: 0.46,
+      alpha: 0.5,
+      ...cloud,
+    });
+    this.#puff({
+      ...{ at, n: 60 * much, dir: { x: 0, y: 4.2, z: 0 }, spread: 3, size: 0.045, life: 1 },
+    });
+  }
+
   /** A flattened blob of snow left on whatever the ball hit. */
   #stick(e: Extract<GameEvent, { type: 'splat' }>): void {
     const i = this.#nextSplat;
@@ -1655,6 +1798,10 @@ export class GameView {
     // The last one had more in it than there usually is, so that's out of the way first.
     if (timing && vista) this.#wait();
     const since = performance.now();
+    this.#tempo.tick(since);
+    // Stills are always drawn as they are, and one that's timed is for what there always is.
+    if (!dt) this.#kit.mirror.finish();
+    else if (!timing) this.#kit.mirror.work(this.#tempo.shares);
     this.#changeOver(dt);
     this.#sharpen();
     // At its busiest the shadows are drawn again every frame.
@@ -1741,7 +1888,9 @@ export class GameView {
       eye.y + step + lean.y,
       eye.z + ahead.x * lean.x - ahead.z * lean.z,
     );
-    cam.rotation.set(p.pitch + lean.pitch, -p.yaw, lean.roll, 'YXZ');
+    const { kick } = this.#toys;
+    cam.rotation.set(p.pitch + lean.pitch + kick.pitch, -p.yaw, lean.roll + kick.roll, 'YXZ');
+    this.#renderer.toneMappingExposure = this.#data.look.exposure * (1 + 0.35 * kick.light);
     // First, since the wheels throw up this storm's snow, and a new hour of the day has only just put the old look away.
     this.#dress(state.snow.storm);
     const drives = this.#drive(state, dt);
@@ -1753,8 +1902,13 @@ export class GameView {
     this.#loose.update(state, went, pusher.bladeW, this.#chunky, dt);
     this.#thrown.update(state, pusher.bladeW, dt);
     // Wheels press down snow the whole way, and nobody at that speed sees its shadows wait a moment.
-    if (at.update(state, this.#company, dt) && (!drives || this.#frame % 20 === 0))
-      this.#shadowDue = true;
+    const pressed: THREE.Box3[] = [];
+    const moved = at.update(state, this.#company, dt, (where) => pressed.push(where));
+    if (drives) this.#shadowDue ||= (moved || pressed.length > 0) && this.#frame % 20 === 0;
+    else {
+      this.#shadowDue ||= moved;
+      for (const where of pressed) this.#patches.part(where);
+    }
     this.#sight(cam.position);
     // Shadows are the dearest thing to draw, so at speed they come along in longer steps.
     const { rideShade } = this.#tier;
@@ -1775,6 +1929,7 @@ export class GameView {
 
     this.#placeShovels(state);
     this.#placeBodies(state);
+    this.#playing(state, dt);
     this.#air(dt, drives ? null : cam);
     this.#porches(state, dt);
     for (const yard of this.#yards.values()) yard.blow(dt);
@@ -2073,6 +2228,7 @@ export class GameView {
     const mine = [this.#held.group, this.#flakes, ...thrown];
     for (const m of mine) m.visible = false;
     this.#farShade.follow(cam.position, this.#sun, true, Infinity);
+    this.#patches.ready(true);
     this.#renderer.shadowMap.needsUpdate = this.#sun.shadow.needsUpdate = true;
     this.#peeks = this.#peek(state, cam);
     this.#paint(cam);
@@ -2097,6 +2253,28 @@ export class GameView {
       mesh.position.set(s.x, s.y - 0.2, s.z);
       mesh.rotation.set(-1.02, -s.yaw + Math.PI, 0.07, 'YXZ');
     }
+  }
+
+  /** Anything lit, in either player's hand, in the air or lying there fizzing. */
+  #playing(state: GameState, dt: number): void {
+    const theirs = this.#company && this.#friend;
+    for (const [held, p] of [
+      [this.#held, state.player],
+      ...(theirs ? [[theirs.held, this.#company as Player] as const] : []),
+    ] as const) {
+      const { fuse, flame } = held.fire(p);
+      if (fuse && dt > 0) this.#toys.fizz(fuse, dt);
+      if (flame && dt > 0) this.#toys.flame(flame, dt);
+    }
+    if (state.ticks === 0) this.#toys.clear();
+    this.#toys.update(
+      state.bodies,
+      (x, z) => state.snow.heightAt(x, z),
+      dt,
+      (where) => {
+        this.#patches.part(where);
+      },
+    );
   }
 
   #placeBodies(state: GameState): void {

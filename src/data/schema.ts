@@ -60,8 +60,10 @@ export const snowSchema = z.object({
 
 /** Everything with a blade and a handle. */
 const shovelId = z.enum(['red', 'steel', 'pusher', 'blower']);
+/** Things nobody needs, for the fun of it. Each has its numbers in toys.ts. */
+const toyId = z.enum(['firecracker']);
 /** Anything they can have in hand. */
-const toolId = z.enum([...shovelId.options, 'salt', 'hands', 'brush']);
+const toolId = z.enum([...shovelId.options, 'salt', 'hands', 'brush', ...toyId.options]);
 
 const stormId = z.enum(['fresh', 'powder', 'deep', 'wet']);
 
@@ -388,9 +390,11 @@ export const playerSchema = z.object({
   walkMps: positive,
   runMps: positive,
   accelPerS: positive,
-  /** How much slower deep snow makes you, and how far you must sink for the full slowdown. */
+  /** How much slower deep snow makes you with a blade at work, and how far you must sink for the full slowdown. */
   deepSlow: share,
   deepM: positive,
+  /** The most that any snow slows just walking. */
+  wadeMost: share,
   /** The tallest rise you can step up within `probeM`, and how much a climb slows you. */
   climbM: positive,
   probeM: positive,
@@ -658,6 +662,39 @@ export const toolsSchema = z.object({
     asideM: positive,
     aheadM: positive,
   }),
+  /**
+   * Pushing snow down a flight of steps, one at a time: how far off a step can be (m), and how far to either side they can
+   * aim along it. A strip up to `trimM` wide by a rail or the end of it goes too. A step is worth a push while more than
+   * `worth` of it has over `leaveM` of snow, though under `crumbs` of it can wait till the ones below are done. `mostDrag`
+   * is the most the pile within `feelM` ahead slows it, and it goes over in lumps of `tellM3`. They stay at least `walkM`
+   * behind the blade.
+   */
+  steps: z.object({
+    reachM: positive,
+    asideM: positive,
+    trimM: positive,
+    leaveM: positive,
+    worth: share,
+    crumbs: share,
+    feelM: positive,
+    mostDrag: share,
+    tellM3: positive,
+    walkM: positive,
+    /**
+     * Where it comes to rest: up to `leanM` ahead of the blade, `bunchM` deep while it's on the step, and `crestM` below
+     * it. Away from the step it can stand `risesPerM` higher, and it goes no further than `farM`. A ridge up to `ridgeM`
+     * beside the blade and `ridgeHighM` deep, left by the push before, comes along.
+     */
+    pile: z.object({
+      leanM: positive,
+      crestM: positive,
+      bunchM: positive,
+      risesPerM: positive,
+      ridgeM: positive,
+      ridgeHighM: positive,
+      farM: positive,
+    }),
+  }),
   /** A pile the pusher is stuck in: the share of its weight left when it will push again, and how near
    * a blade has to be, over how much of its width, to be up against it. What's within `frontM` ahead can be let
    * go by itself, once it's cut off from the rest by snow under `apartM` deeper than what fell (m) and
@@ -716,6 +753,43 @@ export const throwingSchema = z.object({
   /** A throw at or over this much power is a hard one. */
   hardPower: share,
 });
+
+/** Something to light and throw (core/toys.ts). */
+const toySchema = z.object({
+  name: z.string().min(1),
+  /** What it goes by on a button. */
+  short: z.string().min(1),
+  /** How long it takes to light, and how long it burns from then. Held on to, it's thrown with `dropS` left. */
+  lightS: positive,
+  fuseS: positive,
+  dropS: positive,
+  /** How fast a tap tosses it, and a full windup throws it. */
+  slowMps: positive,
+  fastMps: positive,
+  /** Half of how long it is (m), and how much of its speed it keeps off something hard. */
+  r: positive,
+  bounce: share,
+  blast: z.object({
+    /** The hole it makes in the snow: how far across from the middle, and the most it digs down (m). */
+    r: positive,
+    digM: positive,
+    /** How many lumps what was in there goes up as. This share of them comes straight back down in the hole. */
+    clumps: count,
+    back: share,
+    /** How far out the rest come down (m), and how fast they go up (m/s). */
+    outM: z.tuple([positive, positive]),
+    upMps: z.tuple([positive, positive]),
+    /** It shakes the snow off a car this near, this share of it. */
+    car: z.object({ m: positive, share }),
+    /** This near, the snowman loses his head, or all but his feet. */
+    snowman: z.object({ headM: positive, allM: positive }),
+    /** Anybody on a porch this near jumps. */
+    startlesM: positive,
+    /** It shoves whoever's standing this near, this hard right beside it (m/s). */
+    shove: z.object({ m: positive, mps: positive }),
+  }),
+});
+export const toysSchema = z.record(toyId, toySchema);
 
 const ballPart = z.object({ r: positive, y: positive, hp: z.number().int().min(0) });
 export const snowmanSchema = z.object({
@@ -951,11 +1025,14 @@ export const careerSchema = z.object({
   }),
   shop: z.array(
     z.object({
-      tool: z.enum([...shovelId.options, 'salt', 'brush']),
+      /** Snowshoes are worn, so they're never in hand or in the back of anything. */
+      tool: z.enum([...shovelId.options, 'salt', 'brush', 'snowshoes', ...toyId.options]),
       says: z.string().min(1),
       price: count,
       /** It's no use to them before they own this: another tool, or something big enough to carry it. */
       needs: z.enum([...toolId.options, ...vehicleId.options]).optional(),
+      /** It isn't on the shelf till Career's been beaten (`beaten` in core/career.ts). */
+      beaten: z.literal(true).optional(),
     }),
   ),
 });
@@ -979,8 +1056,8 @@ const lessonWhen = z.enum([
 /** Every step there is to teach. When each is up, and what's done it, is in core/coach.ts. */
 // prettier-ignore
 const stepId = z.enum([
-  'calls', 'pick', 'go', 'line', 'stop', 'over', 'fill', 'throw', 'more', 'push',
-  'swap', 'ready', 'sign', 'home', 'inside', 'ware', 'buy', 'back', 'load', 'bed',
+  'calls', 'pick', 'go', 'line', 'stop', 'over', 'fill', 'throw', 'look', 'more',
+  'push', 'swap', 'ready', 'sign', 'home', 'inside', 'ware', 'buy', 'back', 'load', 'bed',
 ]);
 
 /** What on the screen a step can sit beside. */
@@ -1029,6 +1106,8 @@ export const lessonsSchema = z.object({
         id: stepId,
         beside: besideWhat,
         say: z.union([line, z.object({ touch: line, keys: line, pad: line })]),
+        /** Said instead while there's a flight of steps below them to push clear. */
+        onSteps: line.optional(),
       }),
     )
     .min(1),
@@ -1094,7 +1173,12 @@ export const achievementSchema = z.object({
 
 /** Something on the store's floor: its middle, and how far it runs each way (m). */
 const solid = z.object({ x: z.number(), z: z.number(), w: positive, d: positive });
-const slot = z.object({ x: z.number(), y: positive });
+/** A peg, and where the middle of its price tag is from there. */
+const slot = z.object({
+  x: z.number(),
+  y: positive,
+  tag: z.object({ x: z.number(), y: z.number() }).default({ x: 0.33, y: -0.3 }),
+});
 const peg = z.object({ z: z.number(), y: positive });
 
 /** The store they buy tools in. store.ts says what each one does. */
@@ -1677,6 +1761,10 @@ export const logsSchema = z.object({
     slideMps: positive,
     slideS: positive,
   }),
+  /** A line for a frame that's lateMs late but not goneMs, at most every everyS and no more than `most` a visit. */
+  hitch: z.object({ lateMs: positive, goneMs: positive, everyS: positive, most: count }),
+  /** A look at the sound every everyS, unless the page was away for goneS, and a line if it's lost gapMs of it. */
+  sound: z.object({ everyS: positive, gapMs: positive, goneS: positive, most: count }),
   /** Frame rates (qc-kit's RecorderRules): a line at most every sampleS, skipping gaps over pauseMs. */
   frames: z.object({ sampleS: positive, minS: positive, slowMs: positive, pauseMs: positive }),
 });
@@ -1706,6 +1794,8 @@ const tier = z.object({
     lumps: z.number().int().min(0),
     banksShade: z.boolean(),
   }),
+  /** A bang (view/toysView.ts): the most sparks, puffs of smoke and scraps of paper there ever are. */
+  toys: z.object({ sparks: count, smoke: count, scraps: count }),
   /** How soft the picture may go at this level, before the level itself gives way. */
   softest: positive,
   /** How closely the snow's drawn: without its glitter and grit, as usual, or down to the grains up close. */
@@ -1968,6 +2058,8 @@ export const stormSchema = z.object({
   kgPerM3: positive,
   /** How heavy a pile of it gets before the wide pusher sticks (kg). */
   stickKg: positive,
+  /** How much slower it is to walk through untouched, without snowshoes, and how far a boot sinks in it then (m). */
+  wade: z.object({ slow: share, sinkM: positive }),
   /** Laid over the snow's own numbers. */
   snow: snowSchema
     .omit({ cols: true, rows: true, midZM: true, cellM: true, settle: true, churn: true })
@@ -2189,6 +2281,7 @@ export const gameDataShape = z.object({
   player: playerSchema,
   tools: toolsSchema,
   throwing: throwingSchema,
+  toys: toysSchema,
   snowman: snowmanSchema,
   jobs: z.tuple([jobSchema]).rest(jobSchema),
   routes: z.array(routeSchema),
@@ -2246,6 +2339,8 @@ export type Goes = Vehicle['drive'];
 export type Pickup = Vehicle['body'];
 export type ShovelId = keyof GameData['tools']['shovels'];
 export type ToolId = z.output<typeof toolId>;
+export type ToyId = z.output<typeof toyId>;
+export type Toy = GameData['toys'][ToyId];
 /** What a line on the clipboard is about. */
 export type LineId = keyof GameData['jobs'][number]['lines'] | 'gate' | 'road';
 export type Route = GameData['routes'][number];

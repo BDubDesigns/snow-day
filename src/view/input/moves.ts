@@ -88,6 +88,8 @@ export interface Feel {
   aiming: boolean;
   /** What there is to pick from. Empty while the button for it has something else to do. */
   picks: readonly ToolId[];
+  /** The clipboard's up with a line on it to sign. */
+  signing: boolean;
 }
 
 /** Anything a person can play with. Adding one means writing one of these and listing it in Controls. */

@@ -9,15 +9,19 @@ import {
   missed,
   missionsOn,
   type Offer,
+  questOn,
   rideFor,
   rideInReach,
   type Worked,
+  treat,
 } from '../core/career';
 import { faceOf } from '../core/buttons';
 import { drives, extrasFor, leavesAny, leftHome, needsFor } from '../core/garage';
+import { isToy } from '../core/belt';
 import type { GameData, Hour, WareId } from '../data';
 import { cardPicture, pictureOf } from './cardPictures';
 import type { Desk } from './desk';
+import { toolPicture } from './toolPictures';
 
 const HOURS: Record<Hour, { name: string; icon: string }> = {
   morning: {
@@ -43,11 +47,15 @@ const icon = (d: string): string =>
 
 /** What something from the shop is called. */
 export const wareName = (data: GameData, id: WareId): string =>
-  id === 'brush'
-    ? data.tools.brush.name
-    : id === 'salt'
-      ? data.ice.salt.name
-      : data.tools.shovels[id].name;
+  isToy(id)
+    ? data.toys[id].name
+    : id === 'brush'
+      ? data.tools.brush.name
+      : id === 'salt'
+        ? data.ice.salt.name
+        : id === 'snowshoes'
+          ? 'Snowshoes'
+          : data.tools.shovels[id].name;
 
 /** The same in the middle of a sentence. */
 /** What the board's button for the store says. */
@@ -77,6 +85,8 @@ export class JobBoard {
   readonly #data: GameData;
   readonly #root: HTMLElement;
   readonly #hooks: { take: (offer: Offer) => void; bed: () => void; over: () => void };
+  /** What to go and buy, over the neighbors. It isn't a job, and it's not one of the day's. */
+  readonly #quest: HTMLButtonElement;
   #calls: HTMLButtonElement[] = [];
 
   constructor(
@@ -95,7 +105,7 @@ export class JobBoard {
     this.#root = root;
     this.#hooks = hooks;
     root.innerHTML = `<header><h2></h2><ol class="day"></ol><p class="purse"><b></b><small>saved</small></p></header>
-      <p class="news"></p>
+      <div class="lead"><p class="news"></p><button class="quest" hidden></button></div>
       <div class="calls"></div>
       <footer><button class="out">Main screen</button><button class="over">Start over</button><button class="shed">Garage</button><button class="door">Visit the store</button><button class="bed">Go to sleep</button></footer>`;
     const on = (sel: string, does: () => void): void => {
@@ -105,6 +115,8 @@ export class JobBoard {
     on('.over', hooks.over);
     on('.shed', hooks.home);
     on('.door', hooks.store);
+    on('.quest', hooks.store);
+    this.#quest = root.querySelector('.quest') as HTMLButtonElement;
     on('.bed', hooks.bed);
   }
 
@@ -142,7 +154,11 @@ export class JobBoard {
     );
     const calls = this.#root.querySelector('.calls') as HTMLElement;
     calls.innerHTML = '';
-    this.#calls = waiting.map((offer, i) => {
+    const quest = questOn(this.#data, career);
+    this.#quest.hidden = !quest;
+    if (quest)
+      this.#quest.innerHTML = `<img src="${toolPicture(quest.tool) ?? ''}" alt=""><b>Get the ${plain(toolName(this.#data, quest.tool))}</b><small>It's ${dollars(quest.price)}, and not one of today's jobs</small>${this.#caps(1)}`;
+    const jobs = waiting.map((offer, i) => {
       const { neighbor, pays, car, icy, gold, urgent } = offer;
       const bring = this.#bring(desk, offer);
       const el = document.createElement('button');
@@ -154,8 +170,7 @@ export class JobBoard {
       const tag = tags.length
         ? `<em>${tags.map((t) => `<span>${plain(t)}</span>`).join('')}</em>`
         : '';
-      // What picks it, on whatever they're using: its number, or the button that says yes to the one that's lit.
-      const caps = `<kbd class="number">${String(i + 1)}</kbd><kbd class="yes">${this.#yes}</kbd>`;
+      const caps = this.#caps(i + (quest ? 2 : 1));
       el.innerHTML = `<img src="${cardPicture(pictureOf(neighbor), storm.id, hour) ?? ''}" alt="">${tag}${caps}<b>${plain(neighbor.name)}</b><i>${dollars(pays)}</i><small>${plain(neighbor.says)}${car && !bring ? '. Clear the car too' : ''}${icy ? '. Icy' : ''}</small>${bring}`;
       el.addEventListener('click', () => {
         this.#hooks.take(offer);
@@ -163,11 +178,13 @@ export class JobBoard {
       calls.append(el);
       return el;
     });
+    this.#calls = quest ? [this.#quest, ...jobs] : jobs;
     // The store is open from the first morning, to look round and save up for, and its door lights up once
     // they can buy something.
     const can = affordable(this.#data, career) ?? rideInReach(this.#data, career);
     const door = this.#root.querySelector('.door') as HTMLElement;
-    door.classList.toggle('can', can !== undefined);
+    const fun = treat(this.#data, career);
+    door.classList.toggle('can', can !== undefined || (!!fun && fun.price <= career.money));
     // They've got to find it before they can skip the drive to it.
     door.textContent = toStore(career);
     const bed = this.#root.querySelector('.bed') as HTMLButtonElement;
@@ -227,10 +244,15 @@ export class JobBoard {
     return waiting.length > 1 ? 'Who gets cleared next?' : 'One neighbor called.';
   }
 
+  /** What picks one, on whatever they're using: its number, or the button that says yes to the one that's lit. */
+  #caps(n: number): string {
+    return `<kbd class="number">${String(n)}</kbd><kbd class="yes">${this.#yes}</kbd>`;
+  }
+
   /** What says yes to the one that's lit, on a controller. */
   press(yes: string): void {
     this.#yes = yes;
-    for (const el of this.#root.querySelectorAll('.call .yes')) el.textContent = yes;
+    for (const el of this.#root.querySelectorAll('.yes')) el.textContent = yes;
   }
   #yes = '';
 

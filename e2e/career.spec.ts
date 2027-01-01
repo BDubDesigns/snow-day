@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import {
   beenAround,
+  everyLesson,
   everywhere,
   getUp,
   logPicture,
@@ -76,7 +77,7 @@ test('evening leads to bed, and the next morning brings every job back', async (
   await page.getByRole('button', { name: 'Career' }).tap();
   const board = boardOf(page);
   await expect(board.locator('[aria-current]')).toHaveText('Evening');
-  await expect(board.locator('.call')).toHaveCount(0);
+  await expect(board.locator('.calls .call')).toHaveCount(0);
   await picture(page, 'evening');
   await board.getByRole('button', { name: 'Go to sleep' }).tap();
   const night = page.getByRole('region', { name: 'Good night' });
@@ -108,6 +109,26 @@ async function walkUpTo(page: Page, tool: string): Promise<void> {
 }
 
 /**
+ * A key down for a tenth of a second, and at least one whole frame, and then up till that's been drawn too. It's all done in
+ * the page. From out here each press and letting go waits its turn behind a frame, and when those take a second, a step is
+ * none at all or so many that it goes right by what hangs there.
+ */
+async function oneStep(page: Page, code: string): Promise<void> {
+  await page.evaluate(async (code) => {
+    const frame = (): Promise<number> => new Promise((drawn) => requestAnimationFrame(drawn));
+    const press = (type: 'keydown' | 'keyup'): boolean =>
+      window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true }));
+    const from = performance.now();
+    press('keydown');
+    do await frame();
+    while (performance.now() - from < 100);
+    press('keyup');
+    await frame();
+    await frame();
+  }, code);
+}
+
+/**
  * From in front of the pusher on up to the rack, then along it to the left a step at a time, till they're looking at
  * something. On a slow machine a step's a long one, so they turn back once they must have gone by it.
  */
@@ -119,7 +140,11 @@ async function stepAlongTo(page: Page, tool: string): Promise<void> {
   await page.keyboard.up('KeyW');
   let steps = 0;
   await expect(async () => {
-    await page.keyboard.press(steps++ % 24 < 12 ? 'KeyA' : 'KeyD', { delay: 100 });
+    await oneStep(page, steps++ % 24 < 12 ? 'KeyA' : 'KeyD');
+    await expect(store).toHaveAttribute('data-at', tool, { timeout: 500 });
+    // They glide on a little once the key's up, which can take them past it, so it has to be there once they've stopped as well.
+    await page.waitForTimeout(400);
+    for (let i = 0; i < 3; i++) await nextFrame(page);
     await expect(store).toHaveAttribute('data-at', tool, { timeout: 500 });
   }).toPass({ intervals: [100] });
 }
@@ -143,8 +168,11 @@ test('two jobs buy the wide pusher, and it is still theirs after closing the pag
   await picture(page, 'store');
   await store.getByRole('button', { name: 'Leave' }).tap();
   await expect(board.locator('.purse')).toContainText('$45');
-  // Up to the pusher this time, straight ahead on the back wall.
-  await board.getByRole('button', { name: 'Visit the store' }).tap();
+  // It's the next thing to do, so it's over the neighbors, and goes there as well. Up to the pusher this time, straight
+  // ahead on the back wall.
+  const quest = board.getByRole('button', { name: 'Get the wide pusher' });
+  await expect(quest).toContainText("It's $45");
+  await quest.tap();
   await walkUpTo(page, 'pusher');
   await expect(store).toContainText('Wide pusher');
   await picture(page, 'store-pusher');
@@ -166,6 +194,7 @@ test('two jobs buy the wide pusher, and it is still theirs after closing the pag
   // The long walk that wants it calls in the morning. There's time for one more walk today.
   await expect(board.locator('.call')).toHaveCount(2);
   await expect(board.locator('.purse')).toContainText('$0');
+  await expect(quest).toBeHidden();
   await picture(page, 'bought');
   await page.reload();
   await page.getByRole('button', { name: 'Career' }).tap();
@@ -173,6 +202,60 @@ test('two jobs buy the wide pusher, and it is still theirs after closing the pag
   await expect(page.locator('body')).toHaveAttribute('data-main', 'Push');
   await expect(page.locator('#hud .tool')).toContainText('Shovel');
   await picture(page, 'third-job');
+});
+
+test('buying the pusher fits over a full board on any phone, and never reads as a job', async ({
+  page,
+}) => {
+  const five = ['birch', 'hawthorn', 'juniper', 'grange', 'pruitt'];
+  for (const calls of [five, five.slice(0, 2)]) {
+    await page.addInitScript(
+      (text) => {
+        localStorage.setItem('snow-day-career', text);
+      },
+      JSON.stringify({
+        ...{ version: 1, day: 3, money: 60, tools: ['red'], load: ['red'], worked: [], calls },
+        ...{ done: ['alder', 'hall'], everybody: 2, storm: 'fresh', night: 3, been: everywhere },
+        taught: everyLesson,
+      }),
+    );
+    await openMain(page);
+    await page.getByRole('button', { name: 'Career' }).tap();
+    const board = boardOf(page);
+    const quest = board.locator('.quest');
+    await expect(quest).toContainText('Get the wide pusher');
+    await expect(quest).not.toContainText('ouble');
+    await expect(board.locator('.gold')).toHaveCount(0);
+    for (const [width, height] of [
+      [986, 443],
+      [844, 390],
+      [740, 360],
+      [667, 375],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      const size = `${String(calls.length)} callers, ${String(width)} by ${String(height)}`;
+      await logPicture(page, `quest ${size}`);
+      const boxes = await board
+        .locator('.call, .quest, footer button:not([hidden])')
+        .evaluateAll((all) =>
+          all.map((el) => {
+            const { top, bottom, left, right } = el.getBoundingClientRect();
+            const cut = [...el.children].some((c) => c.scrollWidth > c.clientWidth + 1);
+            return { top, bottom, left, right, cut };
+          }),
+        );
+      for (const [i, b] of boxes.entries()) {
+        expect.soft(b.cut, `words cut off, ${size}`).toBe(false);
+        expect.soft(b.bottom, `below the screen, ${size}`).toBeLessThanOrEqual(height);
+        expect.soft(b.left, size).toBeGreaterThanOrEqual(0);
+        expect.soft(b.right, size).toBeLessThanOrEqual(width);
+        for (const o of boxes.slice(i + 1)) {
+          const over = b.left < o.right && o.left < b.right && b.top < o.bottom && o.top < b.bottom;
+          expect.soft(over, `one over another, ${size}`).toBe(false);
+        }
+      }
+    }
+  }
 });
 
 test('a playtest can start with the pusher just bought, and the first long walk says what it is for', async ({
@@ -356,10 +439,15 @@ test('an icy job pays more, and what they shake out comes off it', async ({ page
   await skipDrive(page);
   const body = page.locator('body');
   await expect(body).toHaveAttribute('data-main', 'Shovel');
-  await expect(async () => {
+  // A step at a time, each one seen before the next. Drawn in software a frame can take over a second, and two steps in
+  // one of those are all the way round and back to the shovel.
+  for (let i = 0; i < 4; i++) {
+    const was = (await body.getAttribute('data-main')) ?? '';
+    if (was === 'Salt') break;
     await page.keyboard.press('KeyB');
-    await expect(body).toHaveAttribute('data-main', 'Salt', { timeout: 1000 });
-  }).toPass();
+    await expect(body).not.toHaveAttribute('data-main', was);
+  }
+  await expect(body).toHaveAttribute('data-main', 'Salt');
   const clip = page.locator('.clip em');
   await expect(clip).toBeEmpty();
   await page.keyboard.down('KeyV');
@@ -379,6 +467,26 @@ test('the shaker waits for the steel shovel', async ({ page }) => {
   await stepAlongTo(page, 'salt');
   await expect(store.getByRole('button', { name: 'Get the steel shovel first' })).toBeDisabled();
   await picture(page, 'store-shaker');
+});
+
+test('snowshoes go on their feet, and not in the trunk', async ({ page }) => {
+  await saved(page, {
+    ...{ version: 1, day: 2, money: 50, tools: ['red', 'pusher'], load: ['red', 'pusher'] },
+    worked: [],
+  });
+  await openMain(page);
+  await page.getByRole('button', { name: 'Career' }).tap();
+  await boardOf(page).getByRole('button', { name: 'Visit the store' }).tap();
+  const store = page.getByRole('region', { name: 'Store' });
+  await expect(store).toBeVisible();
+  // They hang to the left of the brush.
+  await stepAlongTo(page, 'snowshoes');
+  await picture(page, 'store-snowshoes');
+  await store.getByRole('button', { name: 'Buy it' }).tap();
+  await expect(store).toContainText("The snowshoes are yours, and they're on your feet");
+  await expect(store.locator('.purse')).toContainText('$0');
+  const text = await page.evaluate(() => localStorage.getItem('snow-day-career'));
+  expect(JSON.parse(text ?? '')).toMatchObject({ snowshoes: true, load: ['red', 'pusher'] });
 });
 
 test('the store says how much more to save', async ({ page }) => {

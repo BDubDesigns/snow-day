@@ -3,7 +3,7 @@ import { Press } from './press';
 import { lastNight, hourOf, type Career } from '../core/career';
 import type { GameData, WareId } from '../data';
 import { cardPicture } from './cardPictures';
-import { dollars, toolName, toStore } from './jobBoard';
+import { dollars, toolName } from './jobBoard';
 import { toolPicture } from './toolPictures';
 
 type Due = NonNullable<ReturnType<typeof lessonDue>>;
@@ -69,7 +69,6 @@ export class LessonCard {
         .replace('{pay}', dollars(pay))
         .replace('{by}', by === 'morning' || by === 'midday' ? rules.dueBy[by] : '')
         .replace('{tool}', tool ? toolName(this.#data, tool as WareId) : '')
-        .replace('{store}', toStore(career))
         .replace('{price}', ware ? dollars(ware.price) : '');
     (this.#root.querySelector('h2') as HTMLElement).textContent = filled(card.title);
     (this.#root.querySelector('p') as HTMLElement).textContent = filled(card.says);

@@ -294,8 +294,8 @@ export const houses = [
   {
     id: 'grange',
     name: 'Big steps',
-    // The old Grange hall, up on a high footing. Five steps as wide as the doors and then some, so it's side to side
-    // and up one, tossing it out over the rails. A pusher does the walk, and is no use on the rest.
+    // The old Grange hall, up on a high footing. Five steps as wide as the doors and then some: side to side along each
+    // one, pushing it down onto the next, and a big heap at the foot of them to throw out.
     yard: {
       seed: 'snow-day-yard',
       style: 'grange',

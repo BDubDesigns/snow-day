@@ -112,10 +112,10 @@ describe('the wheel on a controller', () => {
     const hooks = { used: () => undefined, lost: () => undefined };
     const pad = new Pad(data, {}, hooks, () => [raw]);
     const go = (frames: number, what: readonly ToolId[] = ALL) => {
-      let m = pad.read(0, { aiming: false, picks: what });
+      let m = pad.read(0, { aiming: false, signing: false, picks: what });
       for (let i = 0; i < frames; i++) {
         pad.poll(DT);
-        m = pad.read(DT, { aiming: false, picks: what });
+        m = pad.read(DT, { aiming: false, signing: false, picks: what });
       }
       return m;
     };

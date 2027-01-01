@@ -692,6 +692,38 @@ export const tuning = {
       ],
     },
     {
+      name: 'Firecrackers',
+      dials: [
+        {
+          id: 'toys.firecracker.blast.r',
+          name: 'Hole',
+          says: 'How far out from the bang the snow goes up',
+          unit: ' m',
+          min: 0.4,
+          max: 1.6,
+          step: 0.02,
+        },
+        {
+          id: 'toys.firecracker.fuseS',
+          name: 'Fuse',
+          says: 'How long it burns once it is lit',
+          unit: ' s',
+          min: 1.5,
+          max: 4.5,
+          step: 0.25,
+        },
+        {
+          id: 'toys.firecracker.fastMps',
+          name: 'Longest throw',
+          says: 'How fast it leaves the hand, all the way back',
+          unit: ' m/s',
+          min: 8,
+          max: 24,
+          step: 0.5,
+        },
+      ],
+    },
+    {
       name: 'Home',
       dials: [
         {
