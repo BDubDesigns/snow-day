@@ -8,6 +8,7 @@ import { dumps, shovelInReach } from './player';
 import { isPushed } from './aim';
 import { jobOn } from './job';
 import type { GameState } from './state';
+import { stepBelow } from './treads';
 
 export type ButtonIcon =
   | 'push'
@@ -148,7 +149,9 @@ export function buttonsFor(
             icon: 'push' as const,
             label: p.act.kind === 'shove' && p.shove.refused ? 'Too heavy' : 'Push',
           }
-        : { icon: 'dig' as const, label: 'Shovel' };
+        : stepBelow(state, data) || (p.act.kind === 'dig' && p.scoop.drop)
+          ? { icon: 'push' as const, label: 'Push' }
+          : { icon: 'dig' as const, label: 'Shovel' };
     // Only while there's bare ice in front of them.
     const second = canChop(state, data) ? { icon: 'chop' as const, label: 'Chop' } : null;
     const tip = loaded && dumps(state, data, true);

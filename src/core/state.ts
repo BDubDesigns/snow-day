@@ -12,6 +12,7 @@ import type { Around } from './roam';
 import type { RouteJob } from './route';
 import type { StuckPile } from './stuckPiles';
 import type { Thrower } from './thrower';
+import type { Drop } from './treads';
 import { newSnowman, type Snowman } from './snowman';
 import { SnowField } from './snowField';
 
@@ -173,6 +174,10 @@ export interface Player {
     restS: number;
     /** It has run into the car. */
     bumped: boolean;
+    /** It's pushing a step clear, off the front of it (treads.ts), and isn't an ordinary scoop at all. */
+    drop?: Drop | null;
+    /** The button's been down since it did a step this high (m), so it goes on to the next one down as they come to it. */
+    onward?: number | null;
     /** The spot it's going in at, when that's the edge of a hole in the ice. */
     under: { x: number; z: number } | null;
     /**

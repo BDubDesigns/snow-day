@@ -1,6 +1,7 @@
 import { type Alarm, newAlarm, stepAlarm } from './core/alarm';
 import { atHouse, houseOf, jobIndex } from './core/house';
 import { arcadeJob, arcadeRides, type Mode } from './core/recipe';
+import { deepOf } from './core/ground';
 import { behind, forSaleAt, type Motor, parkedAt, parkedOut, rideOf, takeOver } from './core/drive';
 import { backUp, comeBackWith, drives, type Homebody, stepGarage, wakeUp } from './core/garage';
 import { headFor, pathFor, pulledUp, pullUp, townCosts } from './core/gps';
@@ -686,6 +687,7 @@ function start(): void {
   else if (link.has('day')) hud.morning();
   else if (link.has('home')) hud.wake();
   else if (link.has('bounce') && edition.arcade) toBounce();
+  else if (link.has('steps') && edition.arcade) toSteps(link.get('steps'));
   else if (link.has('house') && edition.arcade) toHouse(link.get('house'));
   // Last, since a friend's link opens a panel of its own.
   company.watch();
@@ -711,6 +713,25 @@ function start(): void {
     const { player: p, snow } = state;
     if (!t) return;
     Object.assign(p, { x: t.x - t.r - 2.4, z: t.z + 0.3, yaw: Math.PI / 2, pitch: -0.28 });
+    p.y = snow.heightAt(p.x, p.z, true);
+    controls.face(p.yaw, p.pitch);
+  }
+
+  /** At the top of some steps, facing down them, for a link that starts there: ?steps, or ?steps=grange. */
+  function toSteps(id: string | null): void {
+    const at = data.houses.find((h) => h.id === (id || 'steps') && (h.yard ?? data.yard).steps);
+    if (!at) return;
+    hud.start({ storm: 'fresh', icy: false, plow: false, house: at.id });
+    const { steps, decks } = here.yard;
+    const { player: p, snow } = state;
+    if (!steps) return;
+    const back = steps.z - deepOf(steps);
+    Object.assign(p, {
+      x: steps.x,
+      z: back + (decks.length ? -0.3 : 0.3),
+      yaw: Math.PI,
+      pitch: -0.7,
+    });
     p.y = snow.heightAt(p.x, p.z, true);
     controls.face(p.yaw, p.pitch);
   }

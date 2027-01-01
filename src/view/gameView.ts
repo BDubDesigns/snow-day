@@ -1528,6 +1528,29 @@ export class GameView {
           });
           break;
         }
+        case 'spill': {
+          // Off the step all along the blade: lumps that tumble on down, and the crumbs and powder that come with them.
+          this.#loose.spill(e, this.#chunky);
+          const n = Math.max(1, Math.round(e.volume * 260));
+          for (let i = 0; i < n; i++) {
+            const off = (Math.random() - 0.5) * e.w * 0.9;
+            const at = { x: e.x - e.dir.z * off, y: e.y + 0.07, z: e.z + e.dir.x * off };
+            const dir = { x: e.dir.x * 0.8, y: 0.35, z: e.dir.z * 0.8 };
+            this.#puff({ at, n: 3, dir, spread: 0.45, size: 0.026, life: 0.5 });
+            if (i === 0)
+              this.#puff({
+                at,
+                n: 1,
+                dir,
+                spread: 0.3,
+                size: 0.19,
+                life: 0.7,
+                mist: 1,
+                alpha: 0.3,
+              });
+          }
+          break;
+        }
         case 'dump': {
           // It slides off low and to the side, with only a little powder.
           const at = held.heapAt();
