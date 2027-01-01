@@ -136,6 +136,9 @@ export const look = {
   // What's written over the yard, and how soon it gets out of the way. The ring shows while they're
   // clearing and for ringS after, and from ringStaysAt it stays up to help find the last scraps.
   screen: { ringS: 3, ringMove: 0.002, ringStaysAt: 0.9, hintS: 6, labelUses: 3, labelS: 25 },
+  // The pages in Settings. One slides over in slideS, and going past several sets each off fanS after the last. A swipe
+  // turns the page from turnAt of the way across, or sooner when it's quick. A button to change waits learnS for a press.
+  pages: { slideS: 0.28, fanS: 0.045, turnAt: 0.22, flickPxPerMs: 0.4, learnS: 8 },
 } satisfies GameDataInput['look'];
 
 export const controls = {

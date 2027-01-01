@@ -1,0 +1,165 @@
+import { expect, type Page, test } from '@playwright/test';
+import {
+  beenAround,
+  everywhere,
+  getUp,
+  logPicture,
+  newsOf,
+  nextFrame,
+  openMain,
+  putAway,
+  takeFirstJob,
+  turnTo,
+} from './yard';
+
+const picture = async (page: Page, name: string): Promise<void> => {
+  await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
+};
+
+/** One that's wrong doesn't stop the rest being looked at. */
+const softly = expect.configure({ soft: true });
+
+const SIZES = [
+  [986, 443],
+  [740, 360],
+  [568, 320],
+] as const;
+
+/** In the page: what's wrong with where the step is, if anything. */
+function wrongWith(press: readonly string[]): string[] {
+  const step = document.querySelector('.coach')?.getBoundingClientRect();
+  if (!step?.width) return ['no step'];
+  const out = step.left < 0 || step.top < 0 || step.right > innerWidth || step.bottom > innerHeight;
+  const covers = press.flatMap((other) =>
+    [...document.querySelectorAll(`#hud ${other}`)]
+      .filter((el) => getComputedStyle(el).visibility !== 'hidden')
+      .filter((el) => {
+        const b = el.getBoundingClientRect();
+        const across = Math.min(step.right, b.right) - Math.max(step.left, b.left);
+        const down = Math.min(step.bottom, b.bottom) - Math.max(step.top, b.top);
+        return b.width > 0 && across > 0 && down > 0;
+      })
+      .map((el) => `covers ${other}: ${el.textContent.trim()}`),
+  );
+  return out ? ['off the screen', ...covers] : covers;
+}
+
+/** On any phone the step's all on the screen, and covers nothing that can be pressed. */
+async function looksRight(page: Page, name: string, press: readonly string[]): Promise<void> {
+  for (const [width, height] of SIZES) {
+    await page.setViewportSize({ width, height });
+    const size = `${name} ${String(width)}`;
+    // It looks again at where everything is a few times a second. All measured in one go, since a slow machine takes its time
+    // over each thing it's asked.
+    await softly.poll(() => page.evaluate(wrongWith, press), { message: size }).toEqual([]);
+    await picture(page, size);
+    await logPicture(page, size);
+  }
+  await page.setViewportSize({ width: 844, height: 390 });
+}
+
+test('a new Career says what is going on, and then how to do each thing, till it has been done', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await openMain(page, '/', true);
+  await page.getByRole('button', { name: 'Career' }).tap();
+  await page
+    .getByRole('region', { name: 'Alarm' })
+    .getByRole('button', { name: 'Shut it off' })
+    .tap();
+  // They get a look at the garage, and then why they're up at this hour.
+  const news = newsOf(page);
+  await expect(news).toContainText('It snowed all night', { timeout: 60_000 });
+  for (const [width, height] of SIZES) {
+    await page.setViewportSize({ width, height });
+    const box = await news.locator('article').boundingBox();
+    expect.soft((box?.y ?? -1) + (box?.height ?? 0), String(width)).toBeLessThanOrEqual(height);
+    expect.soft(box?.y ?? -1, String(width)).toBeGreaterThanOrEqual(0);
+    await logPicture(page, `why ${String(width)}`);
+  }
+  await putAway(page);
+  const step = page.locator('.coach');
+  await expect(step).toContainText('Find out who called');
+  await looksRight(page, 'garage step', ['.shed button', '.shed .news']);
+  await page
+    .getByRole('region', { name: 'Garage' })
+    .getByRole('button', { name: 'See who called' })
+    .tap();
+  await expect(step).toContainText('Take the job');
+  await looksRight(page, 'board step', ['.board button', '.board .purse']);
+  await page.getByRole('region', { name: 'Job board' }).locator('.call').first().tap();
+  // At the wheel, with a word on that as well. It's still there a good while later.
+  await expect(step).toContainText('Left thumb drives');
+  await expect(page.locator('.look-here')).toHaveClass(/stick/);
+  await looksRight(page, 'wheel step', ['.round', '.nav canvas', '.nav p', '.pill']);
+  await page.waitForTimeout(8000);
+  await expect(step).toContainText('Left thumb drives');
+  // Hidden, it's gone for good, and the next thing there is to know has its turn.
+  await step.getByRole('button', { name: 'Hide this tip' }).tap();
+  await expect(step).toContainText('Follow the green line to Mrs. Alder');
+  await looksRight(page, 'line step', ['.round', '.nav canvas', '.nav p', '.pill']);
+  // Any of it can be read again, off the Help page in Settings, and there's a way out of the rest.
+  await page.getByRole('button', { name: 'Settings' }).tap();
+  await expect(step).toBeHidden();
+  await turnTo(page, 'Help');
+  await page.getByRole('button', { name: 'Lessons' }).tap();
+  const list = page.getByRole('region', { name: 'Lessons' });
+  await expect(list.locator('li')).toHaveCount(1);
+  await logPicture(page, 'lessons');
+  await list.getByRole('button', { name: 'Why you shovel' }).tap();
+  await expect(news).toContainText('It snowed all night');
+  await putAway(page);
+  await expect(list).toBeVisible();
+  await list.getByRole('button', { name: 'Skip the rest' }).tap();
+  await list.getByRole('button', { name: 'Done' }).tap();
+  await page.getByRole('button', { name: 'Back to the yard' }).tap();
+  await expect(page.locator('body')).toHaveAttribute('data-main', 'Drift');
+  await nextFrame(page);
+  await expect(step).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test('in the yard a card says what the job is, and the steps how to shovel it', async ({
+  page,
+}) => {
+  await beenAround(page, everywhere, ['walk', 'over', 'fill', 'throw', 'more']);
+  await openMain(page, '/', true);
+  await getUp(page);
+  await takeFirstJob(page);
+  await expect(newsOf(page)).toContainText("This is Mrs. Alder's walk", { timeout: 60_000 });
+  await logPicture(page, 'what a job is');
+  await putAway(page);
+  const step = page.locator('.coach');
+  const hide = step.getByRole('button', { name: 'Hide this tip' });
+  const press = ['.round', '.main', '.pill', '.clip'];
+  await expect(step).toContainText('Left thumb walks');
+  await looksRight(page, 'walk step', press);
+  await hide.tap();
+  await expect(step).toContainText('hold Shovel to fill up');
+  await looksRight(page, 'fill step', press);
+  // Hiding one leaves the rest to come. There's nothing on the shovel to throw yet.
+  await hide.tap();
+  await expect(step).toContainText('it adds up here');
+  await looksRight(page, 'more step', press);
+});
+
+test('somebody who has played before can skip the lot from the first card', async ({ page }) => {
+  await openMain(page, '/', true);
+  await page.getByRole('button', { name: 'Career' }).tap();
+  await page
+    .getByRole('region', { name: 'Alarm' })
+    .getByRole('button', { name: 'Shut it off' })
+    .tap();
+  await expect(newsOf(page)).toContainText('It snowed all night', { timeout: 60_000 });
+  await putAway(page, 'Hold to skip the lessons');
+  const step = page.locator('.coach');
+  await expect(step).toBeHidden();
+  await page
+    .getByRole('region', { name: 'Garage' })
+    .getByRole('button', { name: 'See who called' })
+    .tap();
+  await expect(page.getByRole('region', { name: 'Job board' })).toBeVisible();
+  await expect(step).toBeHidden();
+});

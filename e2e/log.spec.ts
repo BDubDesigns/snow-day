@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { openYard, scoopAndThrow } from './yard';
+import { openYard, scoopAndThrow, turnTo } from './yard';
 
 interface Saved {
   build: string;
@@ -24,7 +24,7 @@ test('Settings sends the playtest log or saves it to a file, with the play so fa
   await openYard(page);
   await scoopAndThrow(page);
   await page.getByRole('button', { name: 'Settings' }).tap();
-  const settings = page.getByRole('region', { name: 'Settings' });
+  const settings = await turnTo(page, 'Help');
   await settings.locator('.save-log').scrollIntoViewIfNeeded();
   await test.info().attach('settings', { body: await page.screenshot(), contentType: 'image/png' });
   const said = settings.getByRole('status');

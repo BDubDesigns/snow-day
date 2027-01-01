@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { openMain, openYard } from './yard';
+import { openMain, openYard, turnTo } from './yard';
 
 const picture = async (page: Page, name: string): Promise<void> => {
   await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
@@ -42,6 +42,7 @@ test('tuning the car by thumb, and leaving it just as it shipped', async ({ page
 
   // Off to begin with, and nobody's asked for anything.
   await page.getByRole('button', { name: 'Settings' }).tap();
+  await turnTo(page, 'Help');
   await expect(settings.getByRole('button', { name: 'Car tuning' })).toBeHidden();
   await page.waitForTimeout(6000);
   expect(away.asked).toBe(0);
@@ -77,6 +78,7 @@ test('tuning the car by thumb, and leaving it just as it shipped', async ({ page
   await expect(body).toHaveAttribute('data-tuning', 'listening');
   expect(away.codes.size).toBe(1);
   await page.getByRole('button', { name: 'Settings' }).tap();
+  await turnTo(page, 'Help');
   await settings.getByRole('button', { name: 'Car tuning' }).tap();
   await expect(top.locator('output')).toHaveText('51 mph');
   await panel.getByRole('button', { name: 'Reset all' }).tap();

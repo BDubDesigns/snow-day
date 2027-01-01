@@ -23,9 +23,18 @@ export const gps = {
   stopS: 1,
   /** Somewhere has a way to it if there's an open road that comes this near (m). */
   nearM: 40,
-  // On the road it's like the blue dye they mark a ski run with: this wide (m), and this far ahead (m), fading out over the
-  // last of that. It starts a little ahead of the bumper.
-  dye: { wideM: 1.05, aheadM: 78, fadeM: 34, fromM: 3.4, colour: 0x1550ad, strong: 0.9 },
+  // On the road it's like the dye they mark a ski run with: this wide (m), and this far ahead (m), fading out over the last
+  // of that. It starts a little ahead of the bumper. Green, since blue gets lost in snow, and the `glow` is for before the
+  // sun's up and after it's gone.
+  dye: {
+    wideM: 1.05,
+    aheadM: 78,
+    fadeM: 34,
+    fromM: 3.4,
+    colour: 0x0c9a2c,
+    strong: 0.95,
+    glow: 0.05,
+  },
   // The small map shows this much of the town across (m), with the car this far down it (a share), and is drawn this often
   // a second.
   small: { acrossM: 150, downShare: 0.68, hz: 24 },

@@ -97,7 +97,7 @@ export const HINTS: readonly Hint[] = [
     id: 'strip',
     say: 'Walk while you hold, to scrape a long strip',
     when: (e) => e.type === 'progress',
-    done: () => false,
+    done: (e) => e.type === 'checked',
     tool: 'red',
   },
   {
@@ -141,7 +141,7 @@ export const HINTS: readonly Hint[] = [
       pad: 'Hold {main} and walk it off the edge',
     },
     when: (e) => e.type === 'tool' && e.to === 'pusher',
-    done: () => false,
+    done: (e) => e.type === 'shoved' && e.metres > 1.5,
     tool: 'pusher',
   },
   {
@@ -263,7 +263,7 @@ export const HINTS: readonly Hint[] = [
       pad: 'Hold {main} and look around to sweep',
     },
     when: (e) => e.type === 'tool' && e.to === 'brush',
-    done: () => false,
+    done: (e) => e.type === 'shed',
     tool: 'brush',
   },
   {
@@ -295,10 +295,18 @@ export function hintsWith(tools: readonly ToolId[]): Hint[] {
   });
 }
 
+/** The ones that Career's own steps say instead (src/data/lessons.ts). */
+export const COVERED: readonly string[] = [
+  ...['fill', 'throw', 'stakes', 'board', 'sign', 'lane', 'drive'],
+];
+
 /** Said again whenever it applies, since it's about right now. */
 export const KEPT = 'Press {main} again, then let go to throw';
 
-/** Hands out one hint at a time. Each shows once, ever, and leaves when it's done, dismissed or old. */
+/**
+ * Hands out one hint at a time. Each stays till they've done it, or waved it away, and that's the last of it. One that's had a
+ * good while makes way for the next, and comes round again.
+ */
 export class Hints {
   readonly #t: Timing;
   /** The ones they've had, by id. Kept between visits. */
@@ -306,6 +314,8 @@ export class Hints {
   readonly #save: () => void;
   /** What they have with them, so nothing's said about the rest. Null is everything. */
   tools: readonly ToolId[] | null = null;
+  /** The ones somebody else is seeing to right now, by id. */
+  taught: readonly string[] = [];
   #due: Hint[];
   #up: Hint | null = null;
   #upS = 0;
@@ -314,7 +324,7 @@ export class Hints {
   driving = false;
   /** The shovel is only up because the button was let go for them. */
   #kept = false;
-  #keptS = 0;
+  #waved = false;
 
   constructor(t: Timing, seen: string[], save: () => void) {
     this.#t = t;
@@ -358,12 +368,9 @@ export class Hints {
 
   /** What to say right now, if anything. `awake`: they've touched something, so the clock can run. */
   update(kept: boolean, awake: boolean, dt: number): Hint['say'] | null {
-    if (kept !== this.#kept) this.#keptS = 0;
+    if (kept !== this.#kept) this.#waved = false;
     this.#kept = kept;
-    if (kept && this.#keptS < this.#t.hintS) {
-      this.#keptS += dt;
-      return KEPT;
-    }
+    if (kept && !this.#waved) return KEPT;
     // They've got in or out since, however that came about.
     if (this.#up && !this.#fits(this.#up)) {
       this.#due.unshift(this.#up);
@@ -374,17 +381,26 @@ export class Hints {
       this.#due = this.#due.filter((h) => h !== this.#up);
       this.#upS = 0;
     }
-    if (this.#up && awake && (this.#upS += dt) > this.#t.hintS) this.#had(this.#up);
+    // Whatever else there is to say gets its turn.
+    if (this.#up && awake && (this.#upS += dt) > this.#t.hintS) {
+      const next = this.#due.find((h) => this.#fits(h));
+      if (next) {
+        this.#due = [...this.#due.filter((h) => h !== next), this.#up];
+        this.#up = next;
+        this.#upS = 0;
+      }
+    }
     return this.#up?.say ?? null;
   }
 
   #fits(h: Hint): boolean {
+    if (this.taught.includes(h.id)) return false;
     if (h.at !== 'both' && this.driving !== (h.at === 'wheel')) return false;
     return !h.tool || h.tool === this.#tool;
   }
 
   dismiss(): void {
-    if (this.#kept && this.#keptS < this.#t.hintS) this.#keptS = Infinity;
+    if (this.#kept && !this.#waved) this.#waved = true;
     else if (this.#up) this.#had(this.#up);
   }
 

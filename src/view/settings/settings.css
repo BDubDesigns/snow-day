@@ -1,0 +1,599 @@
+/*
+ * Settings: banks of packed snow, one for each page, that slide over each other. How long that takes is in
+ * src/data/look.ts (`pages`), and which one is where comes from deck.ts: --i is its place in the row, and --t is
+ * how far over it is, 0 down the left and 1 down the right.
+ */
+.menu.settings {
+  --edge: 48px;
+  inset: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+    max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  /* The arrow back has the corner to itself, clear of the pages' edges. */
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / 48px minmax(0, 1fr);
+  gap: 8px;
+  width: auto;
+  max-width: 1116px;
+  height: auto;
+  max-height: 620px;
+  padding: 0;
+  overflow: visible;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  touch-action: none;
+}
+/* Nothing of the yard's peeks out round it. */
+#hud:has(.settings:not([hidden]))
+  :is(
+    .hint,
+    .tips,
+    .round,
+    .grab,
+    .opener,
+    .source,
+    .stick,
+    .aim,
+    .toast,
+    .finish,
+    .ring,
+    .clip,
+    .tune-sign,
+    .coop-sign,
+    .nav,
+    .to-board,
+    .tune-news
+  ) {
+  visibility: hidden;
+}
+
+.settings .deck {
+  position: relative;
+  grid-column: 2;
+  min-height: 0;
+  overflow: hidden;
+  /* So nothing can scroll it sideways, a controller's pick included. */
+  overflow: clip;
+  border-radius: 20px;
+  background: #c3d2ea;
+  box-shadow: 0 14px 44px rgb(23 51 92 / 42%);
+}
+.settings .page {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--i) * var(--edge));
+  width: calc(100% - (var(--pages) - 1) * var(--edge));
+  background: linear-gradient(#fff, #ecf2fc);
+  transform: translate3d(calc(var(--t) * (100% - var(--edge))), 0, 0);
+  transition: transform var(--slide) cubic-bezier(0.22, 0.9, 0.24, 1) var(--after, 0s);
+  will-change: transform;
+}
+.settings .deck.held .page {
+  transition: none;
+}
+/* The side a plow has been along: not quite straight, and with its shadow on whatever's under it. */
+.settings .page:not(:first-child)::before,
+.settings .page:not(:first-child)::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+}
+.settings .page:not(:first-child)::before {
+  left: -20px;
+  width: 20px;
+  background: linear-gradient(to left, rgb(23 51 92 / 34%), rgb(23 51 92 / 10%) 55%, transparent);
+}
+.settings .page:not(:first-child)::after {
+  left: -7px;
+  width: 8px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 400' preserveAspectRatio='none'%3E%3Cpath d='M8 0H3.500C5 22 2 38 2.500 60S6 92 5 118 1.500 150 2 176s3.500 30 3 54-3 34-2.500 60 3.500 28 3 52S3 372 4 400h4z' fill='%23fbfdff'/%3E%3C/svg%3E")
+    0 0 / 100% 100% no-repeat;
+}
+
+/* Its edge, which always shows: a drawing of what the page is, the right way up, and its name on its side down at the
+   bottom. The button that turns to it goes between them. */
+.settings .edge {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  width: var(--edge);
+  padding: 12px 0 15px;
+  background: #cfdcf0;
+  background: color-mix(in srgb, #f6f9fe, #b4c8e6 calc(var(--far) * 30%));
+  color: var(--ink);
+  transition: background var(--slide);
+}
+.settings .edge:focus-visible {
+  outline-offset: -4px;
+}
+.settings .edge svg {
+  flex: none;
+  width: calc(var(--edge) - 14px);
+  height: calc(var(--edge) - 14px);
+}
+.settings .edge span {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  order: 2;
+}
+.settings .edge kbd {
+  order: 1;
+  min-width: 28px;
+  margin: 0;
+  padding: 0 5px;
+}
+.settings .now .edge {
+  background: none;
+  cursor: default;
+}
+.settings .now .edge span {
+  font-size: 21px;
+}
+/* The orange stake that marks the edge of a walk comes up out of the snow beside the page they're on. */
+.settings .stake {
+  position: absolute;
+  top: 14px;
+  bottom: -4px;
+  right: -3px;
+  width: 6px;
+  border-radius: 3px 3px 0 0;
+  background: linear-gradient(
+    #f26a1b 0 12px,
+    #f4f6f8 12px 24px,
+    #f26a1b 24px 32px,
+    #f4f6f8 32px 37px,
+    #f26a1b 37px
+  );
+  box-shadow: 1px 0 0 rgb(23 51 92 / 18%);
+  transform: translateY(104%);
+  transition: transform 0.12s ease-in;
+}
+.settings .now .stake {
+  transform: none;
+  transition: transform 0.3s cubic-bezier(0.3, 1.5, 0.5, 1) calc(var(--slide) * 0.6);
+}
+
+/* What's on it. One that's been slid over keeps its things till it's covered. */
+.settings .in {
+  position: absolute;
+  inset: 0 0 0 var(--edge);
+  padding: 16px 20px 16px 24px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  /* What a controller picks isn't left right up against the top. */
+  scroll-padding: 56px 0 16px;
+  touch-action: pan-y;
+  visibility: hidden;
+  transition: visibility 0s var(--slide);
+}
+.settings .now .in,
+.settings .held .in {
+  visibility: visible;
+  transition: none;
+}
+.settings .in h3 {
+  margin: 0 0 6px;
+  font-size: 17px;
+  font-weight: 600;
+}
+.settings .in p {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+.settings .in .acts {
+  margin: 0;
+}
+.settings .in .acts button {
+  min-height: 44px;
+}
+
+/* Something to switch, or slide: all of it can be pressed. */
+.settings .opts {
+  display: grid;
+  gap: 8px;
+}
+.settings .opt {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 16px;
+  min-height: 58px;
+  padding: 7px 16px 8px;
+  border-radius: 16px;
+  background: rgb(23 51 92 / 6%);
+  cursor: pointer;
+}
+.settings .opt[hidden] {
+  display: none;
+}
+.settings .opt b,
+.settings .graphics b {
+  display: block;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.settings .opt small,
+.settings .graphics small {
+  display: block;
+  font-size: 13px;
+  line-height: 1.25;
+}
+.settings input[type='checkbox'] {
+  appearance: none;
+  position: relative;
+  width: 52px;
+  height: 30px;
+  border-radius: 15px;
+  background: #8ba2c1;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.settings input[type='checkbox']::before {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: inset -2px -3px 0 var(--snow-shade);
+  transition: transform 0.15s;
+}
+.settings input[type='checkbox']:checked {
+  background: #b5231c;
+}
+.settings input[type='checkbox']:checked::before {
+  transform: translateX(22px);
+}
+.settings .speed output {
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.settings .speed input {
+  --thumb: 30px;
+  appearance: none;
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 40px;
+  margin: 0;
+  background: none;
+  cursor: pointer;
+}
+.settings .speed input::-webkit-slider-runnable-track {
+  height: 10px;
+  border-radius: 5px;
+  background: linear-gradient(var(--red), var(--red)) no-repeat 0 0 / calc(var(--on) * 100%) 100%
+    #b9c9e2;
+}
+.settings .speed input::-moz-range-track {
+  height: 10px;
+  border-radius: 5px;
+  background: linear-gradient(var(--red), var(--red)) no-repeat 0 0 / calc(var(--on) * 100%) 100%
+    #b9c9e2;
+}
+.settings .speed input::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--thumb);
+  height: var(--thumb);
+  margin-top: -10px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow:
+    inset -2px -4px 0 var(--snow-shade),
+    0 1px 6px rgb(23 51 92 / 55%);
+}
+.settings .speed input::-moz-range-thumb {
+  width: var(--thumb);
+  height: var(--thumb);
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow:
+    inset -2px -4px 0 var(--snow-shade),
+    0 1px 6px rgb(23 51 92 / 55%);
+}
+/* A controller's pick shows on the whole row. */
+.settings .opt:has(.picked) {
+  outline: 3px solid #ffb743;
+  outline-offset: 1px;
+}
+.settings .opt .picked {
+  outline: none;
+}
+.settings .picked {
+  outline-offset: 1px;
+}
+
+.settings .graphics {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 8px;
+  padding: 9px 16px 12px;
+  border-radius: 16px;
+  background: rgb(23 51 92 / 6%);
+}
+.settings .levels {
+  display: grid;
+  grid-template-columns: 1.7fr repeat(4, 1fr);
+  gap: 6px;
+}
+.settings .levels button {
+  min-height: 44px;
+  border-radius: 12px;
+  background: #fff;
+  font-size: 16px;
+  font-weight: 600;
+}
+.settings .levels span {
+  font-weight: 500;
+}
+.settings .levels [aria-pressed='true'] {
+  background: var(--ink);
+  color: #fff;
+}
+
+/* Controls: the ones that can be changed are buttons, and the rest are a list. */
+.settings .head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  margin-bottom: 6px;
+}
+.settings .head h3 {
+  margin: 0;
+  font-size: 20px;
+}
+.settings .in .tools button,
+.settings .in .answers button {
+  flex: none;
+  min-height: 40px;
+  padding: 0 18px;
+  border-radius: 20px;
+}
+.settings .told {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  margin-bottom: 8px;
+  padding: 4px 6px 4px 16px;
+  border-radius: 16px;
+  background: #ffe9c4;
+}
+.settings .told p {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.settings .answers {
+  flex: none;
+}
+.settings .in .answers .go {
+  background: var(--ink);
+  color: #fff;
+}
+.settings .jobs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 8px;
+  margin-bottom: 12px;
+}
+.settings .job {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 46px;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 4px 12px 5px 14px;
+  border-radius: 14px;
+  background: rgb(23 51 92 / 6%);
+  font-size: 15px;
+  line-height: 1.15;
+  text-align: left;
+}
+.settings .job b {
+  font-weight: 600;
+  text-align: right;
+}
+.settings .job small {
+  font-size: 13px;
+  text-align: right;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.settings .job.waits {
+  background: #ffd894;
+}
+.settings .presses {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  columns: 2;
+  column-gap: 32px;
+  font-size: 15px;
+}
+.settings .presses li {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 5px 0;
+  border-bottom: 1px solid rgb(23 51 92 / 12%);
+  break-inside: avoid;
+}
+.settings .presses b {
+  font-weight: 600;
+  text-align: right;
+}
+
+.settings .help {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  align-content: start;
+  gap: 14px 30px;
+}
+.settings .hints {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 15px;
+}
+.settings .hints li {
+  padding: 5px 0;
+  border-bottom: 1px solid rgb(23 51 92 / 12%);
+}
+.settings .col .acts {
+  margin-bottom: 10px;
+}
+.settings .col .acts:not(:has(> :not([hidden]))) {
+  display: none;
+}
+.settings .in .tell {
+  background: var(--ink);
+  color: #fff;
+}
+.settings .in .log-said {
+  font-weight: 600;
+}
+.settings .log-said:empty {
+  display: none;
+}
+.settings .col .to-tuner {
+  margin: 0;
+}
+
+/* Back to where they were: small, and up in the corner. */
+.settings .out {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  align-self: start;
+  width: 48px;
+  min-height: 48px;
+  padding: 0;
+  border-radius: 24px;
+  background: linear-gradient(#fff, #e6eefa);
+  color: var(--ink);
+  box-shadow: 0 4px 14px rgb(23 51 92 / 34%);
+}
+.settings .out svg {
+  width: 26px;
+  height: 26px;
+}
+.settings .out kbd {
+  min-width: 26px;
+  margin: 0 0 7px;
+  padding: 0 4px;
+}
+/* A thumb that lands just past it still gets it. */
+.settings .out::before {
+  content: '';
+  position: absolute;
+  inset: -12px 0 auto -12px;
+  width: 64px;
+  height: 72px;
+}
+
+/* On the main screen there's nowhere else, so the pages go right down to the bottom. */
+.menu.settings:has(> .ways[hidden]) {
+  row-gap: 0;
+}
+/* Everywhere else there is to go, there whatever page they're on. */
+.settings .ways {
+  grid-column: 2;
+  margin: 0;
+}
+.settings .ways button {
+  min-height: 48px;
+  border-radius: 24px;
+  background: linear-gradient(#fff, #e6eefa);
+  box-shadow: 0 4px 14px rgb(23 51 92 / 34%);
+  font-size: 16px;
+  line-height: 1.1;
+}
+
+/* Not much wider than it's tall: a small phone, or a narrow window. */
+@media (max-width: 760px) {
+  .menu.settings {
+    --edge: 44px;
+    column-gap: 6px;
+  }
+  .settings .in {
+    padding: 12px 14px 12px 18px;
+  }
+  .settings .help,
+  .settings .jobs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .settings .presses {
+    columns: 1;
+  }
+  .settings .levels {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .settings .levels button:first-child {
+    grid-column: 1 / -1;
+  }
+  .settings .ways {
+    gap: 6px;
+  }
+  .settings .ways button {
+    padding: 0 6px;
+    font-size: 14px;
+  }
+}
+@media (max-height: 400px) {
+  .settings .in {
+    padding-block: 10px;
+  }
+  .settings .opts {
+    gap: 6px;
+  }
+  .settings .opt {
+    min-height: 50px;
+    padding-block: 4px 5px;
+  }
+  .settings .graphics {
+    gap: 6px;
+    margin-bottom: 6px;
+    padding-block: 6px 9px;
+  }
+  .settings .levels button {
+    min-height: 40px;
+  }
+}
+/* A big screen has room to breathe. */
+@media (min-width: 1100px) and (min-height: 600px) {
+  .menu.settings {
+    --edge: 58px;
+  }
+  .settings .in {
+    padding: 24px 32px 24px 34px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings .page,
+  .settings .edge,
+  .settings .in,
+  .settings .stake,
+  .settings .now .stake {
+    transition: none;
+  }
+}

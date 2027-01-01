@@ -600,6 +600,10 @@ function start(): void {
     install: () => {
       void install.ask();
     },
+    turned: (page) => {
+      sound.page();
+      notes.log('settings.page', { page });
+    },
     saveLog: () => notes.save(),
     sendLog: () => notes.send(),
     goOn: () => {
@@ -773,7 +777,7 @@ function start(): void {
     controls.pad.card = hud.asking;
     const input = controls.read(dt);
     company.before();
-    hud.nav(controls.pad.navs());
+    hud.nav(controls.pad.navs(), controls.pad.nodding);
     if (controls.pad.pinched()) hud.loadTuning();
     // Indoors, that button on a controller buys something, or leaves.
     if ((shopper || homebody) && controls.using === 'pad') input.jump = false;
@@ -916,6 +920,7 @@ function start(): void {
     hud.signAt(due && !done && state.player.board && !still ? view.signAt() : null, dt);
     if (wheel.update(controls.wheel, state)) sound.tick();
     hud.update(state, controls.using, controls.kept, input, still ? 0 : dt);
+    hud.coach(state, here, Math.min(dt, data.timing.maxStepS));
     notes.frame(state, events, scene(), still ? 0 : dt, {
       ms: dt * 1000,
       pixelRatio: view.pixelRatio,

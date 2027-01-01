@@ -79,6 +79,12 @@ export class Sound {
     this.#tone(1150, 820, 0.05, 0.035, 'triangle');
   }
 
+  /** A page in Settings sliding over: a bank of dry snow shifting, and settling. */
+  page(): void {
+    this.#puff(900, 0.7, 0.075, 0.07, 0.16, 0, 2100);
+    this.#puff(320, 0.9, 0.05, 0.012, 0.09, 0.17, 190);
+  }
+
   setMuted(muted: boolean): void {
     this.muted = muted;
     if (this.#out && this.#ctx)

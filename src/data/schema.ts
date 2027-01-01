@@ -961,6 +961,11 @@ export const careerSchema = z.object({
 });
 
 const lessonWhen = z.enum([
+  'firstMorning',
+  'firstWalk',
+  'firstPay',
+  'dayDone',
+  'fullTrunk',
   'fewCall',
   'goldDue',
   'everybodyCalls',
@@ -971,15 +976,34 @@ const lessonWhen = z.enum([
   'storm',
 ]);
 
-/** The cards about something new. lessons.ts says what each part is for. */
+/** Every step there is to teach. When each is up, and what's done it, is in core/coach.ts. */
+// prettier-ignore
+const stepId = z.enum([
+  'calls', 'pick', 'go', 'line', 'stop', 'over', 'fill', 'throw', 'more', 'push',
+  'swap', 'ready', 'sign', 'home', 'inside', 'ware', 'buy', 'back', 'load', 'bed',
+]);
+
+/** What on the screen a step can sit beside. */
+// prettier-ignore
+const besideWhat = z.enum([
+  'go', 'call', 'stick', 'nav', 'grab', 'main', 'clip', 'tool', 'again', 'news', 'buy', 'toBoard', 'bed',
+]);
+
+/** The cards about something new, and the steps. lessons.ts says what each part is for. */
 export const lessonsSchema = z.object({
   waitS: positive,
+  holdS: positive,
   ok: line,
+  skip: line,
+  lookS: positive,
+  wellS: positive,
   cards: z
     .array(
       z.object({
         id: line,
-        at: z.enum(['board', 'yard']),
+        /** What it's called in the list of them, for reading it again. */
+        name: line,
+        at: z.array(z.enum(['garage', 'board', 'yard', 'paid'])).min(1),
         when: lessonWhen,
         /** For one about the snow: which. */
         storm: stormId.optional(),
@@ -994,6 +1018,17 @@ export const lessonsSchema = z.object({
           )
           .min(1)
           .max(3),
+        /** Somebody who's played before can say so on it, and that's all of them. */
+        skips: z.boolean().optional(),
+      }),
+    )
+    .min(1),
+  steps: z
+    .array(
+      z.object({
+        id: stepId,
+        beside: besideWhat,
+        say: z.union([line, z.object({ touch: line, keys: line, pad: line })]),
       }),
     )
     .min(1),
@@ -1521,6 +1556,7 @@ const gpsSchema = z.object({
     fromM: positive,
     colour,
     strong: share,
+    glow: share,
   }),
   small: z.object({ acrossM: positive, downShare: share, hz: positive }),
   shows: z
@@ -1844,6 +1880,16 @@ export const lookSchema = z.object({
     /** A button's label goes once it's been used this often, or has been up this long (s). */
     labelUses: z.number().int().min(1),
     labelS: positive,
+  }),
+  pages: z.object({
+    /** How long a page in Settings takes to slide over, and how far behind the one before it sets off (s). */
+    slideS: positive,
+    fanS: z.number().min(0),
+    /** A swipe past this share of the way turns the page, and so does a shorter one at this speed (px a ms). */
+    turnAt: share,
+    flickPxPerMs: positive,
+    /** How long a controller's button that's being changed waits for a press (s). */
+    learnS: positive,
   }),
 });
 
@@ -2176,6 +2222,7 @@ export type Hour = z.output<typeof hour>;
 export type SkyHour = z.infer<typeof skyHour>;
 export type Recipe = z.output<typeof recipeSchema>;
 export type Lesson = GameData['lessons']['cards'][number];
+export type Step = GameData['lessons']['steps'][number];
 export type LessonWhen = Lesson['when'];
 export type Neighbor = GameData['career']['neighbors'][number];
 export type Ware = GameData['career']['shop'][number];

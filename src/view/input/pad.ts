@@ -12,13 +12,14 @@ import {
   type PadAction,
   type PadBinds,
   type RawPad,
+  rebind,
   Stick,
   yesButton,
 } from './padLayout';
 import { Hold } from './wheel';
 
-/** A step through a menu, made with a controller. */
-export type Nav = 'up' | 'down' | 'left' | 'right' | 'yes' | 'no' | 'menu';
+/** A step through a menu, made with a controller. `back` and `on` are the shoulder buttons, for turning a page. */
+export type Nav = 'up' | 'down' | 'left' | 'right' | 'yes' | 'no' | 'menu' | 'back' | 'on';
 
 /** Another shoulder button pressed this soon after the first (s) is the same press. */
 const GRIP_S = 0.12;
@@ -174,22 +175,21 @@ export class Pad implements Device {
     return fillBinds(this.changes[id]);
   }
 
-  /**
-   * Gives a job to a button on this controller, taking it off whatever else had it. If that was all the other one
-   * had, it gets the button this one did, so there's always a way to do everything.
-   */
+  /** Gives a job to a button on this controller, and whatever had it gets another (padLayout.ts, `rebind`). */
   bind(action: PadAction, button: number): void {
     const id = this.#raw?.id;
-    if (id === undefined) return;
-    const next = this.binds(id);
-    const had = next[action].filter((b) => b !== button);
-    for (const key of Object.keys(next) as PadAction[]) {
-      if (key === action || !next[key].includes(button)) continue;
-      next[key] = next[key].filter((b) => b !== button);
-      if (!next[key].length) next[key] = had.splice(0, 1);
-    }
-    next[action] = [button];
-    this.changes[id] = next;
+    if (id !== undefined) this.changes[id] = rebind(this.binds(id), action, button);
+  }
+
+  /** Whether they've changed any on this one. */
+  get changed(): boolean {
+    return Object.keys(this.changes[this.#id] ?? {}).length > 0;
+  }
+
+  /** Every button back to what it did to begin with. */
+  putBack(): void {
+    // Nothing in it is as good as never having changed one.
+    this.changes[this.#id] = {};
   }
 
   /**
@@ -390,6 +390,17 @@ export class Pad implements Device {
     if (binds.menu.some((b) => this.#went(b))) this.#navs.push('menu');
     if (this.#went(yesButton(brand), this.#all, this.#allBefore)) this.#navs.push('yes');
     if (this.#went(noButton(brand), this.#all, this.#allBefore)) this.#navs.push('no');
+    // Either one on a side, since phones disagree on which is which. Some report the one trigger as both, so with one
+    // down the other's nothing new.
+    for (const [step, pair] of [
+      ['back', [AT.l, AT.zl]],
+      ['on', [AT.r, AT.zr]],
+    ] as const) {
+      const { letGoAt } = this.#data.controls.pad;
+      const went = pair.some((b) => this.#went(b, this.#all, this.#allBefore));
+      if (went && !this.card && pair.every((b) => (this.#allBefore[b] ?? 1) < letGoAt))
+        this.#navs.push(step);
+    }
     // They may be walking off while there's a card up, and that isn't picking anything.
     const { x, y } = this.card ? { x: 0, y: 0 } : this.#left;
     const on = (b: number): boolean => (this.#all[b] ?? 0) > 0.5;
@@ -447,6 +458,12 @@ export class Pad implements Device {
     const was = this.#asked;
     this.#asked = null;
     return was;
+  }
+
+  /** Whether a menu's yes or no is down right now, for something that has to be held. */
+  get nodding(): boolean {
+    const { brand } = this;
+    return [yesButton(brand), noButton(brand)].some((b) => (this.#all[b] ?? 0) > 0.5);
   }
 
   /** The menu steps made since last asked. */

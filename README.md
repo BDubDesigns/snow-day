@@ -106,10 +106,14 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   `/?money=65` starts one with that much saved. `/?day=hall` and `/?day=doctor` open on the first morning the town hall or the
   doctor calls (any neighbor's id will do), and `/?opening` on the alarm. Those three never touch the save on the device. The sky for each
   part of the day is `hours` in `src/data/look.ts`
-- `src/data/lessons.ts` the cards that say there's something new: their words, their pictures, and how long each is up before
-  it can be put away. `src/core/lessons.ts` says when each is due (one to a job, and once in a career), and
-  `src/view/lessonCard.ts` draws them. The HUD asks for one when the board opens and once they've looked round a yard, so
-  one more card is a line in the data, a rule for its `when` if it's a new kind of thing, and a place that asks
+- `src/data/lessons.ts` how Career's taught. The `cards` say what's going on and why. `src/core/lessons.ts` says when each is
+  due (once in a career, and never two in one place without a job in between), and `src/view/lessonCard.ts` draws them. No
+  clock ever puts one away: that takes a hold of its button (`src/view/press.ts`). The HUD asks for one in the garage, at the
+  board, in a yard once they've looked round, and when they're paid, so one more card is a line in the data, a rule for its
+  `when` if it's a new kind of thing, and a place that asks. The `steps` say how, one at a time, beside the button they're
+  about, till they've been done or hidden. `src/core/coach.ts` has when each is up and what counts as doing it, and
+  `src/view/coachView.ts` and `src/view/beside.ts` find it a spot that covers nothing. What a career's been taught is in its
+  save (`taught`), so a new one starts over. `src/view/lessonList.ts`, off Settings' Help page, is for reading them again
 - `src/data/opening.ts` how Career starts: the phone's alarm at six, and what's said once they're up. `src/core/alarm.ts` says
   when it buzzes, and `src/view/opening/` is the bedroom and the phone's screen. After it, and every morning, the big door
   goes up on the sunrise (`sunrise` in those `hours`)
@@ -143,7 +147,7 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 - `src/view/install.ts`, `public/manifest.webmanifest` and `public/sw.js` make it installable, and let
   an installed copy open with no signal. The newest build always wins when there is one
 - `src/view/quiet.ts` when hints, button labels and the progress ring show, and when they get out of
-  the way. The ring itself is drawn by `src/view/snowRing.js`, kept whole so a new version can replace it
+  the way. A hint stays till it's been done or hidden, and takes turns with the next. The ring itself is drawn by `src/view/snowRing.js`, kept whole so a new version can replace it
 - `public/icon.svg` is the icon. `tools/icon.mjs` draws the PNG sizes from it
 - `src/view/cards/` the pictures on Career's job cards, taken from the game. `npm run cards` retakes them
   all (`tools/cards/`), so run it after changing a house, the snow or the light. `npm run cards -- drive` does one house
@@ -155,6 +159,22 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   button scoops and throws, and Settings saves the playtest log
 
 Everything you see and hear is made in code, except the shape of the hands (see `CREDITS.md`).
+
+## Settings
+
+Pages that slide over each other like banks of snow, with the edge of every one always showing. All of it is in
+`src/view/settings/`: `deck.ts` slides them (swipe, tap an edge, Q and E, L and R), and `settings.css` is how they look.
+How long that takes, and how far a swipe has to go, is `pages` in `src/data/look.ts`.
+
+- **A new row** goes in the file for its page: `gamePage.ts`, `graphicsPage.ts`, `controlsPage.ts` or `helpPage.ts`. For
+  something to switch on or off that's one `Switch`, and for a button one `button` (`rows.ts`)
+- **A new page** is a file like those, and one more in the list in `settings.ts`
+- **The ways out** are there on every page: a small arrow back in the top corner, and everywhere else to go along the
+  bottom. Which of them there are is `ways`, called from the HUD
+- **Changing what a button does** is `padButtons.ts`, for a controller. The same for the keyboard would be one more in
+  `#change` in `controlsPage.ts`
+
+What's picked is kept with everything else the game saves (`Saved` in `src/view/hud.ts`), so moving a row loses nothing.
 
 ## Playtest log
 
@@ -179,7 +199,7 @@ CLOUDFLARE_API_TOKEN=… CLOUDFLARE_ACCOUNT_ID=… LOGS_NAMESPACE_ID=… npx qc-
 ## Report a problem
 
 A small button by Settings, P on a keyboard, or the right stick held in on a controller (it can be given another
-button in the controller test). It takes the picture first, then puts up a small panel with room for a few words and
+button on the Controls page in Settings). It takes the picture first, then puts up a small panel with room for a few words and
 **Send**. There's a button for it in Settings too.
 
 - **What goes:** the picture (only the 3D, without the buttons and words over it, so those go as text), the newest of the

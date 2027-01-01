@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { openMain, openYard } from './yard';
+import { openMain, openYard, turnTo } from './yard';
 
 interface Sent {
   why: string;
@@ -114,6 +114,7 @@ test('a report from Settings goes back there, and one called off sends nothing',
   await openMain(page);
   await page.getByRole('button', { name: 'Settings' }).tap();
   const settings = page.getByRole('region', { name: 'Settings' });
+  await turnTo(page, 'Help');
   await settings.locator('.tell').tap();
   const panel = page.getByRole('region', { name: 'Report a problem' });
   await expect(panel).toBeVisible();

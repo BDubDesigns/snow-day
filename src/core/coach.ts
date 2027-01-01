@@ -1,0 +1,196 @@
+import type { GameData, Step, ToolId } from '../data';
+import type { GameEvent } from './events';
+
+// Which how-to step is up in Career, if any (src/data/lessons.ts has their words). One at a time, and it stays till they've
+// done it, or hidden it. No drawing in here: the HUD says how things stand, and shows what it's told (view/hud.ts).
+
+/** Where they are, as far as that goes. `yard` is the job's own, and `town` is anywhere with no job on. */
+export type Place = 'garage' | 'board' | 'wheel' | 'yard' | 'paid' | 'store' | 'town';
+
+/** How things stand for them this frame. */
+export interface Now {
+  at: Place;
+  /** They're out on a job, or picking up what it needs. */
+  out: boolean;
+  /** How many jobs they've done today, and whether that's all there's time for. */
+  worked: number;
+  evening: boolean;
+  /** Where the GPS is taking them, if it is, and whether that's where they've just pulled up. */
+  going: boolean;
+  there: boolean;
+  /** How far they've driven since they got in (m). */
+  droveM: number;
+  /** They're on what's to be cleared, or as good as. */
+  onIt: boolean;
+  /** There's snow on the shovel, up off the ground. */
+  load: boolean;
+  tool: ToolId;
+  /** How many tools they own. */
+  owns: number;
+  /** The clipboard: whether it's up, and whether everything on it is checked. */
+  board: boolean;
+  ready: boolean;
+  /** By the store with something in there they've the money for, and what they're looking at once they're in. */
+  store: boolean;
+  can: ToolId | null;
+  sees: ToolId | null;
+  /** The job needs something that's still on the wall. */
+  packs: boolean;
+}
+
+interface Rule {
+  /** It's the time for it. */
+  up: (now: Now) => boolean;
+  /** Something they did that shows they know, whether or not anybody had told them to. */
+  did?: (e: GameEvent) => boolean;
+  /** Once it's been up: they've done it. `then` is how things stood when it came up. */
+  done?: (now: Now, then: Now) => boolean;
+}
+
+const SCOOPS: readonly ToolId[] = ['red', 'steel'];
+
+/** Far enough down the road to have got the hang of it (m). */
+const HANG_M = 8;
+/** A push that got somewhere (m). */
+const PUSH_M = 1.5;
+
+const digs = ({ at, tool, ready }: Now): boolean =>
+  at === 'yard' && !ready && SCOOPS.includes(tool);
+
+const RULES: Record<Step['id'], Rule> = {
+  calls: { up: ({ at, out }) => at === 'garage' && !out, done: ({ at }) => at !== 'garage' },
+  pick: {
+    up: ({ at, out, evening }) => at === 'board' && !out && !evening,
+    done: ({ out }) => out,
+  },
+  go: { up: ({ at }) => at === 'wheel', done: ({ droveM }) => droveM > HANG_M },
+  line: {
+    up: ({ at, going }) => at === 'wheel' && going,
+    done: ({ there }) => there,
+  },
+  stop: {
+    up: ({ at, there, out }) => at === 'wheel' && there && out,
+    done: ({ at }) => at !== 'wheel',
+  },
+  over: { up: ({ at, onIt, ready }) => at === 'yard' && !onIt && !ready, done: ({ onIt }) => onIt },
+  fill: {
+    up: (now) => digs(now) && !now.load,
+    did: (e) => e.type === 'lift',
+  },
+  throw: {
+    up: (now) => digs(now) && now.load,
+    did: (e) => e.type === 'toss' || e.type === 'dump',
+  },
+  more: {
+    up: (now) => digs(now) && !now.board,
+    did: (e) => e.type === 'progress' || e.type === 'checked' || e.type === 'ready',
+  },
+  push: {
+    up: ({ at, tool, ready }) => at === 'yard' && tool === 'pusher' && !ready,
+    did: (e) => e.type === 'shoved' && e.metres > PUSH_M,
+  },
+  swap: {
+    up: ({ at, tool, ready, board }) => at === 'yard' && tool === 'pusher' && !ready && !board,
+    did: (e) => e.type === 'tool',
+  },
+  ready: {
+    up: ({ at, ready, board }) => at === 'yard' && ready && !board,
+    done: ({ board }) => board,
+    did: (e) => e.type === 'cleared',
+  },
+  sign: {
+    up: ({ at, ready, board }) => at === 'yard' && ready && board,
+    did: (e) => e.type === 'cleared',
+  },
+  home: { up: ({ at }) => at === 'paid', done: ({ at }) => at !== 'paid' },
+  inside: {
+    up: ({ at, there, store, out, can }) =>
+      ((at === 'wheel' && there) || at === 'town') && store && !out && can !== null,
+    done: ({ at }) => at === 'store',
+  },
+  ware: {
+    up: ({ at, can, sees }) => at === 'store' && can !== null && sees !== can,
+    done: ({ can, sees }) => can !== null && sees === can,
+  },
+  buy: {
+    up: ({ at, can, sees }) => at === 'store' && can !== null && sees === can,
+    done: ({ owns }, then) => owns > then.owns,
+  },
+  back: {
+    up: ({ at }) => at === 'town',
+    done: ({ at }) => at === 'board',
+  },
+  load: {
+    up: ({ at, out, packs }) => at === 'garage' && out && packs,
+    done: ({ packs }) => !packs,
+  },
+  bed: { up: ({ at, evening }) => at === 'board' && evening, done: ({ evening }) => !evening },
+};
+
+/** Hands out the steps, one at a time. */
+export class Coach {
+  readonly #data: GameData['lessons'];
+  /** Which ones this career's had, and what to do about one more. */
+  readonly #had: () => readonly string[];
+  readonly #teach: (id: Step['id']) => void;
+  #up: Step | null = null;
+  #then: Now | null = null;
+  /** They've just done it, so it says so for this much longer (s). */
+  #wellS = 0;
+
+  constructor(
+    data: GameData['lessons'],
+    had: () => readonly string[],
+    teach: (id: Step['id']) => void,
+  ) {
+    this.#data = data;
+    this.#had = had;
+    this.#teach = teach;
+  }
+
+  react(e: GameEvent): void {
+    for (const step of this.#data.steps)
+      if (!this.#had().includes(step.id) && RULES[step.id].did?.(e)) this.#well(step);
+  }
+
+  /** One frame. Null for `now` is somewhere there's nothing to teach, or something's up over it all. */
+  update(now: Now | null, dt: number): { step: Step; well: boolean } | null {
+    if (!now) return null;
+    if (this.#wellS > 0) {
+      this.#wellS -= dt;
+      if (this.#wellS > 0 && this.#up) return { step: this.#up, well: true };
+      this.#up = null;
+    }
+    const had = this.#had();
+    // It isn't theirs to do right now, and it'll be back when it is.
+    if (this.#up) {
+      const rule = RULES[this.#up.id];
+      if (this.#then && rule.done?.(now, this.#then)) {
+        this.#well(this.#up);
+        // Where they've got to somewhere else, what they did is behind them.
+        if (rule.up(now)) return { step: this.#up, well: true };
+        this.#up = null;
+        this.#wellS = 0;
+      } else if (had.includes(this.#up.id) || !rule.up(now)) this.#up = null;
+    }
+    // The first of them there's any call for, so a sudden one goes ahead of one that's only waiting.
+    const next = this.#data.steps.find((s) => !this.#had().includes(s.id) && RULES[s.id].up(now));
+    if (next !== this.#up) {
+      this.#up = next ?? null;
+      this.#then = now;
+    }
+    return this.#up && { step: this.#up, well: false };
+  }
+
+  /** They'd rather not be told, so that one's had. */
+  hide(): void {
+    if (!this.#up || this.#wellS > 0) return;
+    this.#teach(this.#up.id);
+    this.#up = null;
+  }
+
+  #well(step: Step): void {
+    this.#teach(step.id);
+    if (step === this.#up) this.#wellS = this.#data.wellS;
+  }
+}

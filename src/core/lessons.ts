@@ -1,17 +1,21 @@
 import type { GameData, Hour, Lesson, LessonWhen, Neighbor } from '../data';
-import { affordable, type Career, lastNight, type Offer, offers } from './career';
+import { affordable, type Career, lastNight, type Offer, offers, type Worked } from './career';
+import { leavesAny } from './garage';
 import { houseOf } from './house';
 
 // Which card about something new is due, if any (src/data/lessons.ts has the cards themselves). No drawing in here.
 
-/** Where they are: at the board, or in the yard of the job they've gone out on. */
-export type Moment = { at: 'board' } | { at: 'yard'; out: Offer };
+/** Where they are: at home in the garage, at the board, in the yard of the job they've gone out on, or just paid for one. */
+export type Moment =
+  { at: 'garage' | 'board' } | { at: 'yard'; out: Offer } | { at: 'paid'; paid: Worked };
 
 /** What a card can put in the gaps in its words. */
-interface Words {
+export interface Words {
   who?: string;
   by?: Hour | undefined;
   tool?: string;
+  /** Whole dollars. */
+  pay?: number;
 }
 
 interface Rule {
@@ -24,7 +28,52 @@ interface Rule {
 const isDriveway = (data: GameData, { needs, house }: Neighbor): boolean =>
   needs === 'blower' && houseOf(data, house).job?.area === 'driveway';
 
+const nameOf = (data: GameData, id: string | undefined): string =>
+  data.career.neighbors.find((n) => n.id === id)?.name ?? '';
+
+/** The first thing there is to save up for. */
+const firstWare = ({ career: { shop } }: GameData): { tool: string } => ({
+  tool: shop[0]?.tool ?? '',
+});
+
+/** The first few days are when there's anything to say about a day, for a career that isn't new. */
+const EARLY = 3;
+
 const RULES: Record<LessonWhen, Rule> = {
+  // Before anything else, and only on a career nobody's touched.
+  firstMorning: {
+    due: (_, { day, worked, done }) => (day === 1 && !worked.length && !done.length ? {} : null),
+    past: (_, { day, worked }) => day > 1 || worked.length > 0,
+  },
+  // The first walk they've ever had to clear, whoever's that is.
+  firstWalk: {
+    due: (_, { done }, __, moment) =>
+      moment.at === 'yard' && !done.length && !moment.out.neighbor.route
+        ? { who: moment.out.neighbor.name }
+        : null,
+    past: (_, { done }) => done.length > 0,
+  },
+  firstPay: {
+    due: (data, _, __, moment) =>
+      moment.at === 'paid'
+        ? {
+            who: nameOf(data, moment.paid.neighbor),
+            pay: moment.paid.paid,
+            ...firstWare(data),
+          }
+        : null,
+    past: (_, { done }) => done.length > 0,
+  },
+  dayDone: {
+    due: (data, { day, worked }) =>
+      day <= EARLY && worked.length >= data.career.parts.length ? {} : null,
+    past: (_, { day }) => day > EARLY,
+  },
+  fullTrunk: {
+    due: (data, career, _, moment) =>
+      moment.at === 'garage' && leavesAny(data, career) ? {} : null,
+    past: (data, career) => leavesAny(data, career),
+  },
   // Whoever calls between the first job and the day everybody does.
   fewCall: {
     due: (data, career) => {
@@ -100,15 +149,47 @@ export function lessonDue(
   moment: Moment,
 ): { card: Lesson; words: Words } | null {
   for (const card of data.lessons.cards) {
-    if (card.at !== moment.at || career.taught.includes(card.id)) continue;
+    if (!card.at.includes(moment.at) || career.taught.includes(card.id)) continue;
     const words = RULES[card.when].due(data, career, card, moment);
     if (words) return { card, words };
   }
   return null;
 }
 
-/** All the cards that somebody this far along has no use for, for a career that didn't get here by way of them. */
-export const longSince = (data: GameData, career: Career): string[] =>
-  data.lessons.cards
-    .filter((card) => RULES[card.when].past(data, career, card))
-    .map((card) => card.id);
+/** What a card said, near enough, for reading it again when that's long gone. */
+export function wordsAgain(data: GameData, card: Lesson): Words {
+  const { neighbors, missions, urgent, firstDays } = data.career;
+  const [first] = missions.list;
+  const usual = neighbors.find((n) => n.id === first)?.pays ?? 0;
+  switch (card.when) {
+    case 'firstWalk':
+      return { who: nameOf(data, first) };
+    case 'firstPay':
+      return { who: nameOf(data, first), pay: usual * missions.pays, ...firstWare(data) };
+    case 'goldDue':
+      return { by: neighbors.find((n) => n.id === firstDays.opens)?.by };
+    case 'urgent':
+      return { who: nameOf(data, urgent.who[0]), by: urgent.by[0] };
+    case 'firstTool':
+      return firstWare(data);
+    default:
+      return {};
+  }
+}
+
+/** Everything there is to teach, cards and steps, by id: what a career keeps the ones it's had of. */
+export const lessonIds = ({ lessons: { cards, steps } }: GameData): string[] => [
+  ...cards.map((c) => c.id),
+  ...steps.map((s) => s.id),
+];
+
+/** All the cards and steps that somebody this far along has no use for, for a career that didn't get here by way of them. */
+export const longSince = (data: GameData, career: Career): string[] => {
+  const { cards, steps } = data.lessons;
+  // How to do any of it is the first two days' work.
+  const knows = career.day > 2 || career.done.length > 2;
+  return [
+    ...cards.filter((card) => RULES[card.when].past(data, career, card)).map((card) => card.id),
+    ...(knows ? steps.map((step) => step.id) : []),
+  ];
+};

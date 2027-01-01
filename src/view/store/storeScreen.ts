@@ -47,6 +47,11 @@ export class StoreScreen {
     return this.#wares.map((w) => w.tool);
   }
 
+  /** What they're looking at. */
+  get at(): WareId | null {
+    return this.#ware?.tool ?? null;
+  }
+
   get #wares(): Ware[] {
     return this.#looking ? this.#data.career.shop : wares(this.#data, this.#desk.career);
   }
