@@ -301,12 +301,18 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
       issue([...at, 'id'], 'Two missions share this id');
     if (mission && route) issue(at, 'Nothing changes at a road');
     const errand = data.houses.find((h) => h.id === house)?.errand;
-    if (!mission && errand && missions.list.includes(id))
+    const told = career.neighbors.some((n) => n.house === house && n.mission);
+    if (!mission && errand && !told && missions.list.includes(id))
       issue(at, 'Nobody says what the one thing that cannot wait is');
     // The snow it's about has to be able to fall while it's the one they're up to.
     const { storm, done } = weather.waits;
     if (mission?.snow && !weather.deck.includes(mission.snow))
       issue([...at, 'snow'], 'This never falls again');
+    // There's only the one day to get ready in, so it can't be for something that waits for something else.
+    if (mission?.freeze && !career.shop.some((w) => w.tool === mission.freeze?.buy && !w.needs))
+      issue([...at, 'freeze', 'buy'], "They can't just go and buy this");
+    if (mission?.freeze?.storm === storm)
+      issue([...at, 'freeze', 'storm'], 'This never falls till they are ready for it');
     if (mission?.snow === storm && missions.list.indexOf(id) <= missions.list.indexOf(done))
       issue([...at, 'snow'], 'This waits for the snow, and the snow waits for it');
   });
@@ -399,10 +405,10 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
   if (!career.tools.some((t) => t === 'red' || t === 'steel')) {
     issue(['career', 'tools'], 'Career starts without a shovel that lifts');
   }
-  // Whatever they have to own first has to be there to buy, or be theirs already, or they'd wait for ever.
-  if (!gets.includes(career.ice.needs)) {
-    issue(['career', 'ice', 'needs'], 'Icy jobs wait for something the shop never sells');
+  if (!missions.list.includes(career.ice.after)) {
+    issue(['career', 'ice', 'after'], 'This is no mission, so it might never freeze');
   }
+  // Whatever they have to own first has to be there to buy, or be theirs already, or they'd wait for ever.
   career.shop.forEach(({ tool, needs, beaten }, i) => {
     if (needs && (needs === tool || !(needs in data.vehicles || gets.includes(needs)))) {
       issue(['career', 'shop', i, 'needs'], 'This waits for something the shop never sells');

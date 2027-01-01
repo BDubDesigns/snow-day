@@ -587,17 +587,26 @@ describe('the shop', () => {
 describe('ice', () => {
   const { ice, shop, carPays } = data.career;
   const priceOf = (tool: string): number => shop.find((w) => w.tool === tool)?.price ?? NaN;
-  const before = morning(start, { day: ice.everyDays, tools: ['red', 'pusher'], money: 200 });
+  const { list } = data.career.missions;
+  const upTo = list.slice(0, list.indexOf(ice.after));
+  const warm = morning(start, {
+    ...{ day: ice.everyDays, tools: ['red', 'pusher'], money: 200, done: upTo },
+  });
+  const before = morning(warm, { done: [...upTo, ice.after] });
   const steel = buy(data, before, 'steel') as Career;
   const both = buy(data, steel, 'salt') as Career;
 
-  it('waits for the steel shovel, then comes every few days and pays more', () => {
-    for (const o of offers(data, before)) expect(o.icy).toBe(false);
-    const plain = offers(data, before);
-    offers(data, steel).forEach((o, i) => {
+  it('waits for the first freeze, whatever they own, then comes every few days and pays more', () => {
+    for (const c of [warm, buy(data, warm, 'steel') as Career])
+      for (const o of offers(data, c)) expect(o.icy).toBe(false);
+    const plain = offers(data, { ...before, day: before.day + 1 });
+    offers(data, before).forEach((o) => {
+      // The one that can't wait has no ice on the way to it.
+      if (o.gold) return;
       expect(o.icy).toBe(true);
-      expect(o.pays).toBe((plain[i]?.pays ?? 0) + ice.pays);
-      expect(careerJob(data, steel, o.neighbor)).toMatchObject({ icy: true });
+      const same = plain.find((p) => p.neighbor.id === o.neighbor.id);
+      if (same) expect(o.pays).toBe(same.pays + ice.pays);
+      expect(careerJob(data, before, o.neighbor)).toMatchObject({ icy: true });
     });
     const icy = [];
     for (const c of daysOf({ ...both, day: 1 }, 9, (x) => x))
@@ -613,10 +622,10 @@ describe('ice', () => {
     expect(with_.pays).toBe(without.pays + carPays);
   });
 
-  it('sells the shaker only to somebody with the steel shovel', () => {
-    expect(buy(data, before, 'salt')).toBeNull();
+  it('sells the shaker to anybody, with the steel shovel or without', () => {
+    expect(buy(data, before, 'salt')?.tools).toEqual(['red', 'pusher', 'salt']);
     expect(both.money).toBe(200 - priceOf('steel') - priceOf('salt'));
-    // They're never told they've enough for it before then, though it's the cheapest thing there.
+    // They're never told they've enough for it before the rest, though it's the cheapest thing there.
     const poor: Career = { ...start, money: priceOf('salt') };
     expect(affordable(data, poor)).toBeUndefined();
     expect(

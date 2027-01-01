@@ -116,14 +116,16 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   data: one more thing to buy is one more line. A neighbor with `needs` only calls once that's been bought, and
   something in the shop with `needs` can't be bought before it. One with `beaten` is a toy: it's on the shelf once
   they've beaten Career (`beaten` in `src/core/career.ts`, every gold job done for now, and the one place to change when it
-  gets an ending), and that's when Arcade has it too, unless **Unlock everything** is on in Settings. `ice` there says who gets icy jobs, how often, what they
-  add and what ice melt costs a pound, which comes off the job's pay and never out of savings, the same as `gasPerMin` for
+  gets an ending), and that's when Arcade has it too, unless **Unlock everything** is on in Settings. A mission with `freeze` is on TV
+  the morning before: they sleep, it's on, and that night it freezes, whether or not they've bought what it says to `buy`. What he
+  says is `src/data/news.ts`, `src/core/tv.ts` runs it, and `src/view/news/` draws him and the room. `ice` there says whose
+  mission the icy jobs start after, how often they come, what they add and what ice melt costs a pound, which comes off the job's pay and never out of savings, the same as `gasPerMin` for
   the snowblower. Opening
   `/?with=pusher`, `/?with=brush`, `/?with=snowshoes`, `/?with=steel`, `/?with=salt`, `/?with=truck`, `/?with=blower`, `/?with=plow`,
   `/?with=thrower` or `/?with=loop` (once the drift's gone) with no save starts a career right there, for playtests, and
   `/?money=65` starts one with that much saved (`&storm=deep` picks what fell). `/?day=hall` and `/?day=doctor` open on the first morning the town hall or the
-  doctor calls (any neighbor's id will do), `/?day=hens`, `/?day=shop`, `/?day=dance` and `/?day=firewood` on the morning of that
-  mission (`mission.id`), and `/?opening` on the alarm. None of those touch the save on the device. The sky for each
+  doctor calls (any neighbor's id will do), `/?day=hens`, `/?day=shop`, `/?day=dance`, `/?day=firewood` and `/?day=ice` on the morning of that
+  mission (`mission.id`), `/?day=freeze` on the morning the first freeze is on TV, and `/?opening` on the alarm. None of those touch the save on the device. The sky for each
   part of the day is `hours` in `src/data/look.ts`
 - `src/data/lessons.ts` how Career's taught. The `cards` say what's going on and why. `src/core/lessons.ts` says when each is
   due (once in a career, and never two in one place without a job in between), and `src/view/lessonCard.ts` draws them. No

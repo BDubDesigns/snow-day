@@ -15,6 +15,7 @@ import { jobs } from './jobs';
 import { lessons } from './lessons';
 import { logs } from './logs';
 import { controls, look } from './look';
+import { news } from './news';
 import { opening } from './opening';
 import { people } from './people';
 import { player, snowman, throwing, timing, tools } from './play';
@@ -55,6 +56,7 @@ export const rawGameData: GameDataInput = {
   career,
   lessons,
   opening,
+  news,
   people,
   editions,
   achievements,

@@ -66,6 +66,13 @@ export function goldCard(data: GameData, career: Career, spot: GoldSpot): GoldCa
     case 'buy': {
       const { tool, price } = spot.ware;
       const who = wants(data, career, tool);
+      // It's going to freeze, whether they have this or not.
+      if (who?.mission?.freeze?.buy === tool)
+        return {
+          title: `Get the ${toolName(data, tool)}`,
+          says: `It freezes hard tonight, and this melts ice. It's ${dollars(price)}`,
+          ...{ picture: toolPicture(tool), of: 'tool', go: { in: 'store' } },
+        };
       return {
         title: `Get the ${toolName(data, tool)}`,
         says: `It's your next step: ${dollars(price)}${who ? `, and it unlocks ${who.name}'s gold job` : ' at the store'}`,
@@ -80,6 +87,14 @@ export function goldCard(data: GameData, career: Career, spot: GoldSpot): GoldCa
         title: `${neighbor.name} ${again ? 'is back' : 'calls'} tomorrow`,
         says: `${tillThen(data, spot.today)}. It pays double`,
         ...{ picture: yardOf(data, career, neighbor), of: 'yard' },
+      };
+    }
+    case 'news': {
+      const [first] = data.career.neighbors;
+      return {
+        title: 'Watch the weather tomorrow',
+        says: `There's talk of a big freeze. ${spot.today.is === 'bed' ? 'Go to sleep, and it\u2019ll be on TV' : tillThen(data, spot.today)}`,
+        ...{ picture: first && yardOf(data, career, first), of: 'yard' },
       };
     }
     case 'save': {

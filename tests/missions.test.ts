@@ -15,7 +15,9 @@ import {
   offers,
   rideInReach,
   sleep,
+  onTv,
   toSave,
+  watched,
   wares,
   type Career,
   type GoldSpot,
@@ -28,7 +30,11 @@ import { parseGameData, rawGameData } from '../src/data';
 import { goldCard } from '../src/view/goldCard';
 import { nextUp } from '../src/view/nextUp';
 import { game, morning, Script } from './play';
+import { CarSnow } from '../src/core/carSnow';
+import { SnowField } from '../src/core/snowField';
 import { newGame } from '../src/core/state';
+import { stormOf } from '../src/core/storm';
+import { clearIce } from './walker';
 
 const { neighbors, missions, weather, parts } = game.career;
 const { list } = missions;
@@ -107,17 +113,19 @@ describe('chapter one, in a normal game', () => {
   const days = new Map<number, string | undefined>();
   const storms = new Map<number, string>();
   let c = newCareer(game);
-  for (; c.day <= 6; c = sleep(game, fullDay(c))) {
+  for (; c.day <= 8; c = sleep(game, fullDay(c))) {
     days.set(c.day, goldOn(c)?.neighbor.id);
     storms.set(c.day, c.storm);
   }
 
-  it('has a gold job waiting every morning, in the order they were thought up', () => {
+  it('has a gold job every morning but the one the freeze is on TV, in the order they go', () => {
     expect([...days.values()]).toEqual([
       'alder',
       'hall',
       'juniper',
       'pruitt',
+      undefined,
+      'rink',
       'grange',
       'tamarack',
     ]);
@@ -125,13 +133,13 @@ describe('chapter one, in a normal game', () => {
   });
 
   it('brings the first really deep snow for the firewood, and not a night sooner', () => {
-    expect(storms.get(6)).toBe('deep');
-    for (let d = 1; d < 6; d++) expect(storms.get(d)).not.toBe('deep');
+    expect(storms.get(8)).toBe('deep');
+    for (let d = 1; d < 8; d++) expect(storms.get(d)).not.toBe('deep');
   });
 
   it('has everybody still calling once they have been helped, at the usual pay for all of it', () => {
     const done = { ...c, done: list };
-    for (const n of neighbors.filter((o) => o.mission)) {
+    for (const n of neighbors.filter((o) => o.mission && !o.once)) {
       const [job, gold] = [done, { ...done, done: before(n.id) }].map((x) =>
         careerJob(game, { ...x, storm: n.mission?.snow ?? 'fresh' }, n),
       );
@@ -401,7 +409,13 @@ describe('the four in the middle', () => {
   it('change something at their place for good', () => {
     expect(helped(game, { done: [] })).toEqual([]);
     expect(helped(game, { done: ['alder', 'hall'] })).toEqual([]);
-    expect(helped(game, { done: list }).sort()).toEqual(['grange', 'hens', 'shed', 'side']);
+    expect(helped(game, { done: list }).sort()).toEqual([
+      'grange',
+      'hens',
+      'shed',
+      'side',
+      'single',
+    ]);
   });
 });
 
@@ -447,7 +461,9 @@ describe('a gold job that needs something', () => {
       expect(calls(c, id)?.gold ?? false).toBe(false);
       const { title, says } = nextUp(game, c, null);
       const now = neighbors.find((n) => n.id === list[at]);
-      if (now) expect(`${title} ${says}`).toContain(now.name);
+      // A freeze is on TV before anybody calls about it.
+      if (now)
+        expect(`${title} ${says}`).toMatch(now.mission?.freeze ? /freez|Mrs\. Alder/ : now.name);
     }
   };
   const rich = { money: 3000, tools: ['red'] as Career['tools'], day: 8 };
@@ -510,6 +526,212 @@ describe('a gold job that needs something', () => {
       expect(calls(c, id)?.gold ?? false).toBe(false);
     });
   });
+});
+
+describe('a gold job that is on TV first', () => {
+  const told = neighbors.filter((n) => n.mission?.freeze);
+  const rich = { money: 3000, tools: ['red', 'pusher'] as Career['tools'], day: 8 };
+
+  it('is checked for every one of them, and only ever needs one or the other', () => {
+    expect(told.map((n) => n.id)).toEqual(['rink']);
+    for (const n of told) expect([n.needs, n.once]).toEqual([undefined, true]);
+  });
+
+  describe.each(told.map((n) => [n.name, n] as const))('%s', (_, n) => {
+    const { id } = n;
+    const freeze = n.mission?.freeze as { buy: 'salt'; storm: string };
+    /** The evening before it's on TV, with this in the garage. */
+    const eve = (change: Partial<Career> = {}): Career => ({
+      ...newCareerWith({ ...rich, ...change }),
+      done: before(id),
+      everybody: 0,
+    });
+    const has = (c: Career): boolean => (c.tools as readonly string[]).includes(freeze.buy);
+    /** The morning it's on, with nothing bought for it yet unless they'd got it already. */
+    const onTvNow = (c: Career): Career => {
+      expect(checkSpot(c).is).toBe('news');
+      const dawn = sleep(game, c);
+      expect(onTv(game, dawn)).toEqual({ about: id, ready: has(c) });
+      expect(goldOn(dawn)).toBeUndefined();
+      // Once, and a game that's closed and opened again that morning knows.
+      const seen = fromSave(game, toSave(watched(dawn))) as Career;
+      expect(onTv(game, seen)).toBeNull();
+      expect(onTv(game, fromSave(game, toSave(dawn)) as Career)).not.toBeNull();
+      return seen;
+    };
+    /** The morning after: it's there, it's solid ice, and the next one's only to be had once it's done. */
+    const frozen = (c: Career): void => {
+      const dawn = sleep(game, c);
+      const gold = goldOn(dawn) as Offer;
+      expect([gold.neighbor.id, gold.icy, dawn.storm]).toEqual([id, true, freeze.storm]);
+      const job = careerJob(game, dawn, gold.neighbor);
+      expect(job).toMatchObject({ errand: true, icy: true });
+      expect(job.tools.includes(freeze.buy)).toBe(dawn.load.includes(freeze.buy));
+      expect(onTv(game, dawn)).toBeNull();
+      // Everybody else's froze too, and nobody calls about that yard twice.
+      for (const o of offers(game, dawn)) {
+        if (o.neighbor.route) continue;
+        expect(o.icy, o.neighbor.id).toBe(true);
+        if (o !== gold) expect(o.neighbor.house === n.house && !o.gold).toBe(false);
+      }
+      const paid = getPaid(game, dawn, gold, 100);
+      expect(paid.money).toBe(dawn.money + gold.pays);
+      expect(offers(game, paid).every((o) => o.icy || o.neighbor.route)).toBe(true);
+      // And that's the last of it: nobody's told twice, and nobody calls about it again.
+      let after = paid;
+      for (let d = 0; d < 20; d++) {
+        after = sleep(game, fullDay(after));
+        expect([onTv(game, after), calls(after, id)]).toEqual([null, undefined]);
+      }
+    };
+
+    it('plays the news and skips the store for somebody who owns it already', () => {
+      const c = onTvNow(buy(game, eve(), freeze.buy) as Career);
+      expect(checkSpot(c)).toMatchObject({ is: 'tomorrow', neighbor: { id } });
+      frozen(c);
+    });
+
+    it('sends them for it that day, and then there is only the night to wait for', () => {
+      const c = onTvNow(eve());
+      expect(checkSpot(c)).toMatchObject({ is: 'buy', ware: { tool: freeze.buy } });
+      expect(nextUp(game, c, null).says).toContain('It freezes tonight');
+      const bought = buy(game, c, freeze.buy) as Career;
+      expect(bought.money).toBe(
+        c.money - (goldSpot(game, c) as { ware: { price: number } }).ware.price,
+      );
+      expect(checkSpot(bought)).toMatchObject({ is: 'tomorrow', neighbor: { id } });
+      frozen(bought);
+    });
+
+    it('takes it bought in the middle of that day, or not till the ice is there', () => {
+      let c = onTvNow(eve());
+      c = getPaid(game, c, offers(game, c)[0] as Offer, 100);
+      frozen(buy(game, c, freeze.buy) as Career);
+      // Too late for the night, and no use waiting: it's the job itself that's next, with a word about what helps.
+      const dawn = sleep(game, c);
+      expect(checkSpot(dawn).is).toBe('ready');
+      expect(nextUp(game, dawn, null).says).toContain('makes it easy');
+      const late = buy(game, dawn, freeze.buy) as Career;
+      expect(nextUp(game, late, null).says).not.toContain('makes it easy');
+      expect(goldOn(late)?.neighbor.id).toBe(id);
+    });
+
+    it('comes for somebody who never buys it, or never could', () => {
+      frozen(onTvNow(eve()));
+      const poor = onTvNow(eve({ money: 0 }));
+      expect(checkSpot(poor)).toMatchObject({ is: 'tomorrow', neighbor: { id } });
+      frozen(poor);
+    });
+
+    it('is the same with the steel shovel bought first', () => {
+      const steel = buy(game, eve(), 'steel') as Career;
+      // There's no ice for it till then, whichever day it is.
+      for (const day of [9, 10, 11])
+        for (const o of offers(game, { ...steel, day })) expect(o.icy).toBe(false);
+      const c = onTvNow(steel);
+      expect(checkSpot(c)).toMatchObject({ is: 'buy', ware: { tool: freeze.buy } });
+      frozen(buy(game, c, freeze.buy) as Career);
+      frozen(c);
+    });
+
+    it('comes to an older save next, wherever that had got to, and whatever it owns', () => {
+      const later = list.slice(list.indexOf(id) + 1);
+      for (const more of [[], later.slice(0, 1), later.slice(0, -1)])
+        for (const tools of [
+          ['red', 'pusher'],
+          ['red', 'pusher', 'steel', freeze.buy],
+        ] as Career['tools'][]) {
+          const old = JSON.parse(
+            toSave(eve({ tools, load: ['red'], day: 12, night: 11, storm: 'fresh' })),
+          ) as Record<string, unknown>;
+          delete old.news;
+          const text = JSON.stringify({ ...old, done: [...before(id), ...more] });
+          const c = fromSave(game, text) as Career;
+          expect(c.news).toBeNull();
+          frozen(onTvNow(c));
+        }
+    });
+
+    it('is back the next morning if they give up on it, frozen as hard as ever', () => {
+      const dawn = sleep(game, onTvNow(buy(game, eve(), freeze.buy) as Career));
+      const quit = getPaid(game, dawn, goldOn(dawn) as Offer, 40);
+      expect(checkSpot(quit)).toMatchObject({ is: 'tomorrow', neighbor: { id } });
+      const again = sleep(game, quit);
+      expect(onTv(game, again)).toBeNull();
+      expect(goldOn(again)).toMatchObject({ neighbor: { id }, icy: true });
+    });
+  });
+});
+
+describe('a walk of solid ice', () => {
+  /** Out there on the morning, with the ice melt along or without. */
+  const begin = (tools: readonly ('red' | 'steel' | 'salt')[]): Script => {
+    const at = atHouse(game, 'single');
+    const { iceAt } = at.jobs[1] ?? {};
+    const storm = stormOf(game, 'powder');
+    const snow = new SnowField(at, storm);
+    snow.fall(storm, true, 1);
+    // The one who chops it in these looks for it where the usual patch is, so that's told where this one goes.
+    const patch = { ...at.ice.patch, ...iceAt, w: 1, d: 6.6 };
+    const s = new Script('ice', { ...at, ice: { ...at.ice, patch } });
+    Object.assign(s.state, newGame(at, 'snow-day', snow, new CarSnow(at, storm), tools, 1));
+    s.input = { ...s.state.last };
+    return s;
+  };
+  /** Chops and pries at whatever's left till it's all off. Returns how long that took (s). */
+  const pry = (s: Script): number => {
+    let took = 0;
+    for (let i = 0; i < 4 && !s.state.job.ready; i++) took += clearIce(s, 'pry', 600).seconds;
+    return took;
+  };
+
+  it('is ice from one end to the other and in plain sight, with the lawn as deep as ever', () => {
+    const { state, data } = begin(['red']);
+    const { path } = data.yard;
+    for (let z = path.z - path.d / 2 + 0.2; z < path.z + path.d / 2 - 0.3; z += 0.25) {
+      expect(state.snow.onIce(path.x, z), String(z)).toBe(true);
+      expect(state.snow.depthAt(path.x, z)).toBeLessThan(0.021);
+      expect(state.snow.depthAt(path.x + 2, z)).toBeGreaterThan(0.08);
+    }
+    // And none of it's on the sidewalk, or under the steps.
+    expect(state.snow.onIce(path.x, path.z + path.d / 2 + 0.3)).toBe(false);
+    // The usual job there has its usual puddle.
+    const usual = new SnowField(data, stormOf(game, 'powder'));
+    usual.fall(stormOf(game, 'powder'), true, 0);
+    expect(usual.depthAt(path.x, path.z - 2)).toBeGreaterThan(0.08);
+  });
+
+  it('comes off with nothing but the red shovel, quicker with the steel one', () => {
+    const [red, steel] = (['red', 'steel'] as const).map((tool) => {
+      const s = begin([tool]);
+      const took = pry(s);
+      expect(s.sign().state.job.done, tool).toBe(true);
+      return took;
+    }) as [number, number];
+    expect(red).toBeLessThan(300);
+    expect(steel).toBeLessThan(red / 1.5);
+  }, 30000);
+
+  it('comes off a lot quicker with ice melt than with the red shovel alone, for a small share of the pay', () => {
+    const s = begin(['red', 'salt']);
+    const { job, player: p } = s.state;
+    const { path } = s.data.yard;
+    while (!p.salting) s.tap('tool').run(0.1);
+    const from = s.state.elapsedS;
+    for (let z = path.z + path.d / 2 - 0.3; z > path.z - path.d / 2; z -= 0.5)
+      for (const x of [-0.25, 0.25])
+        s.put(path.x, z + 1.4)
+          .face(path.x + x, 0.03, z)
+          .run(0.5, { main: true });
+    s.run(0.1, { main: false });
+    while (s.state.elapsedS - from < 90 && s.state.ice.left > 0.03) s.run(0.5);
+    while (p.shovel !== 'red') s.tap('tool').run(0.1);
+    pry(s);
+    expect(s.sign().state.job.done).toBe(true);
+    expect(s.state.elapsedS - from).toBeLessThan(150);
+    const { pays } = neighbors.find((n) => n.id === 'rink') ?? { pays: 0 };
+    expect(job.saltLb * game.career.ice.meltPerLb).toBeLessThan((pays * missions.pays) / 3);
+  }, 30000);
 });
 
 describe('the rules for a gold job', () => {

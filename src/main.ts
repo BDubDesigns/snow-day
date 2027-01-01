@@ -1,4 +1,5 @@
 import { type Alarm, newAlarm, stepAlarm } from './core/alarm';
+import { newTv, saying, stepTv, type Tv } from './core/tv';
 import { atHouse, houseOf, jobIndex } from './core/house';
 import { allTools, arcadeJob, arcadeRides, type Mode } from './core/recipe';
 import { deepOf } from './core/ground';
@@ -184,6 +185,8 @@ function start(): void {
   let risesIn = 0;
   /** The alarm that starts it all, till they're out of bed. */
   let alarm: Alarm | null = null;
+  /** The weather, while that's on. */
+  let tv: Tv | null = null;
   const screen = new WideScreen(element('turn'), saved.full, coarse);
 
   /** What's being played, for the log. */
@@ -452,7 +455,8 @@ function start(): void {
     const { out, career, morning } = desk;
     const house = out?.mission && out.neighbor.house;
     if (house !== undefined) {
-      const errand = houseOf(data, house).errand !== undefined;
+      // The mail can't come till she's seen it's clear.
+      const errand = houseOf(data, house).errand !== undefined && !out?.mission?.freeze;
       if (events.some((e) => e.type === 'cleared' || (errand && e.type === 'ready'))) {
         justHelped = { house, morning };
         view.help(house);
@@ -663,6 +667,17 @@ function start(): void {
     alarm: () => {
       alarm = newAlarm();
       view.sleepBy(alarm);
+    },
+    tv: (ready) => {
+      tv = newTv(ready);
+      view.watch(tv);
+      sound.sting();
+    },
+    tvOff: () => {
+      if (!tv || tv.off) return;
+      tv.off = true;
+      sound.click();
+      if (controls.using === 'touch') shake(12);
     },
     alarmOff: () => {
       if (!alarm) return;
@@ -945,7 +960,7 @@ function start(): void {
     yards.work(
       state,
       tour.workMs ??
-        (alarm
+        (alarm || tv
           ? unseen
           : rises
             ? playing
@@ -984,7 +999,21 @@ function start(): void {
         controls.face((yawDeg * Math.PI) / 180, (pitchDeg * Math.PI) / 180);
       }
     }
-    const idle = controls.paused && !company.together && !alarm;
+    if (tv && !screen.upright) {
+      const before = tv.off;
+      const { up } = stepTv(tv, data, Math.min(dt, data.timing.maxStepS));
+      hud.caption(saying(tv, data));
+      if (tv.off && !before) {
+        sound.click();
+        hud.tvOver(false);
+      }
+      if (up) {
+        tv = null;
+        view.watch(null);
+        hud.toWork();
+      }
+    }
+    const idle = controls.paused && !company.together && !alarm && !tv;
     // A room's far quicker to draw than a yard, so nothing's worked out from one.
     graphics.before(idle && !shopper && !homebody, dt * 1000);
     view.render(state, Math.min(dt, data.timing.maxStepS));

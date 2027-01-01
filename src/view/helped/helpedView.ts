@@ -8,6 +8,7 @@ import type { Glow, Pieces } from '../propKit';
 import { townFrame } from '../townView';
 import { danceLights } from './danceLights';
 import { Hens } from './hens';
+import { mail } from './mail';
 import { gateLamp, shopSign, signAt } from './shopSign';
 
 // What's changed in town for what they've done in Career: each of the gold jobs leaves something behind for good. One more of
@@ -54,6 +55,13 @@ export class HelpedView {
       const lamp = gateLamp(data);
       if (lamp) this.#lights(group, lamp.solid, lamp.lit, [lamp.glow]);
       return { group, stands: sign };
+    },
+    single: () => {
+      const post = new THREE.Mesh(mail(atHouse(this.#data, 'single')).geometry(), this.#prop);
+      post.castShadow = post.receiveShadow = true;
+      const group = new THREE.Group();
+      group.add(post);
+      return { group };
     },
     grange: () => {
       const group = new THREE.Group();

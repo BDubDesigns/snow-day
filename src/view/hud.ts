@@ -268,6 +268,10 @@ export interface MenuHooks {
   alarm: () => void;
   /** They've shut it off. */
   alarmOff: () => void;
+  /** On the couch with the weather on, and whether they've got what it's going to say to get. */
+  tv: (ready: boolean) => void;
+  /** They've turned it off. */
+  tvOff: () => void;
   /** The clipboard's signed, without the big button. */
   sign: () => void;
   /** The same for one particular job, wherever they are by now. */
@@ -330,6 +334,7 @@ export class Hud {
     | 'garage'
     | 'night'
     | 'alarm'
+    | 'tv'
     | 'ask'
     | 'lesson'
     | 'lessons'
@@ -499,6 +504,7 @@ export class Hud {
       <section class="store shed" hidden aria-label="Garage"></section>
       <section class="night" hidden aria-label="Good night"></section>
       <section class="alarm" hidden aria-label="Alarm"><button class="shut-off"><span>Shut it off<kbd></kbd></span></button></section>
+      <section class="tv" hidden aria-label="The morning weather"><p class="says" aria-live="polite"></p><button class="tv-off">Turn it off<kbd></kbd></button></section>
       <section class="menu ask" hidden aria-label="Are you sure?"></section>
       <section class="lesson" hidden aria-label="Something new"></section>
       <section class="menu lessons" hidden aria-label="Lessons"></section>
@@ -557,6 +563,7 @@ export class Hud {
       garage: get('.shed'),
       night: get('.night'),
       alarm: get('.alarm'),
+      tv: get('.tv'),
       ask: get('.ask'),
       lesson: get('.lesson'),
       lessons: get('.lessons'),
@@ -855,8 +862,8 @@ export class Hud {
             ? `, and word got round: ${called.neighbor.name} just called.`
             : ware.tool === 'salt'
               ? '. It comes along whenever a job is icy.'
-              : ware.tool === data.career.ice.needs
-                ? ". Icy jobs will call when it freezes hard. Your red one's on the wall at home."
+              : ware.tool === 'steel'
+                ? ". It's for when it freezes hard. Your red one's on the wall at home."
                 : '. Try it out on the next job!';
         this.#bought = `The ${toolName(data, ware.tool)} is yours${next}`;
         this.#store.tell(this.#bought);
@@ -925,6 +932,9 @@ export class Hud {
       ['--dawn', data.opening.dawnS],
     ] as const)
       root.style.setProperty(name, `${String(s)}s`);
+    get('.tv-off').addEventListener('click', () => {
+      this.tvOver(true);
+    });
     get('.again').addEventListener('click', () => {
       this.#again();
     });
@@ -937,6 +947,12 @@ export class Hud {
       // Any key at all, half asleep.
       if (panel === this.#el.alarm) {
         this.#shutOff();
+        return;
+      }
+      if (panel === this.#el.tv) {
+        if (!CLOSES.includes(e.code)) return;
+        e.preventDefault();
+        this.tvOver(true);
         return;
       }
       // Nothing else does anything till that's been read.
@@ -1092,13 +1108,13 @@ export class Hud {
   }
 
   #panels(): HTMLElement[] {
-    const { menu, test, lost, storms, home, board, night, alarm, ask, chart, tuner, coop, report } =
-      this.#el;
+    const { menu, test, lost, storms, home, board, night, alarm, tv } = this.#el;
+    const { ask, chart, tuner, coop, report } = this.#el;
     return [
       // First, since there can be one up behind it.
       this.#el.lesson,
       this.#el.lessons,
-      ...[menu, test, lost, storms, home, board, night, alarm],
+      ...[menu, test, lost, storms, home, board, night, alarm, tv],
       ...[ask, chart, tuner, coop, report],
     ];
   }
@@ -1115,11 +1131,12 @@ export class Hud {
 
   /** Puts one panel up and the rest away, or all of them away for the yard. */
   #show(panel: HTMLElement | null): void {
-    const { tuner, home, storms, board, night, alarm, lesson } = this.#el;
+    const { tuner, home, storms, board, night, alarm, tv, lesson } = this.#el;
     this.#lesson.letGo();
     if (panel === home) this.#front = true;
     // Behind any of these is the yard they're about to be in, so that's ready by the time they've picked.
-    else if (!panel || [storms, board, night, alarm, lesson].includes(panel)) this.#front = false;
+    else if (!panel || [storms, board, night, alarm, tv, lesson].includes(panel))
+      this.#front = false;
     if (!tuner.hidden && panel !== tuner) this.#tuning.closed();
     for (const p of this.#panels()) {
       const behind = panel === lesson && p === this.#beneath;
@@ -1420,6 +1437,8 @@ export class Hud {
       this.#hooks.hour(hourOf(this.#data, this.#desk.career));
     }
     this.#atHome = true;
+    // That's on before there's any looking at who's called.
+    if (this.#watchTv()) return;
     const ready = this.#board.draw(this.#desk);
     this.#show(this.#el.board);
     this.#pick(ready);
@@ -1507,6 +1526,7 @@ export class Hud {
     const { worked } = this.#desk.career;
     // They were quicker than the yard was.
     if (came === 'up') this.#laying?.();
+    if (came === 'up' && this.#watchTv()) return;
     this.#inGarage = came;
     this.#atHome = false;
     this.#root.classList.add('in-store');
@@ -1936,6 +1956,43 @@ export class Hud {
     this.#goHomeFor('up');
   }
 
+  /** On the couch with the weather on, if there's something on this morning that they haven't seen. Returns whether there is. */
+  #watchTv(): boolean {
+    const { tv, night } = this.#el;
+    const on = this.#desk.onTv;
+    if (!on) return false;
+    if (this.#panel() === tv) return true;
+    const slept = this.#panel() === night;
+    this.#atHome = true;
+    this.#root.classList.remove('dawn', 'rising');
+    this.caption('');
+    this.#show(tv);
+    this.#hooks.tv(on.ready);
+    // From anywhere but bed, what's behind it still has to be got ready.
+    if (!slept && !this.#mode) this.#layFor(this.#desk.offers()[0], tv);
+    return true;
+  }
+
+  /** What's being said, under the picture. */
+  caption(says: string): void {
+    const el = this.#el.tv.firstElementChild as HTMLElement;
+    if (el.textContent !== says) el.textContent = says;
+  }
+
+  /** It's off: because they `skipped` the rest, or because that's all there was. It goes dark, and then it's the garage. */
+  tvOver(skipped: boolean): void {
+    if (this.#root.classList.contains('rising')) return;
+    this.#desk.watched(skipped);
+    this.#root.classList.add('rising');
+    if (skipped) this.#hooks.tvOff();
+  }
+
+  /** Up off the couch and out to the garage. */
+  toWork(): void {
+    this.#goHomeFor('up');
+    this.#root.classList.replace('rising', 'dawn');
+  }
+
   #overAgain(): void {
     const { day, money } = this.#desk.career;
     this.#put({
@@ -2004,6 +2061,10 @@ export class Hud {
       } else if (step === 'back' || step === 'on') continue;
       if (panel === this.#el.alarm) {
         this.#shutOff();
+        continue;
+      }
+      if (panel === this.#el.tv) {
+        if (step === 'yes' || step === 'no') this.tvOver(true);
         continue;
       }
       if (panel === this.#el.lesson) {
@@ -2427,6 +2488,11 @@ export class Hud {
           : pad
             ? `${cap('Left')}${cap('Right')} to choose ${yes} to pick`
             : `${yes} to stay here ${cap('R')} ${arcade ? 'for a new storm' : 'to go home'}`;
+    (this.#el.tv.querySelector('kbd') as HTMLElement).textContent = pad
+      ? capFor(buttonName(pad.brand, yesButton(pad.brand)))
+      : this.#using === 'keys'
+        ? 'Enter'
+        : '';
     const stop = this.#el.alarm.querySelector('kbd') as HTMLElement;
     stop.textContent = pad
       ? capFor(buttonName(pad.brand, yesButton(pad.brand)))

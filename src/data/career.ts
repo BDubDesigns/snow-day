@@ -25,7 +25,7 @@ export const career = {
   missions: {
     atOnce: 1,
     pays: 2,
-    list: ['alder', 'hall', 'juniper', 'pruitt', 'grange', 'tamarack', 'linden'],
+    list: ['alder', 'hall', 'juniper', 'pruitt', 'rink', 'grange', 'tamarack', 'linden'],
   },
   // The first days bring everything in a bit at a time. While a gold one's waiting it has the board to itself. After the very
   // first there are only the `few`, which between them pay for the pusher. Going out to the one that `opens` the board,
@@ -39,10 +39,10 @@ export const career = {
   // chance, but the same for everybody: the first is `first`, and each one after that is so many days on. It pays
   // this many times over for being quick. The first of `by` is when the first one's due.
   urgent: { who: ['rowan'], pays: 1.5, first: 4, everyDays: [2, 5], by: ['midday', 'morning'] },
-  // Ice under the snow, for somebody who `needs` this to deal with it. Till it's theirs nobody mentions any.
-  // After that every so many days it freezes hard, and everybody's job has some and pays this much more.
+  // Ice under the snow. There's none till the first freeze, which is a gold job of its own (`after`, and its `freeze`).
+  // From then on every so many days it freezes hard, and everybody's job has some and pays this much more.
   // Ice melt is charged by the pound (dollars), out of what the job pays and never out of what they've saved.
-  ice: { needs: 'steel', everyDays: 3, pays: 10, meltPerLb: 2 },
+  ice: { after: 'rink', everyDays: 3, pays: 10, meltPerLb: 2 },
   // Gas for the snowblower is charged the same way, by how long it's been eating snow (dollars a minute). Mr. Linden's
   // driveway burns about $13 of it and the Sorrels' about $20, so those still pay well. The littlest walk pays more by hand.
   gasPerMin: 5,
@@ -174,6 +174,24 @@ export const career = {
         says: 'Nobody can get to the fix-it shop. Bring the pusher',
         asks: "My fix-it shop's round the back, and nobody can get to it. Push it clear, right to the gate.",
         thanks: "Well, that's me open again! I'll put the sign out.",
+      },
+    },
+    {
+      // The first ice of the winter. It's on TV the morning after Mr. Pruitt's, there's that day to get some ice melt in, and
+      // it comes that night whether they have or not: a shovel gets it up too, only slower. She's Mrs. Alder from the first
+      // morning, and her little walk's the right size for solid ice (houses.ts, `errand`).
+      id: 'rink',
+      name: 'Mrs. Alder',
+      says: 'Her walk, frozen solid',
+      house: 'single',
+      pays: 20,
+      once: true,
+      mission: {
+        id: 'ice',
+        says: 'Solid ice! Melt it or chop it',
+        asks: "It's a skating rink, and the mail won't come up it! Melt it, chop it, I don't mind how.",
+        thanks: 'Would you look at that, my mail! And nobody had to slide for it.',
+        freeze: { buy: 'salt', storm: 'powder' },
       },
     },
     {
@@ -329,7 +347,7 @@ export const career = {
     },
     {
       tool: 'steel',
-      says: 'Breaks up ice in half the time. Own it and icy jobs start calling, for $10 more.',
+      says: 'Breaks up ice in half the time. Icy jobs pay $10 more.',
       price: 60,
     },
     {
@@ -343,7 +361,6 @@ export const career = {
       tool: 'salt',
       says: 'Melts ice while you shovel. What you shake out comes off the pay, $2 a pound.',
       price: 15,
-      needs: 'steel',
     },
     {
       // Only for the fun of it, so nobody's offered any till they've done every gold job there is. The price is a

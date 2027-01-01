@@ -14,12 +14,14 @@ import {
   type Offer,
   offers,
   morningOf,
+  onTv,
   openLoop,
   sleep,
   stillWaits,
   takeRide,
   toSave,
   type Used,
+  watched,
   wellTravelled,
   wentTo,
   type Worked,
@@ -297,6 +299,19 @@ export class Desk {
     this.#save();
   }
 
+  /** What's on TV this morning, if they haven't watched it: whether they've what it's about already. */
+  get onTv(): { ready: boolean } | null {
+    return onTv(this.#data, this.#career);
+  }
+
+  /** They have now, or they've turned it off. */
+  watched(skipped: boolean): void {
+    this.catchUp();
+    this.#career = watched(this.#career);
+    this.#save();
+    this.#log.log('career.watched', { day: this.#career.day, skipped });
+  }
+
   startOver(): void {
     const { day, money } = this.#career;
     this.#log.log('career.startOver', { day, money });
@@ -349,7 +364,7 @@ export class Desk {
   /**
    * For showing somebody something: a career that a link starts and nothing keeps, over whatever they've saved. ?opening
    * is the very start, and ?day=hall and ?day=doctor the mornings those are gold, and can't wait. So are ?day=hens, shop, dance
-   * and firewood, for the missions that call themselves that (career.ts).
+   * firewood and ice, for the missions that call themselves that (career.ts), and ?day=freeze the morning that one's on TV.
    */
   #aside(): Career | null {
     const ask = new URLSearchParams(location.search);
@@ -359,7 +374,13 @@ export class Desk {
     const { missions, urgent, neighbors } = this.#data.career;
     const named = neighbors.find((n) => n.mission?.id === day)?.id ?? day;
     const id = day === 'doctor' ? urgent.who[0] : missions.list.find((m) => m === named);
-    const career = id === undefined ? null : morningOf(this.#data, id);
+    const told = day === 'freeze' ? neighbors.find((n) => n.mission?.freeze)?.id : undefined;
+    const career =
+      told !== undefined
+        ? morningOf(this.#data, told, true)
+        : id === undefined
+          ? null
+          : morningOf(this.#data, id);
     if (career) this.#log.log('career.aside', { day: career.day, for: day });
     return career;
   }
