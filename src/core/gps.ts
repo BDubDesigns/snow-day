@@ -265,9 +265,32 @@ function evened(
   return { path, corners };
 }
 
-/** From now on this is where they're off to, or nowhere. The way there's worked out as soon as they set off. */
+const point = (gps: Gps, to: string | null): void => {
+  Object.assign(gps, { ...noGps(), to, onRoad: gps.onRoad });
+};
+
+/** From now on this is where the work is, or nowhere. The way there's worked out as soon as they set off. */
 export function headFor({ town }: GameState, to: string | null): void {
-  if (town) Object.assign(town.gps, { ...noGps(), to, onRoad: town.gps.onRoad });
+  if (town) point(town.gps, to);
+}
+
+/** The same for somewhere they've picked themselves. It's as well as the work, and never in place of it. */
+export function stopBy({ town }: GameState, to: string | null): void {
+  if (town) point(town.own, to);
+}
+
+/** This far off from a job they'd got to, they've left it (m). */
+const LEFT_M = 40;
+
+/**
+ * They got to the `job`, and now they're at the wheel and away from there with it still to do, so the way back is up again.
+ * A road's driven up and down for as long as the work on it takes, so that's no sign they've left.
+ */
+export function stillDue(state: GameState, data: GameData, job: string | null): void {
+  const { town, motor } = state;
+  if (job === null || !town || town.gps.to !== null || !motor?.on) return;
+  if (data.routes.some((r) => r.id === job)) return;
+  if (off(motor, pullUp(data, job)) > LEFT_M) headFor(state, job);
 }
 
 /** What the roads are like for them right now. */
@@ -289,19 +312,25 @@ const off = (a: Spot, b: Spot): number => Math.hypot(a.x - b.x, a.z - b.z);
 /** Looks again this often (ticks). */
 const EVERY = 6;
 
-/** One tick: how far along they are, another way if they've left it, and whether they're there. */
+/** One tick: how far along they are, another way if they've left it, and whether they're there. The two take turns. */
 export function stepGps(state: GameState, data: GameData, dt: number): void {
   const { town, motor } = state;
-  if (!town?.gps.to || !motor || state.ticks % EVERY !== 0) return;
-  const { gps } = town;
+  if (!town || !motor) return;
+  const turn = state.ticks % EVERY;
+  if (turn === 0) along(state, data, dt, town.gps, motor);
+  else if (turn === EVERY / 2) along(state, data, dt, town.own, motor);
+}
+
+function along(state: GameState, data: GameData, dt: number, gps: Gps, motor: Motor): void {
+  if (gps.to === null) return;
   const { offM, againS, thereM, stepM, stillMps } = data.gps;
-  const to = gps.to as string;
+  const { to } = gps;
   const end = pullUp(data, to);
   const speed = Math.hypot(motor.vx, motor.vz);
   const far = off(motor, end);
   // Round the back of a house is near it as well, so on foot it's only their own yard that counts.
   if (far < thereM && (speed < stillMps || !motor.on)) {
-    headFor(state, null);
+    point(gps, null);
     state.events.push({ type: 'arrived', at: to });
     return;
   }

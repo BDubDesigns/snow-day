@@ -4,9 +4,13 @@ import type { GameData } from '../../data';
 import type { Saved } from '../hud';
 import picture from './town.webp';
 
-/** The way there is the same colour here as it is on the road. */
-export const wayColour = ({ gps }: GameData): string =>
-  `#${gps.dye.colour.toString(16).padStart(6, '0')}`;
+const hex = (colour: number): string => `#${colour.toString(16).padStart(6, '0')}`;
+
+/** The ways to the job and to wherever they picked themselves are the same colours here as they are on the road. */
+export const wayColours = ({ gps: { dye } }: GameData): { job: string; own: string } => ({
+  job: hex(dye.colour),
+  own: hex(dye.own.colour),
+});
 
 const RED = '#c8322b';
 const FEET = 3.281;
@@ -92,7 +96,7 @@ export class NavMap {
     if (this.el.hidden === drives) this.el.hidden = !drives;
     if (!drives) return;
     const { map, road } = this.#shows;
-    town.gps.onRoad = road;
+    town.gps.onRoad = town.own.onRoad = road;
     this.el.classList.toggle('no-map', !map);
     if (!map) return;
     // Wanted once they're off somewhere, so there's something to look at.
@@ -101,8 +105,11 @@ export class NavMap {
     if (this.#dueS > 0) return;
     this.#dueS = 1 / this.#data.gps.small.hz;
     const at = toTown(town.place, state.player);
-    this.#paint(at, motor.yaw, town.gps);
-    this.#say(town.gps);
+    this.#paint(at, motor.yaw, town);
+    // Somewhere they've just picked is where they're going first.
+    const own = town.own.to !== null;
+    this.#way.classList.toggle('own', own);
+    this.#say(own ? town.own : town.gps);
   }
 
   /** The next corner and how far off that is, or how far it is to where they're going. */
@@ -123,7 +130,7 @@ export class NavMap {
   #paint(
     { x, z }: { x: number; z: number },
     yaw: number,
-    { path, at, to }: NonNullable<GameState['town']>['gps'],
+    { gps, own }: NonNullable<GameState['town']>,
   ): void {
     const { acrossM, downShare } = this.#data.gps.small;
     const { minX, minZ, sideM } = this.#data.town.map;
@@ -143,7 +150,15 @@ export class NavMap {
     c.translate(-x, -z);
     if (this.#town.complete && this.#town.naturalWidth)
       c.drawImage(this.#town, minX, minZ, sideM, sideM);
-    if (to && path.length) {
+    // Where the two go the same way, theirs shows down both sides of the job's. Where each ends, one's round and one's square.
+    const ways = [own, gps].map(({ to, path, at }) =>
+      to !== null && path.length ? { path, at } : null,
+    );
+    const colours = wayColours(this.#data);
+    const line = (k: 0 | 1, wide: number, colour: string): void => {
+      const way = ways[k];
+      if (!way) return;
+      const { path, at } = way;
       c.lineCap = c.lineJoin = 'round';
       c.beginPath();
       c.moveTo(x, z);
@@ -153,20 +168,29 @@ export class NavMap {
       }
       const end = path[path.length - 1] as { x: number; z: number };
       c.lineTo(end.x, end.z);
-      c.strokeStyle = '#ffffff';
-      c.lineWidth = 8;
+      c.strokeStyle = colour;
+      c.lineWidth = wide;
       c.stroke();
-      c.strokeStyle = wayColour(this.#data);
-      c.lineWidth = 4.8;
-      c.stroke();
+    };
+    line(0, 12.4, '#ffffff');
+    line(1, 8, '#ffffff');
+    line(0, 9.2, colours.own);
+    line(1, 4.8, colours.job);
+    ways.forEach((way, k) => {
+      const end = way?.path[way.path.length - 1];
+      if (!end) return;
+      c.save();
+      c.translate(end.x, end.z);
       c.beginPath();
-      c.arc(end.x, end.z, 5.2, 0, Math.PI * 2);
-      c.fillStyle = RED;
-      c.fill();
+      if (k) c.arc(0, 0, 5.4, 0, Math.PI * 2);
+      else c.rect(-4.8, -4.8, 9.6, 9.6);
+      c.fillStyle = k ? colours.job : colours.own;
       c.strokeStyle = '#ffffff';
       c.lineWidth = 2.2;
+      c.fill();
       c.stroke();
-    }
+      c.restore();
+    });
     // Them, always pointing up.
     c.setTransform(k, 0, 0, k, px / 2, px * downShare);
     c.beginPath();

@@ -60,7 +60,7 @@ import { LessonCard } from './lessonCard';
 import { LessonList } from './lessonList';
 import { MainScreen } from './mainScreen';
 import { PadTest } from './padTest';
-import { goalsIn } from '../core/places';
+import { goalsIn, whoseIs } from '../core/places';
 import { NavMap } from './map/navMap';
 import { type Here, TownMap } from './map/townMap';
 import {
@@ -226,6 +226,8 @@ export interface MenuHooks {
   career: (job: Recipe) => void;
   /** Somewhere else for the GPS to take them, or nowhere. */
   headFor: (id: string | null) => void;
+  /** And somewhere they've picked off the map, as well as that. */
+  stopBy: (id: string) => void;
   /** The sun has moved on over the yard they're in. */
   hour: (hour: Hour) => void;
   /** They've gone into the store, or come back out. */
@@ -271,7 +273,7 @@ export interface MenuHooks {
   /** What a finger has drawn on it so far. */
   scrawl: (strokes: readonly Stroke[] | null) => void;
   /** Where they are, for the map. */
-  here: (off?: string) => Omit<Here, 'been'>;
+  here: (off?: string) => Omit<Here, 'been' | 'who' | 'job'>;
   /** They've picked somewhere on it to go to. */
   goTo: (id: string) => void;
 }
@@ -641,9 +643,9 @@ export class Hud {
     });
     this.#map = new TownMap(this.#el.chart, data, goalsIn(data), {
       pick: (id) => {
-        const { name = '' } = goalsIn(data).find((g) => g.id === id) ?? {};
+        const name = this.#called(id);
         const drive = (): void => {
-          hooks.headFor(id);
+          hooks.stopBy(id);
           this.#show(null);
           this.#toast(`GPS set: ${name}`);
         };
@@ -655,8 +657,8 @@ export class Hud {
           this.#show(null);
           hooks.goTo(id);
         };
-        const here = { ...hooks.here(id), been: this.#been };
-        const first = this.#map.draw(here, name, { drive, skip, first: 'skip', closes: true });
+        const choice = { id, drive, skip, first: 'skip', closes: true } as const;
+        const first = this.#map.draw(this.#here(id), name, choice);
         this.#pick(this.#using === 'touch' ? null : first);
       },
     });
@@ -1160,12 +1162,30 @@ export class Hud {
     this.nav([step]);
   }
 
+  /** What somewhere on the map goes by: in Career that's whose it is. */
+  #called(id: string): string {
+    const whose = this.#mode === 'career' ? whoseIs(this.#data, id) : null;
+    return whose ?? goalsIn(this.#data).find((g) => g.id === id)?.name ?? '';
+  }
+
+  /** Where they are, for the map. `off` is somewhere they're asking about. */
+  #here(off?: string): Here {
+    const { out } = this.#desk;
+    const who = this.#mode === 'career';
+    const { route, house, name } = (who && out?.neighbor) || {};
+    const at = route ?? house;
+    return {
+      ...{ ...this.#hooks.here(off), been: this.#been, who },
+      job: at !== undefined && name !== undefined ? { at, name } : null,
+    };
+  }
+
   /** The map, up or away. There's only one with a car to go places in. */
   #toggleMap(): void {
     const { chart, toMap } = this.#el;
     if (!chart.hidden) this.#leave();
     else if (!toMap.hidden && !this.#panel() && !this.#indoors) {
-      const first = this.#map.draw({ ...this.#hooks.here(), been: this.#been });
+      const first = this.#map.draw(this.#here());
       this.#show(chart);
       if (this.#using === 'pad') this.#pick(first);
     }
@@ -1229,8 +1249,8 @@ export class Hud {
       this.#saved.been.push(id);
       this.#save();
     }
-    const goal = goalsIn(this.#data).find((g) => g.id === id);
-    if (tell && goal) this.#toast(`${goal.name}: on your map now`);
+    const name = this.#called(id);
+    if (tell && name) this.#toast(`${name}: on your map now`);
   }
 
   /** Two players have a yard between them now, or it's theirs alone again. */
@@ -1528,7 +1548,8 @@ export class Hud {
     }
     this.#choosing = true;
     this.#atHome = false;
-    const drive = this.#map.draw({ ...this.#hooks.here(), been: career.been }, name, {
+    const drive = this.#map.draw(this.#here(), name, {
+      id: to,
       first: 'drive',
       drive: () => {
         this.#drive();
@@ -2145,7 +2166,7 @@ export class Hud {
     const as = (i: number, press: string): Words[number] =>
       touch ? { name: this.#now[i]?.does ?? '' } : cap(press);
     const { neighbor } = this.#desk.out ?? {};
-    const goal = goalsIn(this.#data).find((g) => g.id === this.#goingTo)?.name ?? '';
+    const goal = this.#goingTo === null ? '' : this.#called(this.#goingTo);
     const fill: Record<string, () => Words[number]> = {
       main: () => as(0, this.#using === 'keys' ? 'Left button' : this.#name('shovel')),
       // It only comes up once they've stopped.
@@ -2457,12 +2478,12 @@ export class Hud {
       if (e.type === 'gotIn' && !this.#el.finish.hidden) this.closeFinish();
       if (e.type === 'arrived') {
         // Set this frame from where the car is (coach, below).
-        this.#pulledUp = true;
         const { out } = this.#desk;
         const theirs = out && (out.neighbor.route ?? out.neighbor.house) === e.at;
-        const goal = goalsIn(this.#data).find((g) => g.id === e.at);
+        // Somewhere they went on the way is no reason to get out and get to work.
+        this.#pulledUp = !out || theirs === true;
         this.reached(e.at, false);
-        const name = theirs ? out.neighbor.name : goal?.name;
+        const name = theirs ? out.neighbor.name : this.#called(e.at);
         if (name) this.#toast(`You're here: ${name}`);
       }
       if (e.type === 'cleared') {

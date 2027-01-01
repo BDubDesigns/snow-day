@@ -53,6 +53,8 @@ export interface Around {
   icy: boolean;
   /** The way to wherever they're off to. */
   gps: Gps;
+  /** And to wherever they've picked off the map themselves, for as long as that takes. The job's is still there. */
+  own: Gps;
 }
 
 /** What's come of walking into another yard, for whatever holds on to where they are. */
@@ -119,6 +121,7 @@ export function letOut(
     which: 0,
     icy: false,
     gps: noGps(),
+    own: noGps(),
   };
   open(state.snow, state.town, state.town.place);
   snow.dawn(state.snow.under);

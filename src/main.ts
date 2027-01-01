@@ -4,7 +4,16 @@ import { allTools, arcadeJob, arcadeRides, type Mode } from './core/recipe';
 import { deepOf } from './core/ground';
 import { behind, forSaleAt, type Motor, parkedAt, parkedOut, rideOf, takeOver } from './core/drive';
 import { backUp, comeBackWith, drives, type Homebody, stepGarage, wakeUp } from './core/garage';
-import { headFor, pathFor, pulledUp, pullUp, townCosts } from './core/gps';
+import {
+  type Gps,
+  headFor,
+  pathFor,
+  pulledUp,
+  pullUp,
+  stillDue,
+  stopBy,
+  townCosts,
+} from './core/gps';
 import { goTo, landIn, reached, spareAtHome, stopAt } from './core/places';
 import { jobOn, sign as signJob } from './core/job';
 import { picks } from './core/picks';
@@ -285,12 +294,19 @@ function start(): void {
     const selling = from === 'career' ? gearFor(desk.career) : null;
     state.sale = selling && gearStand(data, selling);
     state.route = route;
+    stopBy(state, null);
     if (from === 'career') headFor(state, null);
     else if (route && motor) startOut(state, route);
     else if (motor) hud.reached(house, false);
     // Home's only somewhere to go in Career. In Arcade it's shut up, and everything's along already.
     if (state.town) state.town.home = from === 'career' ? (door ?? shutDoor()) : null;
     parked = null;
+  };
+
+  /** Where the job they've taken is, till it's done. */
+  const jobAt = (): string | null => {
+    const { route, house = null } = (mode === 'career' && desk.out?.neighbor) || {};
+    return route ?? house;
   };
 
   /** Puts them back out of doors, as far as what's seen and heard goes. */
@@ -481,6 +497,12 @@ function start(): void {
     headFor: (id) => {
       headFor(state, id);
     },
+    stopBy: (id) => {
+      // The job's own place is the job.
+      const job = jobAt();
+      if (id === job) headFor(state, job);
+      stopBy(state, id === job ? null : id);
+    },
     hour: (hour) => {
       view.setHour(hour);
     },
@@ -647,29 +669,40 @@ function start(): void {
     },
     here: (off) => {
       const { town: around, player, motor } = state;
-      if (!around) return { x: 0, z: 0, yaw: 0, shut: true, to: null, way: [] };
+      const none = { to: null, way: [], own: null, ownWay: [] };
+      if (!around) return { x: 0, z: 0, yaw: 0, shut: true, ...none };
       const { faces } = around.place;
       const shut = around.snow.drifted && !around.opened;
       // In the garage they're as good as at the wheel.
       const rides = motor && (motor.on || homebody) ? motor : null;
       const at = rides ? { x: rides.x, z: rides.z } : toTown(around.place, player);
       const yaw = rides ? rides.yaw : player.yaw - Math.atan2(faces.x, faces.z);
-      const { path, at: n } = around.gps;
-      const to = off ?? around.gps.to;
-      const way =
-        path.length && to === around.gps.to
-          ? path.slice(n)
-          : to !== null
-            ? (pathFor(data, at, pullUp(data, to), townCosts(state, data))?.path ?? [])
-            : [];
-      return { ...at, yaw, shut, to, way };
+      const { gps, own } = around;
+      const wayTo = (g: Gps, to: string | null): Gps['path'] =>
+        to === null
+          ? []
+          : g.path.length && to === g.to
+            ? g.path.slice(g.at)
+            : (pathFor(data, at, pullUp(data, to), townCosts(state, data))?.path ?? []);
+      // Somewhere they're only asking about goes where one of their own would.
+      const asks = off === undefined || off === gps.to ? own.to : off;
+      return {
+        ...{ ...at, yaw, shut },
+        ...{ to: gps.to, way: wayTo(gps, gps.to), own: asks, ownWay: wayTo(own, asks) },
+      };
     },
     goTo: (id) => {
-      const { neighbor } = desk.out ?? {};
-      headFor(state, null);
-      // The job's yard is where they get out and get going.
-      if (mode === 'career' && (neighbor?.route ?? neighbor?.house) === id) land(id);
-      else pullOut(id);
+      const job = jobAt();
+      const to = state.town?.gps.to ?? null;
+      if (state.town?.own.to === id) stopBy(state, null);
+      // The job's yard is where they get out and get going. Anywhere else, it's still there to get to.
+      if (job === id) {
+        headFor(state, null);
+        land(id);
+        return;
+      }
+      headFor(state, job ?? (to === id ? null : to));
+      pullOut(id);
     },
   });
   const controls = new Controls(data, hud.parts, {
@@ -894,6 +927,7 @@ function start(): void {
       if (state.motor?.on && state.town) {
         const { camera } = rideOf(data, state.motor.is).goes;
         controls.follow(behind(state.motor, state.town.place), camera, dt);
+        stillDue(state, data, jobAt());
         // Nobody's been to a house they only drove past, or slowed down for, where it counts.
         stoodS = pulledUp(data, state.motor) ? stoodS + dt : 0;
         const there =

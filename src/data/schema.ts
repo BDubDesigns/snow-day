@@ -1643,6 +1643,7 @@ const gpsSchema = z.object({
     colour,
     strong: share,
     glow: share,
+    own: z.object({ colour, leftM: positive, dashM: positive, glow: share }),
   }),
   small: z.object({ acrossM: positive, downShare: share, hz: positive }),
   shows: z
