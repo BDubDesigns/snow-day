@@ -118,6 +118,9 @@ export type GameEvent =
   | { type: 'toss'; volume: number; gentle: number }
   /** The shovel rolled over and tipped its load out to one side (-1 is left). */
   | { type: 'dump'; volume: number; tool: string; side: -1 | 1 }
+  /** Snow going over the front of a step (`w` across, and the way down), and how much one push sent down in all. */
+  | ({ type: 'spill'; volume: number; w: number; dir: { x: number; z: number } } & At)
+  | { type: 'dropped'; volume: number; tool: ShovelId }
   | ({ type: 'gather' } & At)
   | { type: 'packed'; pocket: number }
   | { type: 'pocketFull' }

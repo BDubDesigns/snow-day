@@ -69,6 +69,11 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   it gets them up on is a trampoline: `trampoline` in a yard's data, and the snow drifts in round it by itself (`drifted` in
   `src/core/snowField.ts`). It springs once enough of it's been dug clear. `src/view/trampoline.ts` draws it. `/?bounce`
   starts in Arcade right beside it, on the stone manor's front lawn
+- `src/core/treads.ts` clearing steps from the top. Facing down them, one press of any shovel pushes the nearest step that
+  has snow on it clear, off the front and onto the next one down (`pushOff` in `src/core/snowField.ts`), and nothing ends up
+  on the blade. Held, it goes on down. The heap at the foot is an ordinary one, to scoop up and throw. From below, or along a
+  step, a shovel scoops the same as anywhere. Its numbers are `tools.steps` in `src/data/play.ts`. `/?steps` starts at the top
+  of the porch steps, and `/?steps=grange` at the top of any other yard's
 - `src/core/pusher.ts` the wide pusher (`snowField.ts` packs what it pushes; `src/view/clods.ts` is the loose lumps on the
   pile and `src/view/ride.ts` keeps how far each bit of it has been pushed, so its clods stay put in it), `src/core/stuckPiles.ts` the piles it got stuck in,
   `src/core/ice.ts` chopping, prying and salting

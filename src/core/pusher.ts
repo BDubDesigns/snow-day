@@ -2,6 +2,7 @@ import type { GameData, Tool } from '../data';
 import { bladeOf, wayTo } from './aim';
 import { begin, fitBlade } from './player';
 import type { GameState } from './state';
+import { stepAhead } from './treads';
 import { atStuck, freeLight, keepStuck } from './stuckPiles';
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
@@ -86,6 +87,9 @@ function landing(state: GameState, data: GameData): number {
   const { tool, push } = pushOf(state, data);
   const stuck = stuckAhead(state, data);
   if (stuck !== null) return stuck;
+  // At the top of some steps, it goes down on the nearest one, and the lot goes on down ahead of it.
+  const step = stepAhead(state, data);
+  if (step !== null && step < push.nearM) return step;
   const high = piledM(state, data);
   for (let r = FEET_M; r < push.nearM; r += ROW_M)
     if (state.snow.ahead(ahead(p, r), p.yaw, tool.bladeW, ROW_M).dugM > high)

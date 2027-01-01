@@ -198,6 +198,29 @@ export const tools = {
   },
   // With a load up: the shovel rolls over and the snow slides off beside you.
   dump: { tipS: 0.26, againS: 0.48, totalS: 0.66, asideM: 1.1, aheadM: 0.75 },
+  // Facing down a flight of steps, a push is as long as the step, and sends its snow off the front.
+  // A strip along a rail narrower than `trimM` comes along, and a step with under `worth` of it still covered is done.
+  steps: {
+    reachM: 1.75,
+    asideM: 0.35,
+    trimM: 0.22,
+    leaveM: 0.028,
+    worth: 0.04,
+    crumbs: 0.3,
+    feelM: 0.5,
+    mostDrag: 0.5,
+    tellM3: 0.004,
+    walkM: 0.7,
+    pile: {
+      leanM: 0.05,
+      crestM: 0.32,
+      bunchM: 0.3,
+      risesPerM: 0.42,
+      farM: 2.4,
+      ridgeM: 0.15,
+      ridgeHighM: 0.11,
+    },
+  },
   // A pile the pusher got stuck in has to lose two thirds of its weight before it'll push again.
   // A bit cut off from the rest goes too, if it's under half of what sticks.
   stuckPile: {

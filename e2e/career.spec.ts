@@ -108,6 +108,26 @@ async function walkUpTo(page: Page, tool: string): Promise<void> {
 }
 
 /**
+ * A key down for a tenth of a second, and at least one whole frame, and then up till that's been drawn too. It's all done in
+ * the page. From out here each press and letting go waits its turn behind a frame, and when those take a second, a step is
+ * none at all or so many that it goes right by what hangs there.
+ */
+async function oneStep(page: Page, code: string): Promise<void> {
+  await page.evaluate(async (code) => {
+    const frame = (): Promise<number> => new Promise((drawn) => requestAnimationFrame(drawn));
+    const press = (type: 'keydown' | 'keyup'): boolean =>
+      window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true }));
+    const from = performance.now();
+    press('keydown');
+    do await frame();
+    while (performance.now() - from < 100);
+    press('keyup');
+    await frame();
+    await frame();
+  }, code);
+}
+
+/**
  * From in front of the pusher on up to the rack, then along it to the left a step at a time, till they're looking at
  * something. On a slow machine a step's a long one, so they turn back once they must have gone by it.
  */
@@ -119,7 +139,11 @@ async function stepAlongTo(page: Page, tool: string): Promise<void> {
   await page.keyboard.up('KeyW');
   let steps = 0;
   await expect(async () => {
-    await page.keyboard.press(steps++ % 24 < 12 ? 'KeyA' : 'KeyD', { delay: 100 });
+    await oneStep(page, steps++ % 24 < 12 ? 'KeyA' : 'KeyD');
+    await expect(store).toHaveAttribute('data-at', tool, { timeout: 500 });
+    // They glide on a little once the key's up, which can take them past it, so it has to be there once they've stopped as well.
+    await page.waitForTimeout(400);
+    for (let i = 0; i < 3; i++) await nextFrame(page);
     await expect(store).toHaveAttribute('data-at', tool, { timeout: 500 });
   }).toPass({ intervals: [100] });
 }
@@ -356,10 +380,15 @@ test('an icy job pays more, and what they shake out comes off it', async ({ page
   await skipDrive(page);
   const body = page.locator('body');
   await expect(body).toHaveAttribute('data-main', 'Shovel');
-  await expect(async () => {
+  // A step at a time, each one seen before the next. Drawn in software a frame can take over a second, and two steps in
+  // one of those are all the way round and back to the shovel.
+  for (let i = 0; i < 4; i++) {
+    const was = (await body.getAttribute('data-main')) ?? '';
+    if (was === 'Salt') break;
     await page.keyboard.press('KeyB');
-    await expect(body).toHaveAttribute('data-main', 'Salt', { timeout: 1000 });
-  }).toPass();
+    await expect(body).not.toHaveAttribute('data-main', was);
+  }
+  await expect(body).toHaveAttribute('data-main', 'Salt');
   const clip = page.locator('.clip em');
   await expect(clip).toBeEmpty();
   await page.keyboard.down('KeyV');

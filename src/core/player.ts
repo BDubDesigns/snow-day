@@ -19,6 +19,7 @@ import { aloft, besideMat, matAt, stepHop, stepUp } from './hop';
 import { heave, inTheWay, shove, startShove } from './pusher';
 import { heaviness, spawnBody } from './bodies';
 import { noWork, type ActKind, type GameState, type Input, type Player } from './state';
+import { pushedOff, pushStep, startDrop, stepBelow } from './treads';
 import { openWay, pushOut } from './world';
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
@@ -63,6 +64,12 @@ export function walk(state: GameState, data: GameData, input: Input, dt: number)
     if (p.scoop.work.on) speed *= walkShare;
     if (p.scoop.work.on || !p.act.done) speed *= clamp((p.scoop.reach - nearM) / 0.3, 0, 1);
   }
+  // Pushing snow down a step, they stay up behind the blade till it's gone, and come down after it.
+  if (p.act.kind === 'dig' && p.scoop.drop && input.moveZ > 0)
+    speed *= clamp((p.scoop.reach - data.tools.steps.walkM) / 0.15, 0, 1);
+  // With the button still down, they take the next one at a walk.
+  else if (p.act.kind === 'none' && typeof p.scoop.onward === 'number')
+    speed *= bladeOf(state, data).digWalk;
   if (p.act.kind === 'wind') speed *= 0.75;
   // Behind the pusher, the pile in front sets the pace. Stepping back or aside is free.
   const { push: pusher } = bladeOf(state, data);
@@ -315,7 +322,7 @@ function letGo(state: GameState, data: GameData): void {
 }
 
 /** The blade goes in just short of where they look, so the push carries it through that spot. */
-function startScoop(state: GameState, data: GameData): void {
+function startScoop(state: GameState, data: GameData, down = stepBelow(state, data)): void {
   const p = state.player;
   const tl = data.tools;
   const blade = bladeOf(state, data);
@@ -335,6 +342,11 @@ function startScoop(state: GameState, data: GameData): void {
     under: null,
     work: noWork(),
   };
+  if (down) {
+    begin(p, 'dig');
+    startDrop(state, down);
+    return;
+  }
   // Facing the car, it goes in short of it, with a little room left to push.
   {
     const least = p.shovel ? SHORT_M : 0.45;
@@ -349,15 +361,18 @@ function startScoop(state: GameState, data: GameData): void {
     const way = wayTo(state.snow, p, p.yaw, p.scoop.reach);
     if (way < p.scoop.reach) p.scoop.reach = Math.max(BOOTS_M, way - 0.04);
   }
-  // Looking at a step, it goes in at the front of that step, so there's all of it to push across.
-  if (state.snow.stepped && blade.strokeM > 0) {
+  // Looking at a step, it goes in at one edge of that step, so there's all of it to go across: the near one for a shovel,
+  // and the far one for a hand, which pulls.
+  if (state.snow.stepped) {
     const high = (reach: number): number => {
       const spot = spotAhead(p, reach);
-      return state.snow.footing(spot.x, spot.z, p.yaw, blade.bladeW);
+      return state.snow.footing(spot.x, spot.z, p.yaw, acrossOf(p.yaw, blade));
     };
+    const way = Math.sign(blade.strokeM);
     const on = high(aimed);
     let edge = aimed;
-    while (edge > SHORT_M && aimed - edge < 0.45 && high(edge - 0.02) === on) edge -= 0.02;
+    while (edge > SHORT_M && Math.abs(aimed - edge) < 0.45 && high(edge - 0.02 * way) === on)
+      edge -= 0.02 * way;
     if (on > 0) p.scoop.reach = edge;
   }
   // Looking at the edge of a hole in the ice, it goes in there.
@@ -372,6 +387,13 @@ function startScoop(state: GameState, data: GameData): void {
   const z = p.z - Math.cos(p.yaw) * p.scoop.reach;
   p.digAt = { x, y: state.snow.heightAt(x, z), z };
 }
+
+/**
+ * How much of a blade's width goes by the height of a step (m). Its corners can run a little way into the next one up, so
+ * nothing gets left along the foot of it. Working along a step, which is hardly as deep as a blade is wide, only the middle counts.
+ */
+const acrossOf = (yaw: number, { bladeW }: { bladeW: number }): number =>
+  bladeW * (Math.abs(Math.sin(yaw)) > 0.6 ? 0.1 : 0.5);
 
 /** How far ahead of a blade's edge the front of a step counts as touching it (m). */
 const RISER_M = 0.05;
@@ -479,6 +501,7 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
   const { dig } = snow.storm;
   const blade = bladeOf(state, data);
   const tool = p.shovel ?? 'hands';
+  const across = acrossOf(p.yaw, blade);
   const spot = (reach: number): { x: number; z: number } => ({
     x: p.x + Math.sin(p.yaw) * reach,
     z: p.z - Math.cos(p.yaw) * reach,
@@ -488,7 +511,7 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
     const past = { x: at.x + Math.sin(p.yaw) * 0.3, z: at.z - Math.cos(p.yaw) * 0.3 };
     const h = snow.heightAt(at.x, at.z);
     const on = p.shovel && act.done ? Math.min(h, snow.heightAt(past.x, past.z)) : h;
-    return Math.max(snow.footing(at.x, at.z, p.yaw, blade.bladeW), on - blade.biteM);
+    return Math.max(snow.footing(at.x, at.z, p.yaw, across), on - blade.biteM);
   };
   if (act.s < blade.plungeS) {
     // Walking up to a hole in the ice, it still goes in where they were looking.
@@ -577,7 +600,7 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
       fit.x + Math.sin(p.yaw) * way * RISER_M,
       fit.z - Math.cos(p.yaw) * way * RISER_M,
       p.yaw,
-      blade.bladeW,
+      across,
     ) >
     p.digAt.y + 0.05;
   if (riser) {
@@ -588,6 +611,12 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
     if (!s.bumped) {
       s.bumped = true;
       state.events.push({ type: 'bump', x: from.x, y: p.digAt.y + 0.06, z: from.z });
+      const low = snow.footing(from.x, from.z, p.yaw, across);
+      if (p.shovel && way > 0 && p.digAt.y - low < 0.01) {
+        const more = snow.scraps(from, p.yaw, blade.bladeW, s.arm + 0.05, low);
+        takeOn(state, data, more, { wet: 0, broken: 0, packed: 0 });
+        ride(p, Math.min(more, blade.liftM3 - p.load), 0);
+      }
     }
   }
   // The last of it, right in the corner, comes along too.
@@ -610,7 +639,7 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
   // With a step just ahead, there's no room in front for a pile.
   const close =
     snow.stepped &&
-    snow.footing(to.x + Math.sin(p.yaw) * 0.2, to.z - Math.cos(p.yaw) * 0.2, p.yaw, blade.bladeW) >
+    snow.footing(to.x + Math.sin(p.yaw) * 0.2, to.z - Math.cos(p.yaw) * 0.2, p.yaw, across) >
       p.digAt.y + 0.05;
   const spill = thin ? 0 : tl.spill * dig.spill;
   let cut = 0;
@@ -641,7 +670,7 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
       volume: cut,
       full,
       tool,
-      bare: y - snow.footing(to.x, to.z, p.yaw, blade.bladeW) < 0.01,
+      bare: y - snow.footing(to.x, to.z, p.yaw, across) < 0.01,
       firm,
     });
   } else if (moved > 0.002) state.events.push({ type: 'scrape', ...p.digAt, tool });
@@ -834,7 +863,10 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
   const p = state.player;
   const t = data.throwing;
   const tl = data.tools;
-  if (!input.main) p.mainSpent = false;
+  if (!input.main) {
+    p.mainSpent = false;
+    p.scoop.onward = null;
+  }
   if (!input.second) p.secondSpent = false;
   if (!input.grab) p.grabSpent = false;
   if (!input.swap) p.swapSpent = false;
@@ -958,7 +990,11 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
   switch (p.act.kind) {
     case 'none':
       if (letGoOfLoad) toss();
-      else if (p.load > 0) {
+      else if (typeof p.scoop.onward === 'number' && p.load <= 0) {
+        // On down the steps, for as long as it's held.
+        const next = stepBelow(state, data, p.scoop.onward);
+        if (next) startScoop(state, data, next);
+      } else if (p.load > 0) {
         if (mainNew && !p.shovel) {
           p.mainSpent = true;
           toss();
@@ -997,6 +1033,14 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
       break;
 
     case 'dig':
+      if (p.scoop.drop) {
+        if (!pushStep(state, data, dt)) break;
+        // Left halfway, it's over, and the next press starts afresh.
+        p.scoop.onward = input.main && pushedOff(p.scoop.drop) ? p.scoop.drop.y : null;
+        p.scoop.drop = null;
+        begin(p, 'none');
+        break;
+      }
       scoop(state, data, p.shovel ? input.main && !p.dumpDue : input.second, dt);
       break;
 

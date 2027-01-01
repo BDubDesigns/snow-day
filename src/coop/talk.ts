@@ -118,6 +118,7 @@ const done = z.discriminatedUnion('type', [
     tool: z.string().max(10),
     side: z.union([z.literal(-1), z.literal(1)]),
   }),
+  z.object({ type: z.literal('spill'), ...spot, volume: amount, w: amount, dir: way }),
   z.object({ type: z.literal('throw'), power: share }),
   z.object({ type: z.literal('lift'), volume: amount, tool: z.string().max(10) }),
   z.object({ type: z.literal('heft'), strain: amount }),
