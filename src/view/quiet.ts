@@ -35,6 +35,8 @@ export interface Hint {
   id: string;
   /** `{main}` is what shovels on whatever they're using, and `{tool}` what changes tools. */
   say: string | Record<DeviceKind, string>;
+  /** Said instead while there's a flight of steps below them to push clear. */
+  onSteps?: string;
   /** What brings it up, and what shows they've got it. The first is up from the start. */
   when: ((e: GameEvent) => boolean) | null;
   done: (e: GameEvent) => boolean;
@@ -63,6 +65,7 @@ export const HINTS: readonly Hint[] = [
   {
     id: 'fill',
     say: 'Hold {main} to push in and fill up',
+    onSteps: 'On steps, start at the top and push down',
     when: null,
     done: (e) => e.type === 'lift',
     tool: 'red',
@@ -333,6 +336,8 @@ export class Hints {
   #tool: ToolId = 'red';
   /** They're at the wheel, so nothing about being on foot is any use, and the other way round. */
   driving = false;
+  /** They're at the top of a flight of steps, or partway down, with a shovel that would push the next one clear. */
+  onSteps = false;
   /** The shovel is only up because the button was let go for them. */
   #kept = false;
   #waved = false;
@@ -401,7 +406,7 @@ export class Hints {
         this.#upS = 0;
       }
     }
-    return this.#up?.say ?? null;
+    return (this.onSteps && this.#up?.onSteps) || (this.#up?.say ?? null);
   }
 
   #fits(h: Hint): boolean {

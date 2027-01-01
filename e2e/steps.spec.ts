@@ -23,6 +23,8 @@ test('clears the steps from the top: by thumb, and then all the way down by key'
 }) => {
   const errors = await atTheTop(page, 'steps');
   const body = page.locator('body');
+  const tip = page.locator('#hud .hint');
+  await expect(tip).toContainText('On steps, start at the top and push down');
   // One tap does a whole step, and there's nothing on the blade to let go of after it.
   await holdDown(page, page.locator('#hud .main'), () => page.waitForTimeout(300));
   await page.waitForTimeout(3000);
@@ -38,6 +40,7 @@ test('clears the steps from the top: by thumb, and then all the way down by key'
   await expect(body).toHaveAttribute('data-main', 'Shovel');
   await page.keyboard.up('KeyW');
   await page.keyboard.up('KeyV');
+  await expect(tip).not.toContainText('On steps');
   expect(errors).toEqual([]);
 });
 

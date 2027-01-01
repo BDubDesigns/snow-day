@@ -1106,6 +1106,8 @@ export const lessonsSchema = z.object({
         id: stepId,
         beside: besideWhat,
         say: z.union([line, z.object({ touch: line, keys: line, pad: line })]),
+        /** Said instead while there's a flight of steps below them to push clear. */
+        onSteps: line.optional(),
       }),
     )
     .min(1),

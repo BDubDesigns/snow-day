@@ -195,7 +195,12 @@ export const lessons = {
         pad: 'Left stick walks, right stick looks. Go up to the orange stakes',
       },
     },
-    { id: 'fill', beside: 'main', say: 'Look down at the snow, and hold {main} to fill up' },
+    {
+      id: 'fill',
+      beside: 'main',
+      say: 'Look down at the snow, and hold {main} to fill up',
+      onSteps: 'On steps, start at the top and push down',
+    },
     {
       id: 'throw',
       beside: 'main',

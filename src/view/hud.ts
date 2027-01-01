@@ -2134,7 +2134,8 @@ export class Hud {
   }
 
   /** A step, in the words for whatever they're using, with each button in it as a cap to look for. */
-  #stepWords({ say }: Step, now: Now): Words {
+  #stepWords({ say: usual, onSteps }: Step, now: Now): Words {
+    const say = (this.#hints.onSteps && onSteps) || usual;
     const text = typeof say === 'string' ? say : say[this.#using ?? 'touch'];
     const touch = this.#using === 'touch';
     const cap = (press: string): { cap: string } => ({ cap: capFor(press) });
@@ -2630,6 +2631,7 @@ export class Hud {
     const hop = hops(state, this.#data);
     this.#tools = this.#hints.tools = state.tools;
     this.#hints.driving = b.drives === true;
+    this.#hints.onSteps = b.main.icon === 'push';
     this.#hints.holding(inHand(state));
     this.#done = job?.done ?? false;
     this.#ready = !!job && job.ready && !job.done;
