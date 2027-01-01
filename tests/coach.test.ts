@@ -58,6 +58,22 @@ class Beginner {
 }
 
 describe('the how-to steps in Career', () => {
+  it('never mentions loading to somebody who did that before it could', () => {
+    // The pusher went in before they were ever told to, or it's an older save with it in there already.
+    const b = new Beginner();
+    expect(b.wait(1, { owns: 2 })).toBe('calls');
+    expect(b.wait(3, { drawer: true })).toBe('calls');
+    expect(b.wait(1, { drawer: false })).toBe('calls');
+    expect(b.had).not.toContain('open');
+    expect(b.had).not.toContain('stow');
+    // Nor to somebody with the drawer out already when they buy it: it's straight to loading it, and then that's done.
+    const c = new Beginner();
+    expect(c.wait(1, { drawer: true, stows: true })).toBe('stow');
+    c.wait(2, { stows: false, drawer: false });
+    expect(c.had).toEqual(expect.arrayContaining(['open', 'stow']));
+    for (let day = 0; day < 3; day++) expect(c.wait(1, { stows: true })).not.toMatch(/open|stow/);
+  });
+
   it('has them open the drawer and load what they bought, and then find out who called', () => {
     const b = new Beginner();
     expect(b.wait(1, { stows: true })).toBe('open');

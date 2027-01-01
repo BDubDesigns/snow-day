@@ -1,7 +1,7 @@
 import { type Alarm, newAlarm, stepAlarm } from './core/alarm';
 import { atHouse, houseOf, jobIndex } from './core/house';
 import { allTools, arcadeJob, arcadeRides, type Mode } from './core/recipe';
-import { deepOf } from './core/ground';
+import { decksOf, deepOf } from './core/ground';
 import { behind, forSaleAt, type Motor, parkedAt, parkedOut, rideOf, takeOver } from './core/drive';
 import { backUp, comeBackWith, drives, type Homebody, stepGarage, wakeUp } from './core/garage';
 import {
@@ -771,13 +771,13 @@ function start(): void {
     const at = data.houses.find((h) => h.id === (id || 'steps') && (h.yard ?? data.yard).steps);
     if (!at) return;
     hud.start({ storm: 'fresh', icy: false, plow: false, house: at.id });
-    const { steps, decks } = here.yard;
+    const { steps } = here.yard;
     const { player: p, snow } = state;
     if (!steps) return;
     const back = steps.z - deepOf(steps);
     Object.assign(p, {
       x: steps.x,
-      z: back + (decks.length ? -0.3 : 0.3),
+      z: back + (decksOf(here.yard).length ? -0.3 : 0.3),
       yaw: Math.PI,
       pitch: -0.7,
     });
@@ -888,8 +888,10 @@ function start(): void {
         if (homebody.trod) sound.tread(input.run ? 1.1 : 0.8);
         if (input.source && !swapping) hud.swapRide();
         swapping = input.source;
-        if (input.board && !sliding) hud.slideDrawer();
-        sliding = input.board;
+        // The arrows are for what's in it, so a controller has the button for tools do it.
+        const slide = controls.using === 'pad' ? input.swap : input.board;
+        if (slide && !sliding) hud.slideDrawer();
+        sliding = slide;
         const press =
           input.grab || (input.main && controls.using !== 'touch' && !controls.catching);
         const pressed = press && !buying;

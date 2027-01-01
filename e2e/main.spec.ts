@@ -128,6 +128,37 @@ test('a controller works the main screen', async ({ page }) => {
   await expect(page.getByRole('region', { name: 'Settings' })).toBeVisible();
 });
 
+test('with a controller, the list of what is in the trunk stays put while they go down it', async ({
+  page,
+}) => {
+  const tap = await holdPad(page);
+  await page.setViewportSize({ width: 986, height: 443 });
+  await page.goto('/?home&with=salt');
+  const garage = page.getByRole('region', { name: 'Garage' });
+  await expect(garage).toBeVisible();
+  // The first press only says that there's a controller, and then it's drawn and not written out.
+  await tap(13);
+  await expect(garage.locator('.purse kbd')).toHaveText('X');
+  await tap(3);
+  const rows = garage.locator('.tools.on button');
+  await expect(rows.first()).toHaveClass(/picked/);
+  const names = (): Promise<number[][]> =>
+    rows.locator('span').evaluateAll((all) =>
+      all.map((el) => {
+        const { left, top, width, height } = el.getBoundingClientRect();
+        return [left, top, width, height].map(Math.round);
+      }),
+    );
+  await page.waitForTimeout(400);
+  const was = await names();
+  // Every name fits on the one line.
+  expect(Math.max(...was.map(([, , , h]) => h ?? 0))).toBeLessThan(26);
+  await picture(page, 'the trunk with a controller');
+  await tap(13);
+  await expect(rows.nth(1)).toHaveClass(/picked/);
+  expect(await names()).toEqual(was);
+});
+
 test('with a controller, minus brings up the map, and nothing on the screen is there to touch', async ({
   page,
 }) => {

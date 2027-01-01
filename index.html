@@ -533,6 +533,12 @@
         box-shadow: inset 0 0 0 1px rgb(23 51 92 / 55%);
       }
 
+      /* A button in the middle of what it says. */
+      .hint > span kbd {
+        margin: 0 2px;
+        box-shadow: inset 0 0 0 1.5px currentcolor;
+      }
+
       /* On glass the hint sits clear of the walking thumb and a tap sends it away;
          the key is just a cross, with a finger-sized target around it. */
       .touch .hint {
@@ -2273,8 +2279,13 @@
         pointer-events: none;
       }
       .keys :is(.call, .quest) kbd.number,
-      .pad :is(.call, .quest).picked kbd.yes:not(:empty) {
+      .pad .call.picked kbd.yes:not(:empty),
+      .pad .quest kbd.yes:not(:empty) {
         display: inline-block;
+      }
+      /* That one has words beside it, so its room's kept for it and they stay put. */
+      .pad .quest:not(.picked) kbd.yes {
+        visibility: hidden;
       }
       .call b {
         margin: 6px 0 0 8px;
@@ -2572,7 +2583,7 @@
         top: calc(max(14px, env(safe-area-inset-top)) + 106px);
         display: grid;
         gap: 6px;
-        width: min(316px, 50%);
+        width: min(364px, 56%);
         max-height: calc(
           100% - 120px - max(14px, env(safe-area-inset-top)) - env(safe-area-inset-bottom)
         );
@@ -2616,8 +2627,11 @@
         height: 38px;
         object-fit: contain;
       }
+      /* As wide for "Load" as it is for "Take out", so nothing moves when one turns into the other. */
       .shed .tools b {
+        min-width: 58px;
         padding: 5px 11px 6px;
+        text-align: center;
         font-weight: 600;
         white-space: nowrap;
         color: #fff;
@@ -2641,6 +2655,9 @@
       .shed .tools kbd {
         margin: 0;
       }
+      .pad .shed .tools :not(.picked) > kbd {
+        visibility: hidden;
+      }
       .shed .pegs[hidden] {
         display: none;
       }
@@ -2648,6 +2665,9 @@
         min-height: 40px;
         padding: 0 13px;
         font-size: 14px;
+      }
+      .shed .pegs [aria-pressed='true'] kbd {
+        visibility: hidden;
       }
       #hud .shed .pegs [aria-pressed='true'] {
         background: var(--ink);

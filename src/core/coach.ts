@@ -162,7 +162,10 @@ const RULES: Record<Step['id'], Rule> = {
     done: ({ stows }) => !stows,
     also: ['open'],
   },
-  bed: { up: ({ at, evening }) => at === 'board' && evening, done: ({ evening }) => !evening },
+  bed: {
+    up: ({ at, evening }) => (at === 'board' || at === 'garage') && evening,
+    done: ({ evening }) => !evening,
+  },
 };
 
 /** Hands out the steps, one at a time. */

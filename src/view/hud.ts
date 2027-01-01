@@ -57,7 +57,15 @@ import { type Note, notesFor } from './garage/notes';
 import type { Graphics } from './graphics';
 import type { DeviceKind } from './input/moves';
 import type { Nav, Pad, PadChanges } from './input/pad';
-import { AT, buttonName, capFor, noButton, type PadAction, yesButton } from './input/padLayout';
+import {
+  AT,
+  buttonName,
+  capFor,
+  capsHtml,
+  noButton,
+  type PadAction,
+  yesButton,
+} from './input/padLayout';
 import { dollars, inWords, JobBoard, NightScreen, toolName, usedUp, wareName } from './jobBoard';
 import { LessonCard } from './lessonCard';
 import { LessonList } from './lessonList';
@@ -406,6 +414,8 @@ export class Hud {
   #awake = false;
   #yaw: number | null = null;
   #toastS = 0;
+  /** The hint that's up, as it was last written. */
+  #hinted = '';
   /** Counts down to the finish card (s). 0 means none is due. */
   #finishIn = 0;
   /** How long the finish card has been up (s). */
@@ -870,6 +880,10 @@ export class Hud {
       },
       go: () => {
         this.leaveGarage(false);
+      },
+      bed: () => {
+        this.#shutGarage();
+        this.#sleep();
       },
     });
     this.#night = new NightScreen(this.#el.night, data, () => {
@@ -1591,13 +1605,16 @@ export class Hud {
   /** One frame in the garage, with what they're looking at. `dt` is 0 while it waits behind a menu. */
   tidying(at: Sight | null, press: boolean, dt: number): void {
     const [yes, leave] = this.#presses();
-    const swap = this.#using === 'touch' ? '' : this.#name('source');
-    // With it out the arrows go up and down it, and what leaves puts it away.
+    const swap = this.#using === 'touch' ? '' : capFor(this.#name('source'));
+    // With it out the arrows go up and down it, and what leaves puts it away. On a controller the button for their tools
+    // brings it out, since the clipboard's is one of those arrows.
     const slide =
       this.#using === 'touch'
         ? ''
-        : this.#using === 'pad' && this.#garage.out
-          ? leave
+        : this.#using === 'pad'
+          ? this.#garage.out
+            ? leave
+            : capFor(this.#name('swap'))
           : this.#name('board');
     this.#garage.update(at, { press: yes, leave, swap, slide }, this.#using, dt);
     if (press && dt > 0) this.#garage.press();
@@ -1667,8 +1684,8 @@ export class Hud {
     const pad = this.#using === 'pad' && this.#pad;
     if (pad)
       return [
-        buttonName(pad.brand, yesButton(pad.brand)),
-        buttonName(pad.brand, noButton(pad.brand)),
+        capFor(buttonName(pad.brand, yesButton(pad.brand))),
+        capFor(buttonName(pad.brand, noButton(pad.brand))),
       ];
     return this.#using === 'keys' ? [KEY_NAMES.grab, 'Esc'] : ['', ''];
   }
@@ -2192,22 +2209,29 @@ export class Hud {
     const spare = this.#spare(want);
     if (!spare || !this.#pad) return '';
     const { brand } = this.#pad;
-    return buttonName(brand, (spare === 'yes' ? yesButton : noButton)(brand));
+    return capFor(buttonName(brand, (spare === 'yes' ? yesButton : noButton)(brand)));
   }
 
-  /** A hint, in the words for whatever they're using. */
+  /** A hint as HTML, in the words for whatever they're using, with each button in it drawn. */
   #words(say: Hint['say']): string {
     const text = typeof say === 'string' ? say : say[this.#using ?? 'touch'];
-    return text
-      .replace('{main}', this.#using === 'touch' ? 'Shovel' : this.#name('shovel'))
-      .replace('{gas}', this.#name('shovel'))
-      .replace('{brake}', this.#name('second'))
-      .replace('{slide}', this.#pedals()[0] ?? '')
-      .replace('{tool}', this.#name('swap'))
-      .replace('{board}', this.#name('board'))
-      .replace('{jump}', this.#name('jump'))
-      .replace('{left}', this.#side('left'))
-      .replace('{right}', this.#side('right'));
+    const touch = this.#using === 'touch';
+    const fill: Record<string, () => string> = {
+      main: () => (touch ? 'Shovel' : this.#name('shovel')),
+      gas: () => this.#name('shovel'),
+      brake: () => this.#name('second'),
+      slide: () => this.#pedals()[0] ?? '',
+      tool: () => this.#name('swap'),
+      board: () => this.#name('board'),
+      jump: () => this.#name('jump'),
+      left: () => this.#side('left'),
+      right: () => this.#side('right'),
+    };
+    return text.replace(/\{(\w+)\}/g, (all, what: string) => {
+      const press = fill[what]?.();
+      if (press === undefined) return all;
+      return touch ? press : capsHtml(press.split(' or '));
+    });
   }
 
   /** A step, in the words for whatever they're using, with each button in it as a cap to look for. */
@@ -2263,7 +2287,7 @@ export class Hud {
       news: null,
       buy: store.querySelector('.buy'),
       toBoard,
-      bed: board.querySelector('.bed'),
+      bed: this.#inGarage ? this.#garage.bed : board.querySelector('.bed'),
       trunk: garage.querySelector('.purse'),
       row: garage.querySelector('.tools.on .due'),
     };
@@ -2387,7 +2411,6 @@ export class Hud {
 
   /** Everything a button does, for the list in Settings. */
   #guide(): Press[] {
-    const hide: [string, string] = ['Hide a hint', this.#hideWith()];
     const { putsDown } = this.#data.tools;
     if (this.#using === 'pad' && this.#pad) {
       const { brand } = this.#pad;
@@ -2396,22 +2419,29 @@ export class Hud {
         ['Run', 'Left stick, all the way'],
         ['Look', 'Right stick'],
         ...this.#pad.jobs().map(({ id, name, buttons }): Press => {
-          const keys = buttons.map((b) => buttonName(brand, b)).join(' or ') || 'None';
-          return [name, keys, id];
+          return [
+            name,
+            capsHtml(
+              buttons.map((b) => buttonName(brand, b)),
+              true,
+            ) || 'None',
+            id,
+          ];
         }),
-        ['Tip a load left', this.#side('left')],
-        ['Tip a load right', this.#side('right')],
+        ['Tip a load left', capsHtml(this.#side('left').split(' or '))],
+        ['Tip a load right', capsHtml(this.#side('right').split(' or '))],
         ['Swing the chute, still holding', 'The same two'],
         [
           'Open or shut the garage',
-          `${this.#name('grab')}, or ${this.#name('source')} at the wheel`,
+          `${capsHtml([this.#name('grab')], true)}, or ${capsHtml([this.#name('source')], true)} at the wheel`,
         ],
-        ['Car or truck, in the garage', this.#name('source')],
-        ['GPS, at the wheel', this.#gpsName()],
+        ['Car or truck, in the garage', capsHtml([this.#name('source')], true)],
+        ["What's in the trunk, in the garage", capsHtml([this.#name('swap')], true)],
+        ['GPS, at the wheel', this.#gpsName() && capsHtml([this.#gpsName()], true)],
         ...(this.#tuning.on
           ? ([['Load the latest tuning', 'Both sticks, pressed in']] as [string, string][])
           : []),
-        hide,
+        ['Hide a hint', this.#hideWith() && capsHtml([this.#hideWith()])],
       ];
     }
     if (this.#using === 'keys')
@@ -2449,7 +2479,7 @@ export class Hud {
               ['Full screen or a window', 'F11'],
             ] as [string, string][])
           : ([['Free the mouse', 'Esc']] as [string, string][])),
-        hide,
+        ['Hide a hint', this.#hideWith()],
       ];
     return [
       ['Walk', 'Left thumb, anywhere'],
@@ -2895,7 +2925,7 @@ export class Hud {
           if (!l) li.hidden = true;
           else {
             const cap = document.createElement('kbd');
-            cap.textContent = l.press === KEY_NAMES.shovel ? 'Left button' : l.press;
+            cap.textContent = l.press === KEY_NAMES.shovel ? 'Left button' : capFor(l.press);
             li.append(l.does === 'Snow from pockets' ? `${l.does} (${p.pocket})` : l.does, cap);
           }
           return li;
@@ -3008,7 +3038,7 @@ export class Hud {
       // The words stay put while it fades, so they're only changed for the next one.
       const [text, hide] = this.#el.hint.children as unknown as [HTMLElement, HTMLElement];
       const words = this.#words(say);
-      if (text.textContent !== words) text.textContent = words;
+      if (this.#hinted !== words) text.innerHTML = this.#hinted = words;
       const press = this.#hideWith();
       const cap = hide.querySelector('kbd') as HTMLElement;
       if (cap.textContent !== press) cap.textContent = press;

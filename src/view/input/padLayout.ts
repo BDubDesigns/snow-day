@@ -159,6 +159,10 @@ const MARKS: Record<string, string> = {
 /** A button or a key by its name, as it's drawn on a cap. */
 export const capFor = (name: string): string => MARKS[name] ?? name;
 
+/** Some of those as HTML, each on a cap of its own. `named` says what the ones with only a drawing on are called as well. */
+export const capsHtml = (names: readonly string[], named = false): string =>
+  names.map((n) => `<kbd>${capFor(n)}</kbd>${named && n in MARKS ? ` ${n}` : ''}`).join(' or ');
+
 /** The button that says yes in a menu. Nintendo's is on the right, everyone else's at the bottom. */
 export const yesButton = (brand: Brand): number => (brand === 'nintendo' ? AT.right : AT.bottom);
 export const noButton = (brand: Brand): number => (brand === 'nintendo' ? AT.bottom : AT.right);

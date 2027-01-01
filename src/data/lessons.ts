@@ -171,7 +171,7 @@ export const lessons = {
       say: {
         touch: "Tap here to see what's in the car, and what isn't",
         keys: "Press {board} to see what's in the car, and what isn't",
-        pad: "Press {board} to see what's in the car, and what isn't",
+        pad: "Press {tool} to see what's in the car, and what isn't",
       },
     },
     { id: 'stow', beside: 'row', say: 'Load it, and it rides along to every job from now on' },
@@ -179,9 +179,9 @@ export const lessons = {
       id: 'calls',
       beside: 'board',
       say: {
-        touch: 'Good morning! Look round with your right thumb, to the board: who called?',
-        keys: 'Good morning! Look round with the mouse, to the board: who called?',
-        pad: 'Good morning! Look round with the right stick, to the board: who called?',
+        touch: 'Look round with your right thumb, to the board: who called?',
+        keys: 'Look round with the mouse, to the board: who called?',
+        pad: 'Look round with the right stick, to the board: who called?',
       },
       found: 'There it is! Have a look at who called',
     },

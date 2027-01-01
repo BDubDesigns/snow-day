@@ -18,6 +18,7 @@ import type { Desk } from '../desk';
 import type { DeviceKind } from '../input/moves';
 import { dollars, inWords, toolName, wareName } from '../jobBoard';
 import { toolPicture } from '../toolPictures';
+import { greet } from './greet';
 
 /** How they came to be in here: they've just got up, a job's waiting, they popped back from one, or they walked in. */
 export type Came = 'up' | 'packing' | 'job' | 'lot';
@@ -31,6 +32,8 @@ interface Hooks {
   calls: () => void;
   /** Off to the job, or back out to wherever they were. */
   go: () => void;
+  /** That's the day done, and they're turning in. */
+  bed: () => void;
 }
 
 /** Any of their tools that has a name to put on a button. */
@@ -85,7 +88,7 @@ export class GarageScreen {
 
   /** The button to see who called, once they're looking at the board for it. */
   get board(): HTMLElement | null {
-    return this.#at === 'calls' && this.#picks ? this.#get('.ware .buy') : null;
+    return this.#at === 'calls' && this.#picks && !this.#done ? this.#get('.ware .buy') : null;
   }
 
   /** The button that gets the job they've taken a step further, if what they're looking at has one. */
@@ -213,12 +216,7 @@ export class GarageScreen {
       this.tell(
         `${offer.neighbor.name}: bring the ${named(needsFor(this.#data, career, offer))}${more}`,
       );
-    } else
-      this.tell(
-        career.tools.length > 1
-          ? `Good morning! What's in the ${back} comes with you`
-          : 'Good morning! Your shovel is loaded',
-      );
+    } else this.tell(greet(this.#data, career, this.#desk.offers().length));
   }
 
   tell(news: string): void {
@@ -235,7 +233,8 @@ export class GarageScreen {
   /** The one button: whatever they're looking at. With a job on, it's what comes next for that from anywhere else. */
   press(): void {
     const at = this.#at;
-    if (at === 'calls') {
+    if (this.#done && (at === null || at === 'calls')) this.#hooks.bed();
+    else if (at === 'calls') {
       if (this.#picks) this.#hooks.calls();
       else this.#next();
     } else if (at === null || at === 'back') {
@@ -244,6 +243,16 @@ export class GarageScreen {
       else if (this.#came !== 'lot') this.tell('Who called is on the board by the kitchen door');
     } else if (this.#desk.career.tools.includes(at)) this.#stow(at);
     else this.tell("That one's still at the store");
+  }
+
+  /** There's no job on, and nobody left to pick one from, so all that's left is bed. */
+  get #done(): boolean {
+    return !this.#offer && this.#desk.offers().length === 0;
+  }
+
+  /** The button that gets them to bed from here, once there is one. */
+  get bed(): HTMLElement | null {
+    return this.#done ? this.#root.querySelector('.go.on, [data-at="calls"] .ware .buy') : null;
   }
 
   /** They can still say which job it'll be. */
@@ -322,6 +331,7 @@ export class GarageScreen {
       this.#row,
       this.#came,
       !!this.#offer,
+      this.#done,
     ]);
     if (key === this.#drawn) return;
     this.#drawn = key;
@@ -360,6 +370,7 @@ export class GarageScreen {
 
   /** What the big button does for the job they've taken. */
   #says(): string {
+    if (this.#done) return 'Go to bed';
     if (this.#onlyIn) return `Take the ${this.#called(this.#onlyIn)}`;
     if (this.#pack)
       return this.wanted.every((t) => this.#extra(t))
@@ -368,7 +379,7 @@ export class GarageScreen {
     return this.#came === 'job' ? 'Back to the job' : 'Head out';
   }
 
-  /** A button for each thing they could take, once there's more than the car. The key for it's on the one that isn't lit. */
+  /** A button for each thing they could take, once there's more than the car. The key for it shows on the one that isn't lit. */
   #rides(key: string): void {
     const { career } = this.#desk;
     const now = drives(this.#data, career);
@@ -380,8 +391,7 @@ export class GarageScreen {
         const el = document.createElement('button');
         el.textContent = this.#data.garage.holds[is].of;
         el.setAttribute('aria-pressed', String(is === now));
-        if (is !== now && key)
-          el.append(' ', Object.assign(document.createElement('kbd'), { textContent: key }));
+        if (key) el.append(' ', Object.assign(document.createElement('kbd'), { textContent: key }));
         el.addEventListener('click', () => {
           this.#take(is);
         });
@@ -405,7 +415,8 @@ export class GarageScreen {
         const el = document.createElement('button');
         const inIt = career.load.includes(tool);
         const lit = by === 'pad' && i === this.#row;
-        const cap = by === 'keys' ? String(i + 1) : lit ? press : '';
+        // Every row keeps room for the button, so no name moves when another one's picked.
+        const cap = by === 'keys' ? String(i + 1) : by === 'pad' ? press : '';
         const img = Object.assign(document.createElement('img'), {
           src: toolPicture(tool) ?? '',
           alt: '',
@@ -438,7 +449,7 @@ export class GarageScreen {
     const { career } = this.#desk;
     const card = this.#get('.ware');
     card.classList.toggle('on', at !== null);
-    this.#get('.go').classList.toggle('on', at === null && this.#offer !== null);
+    this.#get('.go').classList.toggle('on', at === null && (this.#offer !== null || this.#done));
     if (at === null) return;
     // With nothing to do about it there's no button.
     const set = (title: string, price: string, says: string, does: string, can = true): void => {
@@ -463,7 +474,7 @@ export class GarageScreen {
         : who.length
           ? `${capital(list(who))}.`
           : 'Nobody else today.';
-      set('Who called', '', says, this.#picks ? 'See who called' : next);
+      set('Who called', '', says, this.#picks && !this.#done ? 'See who called' : next);
     } else {
       const name = wareName(this.#data, at as Named);
       if (!career.tools.includes(at)) {
