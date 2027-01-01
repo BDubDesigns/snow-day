@@ -13,10 +13,6 @@ import {
   turnTo,
 } from './yard';
 
-const picture = async (page: Page, name: string): Promise<void> => {
-  await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
-};
-
 /** One that's wrong doesn't stop the rest being looked at. */
 const softly = expect.configure({ soft: true });
 
@@ -53,7 +49,6 @@ async function looksRight(page: Page, name: string, press: readonly string[]): P
     // It looks again at where everything is a few times a second. All measured in one go, since a slow machine takes its time
     // over each thing it's asked.
     await softly.poll(() => page.evaluate(wrongWith, press), { message: size }).toEqual([]);
-    await picture(page, size);
     await logPicture(page, size);
   }
   await page.setViewportSize({ width: 844, height: 390 });
@@ -135,7 +130,7 @@ test('a new Career says what is going on, and then how to do each thing, till it
 test('in the yard a card says what the job is, and the steps how to shovel it', async ({
   page,
 }) => {
-  await beenAround(page, everywhere, ['walk', 'fill', 'throw', 'look', 'more']);
+  await beenAround(page, everywhere, ['walk', 'fill', 'throw', 'more']);
   await openMain(page, '/', true);
   await getUp(page);
   await takeFirstJob(page);
@@ -148,11 +143,20 @@ test('in the yard a card says what the job is, and the steps how to shovel it', 
   await looksRight(page, 'fill step', press);
   // Done, each makes way for the next, whether or not it was out of the way.
   await step.getByRole('button', { name: 'Hide this tip' }).tap();
-  // Each throw leaves them turned to a fresh bit of snow.
-  await scoopAndThrow(page, -60);
+  await scoopAndThrow(page);
   await expect(step).toContainText('it adds up here');
   await looksRight(page, 'more step', press);
-  // A few throws in, there's how to see what's left. Doing it is the end of that.
+});
+
+test('a few throws in, a step says how to see the snow that is left', async ({ page }) => {
+  await beenAround(page, everywhere, ['look']);
+  await openMain(page);
+  await getUp(page);
+  await takeFirstJob(page);
+  const step = page.locator('.coach');
+  const press = ['.round', '.main', '.pill', '.clip'];
+  // Each throw leaves them turned to a fresh bit of snow.
+  await scoopAndThrow(page, -60);
   await scoopAndThrow(page, -60);
   await scoopAndThrow(page);
   await expect(step).toContainText("the snow that's left lights up");
