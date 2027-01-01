@@ -99,8 +99,7 @@ export class JobBoard {
     this.#root = root;
     this.#hooks = hooks;
     root.innerHTML = `<header><h2></h2><ol class="day"></ol><p class="purse"><b></b><small>saved</small></p></header>
-      <p class="news"></p>
-      <button class="call quest" hidden></button>
+      <div class="lead"><p class="news"></p><button class="quest" hidden></button></div>
       <div class="calls"></div>
       <footer><button class="out">Main screen</button><button class="over">Start over</button><button class="shed">Garage</button><button class="door">Visit the store</button><button class="bed">Go to sleep</button></footer>`;
     const on = (sel: string, does: () => void): void => {
@@ -152,7 +151,7 @@ export class JobBoard {
     const quest = questOn(this.#data, career);
     this.#quest.hidden = !quest;
     if (quest)
-      this.#quest.innerHTML = `<img src="${toolPicture(quest.tool) ?? ''}" alt=""><b>Get the ${plain(toolName(this.#data, quest.tool))}</b><small>It costs ${dollars(quest.price)}, and the trip isn't one of today's jobs</small>${this.#caps(1)}`;
+      this.#quest.innerHTML = `<img src="${toolPicture(quest.tool) ?? ''}" alt=""><b>Get the ${plain(toolName(this.#data, quest.tool))}</b><small>It's ${dollars(quest.price)}, and not one of today's jobs</small>${this.#caps(1)}`;
     const jobs = waiting.map((offer, i) => {
       const { neighbor, pays, car, icy, gold, urgent } = offer;
       const bring = this.#bring(desk, offer);
@@ -246,7 +245,7 @@ export class JobBoard {
   /** What says yes to the one that's lit, on a controller. */
   press(yes: string): void {
     this.#yes = yes;
-    for (const el of this.#root.querySelectorAll('.call .yes')) el.textContent = yes;
+    for (const el of this.#root.querySelectorAll('.yes')) el.textContent = yes;
   }
   #yes = '';
 

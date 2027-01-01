@@ -400,13 +400,15 @@
       .hint > span,
       .tips li,
       .home :is(h1, .mode),
-      .call {
+      .call,
+      .quest {
         position: relative;
       }
       .hint > span::before,
       .tips li::before,
       .home :is(h1, .mode)::before,
-      .call::before {
+      .call::before,
+      .quest::before {
         content: '';
         position: absolute;
         left: 9px;
@@ -1973,7 +1975,7 @@
       }
       /* The shovel's red shows under what can be pressed, as it does on a key cap. */
       .home button,
-      .board :is(.call, footer button),
+      .board :is(.call, .quest, footer button),
       .store button {
         box-shadow:
           0 0 0 1px rgb(23 51 92 / 22%),
@@ -2066,38 +2068,65 @@
         font-size: 15px;
         line-height: 20px;
       }
-      /* What to do next, when it isn't a job: a low gold strip over them, with the tool it's about. */
-      .board .call.quest {
-        grid-template-columns: auto 1fr auto;
-        flex: none;
+      .lead {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .lead .news {
         align-self: center;
-        max-width: 100%;
+      }
+      /* What to do next, when it isn't a job: a low gold strip over them, with the tool it's about. */
+      .board .quest {
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        column-gap: 8px;
+        flex: none;
+        margin: 2px auto;
         padding: 5px 14px 7px 8px;
+        text-align: left;
+        touch-action: pan-y;
+        transition: transform 0.12s cubic-bezier(0.3, 1.8, 0.5, 1);
         box-shadow:
           0 0 0 3px #f2b93b,
           0 5px 16px rgb(140 92 10 / 38%);
       }
-      .call.quest img {
+      .quest:active {
+        transform: scale(0.97);
+      }
+      .quest img {
         grid-area: 1 / 1 / span 2 / 1;
         width: 52px;
         height: 42px;
-        background: none;
         object-fit: contain;
+        pointer-events: none;
       }
-      .call.quest :is(b, small) {
+      .quest b {
         grid-column: 2;
-        margin: 0;
+        align-self: end;
+        font-size: 18px;
+        font-weight: 600;
+        line-height: 1.15;
       }
-      .call.quest kbd {
+      .quest small {
+        grid-column: 2;
+        font-size: 13px;
+        font-weight: 500;
+        line-height: 1.2;
+      }
+      .quest kbd {
+        display: none;
         grid-area: 1 / 3 / span 2 / 3;
         place-self: center;
+        margin: 0;
+        pointer-events: none;
       }
       /* It takes its room from the pictures under it. */
       @media (max-height: 420px) {
-        .quest:not([hidden]) ~ .calls .call img {
+        .lead:has(.quest:not([hidden])) ~ .calls .call img {
           height: 16vh;
         }
-        .quest:not([hidden]) ~ .calls:has(.call:nth-child(5)) .call img {
+        .lead:has(.quest:not([hidden])) ~ .calls:has(.call:nth-child(5)) .call img {
           height: 11vh;
         }
       }
@@ -2180,8 +2209,8 @@
         margin: 6px;
         pointer-events: none;
       }
-      .keys .call kbd.number,
-      .pad .call.picked kbd.yes:not(:empty) {
+      .keys :is(.call, .quest) kbd.number,
+      .pad :is(.call, .quest).picked kbd.yes:not(:empty) {
         display: inline-block;
       }
       .call b {

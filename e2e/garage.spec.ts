@@ -193,7 +193,8 @@ test('once there is a truck they pick what to take, and a road to plow says it h
     await garage.locator('.purse').tap();
     const tools = garage.locator('.tools');
     await expect(tools.getByRole('button').first()).toBeInViewport({ ratio: 1 });
-    await expect(tools.getByRole('button', { name: 'Steel shovel' })).toContainText('Load');
+    await expect(tools.getByRole('button', { name: 'Little red shovel' })).toContainText('Load');
+    await expect(tools.getByRole('button', { name: 'Steel shovel' })).toContainText('Take out');
     await nextFrame(page);
     for (const sel of ['.out', '.rides', '.purse', '.news', '.go'])
       await apart(garage.locator(sel), tools);

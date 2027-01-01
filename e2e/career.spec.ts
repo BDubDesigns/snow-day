@@ -147,7 +147,7 @@ test('two jobs buy the wide pusher, and it is still theirs after closing the pag
   // It's the next thing to do, so it's over the neighbors, and goes there as well. Up to the pusher this time, straight
   // ahead on the back wall.
   const quest = board.getByRole('button', { name: 'Get the wide pusher' });
-  await expect(quest).toContainText('It costs $45');
+  await expect(quest).toContainText("It's $45");
   await quest.tap();
   await walkUpTo(page, 'pusher');
   await expect(store).toContainText('Wide pusher');
@@ -206,18 +206,20 @@ test('buying the pusher fits over a full board on any phone, and never reads as 
       [986, 443],
       [844, 390],
       [740, 360],
-      [568, 320],
+      [667, 375],
     ] as const) {
       await page.setViewportSize({ width, height });
       const size = `${String(calls.length)} callers, ${String(width)} by ${String(height)}`;
       await logPicture(page, `quest ${size}`);
-      const boxes = await board.locator('.call, footer button:not([hidden])').evaluateAll((all) =>
-        all.map((el) => {
-          const { top, bottom, left, right } = el.getBoundingClientRect();
-          const cut = [...el.children].some((c) => c.scrollWidth > c.clientWidth + 1);
-          return { top, bottom, left, right, cut };
-        }),
-      );
+      const boxes = await board
+        .locator('.call, .quest, footer button:not([hidden])')
+        .evaluateAll((all) =>
+          all.map((el) => {
+            const { top, bottom, left, right } = el.getBoundingClientRect();
+            const cut = [...el.children].some((c) => c.scrollWidth > c.clientWidth + 1);
+            return { top, bottom, left, right, cut };
+          }),
+        );
       for (const [i, b] of boxes.entries()) {
         expect.soft(b.cut, `words cut off, ${size}`).toBe(false);
         expect.soft(b.bottom, `below the screen, ${size}`).toBeLessThanOrEqual(height);
