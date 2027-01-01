@@ -2177,7 +2177,7 @@ export class Hud {
       go: garage.querySelector('.ware.on .buy, .go.on'),
       call: board.querySelector('.call'),
       stick: touch ? stick : this.#root.classList.contains('driving') ? row(1) : null,
-      nav: this.#nav.el,
+      nav: this.#nav.el.querySelector('canvas'),
       grab: touch ? grab : row(2),
       main: touch ? main : row(0),
       clip: this.#mini.el,

@@ -2,7 +2,7 @@ import { type Box, beside } from './beside';
 
 /** Everything it keeps clear of: whatever can be pressed, and what they need to read. */
 const LEAVE =
-  'button, .clip, .nav, .tips li, .purse, .news, .ware, .finish, .day, .stick, .ring, .toast.on';
+  'button, .clip, .nav, .nav p, .tips li, .purse, .news, .ware, .finish, .day, .stick, .ring, .toast.on';
 
 /** The share of the screen in the middle that's for seeing what they're doing: from the left, the top, across and down. */
 const VIEW = { x: 0.34, y: 0.3, w: 0.32, h: 0.55 };
@@ -117,14 +117,13 @@ export class CoachView {
       .filter((el) => getComputedStyle(el).visibility !== 'hidden')
       .map(boxOf)
       .filter((b) => b.w > 0 && b.h > 0);
-    if (inYard)
-      leave.push({
-        x: VIEW.x * all.width,
-        y: VIEW.y * all.height,
-        w: VIEW.w * all.width,
-        h: VIEW.h * all.height,
-      });
-    const { x, y, side } = beside(at, size, { wide: all.width, high: all.height }, leave);
+    const view = {
+      x: VIEW.x * all.width,
+      y: VIEW.y * all.height,
+      w: inYard ? VIEW.w * all.width : 0,
+      h: inYard ? VIEW.h * all.height : 0,
+    };
+    const { x, y, side } = beside(at, size, { wide: all.width, high: all.height }, leave, view);
     this.el.style.transform = `translate(${String(Math.round(x))}px, ${String(Math.round(y))}px)`;
     this.el.dataset['side'] = side ?? '';
   }
