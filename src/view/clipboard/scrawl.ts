@@ -12,6 +12,11 @@ export interface Spot {
 /** Less of a squiggle than this was a slip, in the paper's own units, and how long a pause ends one (s). */
 const LEAST = 150;
 const PAUSE_S = 0.7;
+/** A finger this far off the side of the line, or above or below it, still means to sign (px), and its ink stays on the page. */
+const OFF = { x: 64, y: 22 };
+const INK = 24;
+
+const clamp = (v: number, from: number, to: number): number => Math.min(to, Math.max(from, v));
 
 /**
  * Signing with a finger: a clear patch of glass over the line on the paper, there only while there's
@@ -24,6 +29,7 @@ export class Scrawl {
   #strokes: [number, number][][] = [];
   #finger: number | null = null;
   #restS = 0;
+  #spot: Spot | null = null;
 
   constructor(hooks: { draw: (strokes: readonly Stroke[] | null) => void; signed: () => void }) {
     this.#onDraw = hooks.draw;
@@ -52,9 +58,14 @@ export class Scrawl {
 
   #point(e: PointerEvent): void {
     const box = this.el.getBoundingClientRect();
-    if (box.width <= 0 || box.height <= 0) return;
-    const x = SIGN.x + ((e.clientX - box.left) / box.width) * SIGN.w;
-    const y = SIGN.y - SIGN.h + ((e.clientY - box.top) / box.height) * (SIGN.h + SIGN.under);
+    const { w, h } = this.#spot ?? { w: 0, h: 0 };
+    if (w <= 0 || h <= 0) return;
+    const across = (e.clientX - box.left - OFF.x) / w;
+    const down = (e.clientY - box.top - OFF.y) / h;
+    const top = SIGN.y - SIGN.h;
+    const high = SIGN.h + SIGN.under;
+    const x = clamp(SIGN.x + across * SIGN.w, SIGN.x - INK, SIGN.x + SIGN.w + INK);
+    const y = clamp(top + down * high, top - INK, top + high + INK);
     const stroke = this.#strokes.at(-1);
     const [lx, ly] = stroke?.at(-1) ?? [-99, -99];
     if (Math.hypot(x - lx, y - ly) < 3) return;
@@ -64,6 +75,7 @@ export class Scrawl {
 
   /** Every frame, with where the line is on the screen, or null when there's nothing to sign. */
   update(spot: Spot | null, dt: number): void {
+    this.#spot = spot;
     this.el.hidden = !spot;
     if (!spot) {
       this.#strokes = [];
@@ -71,9 +83,9 @@ export class Scrawl {
       return;
     }
     const { style } = this.el;
-    style.transform = `translate(${spot.x.toFixed(1)}px, ${spot.y.toFixed(1)}px)`;
-    style.width = `${spot.w.toFixed(1)}px`;
-    style.height = `${spot.h.toFixed(1)}px`;
+    style.transform = `translate(${(spot.x - OFF.x).toFixed(1)}px, ${(spot.y - OFF.y).toFixed(1)}px)`;
+    style.width = `${(spot.w + OFF.x * 2).toFixed(1)}px`;
+    style.height = `${(spot.h + OFF.y * 2).toFixed(1)}px`;
     if (!this.#strokes.length || this.#finger !== null) return;
     this.#restS += dt;
     if (this.#restS < PAUSE_S) return;

@@ -67,7 +67,7 @@ export const lessons = {
       at: ['board'],
       when: 'fewCall',
       title: 'Two more neighbors called',
-      says: "There's time for three jobs a day: morning, midday and afternoon. Take either of these next, and the other one can wait.",
+      says: "A day's long enough for three jobs, so there's time for both of these, in either order. The next gold job comes in tomorrow morning.",
       shows: [{ yard: 'short' }, { yard: 'brick' }],
     },
     {
@@ -103,7 +103,7 @@ export const lessons = {
       at: ['board'],
       when: 'firstTool',
       title: 'You can afford the {tool}!',
-      says: "It shoves a whole wide strip at once, so a long walk goes much quicker than scoop by scoop. It's {price}: press {store} to get one.",
+      says: "It shoves a wide strip at once, so long walks go much quicker. It's {price}, and the card on top of the board takes you to the store.",
       shows: [{ tool: 'pusher' }],
     },
     {
@@ -203,6 +203,16 @@ export const lessons = {
         touch: 'Keep holding, slide to aim at the lawn, and let go to throw',
         keys: 'Keep holding, look at the lawn, and let go to throw',
         pad: 'Keep holding, look at the lawn, and let go to throw',
+      },
+    },
+    // After their first few throws, and ahead of the one below for as long as it takes.
+    {
+      id: 'look',
+      beside: 'clip',
+      say: {
+        touch: "Tap the clipboard, and the snow that's left lights up",
+        keys: "Press {board} for the clipboard, and the snow that's left lights up",
+        pad: "Press {board} for the clipboard, and the snow that's left lights up",
       },
     },
     { id: 'more', beside: 'clip', say: "That's it! Keep going, and it adds up here" },

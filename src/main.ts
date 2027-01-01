@@ -163,6 +163,8 @@ function start(): void {
   let buying = false;
   /** The same for the button that has them take the truck or the car. */
   let swapping = false;
+  /** And the one for the drawer. */
+  let sliding = false;
   /** The same in the garage at home, and where what they drive was before it was backed up to the door. */
   let homebody: Homebody | null = null;
   let parked: Motor | null = null;
@@ -774,8 +776,14 @@ function start(): void {
     const tips = state.last.main && controls.using !== 'touch';
     controls.picks = shopper || homebody ? [] : picks(state, data, tips);
     // The controller is looked at even while a menu is up, since it can work the menu.
-    controls.pad.card = hud.asking;
+    controls.pad.card = hud.asking || hud.drawerOut;
+    const sheet = jobOn(state);
+    controls.signing = state.player.board && sheet.ready && !sheet.done;
     const input = controls.read(dt);
+    // On a phone it'd be in front of where they're going, so it comes down out of the way for as long as they're walking.
+    view.lowerBoard(
+      controls.using === 'touch' && !controls.signing && Math.hypot(input.moveX, input.moveZ) > 0,
+    );
     company.before();
     hud.nav(controls.pad.navs(), controls.pad.nodding);
     if (controls.pad.pinched()) hud.loadTuning();
@@ -805,6 +813,8 @@ function start(): void {
         if (homebody.trod) sound.tread(input.run ? 1.1 : 0.8);
         if (input.source && !swapping) hud.swapRide();
         swapping = input.source;
+        if (input.board && !sliding) hud.slideDrawer();
+        sliding = input.board;
         const press =
           input.grab || (input.main && controls.using !== 'touch' && !controls.catching);
         const pressed = press && !buying;

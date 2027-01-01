@@ -57,6 +57,8 @@ export class Touch implements Device {
   /** The finger on a button, where it went down, and whether it has slid off to look. */
   #press: { id: number; x: number; y: number; far: boolean } | null = null;
   readonly #hold: Hold;
+  /** They're at the line to sign on, so a finger on the left is for that and not for walking. */
+  #signing = false;
   /** The finger on the button for tools, and how far it has slid from the middle (px). */
   #picker: Picker | null = null;
 
@@ -140,6 +142,7 @@ export class Touch implements Device {
       e.preventDefault();
       stage.setPointerCapture(e.pointerId);
       const walks = e.clientX < stage.clientWidth * 0.45;
+      if (walks && this.#signing) return;
       if (walks && !this.#stick) {
         this.#stick = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0 };
         this.#draw();
@@ -253,6 +256,11 @@ export class Touch implements Device {
   }
 
   read(dt: number, feel: Feel): Moves {
+    this.#signing = feel.signing;
+    if (feel.signing && this.#stick) {
+      this.#stick = null;
+      this.#draw();
+    }
     const c = this.#data.controls;
     const { clientWidth: w, clientHeight: h } = this.#parts.stage;
     // The same slide turns as far on any phone. With a load up it turns further: the lawn is big.

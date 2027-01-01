@@ -55,6 +55,9 @@ const BOARD_DOWN = {
 };
 /** How long it takes to come up, and to go (s). */
 const BOARD_S = 0.3;
+/** Lowered while they walk, this is how far down it goes (0 to 1), and how long they've to stand still before it's back (s). */
+const LOW = 0.86;
+const STAND_S = 0.25;
 /** The way a pencil runs back from its point, and the hand round it, on a page that faces them. */
 const PENCIL_BACK = new THREE.Vector3(0.52, -0.16, 0.84).normalize();
 const HOLDING = handPose([-0.124, -0.1, -0.03], [0.34, 0.94, -0.05], [-0.2, 0.05, -0.98]);
@@ -177,6 +180,10 @@ export class Held {
   /** The clipboard, how far up it is (0 to 1), and where its pencil has got to on the page. */
   readonly board: Board;
   #boardUp = 0;
+  /** They're walking with it, so it's down out of the way, and how far that's got (0 to 1). */
+  boardLow = false;
+  #low = 0;
+  #stoodS = 0;
   readonly #point = Board.rest(false);
   /** Where the hand was when it closed on a handful. */
   #scooped = newPose();
@@ -344,10 +351,13 @@ export class Held {
     const wrote = this.board.update(
       state,
       dt,
-      p.board && this.#boardUp > 0.9,
+      p.board && this.#boardUp > 0.9 && this.#low < 0.1,
       p.board || this.#boardUp > 0,
     );
     this.#boardUp = clamp01(this.#boardUp + (p.board ? dt : -dt * 1.4) / BOARD_S);
+    this.#stoodS = this.boardLow ? 0 : this.#stoodS + dt;
+    const lower = p.board && this.#stoodS < STAND_S;
+    this.#low = clamp01(this.#low + (lower ? dt : -dt) / BOARD_S);
     const boarding = this.#boardUp > 0;
     this.board.group.visible = this.board.pencil.visible = boarding;
     if (boarding) {
@@ -571,7 +581,7 @@ export class Held {
     this.#mode = '';
     this.#brushOut = this.#touch = this.#aside = this.#strain = 0;
 
-    const k = smooth(this.#boardUp);
+    const k = smooth(this.#boardUp) * (1 - LOW * smooth(this.#low));
     const pose = tipped(blend(BOARD_DOWN, BOARD_UP, k), this.#pitch);
     // It stays where they're looking however the body moves, with the least bit of sway.
     const lean = new THREE.Vector3(this.lean.x, this.lean.y, this.lean.z);

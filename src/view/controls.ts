@@ -51,6 +51,8 @@ export class Controls {
   holdsUp = false;
   /** What they could pick off the wheel right now. */
   picks: readonly ToolId[] = [];
+  /** The clipboard's up with a line on it to sign, so on glass nobody's walking anywhere. */
+  signing = false;
   /** The wheel of tools, and which device has it up. */
   readonly wheel: ToolWheel;
   #wheelOf: DeviceKind | null = null;

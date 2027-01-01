@@ -61,6 +61,11 @@ export class NavMap {
     return shows.find((s) => s.id === this.#saved.gps) ?? (shows[0] as (typeof shows)[number]);
   }
 
+  /** There's some of the way to see, on the small map or on the road. */
+  get guides(): boolean {
+    return this.#shows.map || this.#shows.road;
+  }
+
   /** What it shows, in words. */
   get says(): string {
     return this.#shows.name;
