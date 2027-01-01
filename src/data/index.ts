@@ -25,6 +25,7 @@ import { snow } from './snow';
 import { store } from './store';
 import { storms } from './storms';
 import { tour } from './tour';
+import { toys } from './toys';
 import { town } from './town';
 import { thrower } from './thrower';
 import { tuning } from './tuning';
@@ -47,6 +48,7 @@ export const rawGameData: GameDataInput = {
   player,
   tools,
   throwing,
+  toys,
   snowman,
   jobs,
   routes,

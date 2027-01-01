@@ -33,6 +33,8 @@ export class Sound {
   #buzzing: GainNode | null = null;
   /** How loud the bristles are, and how long until they go quiet (s). */
   #sweeping = { loud: 0, s: 0 };
+  /** A fuse, burning. */
+  #fuse: { gain: GainNode; band: BiquadFilterNode } | null = null;
   /** The same for the other player's blade or brush, a way off. */
   #theirs: { gain: GainNode; band: BiquadFilterNode } | null = null;
   #theirWork = { loud: 0, s: 0 };
@@ -64,6 +66,7 @@ export class Sound {
       this.#dig = this.#scrunch(ctx, out, buf);
       this.#brush = this.#scrunch(ctx, out, buf);
       this.#pencil = this.#scrunch(ctx, out, buf);
+      this.#fuse = this.#scrunch(ctx, out, buf);
       this.#theirs = this.#scrunch(ctx, out, buf);
       this.#engine = this.#motor(ctx, out, buf);
       this.#blower = this.#motor(ctx, out, buf);
@@ -457,6 +460,42 @@ export class Sound {
     gain.gain.setTargetAtTime(share === null ? 0 : 0.025 + 0.05 * swing, t, 0.018);
   }
 
+  /** A fuse hissing and spitting this far off (m). Infinity is none. */
+  fizz(m: number): void {
+    const [ctx, f] = [this.#ctx, this.#fuse];
+    if (!ctx || !f) return;
+    const loud = this.muted || m > 25 ? 0 : 0.085 / (1 + (m / 2.2) ** 2);
+    f.band.frequency.setTargetAtTime(5600 + Math.random() * 1900, ctx.currentTime, 0.01);
+    f.gain.gain.setTargetAtTime(loud * (0.5 + Math.random() * 0.8), ctx.currentTime, 0.012);
+  }
+
+  /** A bang this far off (m). Snow on the ground soaks it up, so what comes back off the houses is only the low end of it. */
+  #bang(m: number): void {
+    const near = 1 / (1 + (m / 7) ** 1.4);
+    const late = m / 340;
+    this.#puff(3200, 0.5, 0.9 * near, 0.0015, 0.05, late, 900);
+    this.#puff(900, 0.4, 0.95 * near, 0.002, 0.2, late, 130);
+    this.#tone(165, 34, 0.85 * near, 0.34, 'sine', late);
+    this.#puff(220, 0.5, 0.34 * (0.35 + near), 0.02, 0.5, late + 0.06, 70);
+    for (const [s, hz] of [
+      [0.24, 330],
+      [0.41, 240],
+      [0.68, 170],
+    ] as const)
+      this.#puff(hz, 0.7, 0.17 * (0.4 + 0.6 * near) * (1 - s), 0.03, 0.3, late + s, 80);
+    // And the snow it threw up patters down again.
+    for (let i = 0; i < 9; i++)
+      this.#puff(
+        600 + Math.random() * 700,
+        1,
+        0.07 * near,
+        0.004,
+        0.06,
+        0.5 + Math.random() * 0.6,
+        260,
+      );
+  }
+
   /** What the other player's work sounds like from here, `share` as loud as their own. */
   friend(events: readonly GameEvent[], share: number): void {
     const ctx = this.#ctx;
@@ -774,6 +813,26 @@ export class Sound {
         case 'grab':
         case 'putDown':
           this.#puff(1200, 1, 0.14, 0.008, 0.08, 0, 600);
+          break;
+        case 'strike':
+          // The wheel of the lighter, twice, since it never catches the first time.
+          for (const at of [0.1, 0.24]) {
+            this.#puff(3900, 3, 0.1, 0.002, 0.045, at, 5200);
+            this.#tone(1900, 1300, 0.02, 0.03, 'triangle', at + 0.03);
+          }
+          break;
+        case 'lit':
+          this.#puff(5200, 2, 0.16, 0.01, 0.16, 0, 7200);
+          break;
+        case 'doused':
+          this.#puff(2600, 1.2, 0.07, 0.02, 0.16, 0, 900);
+          break;
+        case 'plop':
+          if (e.on === 'snow') this.#flump(700, 0.8, 0.07, 0.004, 0.07, 300);
+          else this.#tone(520, 260, 0.05 + Math.min(0.08, e.speed * 0.01), 0.05, 'triangle');
+          break;
+        case 'bang':
+          this.#bang(e.away);
           break;
         case 'throw':
           this.#puff(

@@ -23,6 +23,8 @@ export class StoreScreen {
   /** They're only here to look, since every tool's theirs already. */
   #looking = false;
   #newsS = 0;
+  /** The toys are out in Arcade too. */
+  #toys = false;
   /** How long till they can buy something else. */
   #waitS = 0;
   #drawn = '';
@@ -53,12 +55,14 @@ export class StoreScreen {
   }
 
   get #wares(): Ware[] {
-    return this.#looking ? this.#data.career.shop : wares(this.#data, this.#desk.career);
+    if (!this.#looking) return wares(this.#data, this.#desk.career);
+    return this.#data.career.shop.filter((w) => !w.beaten || this.#toys);
   }
 
-  /** `looking`: they've come in out of Arcade, where there's nothing to save up for. `more`: there's something for sale out front as well. */
-  open(looking = false, more = false): void {
+  /** `looking`: they've come in out of Arcade, where there's nothing to save up for. `more`: there's something for sale out front as well. `toys`: those are theirs in Arcade by now. */
+  open(looking = false, more = false, toys = false): void {
     this.#looking = looking;
+    this.#toys = toys;
     this.#get('.purse').hidden = looking;
     this.#drawn = '';
     this.#ware = null;

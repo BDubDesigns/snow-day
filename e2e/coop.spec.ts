@@ -343,3 +343,45 @@ test('on a slow line that drops, they find their way back to the same snow', asy
   expect(changed(was, await same(page, friend))).toBeGreaterThan(1);
   expect(errors).toEqual([]);
 });
+
+test('a friend of somebody with firecrackers has them too, and what one blows up is gone for both', async ({
+  page,
+  context,
+}) => {
+  const errors: string[] = [];
+  await meetAt(context, errors);
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.addInitScript(() => {
+    localStorage.setItem('snow-day-settings', JSON.stringify({ full: false, unlocked: true }));
+  });
+  const code = await host(page);
+  const friend = await context.newPage();
+  await friend.addInitScript(() => {
+    localStorage.setItem('snow-day-settings', JSON.stringify({ full: false }));
+  });
+  await friend.goto(`/#join=${code}`);
+  await expect(friend.locator('body')).toHaveAttribute('data-view', 'ready');
+  await panel(friend).getByRole('button', { name: 'Join' }).tap();
+  await coop(friend, 'together');
+  await coop(page, 'together');
+  const before = await same(page, friend);
+
+  // The friend hasn't any of their own, but it's not their yard.
+  const body = friend.locator('body');
+  await friend.keyboard.down('KeyQ');
+  await expect(body).toHaveAttribute('data-wheel', 'open');
+  await friend.keyboard.down('ArrowDown');
+  await expect(body).toHaveAttribute('data-wheel', 'firecracker');
+  await friend.keyboard.up('KeyQ');
+  await friend.keyboard.up('ArrowDown');
+  await expect(body).toHaveAttribute('data-main', 'Light it');
+  await friend.keyboard.down('KeyV');
+  await expect(body).toHaveAttribute('data-main', 'Let go');
+  await friend.keyboard.up('KeyV');
+  await expect(body).toHaveAttribute('data-main', 'Wait for it');
+  await expect(body).toHaveAttribute('data-main', 'Light it');
+  // More goes up than comes down in the same part of the yard.
+  expect(changed(before, await same(page, friend))).toBeGreaterThan(1);
+  await picture(page, 'after the bang');
+  expect(errors).toEqual([]);
+});

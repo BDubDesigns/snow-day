@@ -1,17 +1,25 @@
-import type { ToolId } from '../data';
+import type { ToolId, ToyId } from '../data';
 import type { GameState } from './state';
 
 export type { ToolId } from '../data';
 
+// One that isn't in here won't compile.
+const TOYS: Record<ToyId, true> = { firecracker: true };
+export const toyIds = Object.keys(TOYS) as ToyId[];
+/** Whether it's only for the fun of it: it takes up no room, and no job calls for it. */
+export const isToy = (id: string): id is ToyId => id in TOYS;
+
 export function inHand(state: GameState): ToolId {
   const p = state.player;
-  return p.brush ? 'brush' : p.salting ? 'salt' : (p.shovel ?? 'hands');
+  return p.toy ?? (p.brush ? 'brush' : p.salting ? 'salt' : (p.shovel ?? 'hands'));
 }
 
 /** What they carry, in the order switching goes through it. Bare hands are for snowballs. */
 export function belt(state: GameState): ToolId[] {
   const carried = state.shovels.filter((s) => s.held).map((s) => s.id);
-  const others = (['salt', 'hands', 'brush'] as const).filter((t) => state.tools.includes(t));
+  const others = (['salt', 'hands', 'brush', ...toyIds] as const).filter((t) =>
+    state.tools.includes(t),
+  );
   return [...carried, ...others];
 }
 

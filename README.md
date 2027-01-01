@@ -75,6 +75,13 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 - `src/core/blower.ts` the snowblower, with its numbers under `blow` in `src/data/play.ts`: it pulls itself along at a pace
   the snow sets, and throws what it eats left, right or straight on, no further than a fence. Arcade only so far.
   `src/view/gear/blower.ts` is the machine and `src/view/blowerPlume.ts` the snow coming out of it
+- `src/data/toys.ts` and `src/core/toys.ts` what's only for fun, which is firecrackers so far: hold to light one, let go to
+  throw it, and it blows a hole in the snow. It all comes down again in a ring round the hole, on a walk that's just been
+  cleared as soon as anywhere, and that's what keeps a shovel the better way to do a job. A friend's bang is only for show on
+  the other phone: the snow it moved comes over like any other digging does. `src/view/toysView.ts` draws the bang, and how
+  many sparks and how much smoke there are goes by the graphics level. `/?firecrackers` starts in Arcade with one in hand,
+  and `&house=grange` picks the yard. Another toy is its numbers in `toys.ts`, its line in the `shop`, a place on the
+  wheel (`toolWheel` in `src/data/look.ts`), and what it looks like in `src/view/held.ts`
 - `src/data/jobs.ts` the job, and `src/core/job.ts` how one is measured, checked off and signed for. Each part
   of it is a line on the clipboard, with its check at 95% clear and gone again under 93%. `src/core/wayOut.ts` is
   the rule that a car has to be able to get out of a finished driveway, and `src/core/trail.ts` the one for a yard
@@ -98,7 +105,9 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   own rules (the day, pay, sleeping, the save's shape), with no drawing. `src/view/desk.ts` keeps it on the
   device, apart from Settings, and `src/view/jobBoard.ts` draws the board and the night. The shop is `shop` in the same
   data: one more thing to buy is one more line. A neighbor with `needs` only calls once that's been bought, and
-  something in the shop with `needs` can't be bought before it. `ice` there says who gets icy jobs, how often, what they
+  something in the shop with `needs` can't be bought before it. One with `beaten` is a toy: it's on the shelf once
+  they've beaten Career (`beaten` in `src/core/career.ts`, every gold job done for now, and the one place to change when it
+  gets an ending), and that's when Arcade has it too, unless **Unlock everything** is on in Settings. `ice` there says who gets icy jobs, how often, what they
   add and what ice melt costs a pound, which comes off the job's pay and never out of savings, the same as `gasPerMin` for
   the snowblower. Opening
   `/?with=pusher`, `/?with=brush`, `/?with=steel`, `/?with=salt`, `/?with=truck`, `/?with=blower`, `/?with=plow`,

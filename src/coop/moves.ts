@@ -1,6 +1,7 @@
 import type { Face } from '../core/carSnow';
 import type { ActKind, Player } from '../core/state';
-import type { ShovelId } from '../data';
+import { toyIds } from '../core/belt';
+import type { ShovelId, ToyId } from '../data';
 
 // How the other player stands and what their hands are doing, as a row of numbers a dozen times a second.
 // It's only ever for drawing them: nothing they send here moves any snow.
@@ -22,9 +23,12 @@ const ACTS: readonly ActKind[] = [
   'chop',
   'salt',
   'blow',
+  'light',
 ];
 const FACES: readonly Face[] = ['top', 'left', 'right', 'nose', 'tail'];
 const HELD: readonly (ShovelId | null)[] = [null, 'red', 'steel', 'pusher', 'blower'];
+
+const TOYS: readonly (ToyId | null)[] = [null, ...toyIds];
 
 type Way = 'glide' | 'turn' | 'jump';
 interface Move {
@@ -121,6 +125,21 @@ flag(
   (p) => p.salting,
   (p, on) => {
     p.salting = on;
+  },
+);
+oneOf(
+  TOYS,
+  (p) => p.toy,
+  (p, v) => {
+    p.toy = v;
+  },
+);
+// What's left of its fuse, or below nought for one that isn't lit.
+add(
+  'jump',
+  (p) => p.lit ?? -1,
+  (p, v) => {
+    p.lit = v < 0 ? null : v;
   },
 );
 flag(

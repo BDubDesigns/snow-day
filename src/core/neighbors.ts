@@ -93,8 +93,14 @@ function seen(state: GameState, data: GameData, n: Neighbor, at: Spot): boolean 
 
 /** A throw that hits them makes them flinch, where throwing snow at people is part of the game: in Arcade. */
 export function pelted(state: GameState, data: GameData, n: Neighbor, volume: number): void {
-  const { flinchS, hitM3 } = data.people.manners;
+  const { hitM3 } = data.people.manners;
   if (!state.tools.includes('hands') || volume < hitM3) return;
+  duck(state, data, n);
+}
+
+/** They flinch, and keep an eye on whoever that was. */
+export function duck(state: GameState, data: GameData, n: Neighbor): void {
+  const { flinchS } = data.people.manners;
   // One load of snow is a lot of clumps, and they only duck the once.
   if (n.doing === 'flinch' && n.s < flinchS / 2) return;
   Object.assign(n, { doing: 'flinch', s: 0, forS: flinchS, watching: true });

@@ -1,13 +1,14 @@
 import * as THREE from 'three';
-import type { GameData, RideId, ToolId } from '../data';
+import { isToy } from '../core/belt';
+import type { GameData, RideId, ToolId, ToyId } from '../data';
 
 // How the tools lie in the back of whatever they drive, in its own metres, facing +z. The garage goes by it to
 // know where to put one down, and the car or the truck to draw it there.
 
 /** Anything that can go in the back. */
-export type Packed = Exclude<ToolId, 'hands'>;
+export type Packed = Exclude<ToolId, 'hands' | ToyId>;
 
-export const packable = (id: ToolId): id is Packed => id !== 'hands';
+export const packable = (id: ToolId): id is Packed => id !== 'hands' && !isToy(id);
 
 /** Where the end of its blade is, and which way it lies (degrees): how far its handle goes down, round, and over. */
 interface Lies {

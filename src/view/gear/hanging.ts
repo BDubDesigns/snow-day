@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { GameData, ToolId } from '../../data';
 import { blowerGeometry } from './blower';
 import { brushGeometry } from './brush';
+import { bunchGeometry } from './firecracker';
 import { saltGeometry } from './salt';
 import { shovelGeometry } from './shovel';
 
@@ -16,6 +17,7 @@ export function hanging(
 ): THREE.BufferGeometry {
   if (id === 'blower') return clean(standing(data));
   if (id === 'salt') return clean(saltGeometry());
+  if (id === 'firecracker') return clean(bunchGeometry());
   const g = made?.clone() ?? (id === 'brush' ? brushGeometry(data) : shovelGeometry(id, data));
   // Both are built lying along +z with the handle rising, so find which way that handle runs.
   const p = g.getAttribute('position');
