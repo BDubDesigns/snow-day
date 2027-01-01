@@ -131,17 +131,23 @@ async function oneStep(page: Page, code: string): Promise<void> {
 
 /**
  * From in front of the pusher on up to the rack, then along it to the left a step at a time, till they're looking at
- * something. On a slow machine a step's a long one, so they turn back once they must have gone by it.
+ * something. How far a step goes depends on how slow the machine is, so nobody counts them: once there's nothing in front of
+ * them any more they've gone off the end of the rack, and turn back.
  */
 async function stepAlongTo(page: Page, tool: string): Promise<void> {
   const store = page.getByRole('region', { name: 'Store' });
   await page.keyboard.down('KeyW');
   await page.waitForTimeout(1500);
-  for (let i = 0; i < 12; i++) await nextFrame(page);
+  // However slow it is they only go so far in a frame, and short of the rack the coffee bar's in their way.
+  for (let i = 0; i < 20; i++) await nextFrame(page);
   await page.keyboard.up('KeyW');
-  let steps = 0;
+  let way = 'KeyA';
+  let saw = true;
   await expect(async () => {
-    await oneStep(page, steps++ % 24 < 12 ? 'KeyA' : 'KeyD');
+    const sees = Boolean(await store.getAttribute('data-at'));
+    if (saw && !sees) way = way === 'KeyA' ? 'KeyD' : 'KeyA';
+    saw = sees;
+    await oneStep(page, way);
     await expect(store).toHaveAttribute('data-at', tool, { timeout: 500 });
     // They glide on a little once the key's up, which can take them past it, so it has to be there once they've stopped as well.
     await page.waitForTimeout(400);
