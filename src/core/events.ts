@@ -82,7 +82,11 @@ export type GameEvent =
       /** It ran into a pile that was stuck already. */
       refused: boolean;
       ran: boolean;
+      /** Which side it was turned to. */
+      way: -1 | 0 | 1;
     } & At)
+  /** They turned its blade to one side, or straight again. */
+  | { type: 'turned'; way: -1 | 0 | 1 }
   | { type: 'stuck' }
   /** A pile that got stuck won't take another push, and one a shovel has made light enough to push again. */
   | { type: 'refused' }

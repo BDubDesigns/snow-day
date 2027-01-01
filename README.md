@@ -76,7 +76,7 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   on the blade. Held, it goes on down. The heap at the foot is an ordinary one, to scoop up and throw. From below, or along a
   step, a shovel scoops the same as anywhere. Its numbers are `tools.steps` in `src/data/play.ts`. `/?steps` starts at the top
   of the porch steps, and `/?steps=grange` at the top of any other yard's
-- `src/core/pusher.ts` the wide pusher (`snowField.ts` packs what it pushes; `src/view/clods.ts` is the loose lumps on the
+- `src/core/pusher.ts` the wide pusher, which turns to either side so the snow rolls off it there (`snowField.ts` packs what it pushes; `src/view/clods.ts` is the loose lumps on the
   pile and `src/view/ride.ts` keeps how far each bit of it has been pushed, so its clods stay put in it), `src/core/stuckPiles.ts` the piles it got stuck in,
   `src/core/ice.ts` chopping, prying and salting
 - `src/core/blower.ts` the snowblower, with its numbers under `blow` in `src/data/play.ts`: it pulls itself along at a pace

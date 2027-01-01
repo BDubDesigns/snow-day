@@ -2290,7 +2290,7 @@ export class Hud {
         }),
         ['Tip a load left', this.#side('left')],
         ['Tip a load right', this.#side('right')],
-        ['Swing the chute, still holding', 'The same two'],
+        ['Swing the chute or angle the pusher, still holding', 'The same two'],
         [
           'Open or shut the garage',
           `${this.#name('grab')}, or ${this.#name('source')} at the wheel`,
@@ -2311,7 +2311,7 @@ export class Hud {
         ['Jump', 'Space'],
         ['Use what you hold', 'Hold the left button, or V'],
         ['Tip a load left or right', 'Q or E, still holding'],
-        ['Swing the chute or the plow', 'Z or C'],
+        ['Swing the chute, the plow or the pusher', 'Z or C'],
         ...(putsDown ? ([['Put down or pick up', 'E']] as [string, string][]) : []),
         ['Scoop by hand, or chop ice', 'F'],
         ['Pick a tool', 'Hold Q and move the mouse'],
@@ -2347,7 +2347,7 @@ export class Hud {
       ['Jump', 'The round one above the big one'],
       ['Use what you hold', 'Hold the big button'],
       ['Tip a load left or right', 'Two buttons on the left'],
-      ['Swing the chute or the plow', 'The same two'],
+      ['Swing the chute, the plow or the pusher', 'The same two'],
       ['Pick a tool', 'Hold the small button and slide'],
       ['Next tool', 'Tap the same one'],
       ['Scoop by hand, or chop ice', 'Small button'],
@@ -2672,11 +2672,12 @@ export class Hud {
       using === 'touch' || b.drives || !b.tool
         ? b.tool?.label
         : faceOf(lastTool(state), this.#data).label;
+    const works = p.act.kind === 'blow' || p.act.kind === 'shove';
     const key = JSON.stringify([
       b,
       swaps,
       hop,
-      p.act.kind === 'blow',
+      works,
       p.pocket,
       p.shovel,
       using,
@@ -2694,12 +2695,13 @@ export class Hud {
       face(tool, b.tool);
       face(jump, hop ? { icon: 'jump', label: 'Jump' } : null);
       const { sides } = b;
+      const turns = b.drives ? 'Swing' : b.main.icon === 'push' ? 'Angle' : 'Throw';
       face(
         left,
         b.tip
           ? { icon: 'tipLeft', label: 'Tip left' }
           : sides?.left
-            ? { icon: 'throwLeft', label: b.drives ? 'Swing left' : 'Throw left' }
+            ? { icon: 'throwLeft', label: `${turns} left` }
             : null,
       );
       face(
@@ -2707,7 +2709,7 @@ export class Hud {
         b.tip
           ? { icon: 'tipRight', label: 'Tip right' }
           : sides?.right
-            ? { icon: 'throwRight', label: b.drives ? 'Swing right' : 'Throw right' }
+            ? { icon: 'throwRight', label: `${turns} right` }
             : null,
       );
       // With a tool in hand there's no second button, so this takes its place.
@@ -2738,9 +2740,8 @@ export class Hud {
       const label = (i: number, does: string | undefined): Label | null =>
         does ? { press: press[i] ?? '', does } : null;
       this.#root.classList.toggle('driving', !!b.drives);
-      // On a controller, the ones for a chute only do that while the snowblower's going.
-      const going = b.drives || using !== 'pad' || p.act.kind === 'blow';
-      const swings = going && (b.drives ? 'Swing' : 'Throw');
+      // On a controller, the ones for a chute or a pusher only do that while it's going.
+      const swings = (b.drives || using !== 'pad' || works) && turns;
       this.#now = [
         label(0, b.main.label),
         label(1, b.drives && using !== 'touch' ? 'Gas' : b.second?.label),

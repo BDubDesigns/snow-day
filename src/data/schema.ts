@@ -490,6 +490,15 @@ export const toolSchema = z.object({
         waitS: positive,
         creep: share,
       }),
+      /**
+       * Turned to one side: how far round, how quickly, and how much of a light pile slides along it and off the end (0 to
+       * 1). The heavier that gets the more of it holds together and goes on ahead, so it still sticks in the end.
+       */
+      angle: z.object({
+        deg: positive.max(45),
+        swingDegPerS: positive,
+        slides: share,
+      }),
       /** How far ahead of the edge the snow it moves comes to rest, and how much a big pile sheds sideways. */
       leanM: positive,
       rollM: z.number().min(0),
@@ -2077,6 +2086,8 @@ export const stormSchema = z.object({
     bunch: share,
     /** How much a pile being pushed sheds round the ends of the blade, as a multiple. */
     roll: z.number().min(0),
+    /** How readily it slides along a pusher that's turned to one side, as a multiple. */
+    slides: z.number().min(0),
     /** How quickly a pile being pushed packs down, as a multiple. */
     firm: z.number().min(0),
   }),

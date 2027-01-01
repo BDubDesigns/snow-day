@@ -72,6 +72,8 @@ export interface ShovelShape {
   along: THREE.Vector3;
   /** From the neck to the bar of the grip. */
   shaftM: number;
+  /** Where the handle swings round on the blade. */
+  hinge: THREE.Vector3;
   /** How high the blade stands, across (−1 to 1) and back from the edge (0 to 1). */
   floor: (u: number, v: number) => number;
 }
@@ -80,21 +82,25 @@ export function shovelShape(id: Handheld, data: GameData): ShovelShape {
   const { bladeW, bladeL } = data.tools.shovels[id];
   const b = BUILDS[id];
   const along = new THREE.Vector3(0, Math.sin(b.rise * RAD), Math.cos(b.rise * RAD));
+  const hinge = (neck: THREE.Vector3): THREE.Vector3 =>
+    neck.clone().addScaledVector(along, HINGE_M);
   if (b.tall) {
     const { tall } = b;
+    const neck = new THREE.Vector3(0, tall * 0.42, b.wall + 0.012);
     return {
       w: bladeW,
       l: bladeL,
-      neck: new THREE.Vector3(0, tall * 0.42, b.wall + 0.012),
+      ...{ neck, hinge: hinge(neck) },
       along,
       shaftM: b.shaftM,
       floor: (_, v) => tall * v,
     };
   }
+  const neck = new THREE.Vector3(0, 0.035, bladeL * 0.86);
   return {
     w: bladeW,
     l: bladeL,
-    neck: new THREE.Vector3(0, 0.035, bladeL * 0.86),
+    ...{ neck, hinge: hinge(neck) },
     along,
     shaftM: b.shaftM,
     floor: (u, v) => bladeY(b, Math.min(1, Math.abs(u)), Math.min(1, v * 1.08)),
@@ -211,7 +217,15 @@ export function tube(points: THREE.Vector3[], radii: number[], round = 14): THRE
   return g;
 }
 
-export function shovelGeometry(id: Handheld, data: GameData): THREE.BufferGeometry {
+/** How far up the shaft from the blade the struts meet it (m). That's where a pusher's handle can swing round. */
+const HINGE_M = 0.16;
+
+/** All of one, or only its blade with what holds that on, or only the handle from there up. */
+export function shovelGeometry(
+  id: Handheld,
+  data: GameData,
+  only?: 'blade' | 'handle',
+): THREE.BufferGeometry {
   const s = shovelShape(id, data);
   const b = BUILDS[id];
   const on = (d: number, off = 0): THREE.Vector3 =>
@@ -242,9 +256,9 @@ export function shovelGeometry(id: Handheld, data: GameData): THREE.BufferGeomet
     parts.push(asGear(plate, PLASTIC, 0x15171b, 0.2));
     for (const side of [-1, 1]) {
       const foot = new THREE.Vector3(side * 0.24, s.neck.y - 0.01, s.neck.z - 0.004);
-      const mid = foot.clone().lerp(on(0.16), 0.5);
+      const mid = foot.clone().lerp(on(HINGE_M), 0.5);
       parts.push(
-        asGear(tube([foot, mid, on(0.16)], [0.0085, 0.0085, 0.0085], 8), METAL, 0x8f979f, 0.15),
+        asGear(tube([foot, mid, on(HINGE_M)], [0.0085, 0.0085, 0.0085], 8), METAL, 0x8f979f, 0.15),
       );
     }
   }
@@ -264,12 +278,14 @@ export function shovelGeometry(id: Handheld, data: GameData): THREE.BufferGeomet
       0.12,
     ),
   );
+  const head = parts.length;
   const long = s.shaftM - 0.075;
+  const from = only === 'handle' ? HINGE_M - 0.02 : 0.03;
   const n = 12;
   parts.push(
     asGear(
       tube(
-        Array.from({ length: n + 1 }, (_, i) => on(0.03 + ((long - 0.03) * i) / n)),
+        Array.from({ length: n + 1 }, (_, i) => on(from + ((long - from) * i) / n)),
         Array.from({ length: n + 1 }, () => b.shaftR),
       ),
       b.shaftKind,
@@ -311,5 +327,6 @@ export function shovelGeometry(id: Handheld, data: GameData): THREE.BufferGeomet
       b.grip,
     ),
   );
+  if (only) return joinGear(only === 'blade' ? parts.slice(0, head) : parts.slice(head));
   return joinGear(parts);
 }
