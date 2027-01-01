@@ -27,7 +27,17 @@ export const AT = {
 
 /** The things a controller button can do in the yard. */
 export type PadAction =
-  'shovel' | 'second' | 'jump' | 'grab' | 'swap' | 'tool' | 'source' | 'board' | 'report' | 'menu';
+  | 'shovel'
+  | 'second'
+  | 'jump'
+  | 'grab'
+  | 'swap'
+  | 'tool'
+  | 'source'
+  | 'board'
+  | 'map'
+  | 'report'
+  | 'menu';
 
 export const ACTIONS: readonly { id: PadAction; name: string }[] = [
   { id: 'shovel', name: 'Shovel or brush' },
@@ -38,6 +48,7 @@ export const ACTIONS: readonly { id: PadAction; name: string }[] = [
   { id: 'tool', name: 'Step through the tools' },
   { id: 'source', name: 'Snow from near you or pockets' },
   { id: 'board', name: 'Clipboard' },
+  { id: 'map', name: 'Map' },
   { id: 'report', name: 'Report a problem' },
   { id: 'menu', name: 'Settings' },
 ];
@@ -55,8 +66,11 @@ export const DEFAULT_BINDS: PadBinds = {
   grab: [AT.left],
   swap: [AT.top],
   tool: [AT.dpadLeft, AT.dpadRight],
-  source: [AT.up, AT.down],
-  board: [AT.minus],
+  // On foot. At the wheel it's the GPS, and by their own garage it's the door.
+  source: [AT.down],
+  board: [AT.up],
+  // Across from the one for the menu.
+  map: [AT.minus],
   // Held in for a moment, so leaning on the stick never does it.
   report: [AT.stickR],
   menu: [AT.plus],
@@ -71,6 +85,9 @@ export function fillBinds(mine: Partial<PadBinds> = {}): PadBinds {
     out[key] = mine[key]?.length ? mine[key] : out[key].filter((b) => !taken.has(b));
   // Anybody who'd given that button something else to do before there was any jumping gets the one beside it.
   if (!out.jump.length && !Object.values(out).flat().includes(AT.right)) out.jump = [AT.right];
+  // Two of the arrows did the one thing once, and somebody with their own buttons from then can spare the first of them.
+  if (!out.board.length && out.source.length > 1)
+    [out.board, out.source] = [out.source.slice(0, 1), out.source.slice(1)];
   return out;
 }
 

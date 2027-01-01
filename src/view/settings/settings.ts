@@ -61,6 +61,8 @@ export interface Ways {
   home: boolean;
   map: boolean;
   pop: boolean;
+  /** There's no job on, so what's next goes at the top, with the rest of these along with it. */
+  lead: boolean;
 }
 
 /** How far up and down goes on a page with nothing more to pick that way, but more to read (px). */
@@ -75,9 +77,10 @@ export class Settings {
   readonly #graphics: GraphicsPage;
   readonly #controls: ControlsPage;
   readonly #help: HelpPage;
+  readonly #root: HTMLElement;
   readonly #bar = document.createElement('div');
   readonly #back: HTMLButtonElement;
-  readonly #ways: Record<Exclude<keyof Ways, 'back'>, HTMLButtonElement>;
+  readonly #ways: Record<Exclude<keyof Ways, 'back' | 'lead'>, HTMLButtonElement>;
 
   constructor(
     root: HTMLElement,
@@ -87,6 +90,7 @@ export class Settings {
     graphics: Graphics,
     hooks: SettingsHooks,
   ) {
+    this.#root = root;
     const { pages: feel } = data.look;
     this.#graphics = new GraphicsPage(data, saved, graphics, hooks);
     this.#controls = new ControlsPage(feel.learnS, hooks);
@@ -127,8 +131,16 @@ export class Settings {
     this.#graphics.filled(on);
   }
 
+  /** What's next, while that's at the top. */
+  get leads(): HTMLButtonElement | null {
+    return this.#lead ? this.#ways.fresh : null;
+  }
+  #lead = false;
+
   /** The ways out of it, for wherever they are now. Anything a page was in the middle of is off. */
-  ways({ back, fresh, home, map, pop }: Ways): void {
+  ways({ back, fresh, home, map, pop, lead }: Ways): void {
+    this.#lead = lead && fresh !== null;
+    this.#root.classList.toggle('lead', this.#lead);
     this.#deck.page.left?.();
     this.#back.setAttribute('aria-label', back);
     this.#back.title = back;
@@ -167,7 +179,7 @@ export class Settings {
     const ways = this.#all(this.#bar);
     const on = picked && page.includes(picked);
     const below = picked && ways.includes(picked);
-    const first = page[0] ?? this.#back;
+    const first = this.leads ?? page[0] ?? this.#back;
     if (step === 'back' || step === 'on') return this.#turn(step === 'on' ? 1 : -1, picked);
     // The arrow's up in the corner, before everything else.
     if (picked === this.#back) {
@@ -187,9 +199,11 @@ export class Settings {
     const next = this.#near(picked, on ? page : ways, step);
     if (next) return next;
     if (on && this.#read(step)) return picked;
-    if (on && step === 'down') return this.#near(picked, ways, step) ?? ways[0] ?? picked;
-    if (on && step === 'up') return this.#back;
-    if (below && step === 'up') return this.#near(picked, page, step) ?? first;
+    // The bar's under the page, or over it while it leads.
+    const toBar = this.#lead ? 'up' : 'down';
+    if (on && step === toBar) return this.#near(picked, ways, step) ?? ways[0] ?? picked;
+    if (below && step !== toBar) return this.#near(picked, page, step) ?? page[0] ?? picked;
+    if (step === 'up') return this.#back;
     return picked;
   }
 

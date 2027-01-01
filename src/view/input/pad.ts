@@ -19,7 +19,7 @@ import {
 import { Hold } from './wheel';
 
 /** A step through a menu, made with a controller. `back` and `on` are the shoulder buttons, for turning a page. */
-export type Nav = 'up' | 'down' | 'left' | 'right' | 'yes' | 'no' | 'menu' | 'back' | 'on';
+export type Nav = 'up' | 'down' | 'left' | 'right' | 'yes' | 'no' | 'menu' | 'map' | 'back' | 'on';
 
 /** Another shoulder button pressed this soon after the first (s) is the same press. */
 const GRIP_S = 0.12;
@@ -320,10 +320,11 @@ export class Pad implements Device {
    * whichever one isn't holding the shovel. The arrows work too, for a phone that never mentions the other.
    */
   sides(binds = this.binds()): { left: number[]; right: number[] } {
-    const { grab, menu, shovel, second, swap, tool, board, report } = binds;
+    const { grab, menu, map, shovel, second, swap, tool, board, report } = binds;
     const free = (all: number[], ...taken: number[][]): number[] =>
       all.filter(
-        (b) => b !== this.#grip.button && ![board, report, ...taken].some((t) => t.includes(b)),
+        (b) =>
+          b !== this.#grip.button && ![board, map, report, ...taken].some((t) => t.includes(b)),
       );
     return {
       left: [
@@ -347,13 +348,12 @@ export class Pad implements Device {
   }
 
   /**
-   * What goes through the GPS at the wheel: down on the arrows, unless they've given that a job of its own. On foot it's one
-   * of two that pick where snowballs come from, and in the car the other's still there for the garage door.
+   * What goes through the GPS at the wheel: down on the arrows, unless they've given that a job of its own. On foot it picks
+   * where snowballs come from, and by their own garage it's the door.
    */
   gps(binds = this.binds()): number | null {
-    const { source, ...rest } = binds;
-    if (Object.values(rest).flat().includes(AT.down)) return null;
-    return source.length === 1 && source.includes(AT.down) ? null : AT.down;
+    const jobs = Object.keys(binds) as PadAction[];
+    return jobs.some((j) => j !== 'source' && binds[j].includes(AT.down)) ? null : AT.down;
   }
 
   /** How far in the furthest of them is, 0 to 1. */
@@ -388,6 +388,7 @@ export class Pad implements Device {
   #navigate(dt: number, binds: PadBinds): void {
     const { brand } = this;
     if (binds.menu.some((b) => this.#went(b))) this.#navs.push('menu');
+    if (binds.map.some((b) => this.#went(b))) this.#navs.push('map');
     if (this.#went(yesButton(brand), this.#all, this.#allBefore)) this.#navs.push('yes');
     if (this.#went(noButton(brand), this.#all, this.#allBefore)) this.#navs.push('no');
     // Either one on a side, since phones disagree on which is which. Some report the one trigger as both, so with one
@@ -542,8 +543,9 @@ export class Pad implements Device {
     const swing = 1 + (c.pad.swing - 1) * Math.min(1, this.#hardS / c.pad.swingS);
     const k = push > 0 ? (push ** c.pad.curve / push) * dt : 0;
     const { grab, tool, toolBack, board, right, gps } = this.#tapped;
-    const opener = this.#tapped.source;
-    const source = opener || (gps && binds.source.includes(AT.down));
+    const source = this.#tapped.source || (gps && binds.source.includes(AT.down));
+    // With nothing else for the garage door it's the same button as the GPS, and the door goes first where there is one.
+    const opener = binds.source.length > 1 ? this.#tapped.source : source;
     // The one press never does both: it only tips a load out when there's nothing to pick.
     const left = this.#tapped.left || (this.#tapped.both && !may);
     this.#tapped.left = this.#tapped.right = this.#tapped.board = this.#tapped.both = false;

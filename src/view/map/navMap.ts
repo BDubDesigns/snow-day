@@ -1,4 +1,5 @@
 import type { GameState, Input } from '../../core/state';
+import { atGarage } from '../../core/storeDoor';
 import { toTown } from '../../core/town';
 import type { GameData } from '../../data';
 import type { Saved } from '../hud';
@@ -85,13 +86,14 @@ export class NavMap {
   }
 
   /** One frame. It's only there at the wheel. `dt` is 0 behind a menu. */
-  update(state: GameState, input: Pick<Input, 'gps'>, dt: number): void {
+  update(state: GameState, input: Pick<Input, 'gps' | 'opener'>, dt: number): void {
     const { town, motor } = state;
     const drives = town !== null && motor?.on === true;
     if (!input.gps) this.#spent = false;
     else if (!this.#spent) {
       this.#spent = true;
-      if (drives) this.next();
+      // On a controller the one button's for both, and the garage door goes first.
+      if (drives && !(input.opener && atGarage(state, this.#data))) this.next();
     }
     if (this.el.hidden === drives) this.el.hidden = !drives;
     if (!drives) return;

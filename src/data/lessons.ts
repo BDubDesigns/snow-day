@@ -287,7 +287,15 @@ export const lessons = {
     { id: 'inside', beside: 'doors', say: 'This is the store. Walk in at the glowing doors' },
     { id: 'ware', beside: 'news', say: 'Walk up to the {ware}, on the board straight ahead' },
     { id: 'buy', beside: 'buy', say: "This is the one! Once it's yours, it waits in your garage" },
-    { id: 'back', beside: 'toBoard', say: "Press this when you're ready for the next job" },
+    {
+      id: 'back',
+      beside: 'toBoard',
+      say: {
+        touch: "Tap this when you're ready for the next job",
+        keys: "Press {quit} to go home when you're ready for the next job",
+        pad: "Press {menu} and go home when you're ready for the next job",
+      },
+    },
     { id: 'load', beside: 'go', say: 'Load what the job needs, and then head out' },
     { id: 'bed', beside: 'bed', say: "Go to sleep, and it's a new day" },
   ],

@@ -128,7 +128,9 @@ test('a morning at home: up to the tools, out by the big door, and back in again
   const garage = garageOf(page);
   await expect(garage).toBeVisible();
   await expect(garage).toContainText('Good morning!');
-  await expect(garage.getByRole('button', { name: 'See who called' })).toBeVisible();
+  // With nothing in front of them and no job, there's nothing to press but the way to the calls.
+  await expect(garage.locator('.out')).toContainText('Job board');
+  await expect(garage.locator('.go')).toBeHidden();
   await picture(page, 'morning');
   // Up to the wall. What's on the way there depends on how fast this machine is, but it's one of the tools.
   await hold(page, ['KeyW'], async () => {

@@ -188,6 +188,9 @@ const FITTED: Record<Fitted, string> = { plow: 'plow', thrower: 'big blower' };
 /** How long somebody's thanks stays up, before that card (s). */
 const THANKS_S = 3;
 
+/** What a controller's button goes by when there isn't one for that. */
+const NONE = 'nothing yet';
+
 const KEY_NAMES: Record<Exclude<PadAction, 'menu'>, string> = {
   shovel: 'the left button',
   second: 'F',
@@ -197,6 +200,7 @@ const KEY_NAMES: Record<Exclude<PadAction, 'menu'>, string> = {
   tool: 'B',
   source: 'C',
   board: 'T',
+  map: 'M',
   report: 'P',
 };
 
@@ -1130,7 +1134,8 @@ export class Hud {
       home: inYard,
       // In a friend's yard, what's next is up to them.
       fresh: inYard && this.#company !== 'friend' ? next : null,
-      map: inYard && !this.#el.toMap.hidden,
+      map: inYard && this.#roams,
+      lead: inYard && this.#mode === 'career' && !this.#desk.out,
       pop: inYard && this.#onJob,
       back: this.#inStore
         ? 'Back to the store'
@@ -1186,11 +1191,15 @@ export class Hud {
     };
   }
 
+  /** They know how to bring it up, so nothing has to say so this frame. */
+  #mapped = false;
+
   /** The map, up or away. There's only one with a car to go places in. */
   #toggleMap(): void {
-    const { chart, toMap } = this.#el;
+    const { chart } = this.#el;
+    this.#mapped = true;
     if (!chart.hidden) this.#leave();
-    else if (!toMap.hidden && !this.#panel() && !this.#indoors) {
+    else if (this.#roams && !this.#panel() && !this.#indoors) {
       const first = this.#map.draw(this.#here());
       this.#show(chart);
       if (this.#using === 'pad') this.#pick(first);
@@ -1583,7 +1592,13 @@ export class Hud {
   tidying(at: Sight | null, press: boolean, dt: number): void {
     const [yes, leave] = this.#presses();
     const swap = this.#using === 'touch' ? '' : this.#name('source');
-    const slide = this.#using === 'touch' ? '' : this.#name('board');
+    // With it out the arrows go up and down it, and what leaves puts it away.
+    const slide =
+      this.#using === 'touch'
+        ? ''
+        : this.#using === 'pad' && this.#garage.out
+          ? leave
+          : this.#name('board');
     this.#garage.update(at, { press: yes, leave, swap, slide }, this.#using, dt);
     if (press && dt > 0) this.#garage.press();
     // They get to see where they are first.
@@ -2011,6 +2026,10 @@ export class Hud {
     this.#nodding = down;
     for (const step of steps) {
       const panel = this.#panel();
+      if (step === 'map') {
+        if (!panel || panel === this.#el.chart) this.#toggleMap();
+        continue;
+      }
       if (panel === this.#el.menu) {
         const to = this.#settings.step(this.#picked, step);
         if (to) this.#pick(to);
@@ -2025,8 +2044,11 @@ export class Hud {
         continue;
       }
       if (!panel) {
-        if (step === 'menu') this.#show(this.#el.menu);
-        else if (this.#inStore) {
+        if (step === 'menu') {
+          this.#show(this.#el.menu);
+          // What they most likely came for, when there's nothing else to do out here.
+          this.#pick(this.#settings.leads);
+        } else if (this.#inStore) {
           if (step === 'yes') this.#store.buy();
           else if (step === 'no') this.leaveStore();
         } else if (this.#inGarage) {
@@ -2105,9 +2127,15 @@ export class Hud {
   #name(action: Exclude<PadAction, 'menu'>): string {
     if (this.#using === 'pad' && this.#pad) {
       const [first] = this.#pad.binds()[action];
-      return first === undefined ? 'nothing yet' : buttonName(this.#pad.brand, first);
+      return first === undefined ? NONE : buttonName(this.#pad.brand, first);
     }
     return KEY_NAMES[action];
+  }
+
+  /** The button on a controller that brings up the menu. */
+  get #menuName(): string {
+    const first = this.#pad?.binds().menu[0];
+    return first === undefined || !this.#pad ? '' : buttonName(this.#pad.brand, first);
   }
 
   /** The button on a controller that goes through what the GPS shows, if it hasn't been given something else to do. */
@@ -2122,7 +2150,7 @@ export class Hud {
       return ['Space', 'W', this.#name('grab'), 'S', 'Q', 'Z', 'C'];
     const [slide] = this.#pad.slides();
     return [
-      slide === undefined ? 'nothing yet' : buttonName(this.#pad.brand, slide),
+      slide === undefined ? NONE : buttonName(this.#pad.brand, slide),
       this.#name('shovel'),
       this.#name('grab'),
       this.#name('second'),
@@ -2205,6 +2233,8 @@ export class Hud {
       turnLeft: () => cap('A'),
       turnRight: () => cap('D'),
       walk: () => cap('W A S D'),
+      menu: () => cap(this.#menuName),
+      quit: () => cap('R'),
       who: () => inWords(neighbor?.name ?? goal),
       ware: () => (now.can ? toolName(this.#data, now.can) : ''),
     };
@@ -2684,10 +2714,16 @@ export class Hud {
     this.#toastS = forS;
   }
 
+  /** There's something to go places in, and so a map. */
+  #roams = false;
+
   /** `dt` is 0 while the yard waits, so nothing leaves the screen behind a menu. */
   update(state: GameState, using: DeviceKind, kept: boolean, input: Input, dt: number): void {
-    this.#el.toMap.hidden = !state.motor;
-    this.#el.toBoard.hidden = this.#mode !== 'career' || this.#desk.out !== null;
+    // A controller has buttons of its own for these: one for the map, and the top of the menu for home.
+    const pad = using === 'pad';
+    this.#roams = state.motor !== null;
+    this.#el.toMap.hidden = !this.#roams || pad;
+    this.#el.toBoard.hidden = this.#mode !== 'career' || this.#desk.out !== null || pad;
     if (!this.#el.toBoard.hidden) {
       // Standing in their own driveway they're home already.
       const near = storeAway(state, this.#data, 'home') < this.#data.garage.button.shutM;
@@ -2747,6 +2783,7 @@ export class Hud {
             this.#name('jump'),
             using === 'keys' ? OPENER_KEY : this.#name('source'),
             using === 'keys' ? GPS_KEY : this.#gpsName(),
+            this.#name('map'),
           ];
     // On glass a tap goes on to the next tool. A button for it goes back to the last one.
     const swaps =
@@ -2842,7 +2879,15 @@ export class Hud {
         label(6, b.tip ? 'Tip right' : sides?.right && swings ? `${swings} right` : undefined),
         label(7, hop ? 'Jump' : undefined),
         label(8, b.opener),
-        label(9, b.drives && using !== 'touch' && names[9] ? 'GPS' : undefined),
+        // By their own garage that button's for the door.
+        label(
+          9,
+          b.drives && using !== 'touch' && names[9] && !(b.opener && names[8] === names[9])
+            ? 'GPS'
+            : undefined,
+        ),
+        // On a controller there's nothing on the screen to press for it.
+        label(10, using === 'pad' && state.motor && names[10] !== NONE ? 'Map' : undefined),
       ];
       this.#el.tips.replaceChildren(
         ...this.#now.map((l) => {
@@ -2873,9 +2918,11 @@ export class Hud {
         input.jump,
         input.opener,
         input.gps,
+        this.#mapped,
       ],
       dt,
     );
+    this.#mapped = false;
     const { lit } = this.#coachView;
     const buttons = [main, second, grab, null, tool, left, right, jump, opener];
     this.#now.forEach((l, i) => {

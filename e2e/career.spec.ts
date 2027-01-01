@@ -12,6 +12,7 @@ import {
   scoopAndThrow,
   skipDrive,
   takeFirstJob,
+  seeCalls,
 } from './yard';
 
 const picture = async (page: Page, name: string): Promise<void> => {
@@ -89,7 +90,7 @@ test('evening leads to bed, and the next morning brings every job back', async (
   await expect(garage).toContainText('Good morning!');
   await expect(board).toBeHidden();
   await picture(page, 'waking-up');
-  await garage.getByRole('button', { name: 'See who called' }).tap();
+  await seeCalls(page);
   await expect(board.getByRole('heading')).toHaveText('Day 2');
   // Every yard's snowed under again, and one of them has to be done this morning.
   await expect(board.locator('.call')).toHaveCount(5);
@@ -194,10 +195,23 @@ test('two jobs buy the wide pusher, and it is still theirs after closing the pag
   // The long walk that wants it calls in the morning. There's time for one more walk today.
   await expect(board.locator('.call')).toHaveCount(2);
   await expect(board.locator('.purse')).toContainText('$0');
-  await expect(quest).toBeHidden();
+  // It's at home now, and the next thing to do is to put it in the car.
+  await expect(board.locator('.quest')).toContainText('Load the wide pusher');
   await picture(page, 'bought');
   await page.reload();
   await page.getByRole('button', { name: 'Career' }).tap();
+  await logPicture(page, 'load quest');
+  await board.getByRole('button', { name: 'Load the wide pusher' }).tap();
+  const garage = page.getByRole('region', { name: 'Garage' });
+  await expect(garage.locator('.news')).toContainText('Load it in the trunk');
+  await expect(garage).toHaveAttribute('data-load', 'red');
+  await garage.locator('.purse').tap();
+  await logPicture(page, 'load it');
+  await garage.locator('.tools').getByRole('button', { name: 'Wide pusher' }).tap();
+  await expect(garage.locator('.news')).toContainText('In it goes!');
+  await expect(garage).toHaveAttribute('data-load', 'red pusher');
+  await seeCalls(page);
+  await expect(board.locator('.quest')).toBeHidden();
   await takeFirstJob(page);
   await expect(page.locator('body')).toHaveAttribute('data-main', 'Push');
   await expect(page.locator('#hud .tool')).toContainText('Shovel');
@@ -519,7 +533,7 @@ test('sleeping through a day and starting over are both asked about first', asyn
   await ask.getByRole('button', { name: 'Start over' }).tap();
   // Right back to the alarm, and no answering it by accident on the way.
   await page.getByRole('button', { name: 'Shut it off' }).tap();
-  await page.getByRole('button', { name: 'See who called' }).tap();
+  await seeCalls(page);
   await expect(board.getByRole('heading')).toHaveText('Day 1');
   await expect(board.locator('.purse')).toContainText('$0');
   await expect(board.locator('.call')).toHaveCount(1);
