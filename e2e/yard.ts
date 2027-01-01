@@ -13,15 +13,23 @@ export const everywhere = [
 /** Every card and step that Career has to teach, for somebody who's had them all. */
 const everyLesson = [...lessons.cards, ...lessons.steps].map((l): string => l.id);
 
-/** Before the page opens: a career that hasn't begun, for somebody who's driven all over town already, and knows how it goes. */
-export async function beenAround(page: Page, been = everywhere): Promise<void> {
+/**
+ * Before the page opens: a career that hasn't begun, for somebody who's driven all over town already, and knows how it goes,
+ * but for whatever's `fresh`.
+ */
+export async function beenAround(
+  page: Page,
+  been = everywhere,
+  fresh: readonly string[] = [],
+): Promise<void> {
+  const taught = everyLesson.filter((id) => !fresh.includes(id));
   await page.addInitScript(
     (text) => {
       if (!localStorage.getItem('snow-day-career')) localStorage.setItem('snow-day-career', text);
     },
     JSON.stringify({
       ...{ version: 1, day: 1, money: 0, worked: [] },
-      ...{ tools: ['red'], been, everybody: null, taught: everyLesson },
+      ...{ tools: ['red'], been, everybody: null, taught },
     }),
   );
 }

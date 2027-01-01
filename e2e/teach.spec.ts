@@ -1,5 +1,16 @@
 import { expect, type Page, test } from '@playwright/test';
-import { logPicture, newsOf, nextFrame, openMain, putAway, turnTo } from './yard';
+import {
+  beenAround,
+  everywhere,
+  getUp,
+  logPicture,
+  newsOf,
+  nextFrame,
+  openMain,
+  putAway,
+  takeFirstJob,
+  turnTo,
+} from './yard';
 
 const picture = async (page: Page, name: string): Promise<void> => {
   await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
@@ -108,6 +119,30 @@ test('a new Career says what is going on, and then how to do each thing, till it
   await nextFrame(page);
   await expect(step).toBeHidden();
   expect(errors).toEqual([]);
+});
+
+test('in the yard a card says what the job is, and the steps how to shovel it', async ({
+  page,
+}) => {
+  await beenAround(page, everywhere, ['walk', 'over', 'fill', 'throw', 'more']);
+  await openMain(page, '/', true);
+  await getUp(page);
+  await takeFirstJob(page);
+  await expect(newsOf(page)).toContainText("This is Mrs. Alder's walk", { timeout: 60_000 });
+  await logPicture(page, 'what a job is');
+  await putAway(page);
+  const step = page.locator('.coach');
+  const hide = step.getByRole('button', { name: 'Hide this tip' });
+  const press = ['.round', '.main', '.pill', '.clip'];
+  await expect(step).toContainText('Left thumb walks');
+  await looksRight(page, 'walk step', press);
+  await hide.tap();
+  await expect(step).toContainText('hold Shovel to fill up');
+  await looksRight(page, 'fill step', press);
+  // Hiding one leaves the rest to come. There's nothing on the shovel to throw yet.
+  await hide.tap();
+  await expect(step).toContainText('it adds up here');
+  await looksRight(page, 'more step', press);
 });
 
 test('somebody who has played before can skip the lot from the first card', async ({ page }) => {

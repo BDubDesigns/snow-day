@@ -164,4 +164,26 @@ describe('where a step sits on the screen', () => {
       }
     }
   });
+
+  it('covers some of the road before it covers a button, on the smallest phone there is', () => {
+    const stick = { x: 34, y: 177, w: 126, h: 126 };
+    // Settings, report and map, the clipboard, the garage door's opener, the GPS, then getting out and drifting.
+    const all = [
+      ...[12, 70, 128, 392].map((x) => ({ x, y: 14, w: 48, h: 48 })),
+      { x: 14, y: 72, w: 124, h: 63 },
+      { x: 268, y: 80, w: 162, h: 48 },
+      { x: 444, y: 8, w: 108, h: 117 },
+      { x: 462, y: 140, w: 88, h: 42 },
+      { x: 450, y: 198, w: 100, h: 100 },
+    ];
+    const size = { w: 261, h: 74 };
+    const small = { wide: 568, high: 320 };
+    const view = { x: 193, y: 96, w: 182, h: 176 };
+    const { x, y } = beside(stick, size, small, all, view);
+    for (const b of [stick, ...all])
+      expect(
+        x + size.w <= b.x || b.x + b.w <= x || y + size.h <= b.y || b.y + b.h <= y,
+        JSON.stringify([x, y, b]),
+      ).toBe(true);
+  });
 });

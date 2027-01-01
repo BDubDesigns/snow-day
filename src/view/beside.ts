@@ -15,6 +15,8 @@ const GAP = 12;
 const EDGE = 8;
 /** Looking for room anywhere at all, it tries this many spots across and down. */
 const TRIES = 24;
+/** Covering some of what can be pressed is this many times as bad as covering as much of the view. */
+const PRESSES = 1000;
 
 const over = (a: Box, b: Box): number =>
   Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) *
@@ -25,17 +27,19 @@ const within = (v: number, size: number, all: number): number =>
 
 /**
  * The spot for something `w` by `h` beside `at`, on a screen `wide` by `high`, that covers as little as it can of what's to
- * be left alone. `side` is where that is from the thing itself, or null if it had to go somewhere else altogether.
+ * be left alone. Where there's no room at all it's the `view` that gives way first. `side` is where that is from the thing itself, or null if it had to go somewhere else altogether.
  */
 export function beside(
   at: Box,
   { w, h }: { w: number; h: number },
   { wide, high }: { wide: number; high: number },
   leave: readonly Box[],
+  view: Box = { x: 0, y: 0, w: 0, h: 0 },
 ): { x: number; y: number; side: Side | null } {
   const mid = { x: at.x + at.w / 2, y: at.y + at.h / 2 };
   const covers = (x: number, y: number): number =>
-    [...leave, at].reduce((sum, b) => sum + over({ x, y, w, h }, b), 0);
+    [...leave, at].reduce((sum, b) => sum + over({ x, y, w, h }, b), 0) * PRESSES +
+    over({ x, y, w, h }, view);
   const sides: { x: number; y: number; side: Side }[] = [
     { side: 'left', x: at.x - GAP - w, y: within(mid.y - h / 2, h, high) },
     { side: 'right', x: at.x + at.w + GAP, y: within(mid.y - h / 2, h, high) },
@@ -65,7 +69,7 @@ export function beside(
       const x = within((i / TRIES) * wide, w, wide);
       const y = within((j / TRIES) * high, h, high);
       const far = Math.hypot(x + w / 2 - mid.x, y + h / 2 - mid.y);
-      const bad = covers(x, y) * 1000 + far;
+      const bad = covers(x, y) + far / PRESSES;
       if (bad < best.bad) best = { x, y, bad };
     }
   return { x: best.x, y: best.y, side: null };
