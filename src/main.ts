@@ -13,8 +13,8 @@ import { gearStand } from './core/gearSale';
 import { newThrower } from './core/thrower';
 import { ask, cross, crossing, letOut, refit, townOf } from './core/roam';
 import { newRoute, type RouteJob, startOut } from './core/route';
-import { inHand } from './core/belt';
-import { beaten, gearFor } from './core/career';
+import { inHand, isToy, toyIds } from './core/belt';
+import { gearFor } from './core/career';
 import { newGame, restart, type GameState } from './core/state';
 import { SnowField } from './core/snowField';
 import { walkedIn, walkedOut, walkIn, walkOut } from './core/threshold';
@@ -248,9 +248,9 @@ function start(): void {
     },
   });
 
-  /** Whether Arcade has the toys: they've beaten Career, or said in Settings that they'd sooner not wait. */
+  /** Whether Arcade has the toys: they've ever bought any in Career, or said in Settings that they'd sooner not wait. */
   const toysOut = (): boolean =>
-    beaten(data, desk.career) || saved.unlocked || link.has('firecrackers');
+    toyIds.some((t) => t in desk.career.stash) || saved.unlocked || link.has('firecrackers');
 
   /** Puts one thing or the other on the front of whatever of theirs it goes on. It takes the place of what was there. */
   const putOn = (what: Fitted | undefined, rides: readonly RideId[]): void => {
@@ -586,8 +586,12 @@ function start(): void {
       controls.face(state.player.yaw, state.player.pitch);
       sound.indoors(false);
     },
-    bought: () => {
-      sound.till();
+    bought: (what, more) => {
+      if (more) sound.tick();
+      else sound.till();
+      // Those are in their pocket from now on, wherever it is they're going next.
+      if (mode === 'career' && what && isToy(what) && !state.tools.includes(what))
+        state.tools = [...state.tools, what];
     },
     boughtRide: (ride) => {
       const theirs = state.others.find((m) => m.is === ride);
@@ -836,7 +840,7 @@ function start(): void {
       if (shopper.trod) sound.tread(input.run ? 1.3 : 1);
       // A press buys once, however long it's held, and the click that catches the mouse only does that.
       const buy = input.grab || (input.main && controls.using !== 'touch' && !controls.catching);
-      hud.shopping(shopper.at, buy && !buying, dt);
+      hud.shopping(shopper.at, buy && !buying, buy, dt);
       buying = buy;
       if (shopper.out) hud.walkOut();
     } else if (homebody && !shopper) {
@@ -867,8 +871,10 @@ function start(): void {
     } else if (!shopper && (!controls.paused || company.together)) {
       // Like everything else in the store, they're theirs already in Arcade, for a friend as well.
       state.snowshoes = mode === 'arcade' || desk.career.snowshoes;
+      state.purse = mode === 'career' ? desk.purse : null;
       // With somebody else in it the yard goes on behind a menu, and they only stand there.
       step(state, input, dt, here);
+      if (state.purse) desk.used(state.purse);
     }
     // The view turns as smoothly as the screen does, however often the rules tick.
     if (state.motor?.on && !controls.paused) state.player.yaw = input.yaw;
@@ -888,6 +894,7 @@ function start(): void {
     const theirs = company.after(events);
     view.friend(company.friend, theirs, state, Math.min(dt, data.timing.maxStepS));
     for (const e of events) if (e.type === 'wentIn') hud.walkIn(e.to);
+    for (const e of events) if (e.type === 'spent') desk.spend(e.what);
     if (mode === 'career' && events.some((e) => e.type === 'opened')) desk.openLoop();
     if (!shopper && !homebody && !controls.paused) {
       walkOn();

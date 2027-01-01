@@ -773,7 +773,13 @@ const toySchema = z.object({
     /** The hole it makes in the snow: how far across from the middle, and the most it digs down (m). */
     r: positive,
     digM: positive,
-    /** How many lumps what was in there goes up as. This share of them comes straight back down in the hole. */
+    /** Past the hole it only takes the top off: this much (m), out to this many times as far. */
+    dusts: z.object({ by: z.number().min(1), m: z.number().nonnegative() }),
+    /** Ice breaks up this far out, as a share of the hole. */
+    cracks: share,
+    /** This share of what was in there is a cloud of powder from then on, and blows away. */
+    mist: share,
+    /** How many lumps the rest goes up as. This share of them comes straight back down in the hole. */
     clumps: count,
     back: share,
     /** How far out the rest come down (m), and how fast they go up (m/s). */
@@ -971,8 +977,9 @@ export const careerSchema = z.object({
     everyDays: z.tuple([count, count]),
     by: z.array(hour.extract(['morning', 'midday'])).min(1),
   }),
-  ice: z.object({ needs: toolId, everyDays: count, pays: count, meltPerLb: positive }),
+  ice: z.object({ needs: toolId, everyDays: count, pays: count, lbPerDollar: positive }),
   gasPerMin: positive,
+  firstTank: z.number().nonnegative(),
   neighbors: z
     .array(
       z.object({
@@ -1031,8 +1038,8 @@ export const careerSchema = z.object({
       price: count,
       /** It's no use to them before they own this: another tool, or something big enough to carry it. */
       needs: z.enum([...toolId.options, ...vehicleId.options]).optional(),
-      /** It isn't on the shelf till Career's been beaten (`beaten` in core/career.ts). */
-      beaten: z.literal(true).optional(),
+      /** They can buy as many as they like, one at a time, and each is gone once it's used. */
+      each: z.literal(true).optional(),
     }),
   ),
 });
@@ -1168,7 +1175,11 @@ export const achievementSchema = z.object({
     z.strictObject({ jobs: count }),
     z.strictObject({ own: z.union([toolId, vehicleId]) }),
     z.strictObject({ day: count }),
+    /** A whole job finished with this and nothing else, ever. */
+    z.strictObject({ only: toyId }),
   ]),
+  /** Nobody hears of it till they have it. */
+  hidden: z.boolean().default(false),
 });
 
 /** Something on the store's floor: its middle, and how far it runs each way (m). */
@@ -1217,6 +1228,8 @@ export const storeSchema = z.object({
   }),
   takeS: positive,
   againS: positive,
+  /** Of what's sold by the one, a press held this long goes on buying, one every so often (s). */
+  more: z.object({ afterS: positive, everyS: positive }),
   newsS: positive,
   solids: z.object({
     rack: solid,
@@ -2340,6 +2353,8 @@ export type Pickup = Vehicle['body'];
 export type ShovelId = keyof GameData['tools']['shovels'];
 export type ToolId = z.output<typeof toolId>;
 export type ToyId = z.output<typeof toyId>;
+/** What costs money for as long as it's being used (core/purse.ts). */
+export type Fuel = 'melt' | 'gas';
 export type Toy = GameData['toys'][ToyId];
 /** What a line on the clipboard is about. */
 export type LineId = keyof GameData['jobs'][number]['lines'] | 'gate' | 'road';

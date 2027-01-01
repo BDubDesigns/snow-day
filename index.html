@@ -378,6 +378,7 @@
       .hint > small,
       .tips li,
       .toast,
+      .cost,
       .fps,
       .tune-news span,
       .report-news,
@@ -684,6 +685,62 @@
       .ring.on {
         opacity: 1;
       }
+      /* What the thing in their hands costs, beside the ring: what they've saved, and the last dollar dropping off it. */
+      .cost {
+        position: absolute;
+        top: calc(max(18px, env(safe-area-inset-top)) + 8px);
+        right: calc(var(--gap) + 88px);
+        margin: 0;
+        padding: 3px 12px 5px;
+        line-height: 1.15;
+        text-align: right;
+        white-space: nowrap;
+        opacity: 0;
+        transition: opacity 0.3s;
+      }
+      .cost.on {
+        opacity: 1;
+      }
+      .cost b {
+        display: block;
+        font-size: 24px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+      .cost small {
+        display: block;
+        font-size: 12px;
+        font-weight: 500;
+      }
+      .cost.low b,
+      .cost i {
+        color: #b2331f;
+      }
+      .cost i {
+        position: absolute;
+        right: calc(100% + 6px);
+        top: 4px;
+        font-size: 19px;
+        font-style: normal;
+        opacity: 0;
+      }
+      .cost.on.less i {
+        animation: spent 0.85s ease-in;
+      }
+      @keyframes spent {
+        0% {
+          opacity: 0;
+          transform: translateY(-5px);
+        }
+        20% {
+          opacity: 1;
+          transform: none;
+        }
+        100% {
+          opacity: 0;
+          transform: translateY(20px);
+        }
+      }
       /* The clipboard at the side of the screen: brown board, cream paper, and pencil on it. A tap
          brings the real one up, so it's away while that's there. */
       .clip {
@@ -750,7 +807,7 @@
       .clip li i:empty {
         display: none;
       }
-      /* What the ice melt comes to, on the same paper. */
+      /* What the ice melt and the gas have come to, on the same paper. */
       .clip em {
         display: block;
         padding: 1px 8px 4px;
@@ -1162,6 +1219,25 @@
       }
       .finish p {
         margin: 2px 0 0;
+      }
+      /* A secret one they've just found. */
+      .finish .found {
+        margin: 9px 0 2px;
+        padding: 6px 12px 8px;
+        border-radius: 14px;
+        background: #ffe2a6;
+        line-height: 1.25;
+      }
+      .finish .found:empty {
+        display: none;
+      }
+      .finish .found b {
+        font-weight: 600;
+      }
+      /* That's two more lines, so on a short screen the card's wider, and starts higher up. */
+      .finish:has(.found:not(:empty)) {
+        top: 12px;
+        width: min(430px, calc(100% - 32px));
       }
       .finish .on {
         background: var(--ink);

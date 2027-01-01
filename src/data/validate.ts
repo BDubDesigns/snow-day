@@ -378,12 +378,12 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
   if (!gets.includes(career.ice.needs)) {
     issue(['career', 'ice', 'needs'], 'Icy jobs wait for something the shop never sells');
   }
-  career.shop.forEach(({ tool, needs, beaten }, i) => {
+  career.shop.forEach(({ tool, needs, each }, i) => {
     if (needs && (needs === tool || !(needs in data.vehicles || gets.includes(needs)))) {
       issue(['career', 'shop', i, 'needs'], 'This waits for something the shop never sells');
     }
-    if (tool in data.toys !== (beaten === true)) {
-      issue(['career', 'shop', i, 'beaten'], 'Toys wait till the end, and nothing else does');
+    if (tool in data.toys !== (each === true)) {
+      issue(['career', 'shop', i, 'each'], 'Toys are sold by the one, and nothing else is');
     }
     if (career.tools.some((t) => t === tool)) {
       issue(['career', 'shop', i, 'tool'], 'The shop sells something they start with');

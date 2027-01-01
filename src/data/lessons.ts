@@ -130,7 +130,7 @@ export const lessons = {
       at: ['yard'],
       when: 'driveway',
       title: 'Time for the snowblower',
-      says: 'Walk it down the driveway, and swing the chute so the snow lands on the lawn. The gas comes off your pay, so save it for the big jobs.',
+      says: 'Swing the chute so the snow lands on the lawn. After the first tank, every minute it runs costs $5, so the more you use, the more you pay.',
       shows: [{ tool: 'blower' }],
     },
     {

@@ -1024,8 +1024,15 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
   if (p.salting) {
     if (!input.main) begin(p, 'none');
     else {
-      if (p.act.kind !== 'salt') begin(p, 'salt');
-      if (p.act.s > 0.18) spread(state, data, dt);
+      if (p.act.kind !== 'salt') {
+        if (!mainNew) return;
+        begin(p, 'salt');
+      }
+      if (p.act.s > 0.18 && !spread(state, data, dt)) {
+        // Out of money. They have to let go and try again to be told again.
+        p.mainSpent = true;
+        begin(p, 'none');
+      }
     }
     return;
   }

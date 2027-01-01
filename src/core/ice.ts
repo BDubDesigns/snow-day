@@ -1,5 +1,6 @@
 import type { GameData } from '../data';
 import { aimAtSnow, bladeOf, isPushed } from './aim';
+import { burn } from './purse';
 import type { GameState, Player } from './state';
 
 /** Where a chop or a shake of salt goes, from where they're looking. */
@@ -143,17 +144,19 @@ export function stopPrying(state: GameState): void {
   state.snow.lower();
 }
 
-/** One tick of shaking salt out over the ground ahead. */
-export function spread(state: GameState, data: GameData, dt: number): void {
+/** One tick of shaking salt out over the ground ahead. Returns false if they can't pay for any more. */
+export function spread(state: GameState, data: GameData, dt: number): boolean {
   const p = state.player;
   const { nearM, farM, r, perS, needs, lbPerS } = data.ice.salt;
   const at = aimAtSnow(state, data, nearM, farM);
+  const pounds = lbPerS * dt;
+  if (!burn(state, data, 'melt', pounds)) return false;
   p.digAt = at;
   const { ice, snow } = state.snow.scatter(at.x, at.z, r, perS * dt, needs);
-  const pounds = lbPerS * dt;
   state.job.saltLb += pounds;
   if (ice + snow > 0) state.job.started = true;
   state.events.push({ type: 'salt', ...at, share: ice, onSnow: snow, pounds });
+  return true;
 }
 
 /** Salt eats into the ice and leaves slush behind, and melts its way down through snow. */

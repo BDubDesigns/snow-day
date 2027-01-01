@@ -4,6 +4,7 @@ import { spawnBody } from './bodies';
 import { distToBox } from './snowField';
 import { fencesOf } from './ground';
 import { begin } from './player';
+import { burn, canBurn } from './purse';
 import type { Blow, GameState, Input } from './state';
 import { slideAlong } from './walls';
 
@@ -193,6 +194,10 @@ export function steerBlower(state: GameState, data: GameData, input: Input, dt: 
 
 export function startBlow(state: GameState): void {
   const p = state.player;
+  if (!canBurn(state, 'gas')) {
+    state.events.push({ type: 'broke', what: 'gas' });
+    return;
+  }
   Object.assign(p.blow, { mps: 0, wentM: 0, moved: 0, dueS: 0 });
   state.job.started = true;
   begin(p, 'blow');
@@ -205,7 +210,7 @@ export function blowOn(state: GameState, data: GameData, held: boolean, dt: numb
   const { snow } = state;
   const blow = blowerOf(state, data);
   const b = p.blow;
-  if (!blow || !held || !snow.holds(p.x, p.z)) {
+  if (!blow || !held || !snow.holds(p.x, p.z) || !burn(state, data, 'gas', dt)) {
     throwOut(state, data, dt, true);
     const { moved: volume, wentM: metres } = b;
     state.events.push({ type: 'blows', on: false, volume, seconds: p.act.s, metres });

@@ -41,7 +41,7 @@ export function gamePage(data: GameData, saved: SettingsSaved, hooks: SettingsHo
     find(el, '.opts').append(
       new Switch(
         'Unlock everything',
-        'Arcade gets what you\u2019d have to beat Career for: firecrackers',
+        'Arcade gets what you\u2019d have to buy in Career first: firecrackers',
         saved.unlocked,
         (on) => {
           saved.unlocked = on;
