@@ -55,6 +55,7 @@ import { Finish } from '../quality/finish';
 import { Sender } from '../quality/sender';
 import { PatchShade } from '../quality/patchShade';
 import type { Went } from './hitchLog';
+import { Tempo } from '../quality/tempo';
 import { leaveStill } from '../quality/still';
 import { FINELY, snowDetail } from './snowDetail';
 import { StoreView } from './store/storeView';
@@ -179,6 +180,7 @@ export class GameView {
   #spotOn = 0;
   readonly #lit: Lit;
   #shadowDue = true;
+  readonly #tempo = new Tempo();
   /** Where nothing but snow has moved, so that only the shadows there are due. */
   readonly #patches: PatchShade;
   /** How long since the shadows were last drawn (s). */
@@ -333,7 +335,7 @@ export class GameView {
     const kit: Kit = {
       renderer: r,
       mirror: new Mirror(r, noise),
-      sender: new Sender(r),
+      sender: new Sender(r, this.#tempo),
       noise,
       clods: this.#clods,
       gear,
@@ -1719,9 +1721,10 @@ export class GameView {
     // The last one had more in it than there usually is, so that's out of the way first.
     if (timing && vista) this.#wait();
     const since = performance.now();
+    this.#tempo.tick(since);
     // Stills are always drawn as they are, and one that's timed is for what there always is.
     if (!dt) this.#kit.mirror.finish();
-    else if (!timing) this.#kit.mirror.work();
+    else if (!timing) this.#kit.mirror.work(this.#tempo.shares);
     this.#changeOver(dt);
     this.#sharpen();
     // At its busiest the shadows are drawn again every frame.

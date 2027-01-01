@@ -53,9 +53,9 @@ export class Mirror {
     for (const { by } of this.#all.values()) by.delete(who);
   }
 
-  /** Gets on with whatever's to be taken, for a frame. */
-  work(): void {
-    if (this.taker.busy) this.taker.work();
+  /** Gets on with whatever's to be taken, for a frame with this many shares of room in it. */
+  work(shares = 1): void {
+    if (this.taker.busy) this.taker.work(shares);
     else if (!this.#taking) this.#next();
     if (!this.taker.busy) this.#done();
   }

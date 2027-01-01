@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import type { Tempo } from './tempo';
 
-/** This much goes to the graphics chip in a frame (bytes), or one piece of it if that's more. */
+/** This much goes to the graphics chip in a quick frame (bytes), or one piece of it if that's more. */
 const ROOM = 400_000;
 
 /**
@@ -9,6 +10,7 @@ const ROOM = 400_000;
  */
 export class Sender {
   readonly #renderer: THREE.WebGLRenderer;
+  readonly #tempo: Tempo;
   /** One dot to draw on, and something to draw there that has each list in turn for its corners. */
   readonly #dot = new THREE.WebGLRenderTarget(1, 1);
   readonly #scene = new THREE.Scene();
@@ -17,8 +19,9 @@ export class Sender {
   readonly #none = new THREE.BufferAttribute(new Float32Array(9), 3);
   readonly #sent = new WeakSet();
 
-  constructor(renderer: THREE.WebGLRenderer) {
+  constructor(renderer: THREE.WebGLRenderer, tempo: Tempo) {
     this.#renderer = renderer;
+    this.#tempo = tempo;
     const mesh = new THREE.Mesh(this.#shape, new THREE.MeshBasicMaterial());
     mesh.frustumCulled = false;
     this.#shape.setDrawRange(0, 3);
@@ -45,7 +48,7 @@ export class Sender {
       for (const list of [...Object.values(shape.attributes), shape.index]) {
         if (!(list instanceof THREE.BufferAttribute) || this.#sent.has(list)) continue;
         if (list.gpuType === THREE.IntType || list.count < 3) continue;
-        if (sent > 0 && sent + list.array.byteLength > ROOM) {
+        if (sent > 0 && sent + list.array.byteLength > ROOM * this.#tempo.shares) {
           sent = 0;
           yield 'wait';
         }

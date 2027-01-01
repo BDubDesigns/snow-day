@@ -84,8 +84,9 @@ export class Taker {
     }
   }
 
-  /** Gets on with it, for a frame. */
-  work(room = ROOM): void {
+  /** Gets on with it, for a frame. A slow one has room for more than one share. */
+  work(shares = 1): void {
+    const room = ROOM * shares;
     let used = 0;
     for (let next = this.#left[0]; next; next = this.#left[0]) {
       if (used > 0 && used + next.looks > room) return;
