@@ -1,7 +1,6 @@
 import * as THREE from 'three';
-import { Bumps } from '../core/ground';
 import { Rng } from '../core/rng';
-import { FACES, parkedIn, type Place, type Pole, powerLines, rowOf } from '../core/town';
+import { FACES, type Place, type Pole, powerLines, rowOf } from '../core/town';
 import type { GameData, Town } from '../data';
 import { board, cut, longRoof, PAINTED, quilt, type Slope, slab, type Spot } from './houseKit';
 import { homeFront } from './homeFront';
@@ -268,12 +267,6 @@ function parking(p: Pieces, at: Post, from: number): void {
   p.soft(1.7, 0.13, 0.16, 0.06, { colour: WHITE, at: [x, 2.57, z] }, 3);
 }
 
-/** What's left to see of each car out front of the bar: its paint, and what's on its aerial. */
-const STUCK = [
-  { paint: 0x9c3b32, tag: 0xff8a2a },
-  { paint: 0xc79a3c, tag: null },
-  { paint: 0x4d6f8c, tag: 0xd8433a },
-] as const;
 /** The first three sit on the arm, that far along the road from the middle of the pole (m). */
 const ARM_M = 0.13;
 
@@ -301,54 +294,6 @@ export function wiresBetween(
     const end = arm && over ? (arms[arms.length - 1 - i] ?? wire) : wire;
     return { from: on(a, wire, arm), to: on(b, end, arm), sagM: wire.sagM };
   });
-}
-
-/**
- * A car that was parked there when the plough went by, on its +x side: a long mound up against it, with a bit
- * of roof showing. The snow's lower on the side by the sidewalk.
- */
-function buried(p: Pieces, i: number): void {
-  const { paint, tag } = STUCK[i % STUCK.length] as (typeof STUCK)[number];
-  const side = -1;
-  const at = (x: number, y: number, z: number): [number, number, number] => [x, y, z];
-  p.box(1.62, 0.5, 3.9, { colour: paint, at: at(0, 0.55, 0) });
-  // The cabin leans in toward the roof, with glass all round it.
-  p.add(new THREE.CylinderGeometry(0.82, 1.08, 0.46, 4, 1).rotateY(Math.PI / 4), {
-    colour: 0x2b333c,
-    at: at(0, 1.1, -0.2),
-    scale: [1, 1, 1.55],
-  });
-  p.soft(1.2, 0.1, 1.85, 0.05, { colour: paint, at: at(0, 1.36, -0.2) }, 3);
-  p.soft(1.16, 0.26, 1.72, 0.12, { colour: WHITE, at: at(side * -0.05, 1.5, -0.24) }, 4);
-  p.box(0.2, 0.14, 0.09, { colour: paint, at: at(side * 0.95, 1, 0.62) });
-  p.soft(0.2, 0.1, 0.13, 0.04, { colour: WHITE, at: at(side * 0.95, 1.1, 0.62) }, 2);
-  const mast = { colour: 0x2a2d31, turn: [-0.12, 0, side * 0.05] as [number, number, number] };
-  p.twig(0.014, 0.009, 1.05, { ...mast, at: at(side * -0.6, 1.5, 0.95) }, 4);
-  if (tag) p.ball(0.07, { colour: tag, at: at(side * -0.625, 2.02, 0.89), keep: true }, 6);
-
-  const [across, long] = [13, 23];
-  const bumps = new Bumps(`stuck${String(i)}`);
-  const [pos, index]: [number[], number[]] = [[], []];
-  for (let b = 0; b < long; b++)
-    for (let a = 0; a < across; a++) {
-      const [u, v] = [(a / (across - 1)) * 2 - 1, (b / (long - 1)) * 2 - 1];
-      const [mx, mz] = [u * 1.3 - 0.35, v * 3.1];
-      const swell = (1 - Math.abs(u) ** 2.6) * (1 - v ** 4);
-      // The wind has scooped it out along one side, down to the glass and the mirror.
-      const bare = Math.exp(-(((mx - side * 0.95) / 0.5) ** 2) - ((mz - 0.2) / 1.05) ** 2);
-      // And a little of the windscreen shows from the street.
-      const glass = Math.exp(-((mx / 0.62) ** 2) - ((mz - 1.05) / 0.6) ** 2);
-      const y = swell * (1.22 + 0.16 * bumps.at(mx * 0.9, mz * 0.8) - 0.5 * bare - 0.4 * glass);
-      pos.push(mx, Math.max(0, y), mz);
-      if (a === across - 1 || b === long - 1) continue;
-      const k = b * across + a;
-      index.push(k, k + across, k + 1, k + 1, k + across, k + across + 1);
-    }
-  const mound = new THREE.BufferGeometry();
-  mound.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  mound.setIndex(index);
-  mound.computeVertexNormals();
-  p.add(mound, { colour: WHITE, at: at(0, 0, 0) });
 }
 
 /** A painted board on two posts, on the way into town. */
@@ -534,11 +479,6 @@ export function alongTheRoad(
     p.frame = lit.frame = frame(boardAt(pile));
     roadClosed(p, lit);
   }
-  parkedIn(town).forEach(({ x, z, faces: f }, i) => {
-    // Along the street, with the road on its right.
-    p.frame = frame({ x, z, faces: { x: -f.z, z: f.x } });
-    buried(p, i);
-  });
   const at = town.landmarks.find((l) => l.id === 'station');
   const [pad] = town.pads;
   if (at && pad) {

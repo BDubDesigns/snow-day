@@ -86,6 +86,10 @@ export const ofName = (name: string): string => `${name}${name.endsWith('s') ? '
 /** "Mrs. Alder's gold job". */
 export const goldJobOf = (name: string): string => `${ofName(name)} gold job`;
 
+/** What an offer comes to, in words: "$150", or "$150 off the old pickup" from whoever's selling that. */
+export const payWords = (data: GameData, { pays, off }: Pick<Offer, 'pays' | 'off'>): string =>
+  `${dollars(pays)}${off ? ` off the ${data.vehicles[off].name.toLowerCase()}` : ''}`;
+
 /** Between jobs in Career: how the day's going, who's waiting, and bed. */
 export class JobBoard {
   readonly #data: GameData;
@@ -173,21 +177,24 @@ export class JobBoard {
     calls.innerHTML = '';
     const quest = this.#drawGold(goldCard(this.#data, career, goldSpot(this.#data, career)));
     const jobs = waiting.map((offer, i) => {
-      const { neighbor, says, pays, car, gold, urgent, mission } = offer;
+      const { neighbor, says, pays, car, gold, urgent, mission, off } = offer;
       // The one that's all about the ice has said so.
       const icy = offer.icy && !mission?.freeze;
       const bring = this.#bring(desk, offer);
       const el = document.createElement('button');
       el.className = `call${gold ? ' gold' : urgent ? ' urgent' : ''}`;
       const tags = [
-        ...(gold ? [`Pays ${this.#data.career.missions.pays === 2 ? 'double' : 'extra'}`] : []),
+        ...(off ? [payWords(this.#data, offer)] : []),
+        ...(gold && !off
+          ? [`Pays ${this.#data.career.missions.pays === 2 ? 'double' : 'extra'}`]
+          : []),
         ...(this.#due(offer) ? [`Due by ${this.#due(offer)}`] : []),
       ];
       const tag = tags.length
         ? `<em>${tags.map((t) => `<span>${plain(t)}</span>`).join('')}</em>`
         : '';
       const caps = this.#caps(i + (quest ? 2 : 1));
-      el.innerHTML = `<img src="${cardPicture(pictureOf(neighbor), storm.id, hour) ?? ''}" alt="">${tag}${caps}<b>${plain(neighbor.name)}</b><i>${dollars(pays)}</i><small>${plain(says)}${car && !bring ? '. Clear the car too' : ''}${icy ? '. Icy' : ''}</small>${bring}`;
+      el.innerHTML = `<img src="${cardPicture(pictureOf(neighbor), storm.id, hour) ?? ''}" alt="">${tag}${caps}<b>${plain(neighbor.name)}</b><i>${dollars(pays)}${off ? ' off' : ''}</i><small>${plain(says)}${car && !bring ? '. Clear the car too' : ''}${icy ? '. Icy' : ''}</small>${bring}`;
       el.addEventListener('click', () => {
         this.#hooks.take(offer);
       });
@@ -262,7 +269,11 @@ export class JobBoard {
     const gold = waiting.find((o) => o.gold);
     if (gold) {
       const by = this.#due(gold);
-      const rest = by ? `It's due by ${by}, or it waits till tomorrow.` : 'It pays double.';
+      const rest = by
+        ? `It's due by ${by}, or it waits till tomorrow.`
+        : gold.off
+          ? `It's ${payWords(this.#data, gold)}.`
+          : 'It pays double.';
       return `Next: ${inWords(goldJobOf(gold.neighbor.name))}. ${hurry ?? rest}`;
     }
     if (hurry) return hurry;

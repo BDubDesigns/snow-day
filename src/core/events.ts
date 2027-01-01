@@ -38,6 +38,9 @@ export type GameEvent =
   | { type: 'opened' }
   /** It's been signed for, and what was left standing in the way in is coming down. */
   | { type: 'fellIn' }
+  /** Somebody who was snowed in has started their engine, pulled out, or has to wait for whoever's in front of them. */
+  | ({ type: 'starts' | 'honk'; id: string; near: number } & At)
+  | ({ type: 'pullsOut'; id: string; house: string; near: number } & At)
   | { type: 'gotIn'; is: RideId }
   /** They want to know about something with a sign on it. */
   | { type: 'forSale'; is: VehicleId }

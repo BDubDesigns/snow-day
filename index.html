@@ -890,6 +890,59 @@
       .reading :is(.toast.on, .next-up) {
         opacity: 0;
       }
+      /* The end of a chapter: a strip across the top and another across the bottom, with the road in between. */
+      .chapter {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        color: #fff;
+        text-align: center;
+        pointer-events: none;
+      }
+      .chapter > div {
+        position: absolute;
+        left: 0;
+        right: 0;
+        display: grid;
+        align-content: center;
+        gap: 3px;
+        min-height: 19vh;
+        padding: 10px max(20px, env(safe-area-inset-right)) 12px
+          max(20px, env(safe-area-inset-left));
+        background: #10213b;
+        transition: transform 1.1s cubic-bezier(0.2, 0.7, 0.2, 1);
+      }
+      .chapter > div:first-child {
+        top: 0;
+        padding-top: max(10px, env(safe-area-inset-top));
+        transform: translateY(-101%);
+      }
+      .chapter > div:last-child {
+        bottom: 0;
+        padding-bottom: max(12px, env(safe-area-inset-bottom));
+        transform: translateY(101%);
+      }
+      .chapter.on > div {
+        transform: none;
+      }
+      .chapter h2 {
+        margin: 0;
+        font-size: clamp(26px, 7vh, 46px);
+        line-height: 1.15;
+      }
+      .chapter p {
+        margin: 0;
+        font-size: clamp(17px, 3.8vh, 24px);
+        line-height: 1.3;
+      }
+      .chapter small {
+        color: #f2b93b;
+        font-size: clamp(14px, 3vh, 18px);
+        line-height: 1.3;
+      }
+      .ending :is(.toast, .next-up, .hint) {
+        opacity: 0;
+      }
       .scrawl {
         position: absolute;
         left: 0;
@@ -3066,6 +3119,15 @@
         margin-top: 2px;
         font-size: 14px;
       }
+      .ask > img {
+        display: block;
+        width: min(100%, 52vh);
+        margin: 0 auto 10px;
+        border-radius: 12px;
+      }
+      .ask > img[hidden] {
+        display: none;
+      }
       .ask .yes {
         background: var(--ink);
         color: #fff;
@@ -3693,6 +3755,9 @@
         color: #fff;
       }
       @media (prefers-reduced-motion: reduce) {
+        .chapter > div {
+          transition: none;
+        }
         :is(#hud, #turn) * {
           animation: none !important;
         }

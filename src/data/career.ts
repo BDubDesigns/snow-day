@@ -25,8 +25,22 @@ export const career = {
   missions: {
     atOnce: 1,
     pays: 2,
-    list: ['alder', 'hall', 'juniper', 'pruitt', 'rink', 'grange', 'tamarack', 'linden'],
+    list: [
+      ...['alder', 'hall', 'juniper', 'pruitt', 'rink', 'grange', 'tamarack', 'mill', 'laurel'],
+      'linden',
+    ],
   },
+  // Each part of the story ends on the road: with this gold job done, and all the ones before it, the first time they drive off
+  // in that. It makes no odds whether they bought it before they did the job or after.
+  chapters: [
+    {
+      title: 'Chapter one',
+      says: 'You dug out half the town, and now you have a truck.',
+      next: 'Next: driveways, and something with an engine.',
+      last: 'laurel',
+      ride: 'truck',
+    },
+  ],
   // The first days bring everything in a bit at a time. While a gold one's waiting it has the board to itself. After the very
   // first there are only the `few`, which between them pay for the pusher. Going out to the one that `opens` the board,
   // finished or not, is when everybody starts calling. The `longWalks` are what the pusher's card is about, the first time they bring it to one.
@@ -247,6 +261,43 @@ export const career = {
         asks: "Stove's out, and my wood's in the shed across the yard. Leave the rest, just get me a way to it.",
         thanks: "There's smoke coming out of that chimney already. I can feel my fingers again!",
         snow: 'deep',
+      },
+    },
+    {
+      // Down the road from town, and nobody's turned up for work (Brandon's idea, Jan 1). They were having too good a time.
+      id: 'mill',
+      name: 'The mill',
+      says: 'Three cars stuck at the Plowed Inn',
+      house: 'bar',
+      pays: 60,
+      once: true,
+      mission: {
+        id: 'inn',
+        says: "Nobody's at work! Dig their cars out at the Plowed Inn",
+        asks: "My whole crew's snowed in at the Plowed Inn, and they aren't even sorry. Dig their cars out!",
+        thanks: "That's them on their way. I'll have the coffee on, and a word or two ready.",
+        grumbles: {
+          path: 'Aw, already? They were just bringing out the pancakes.',
+          second: 'You missed a bit. No, really. Take all day.',
+          third: "You couldn't have been any slower about it, could you?",
+        },
+      },
+    },
+    {
+      // Whoever's selling the truck. What she pays comes off the price of it, and she's in no hurry to sell till somebody's
+      // got half of that together. If they've bought it already, it's money like anybody else's.
+      id: 'laurel',
+      name: 'Mrs. Laurel',
+      says: 'A camper to get out of the barn',
+      house: 'barn',
+      pays: 75,
+      once: true,
+      mission: {
+        id: 'sale',
+        says: "It's her truck that's for sale. Dig out her camper",
+        asks: "I'm off somewhere warm, if that camper ever gets out of the barn. Clear its doors, and a track for each wheel!",
+        thanks: 'Sunshine, here I come! You look after that old truck.',
+        off: { ride: 'truck', from: 0.5 },
       },
     },
     {

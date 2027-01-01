@@ -16,7 +16,18 @@ import type { Crossed } from '../core/roam';
 import { lookUnder, snowUnder } from '../core/storm';
 import { lotAt, toTown, turned, toYard } from '../core/town';
 import { shutBy, type Unplowed } from '../core/townSnow';
-import type { GameData, House, Look, Porch, ShovelId, SkyHour, Storm, Tier, WareId } from '../data';
+import type {
+  GameData,
+  House,
+  Look,
+  Porch,
+  ShovelId,
+  SkyHour,
+  Storm,
+  Tier,
+  VehicleId,
+  WareId,
+} from '../data';
 import type { Stroke } from './clipboard/pencil';
 import type { Spot } from './clipboard/scrawl';
 import { asGear, gearMaterial, SNOW } from './gear/material';
@@ -38,6 +49,8 @@ import { Clods } from './clods';
 import { FriendView } from './coop/friendView';
 import { NeighborView } from './people/neighborView';
 import { HelpedView } from './helped/helpedView';
+import { LeavingView } from './leaving/leavingView';
+import { type Leaving, leaversOn } from '../core/leaving';
 import { Thrown } from './thrown';
 import { type Burst, fallingSnow, NO_ROOF, Particles } from './particles';
 import { PlowSpray } from './plowSpray';
@@ -166,6 +179,10 @@ export class GameView {
   readonly #neighbors: NeighborView[];
   /** What's different in town for what they've done in it. */
   readonly #helped: HelpedView;
+  /** Whoever's snowed in, or on their way. */
+  readonly #leaving: LeavingView;
+  /** Where they are with nobody out in the town. */
+  readonly #snowedIn: readonly Leaving[];
   /** They've been got ready to draw, so the first sight of them holds nothing up. */
   #met = false;
   readonly #particles: Particles;
@@ -345,6 +362,9 @@ export class GameView {
     this.#town.group.add(this.#ground.group, this.#tracks.mesh);
     this.#helped = new HelpedView(data, prop);
     this.#town.group.add(this.#helped.group);
+    this.#leaving = new LeavingView(data, noise, prop);
+    this.#snowedIn = leaversOn(data);
+    this.#town.group.add(this.#leaving.group);
     this.#neighbors = state.neighbors.map((n, i) => {
       const view = new NeighborView(data, n, data.people.onPorch[i] as Porch, gear);
       this.#town.group.add(view.group);
@@ -539,6 +559,7 @@ export class GameView {
       this.#yards.get(houseIn(data).id) ?? this.#adds(yield* YardView.making(data, this.#kit));
     yield;
     yield* yard.raising(lies);
+    yield* this.#leaving.raising(yard.id);
     if (this.#compiled.has(yard.id)) return;
     // Whatever draws it is made ready now, or the first sight of it would hold everything up.
     const drawn = { ready: false };
@@ -688,6 +709,7 @@ export class GameView {
       if (close !== props || (show !== snow && off < CLOSE_M)) this.#shadowDue = true;
       yard.show(close, show ? how : null, off < seenM);
       this.#town.closeUp(yard.id, close);
+      this.#leaving.closeUp(yard.id, close);
       this.#ground.uncover(yard.id, show);
       const moved = yard.setEye(new THREE.Vector3(there.x, eye.y, there.z));
       if (moved && mine && !near) this.#shadowDue = true;
@@ -718,6 +740,7 @@ export class GameView {
     this.#compiled.delete(house);
     this.#restep.delete(yard);
     this.#town.closeUp(house, false);
+    this.#leaving.closeUp(house, false);
     this.#ground.uncover(house, false);
     yard.dispose();
   }
@@ -932,7 +955,9 @@ export class GameView {
   #parked({ truck }: Vista, state: GameState, { x, z }: Flat): GameState {
     const { place } = this.#at;
     const bare = { roads: null, yards: () => null, at: () => ({ deep: 0, road: 1, swept: true }) };
-    const town = { place, kept: new Map(), snow: bare } as unknown as GameState['town'];
+    // Whoever's snowed in is just where they were left.
+    const leavers = state.town?.leavers ?? this.#snowedIn;
+    const town = { place, kept: new Map(), snow: bare, leavers } as unknown as GameState['town'];
     const plow = truck ? (this.#blade ??= newPlow(this.#data, 'truck')) : null;
     return {
       ...{ ...state, motor: truck, others: [], sale: null, route: null, thrower: null, plow, town },
@@ -2111,6 +2136,7 @@ export class GameView {
   #drivingView(): Driving {
     if (this.#driving) return this.#driving;
     const made = (this.#driving = new Driving(this.#data, this.#kit));
+    made.also = this.#leaving;
     made.casts = this.#tier.rideShade;
     made.setLook(this.#look);
     this.#town.group.add(made.group);
@@ -2120,6 +2146,11 @@ export class GameView {
 
   /** Whether everything there is to drive has been built. */
   ridesReady = false;
+
+  /** What's on the sign on something that's for sale (whole dollars). */
+  asking(is: VehicleId, price: number): void {
+    this.#driving?.asks.set(is, price);
+  }
 
   /** Builds it, one at a time, so none of it's left for the moment a job's laid out. */
   *raiseRides(): Generator<void> {
@@ -2145,6 +2176,14 @@ export class GameView {
       // Its paint's worked out now, and not the first time it comes out of the haze.
       this.#driving.fresh = false;
       this.#renderer.compile(this.#driving.group, this.#camera, this.#scene);
+    }
+    if (town) {
+      const eye = toTown(town.place, state.player);
+      const seenM = Math.min(this.#data.town.seenM, this.#fog.far);
+      const moved = this.#leaving.update(state, eye, seenM, dt, (b) => {
+        this.#particles.burst(b);
+      });
+      if (moved) this.#shadowDue ||= this.#frame % 12 === 0;
     }
     if (!motor || !this.#driving) return;
     const home = this.#inside?.in === 'home' ? this.#garageView().stowed : null;

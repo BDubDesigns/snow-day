@@ -15,7 +15,7 @@ import {
 import type { GameData, RideId, ToolId } from '../../data';
 import type { Desk } from '../desk';
 import type { DeviceKind } from '../input/moves';
-import { dollars, toolName, wareName } from '../jobBoard';
+import { dollars, payWords, toolName, wareName } from '../jobBoard';
 import { toolPicture } from '../toolPictures';
 
 /** How they came to be in here: they've just got up, a job's waiting, they popped back from one, or they walked in. */
@@ -425,7 +425,7 @@ export class GarageScreen {
       set(back.name, '', `In there now: ${list(names)}.`, next);
     } else if (at === 'calls') {
       const says = offer
-        ? `${offer.neighbor.name}, ${dollars(offer.pays)}.`
+        ? `${offer.neighbor.name}, ${payWords(this.#data, offer)}.`
         : `${String(this.#desk.offers().length)} waiting for somebody with a shovel.`;
       set('Who called', '', says, offer ? next : 'See who called');
     } else {

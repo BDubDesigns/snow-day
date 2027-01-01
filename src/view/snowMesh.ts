@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { deepOf, walkLegs } from '../core/ground';
-import type { Lane } from '../core/town';
+import { houseIn } from '../core/house';
+import { type Lane, padsRound, placeOf, sidewalksRound } from '../core/town';
 import { Blocks } from '../core/blocks';
 import { REDRAW, type Patch, type SnowField } from '../core/snowField';
-import type { GameData, Look } from '../data';
+import type { Box, GameData, Look } from '../data';
 import { BRICKWORK } from './propKit';
 import { ORDER } from './order';
 import { CARRY_M } from './ride';
@@ -819,7 +820,14 @@ export class SnowMesh {
     const beside = [sidewalk, drive].filter((l) => l !== undefined);
     const others = [...laid, ...beside];
     const worn = paving === 'worn' ? walks.map((l) => runInto(l, [...walks, ...others])) : [];
-    const legs = [...laid, ...(worn.length ? worn : walks), ...beside];
+    // Out in the road there's nothing to pave, and what's beside it is the town's.
+    const own = worn.length ? worn : paving === 'road' ? [] : walks;
+    const legs = [
+      ...laid,
+      ...own,
+      ...beside,
+      ...(data.yard.asTown ? townConcrete(data, field) : []),
+    ];
     this.#legs = legs.length;
     this.#lit = leftUniforms(look.left.colour);
     this.#tarmac = data.jobs[0].area === 'driveway';
@@ -1420,6 +1428,15 @@ export class SnowMesh {
 function every(n: number, step: number): number[] {
   const out = Array.from({ length: Math.ceil(n / step) }, (_, i) => i * step);
   return (n - 1) % step ? [...out, n - 1] : out;
+}
+
+/** What the town has in concrete round a yard: its sidewalks, and anywhere to park. */
+function townConcrete(data: GameData, field: SnowField): Omit<Box, 'h'>[] {
+  const place = placeOf(data, houseIn(data).id);
+  const [halfX, halfZ] = [(field.cols * field.cell) / 2, (field.rows * field.cell) / 2];
+  return [...sidewalksRound(data.town, place), ...padsRound(data.town, place)].filter(
+    (p) => Math.abs(p.x) - p.w / 2 < halfX && Math.abs(p.z - field.midZ) - p.d / 2 < halfZ,
+  );
 }
 
 /** Cuts a row of this many corners into blocks: the first and last of each. */

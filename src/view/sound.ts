@@ -3,6 +3,7 @@ import type { GameEvent } from '../core/events';
 import type { Plow } from '../core/plow';
 import type { Goes, Storm } from '../data';
 import { Dance } from './dance';
+import { farewell } from './farewell';
 import { type Pitch, pitchOf, Voice } from './voice';
 
 interface Engine {
@@ -416,6 +417,12 @@ export class Sound {
   }
   #band: Dance | null = null;
 
+  /** A chapter's over, and they're off down the road. */
+  farewell(): void {
+    const [ctx, out] = [this.#ctx, this.#out];
+    if (ctx && out && !this.muted) farewell(ctx, out);
+  }
+
   /** A phone going off on a wooden table: the motor in it, the table under it, and a jar of change that joins in. */
   buzz(forS: number): void {
     const [ctx, out] = [this.#ctx, this.#out];
@@ -726,6 +733,23 @@ export class Sound {
           this.#tone(150, 70, 0.2, 0.11, 'triangle');
           this.#puff(700, 1, 0.16, 0.003, 0.07);
           for (let i = 0; i < 4; i++) this.#puff(330 + i * 12, 3, 0.1, 0.02, 0.06, 0.22 + i * 0.1);
+          break;
+        case 'starts':
+          // It's sat out all night, so it takes some turning over.
+          for (let i = 0; i < 6; i++)
+            this.#puff(260 + i * 14, 3, 0.16 * e.near, 0.02, 0.07, i * 0.13);
+          this.#flump(150, 0.8, 0.3 * e.near, 0.05, 0.9, 80);
+          this.#tone(46, 62, 0.2 * e.near, 1.3, 'sawtooth', 0.8);
+          break;
+        case 'pullsOut':
+          this.#tone(58, 92, 0.16 * e.near, 1.6, 'sawtooth');
+          this.#puff(420, 0.7, 0.2 * e.near, 0.3, 1.2, 0.1, 240);
+          break;
+        case 'honk':
+          // Two notes at once, and twice.
+          for (const at of [0, 0.24])
+            for (const f of [415, 523])
+              this.#tone(f, f * 0.995, 0.11 * e.near, at ? 0.42 : 0.16, 'sawtooth', at);
           break;
         case 'gotOut':
           this.#tone(150, 70, 0.2, 0.11, 'triangle');
