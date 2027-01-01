@@ -1835,7 +1835,7 @@ export class Hud {
     const { money, stash } = this.#desk.career;
     const price = this.#data.career.shop.find((w) => w.tool === toy)?.price ?? 0;
     const has = stash[toy] ?? 0;
-    const name = toolName(this.#data, toy);
+    const { name } = this.#data.toys[toy];
     const most = Math.min(TRUNKFUL, Math.floor(money / price));
     const buy = (n: number): void => {
       if (!this.#desk.stockUp(toy, n)) return;

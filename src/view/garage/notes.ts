@@ -18,12 +18,18 @@ export interface Note {
 /** A note for everybody who's called today and hasn't been seen to yet. */
 export function notesFor(data: GameData, offers: readonly Offer[]): Note[] {
   const { dueBy } = data.career;
-  return offers.map(({ neighbor, pays, gold, by }) => {
+  return offers.map(({ neighbor, pays, gold, by, off }) => {
     const { id, name, house, route } = neighbor;
     const kind = route ? '' : houseOf(data, house).name;
     return {
-      ...{ id, name, gold, pays: dollars(pays) },
-      kind: kind === name ? '' : kind.toLowerCase(),
+      ...{ id, name, gold, pays: `${dollars(pays)}${off ? ' off' : ''}` },
+      // Somewhere in town keeps its own name.
+      kind:
+        kind === name
+          ? ''
+          : data.town.landmarks.some((l) => l.name === kind)
+            ? kind
+            : kind.toLowerCase(),
       by: by === 'morning' || by === 'midday' ? dueBy[by] : '',
     };
   });

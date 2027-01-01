@@ -29,6 +29,17 @@ describe('the notes on the board in the garage', () => {
     ]);
   });
 
+  it('says what comes off the price of something, and keeps the name of a place in town', () => {
+    const notes = notesFor(data, [
+      offer('mill', { gold: true, pays: 120 }),
+      offer('laurel', { gold: true, pays: 150, off: 'truck' }),
+    ]);
+    expect(notes.map(({ name, kind, pays }) => [name, kind, pays])).toEqual([
+      ['The mill', 'Plowed Inn', '$120'],
+      ['Mrs. Laurel', 'the farm', '$150 off'],
+    ]);
+  });
+
   it('fits them all on the cork, however many there are, and none over another', () => {
     const { w, h } = data.garage.calls;
     for (let n = 0; n <= MOST; n++) {
