@@ -129,6 +129,10 @@ async function stepAlongTo(page: Page, tool: string): Promise<void> {
     await page.keyboard.up(key);
     await nextFrame(page);
     await expect(store).toHaveAttribute('data-at', tool, { timeout: 500 });
+    // They glide on a little once the key's up, which can take them past it, so it has to be there once they've stopped as well.
+    await page.waitForTimeout(400);
+    for (let i = 0; i < 3; i++) await nextFrame(page);
+    await expect(store).toHaveAttribute('data-at', tool, { timeout: 500 });
   }).toPass({ intervals: [100] });
 }
 
