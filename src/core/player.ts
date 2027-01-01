@@ -24,7 +24,7 @@ import { sweep } from './brush';
 import { canChop, chop, edgeAhead, iceSpot, pry, ride, spread, stopPrying, takeOn } from './ice';
 import { jobOn, sign } from './job';
 import { aloft, besideMat, matAt, stepHop, stepUp } from './hop';
-import { heave, inTheWay, shove, startShove } from './pusher';
+import { heave, inTheWay, offWall, shove, startShove } from './pusher';
 import { heaviness, spawnBody } from './bodies';
 import { noWork, type ActKind, type GameState, type Input, type Player } from './state';
 import { slideAlong } from './walls';
@@ -96,8 +96,16 @@ export function walk(state: GameState, data: GameData, input: Input, dt: number)
     if (aloft(p) && matAt(data, p)) speed *= d.bounce.walkShare;
   }
   const ease = 1 - Math.exp(-d.accelPerS * dt);
-  p.vx += (wx * speed - p.vx) * ease;
-  p.vz += (wz * speed - p.vz) * ease;
+  const go = { x: wx * speed, z: wz * speed };
+  // The pusher's up against a wall, and that holds them off it too.
+  const off = pusher && speed > 0 ? offWall(state, data) : null;
+  const into = off ? Math.min(0, go.x * off.x + go.z * off.z) : 0;
+  if (off && into < 0) {
+    go.x -= off.x * into;
+    go.z -= off.z * into;
+  }
+  p.vx += (go.x - p.vx) * ease;
+  p.vz += (go.z - p.vz) * ease;
   const out = pushOut(state, data, p.x + p.vx * dt, p.z + p.vz * dt, d.radiusM);
   const beside = besideMat(state, data, out);
   const next = blower ? bringAlong(state, data, beside) : beside;

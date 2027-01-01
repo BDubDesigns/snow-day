@@ -185,6 +185,27 @@ export function inTheWay(state: GameState, data: GameData, pressed: boolean): nu
   return clamp(heavy / WADE, 0, 1);
 }
 
+/** With the blade against a wall, they get no nearer behind it than this (m). */
+const LEANS_M = 0.6;
+
+/**
+ * The way out from a wall the blade's up against, once they've walked right up behind it, or null. It stops them as
+ * well then. They can still go along it, or away.
+ */
+export function offWall(state: GameState, data: GameData): { x: number; z: number } | null {
+  const p = state.player;
+  if (p.act.kind !== 'shove' || p.shove.reach >= LEANS_M) return null;
+  const { bladeW, bladeL } = bladeOf(state, data);
+  const on = ahead(p, LEANS_M);
+  const at = slideAlong(state.snow.walls, { ...on, yaw: p.yaw, w: bladeW, l: bladeL });
+  const [x, z] = [at.x - on.x, at.z - on.z];
+  const far = Math.hypot(x, z);
+  if (far < 0.01) return null;
+  // A fence is thin enough that the short way out of it is the far side.
+  const way = x * Math.sin(p.yaw) - z * Math.cos(p.yaw) > 0 ? -far : far;
+  return { x: x / way, z: z / way };
+}
+
 /** Whether a blade this far out has a stuck pile right in front of it. A hair's breadth off it still counts. */
 const upAgainst = (state: GameState, data: GameData, reach: number): boolean => {
   const p = state.player;

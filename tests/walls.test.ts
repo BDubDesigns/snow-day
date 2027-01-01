@@ -94,6 +94,18 @@ describe('a wall', () => {
     }
   });
 
+  it('holds them off too, with the pusher up against it, so they can see what it did', () => {
+    const s = began('pusher');
+    const p = s.put(hedgeX + 1.8, 4, -Math.PI / 2, -0.8).run(0.4, { main: true }).state.player;
+    s.run(5, { moveZ: 1 });
+    // The pile's in between.
+    expect(p.digAt.x - hedgeX).toBeLessThan(0.4);
+    expect(p.x - hedgeX).toBeGreaterThan(0.5);
+    // And lets them straight back out.
+    s.run(0.5, { moveZ: -1 });
+    expect(p.x - hedgeX).toBeGreaterThan(0.9);
+  });
+
   it('can have the snow cleared from right up against it', () => {
     for (const [x, z, yaw] of [
       [hedgeX, 7, 0],
