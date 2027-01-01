@@ -215,6 +215,7 @@ function start(): void {
       who: state.route?.route.name ?? who ?? houseOf(data, whose).name,
       what: `Overnight: ${state.snow.storm.name.toLowerCase()}`,
       bill: hud.bill,
+      next: () => hud.nextUp,
     });
   };
   /** Whoever's shoveling with them, if anybody. Nothing's connected to until they ask for it. */

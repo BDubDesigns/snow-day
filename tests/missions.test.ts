@@ -26,6 +26,7 @@ import { jobAreas, leftAreas, newJob } from '../src/core/job';
 import { Rng } from '../src/core/rng';
 import { parseGameData, rawGameData } from '../src/data';
 import { goldCard } from '../src/view/goldCard';
+import { nextUp } from '../src/view/nextUp';
 import { game, morning, Script } from './play';
 import { newGame } from '../src/core/state';
 
@@ -37,6 +38,9 @@ const left = (c: Career): string[] => list.filter((id) => !c.done.includes(id));
 const goldOn = (c: Career): Offer | undefined => offers(game, c).find((o) => o.gold);
 const calls = (c: Career, id: string): Offer | undefined =>
   offers(game, c).find((o) => o.neighbor.id === id);
+
+/** A career on a later morning with this in it, and everybody calling. */
+const newCareerWith = (change: Partial<Career>): Career => morning(newCareer(game), change);
 
 /** Every new thing they can pay for, soonest first. */
 function shopFor(c: Career): Career {
@@ -70,6 +74,20 @@ function checkSpot(c: Career): GoldSpot {
   const gold = goldOn(c);
   expect(spot.is === 'ready').toBe(gold !== undefined);
   const card = goldCard(game, c, spot);
+  // The line over everything says the same, whether they're between jobs or out on one.
+  for (const out of [null, ...offers(game, c)]) {
+    const { title, says } = nextUp(game, c, out);
+    const text = `${title}|${says}`;
+    expect(text).not.toMatch(/undefined|null|NaN|\s$|\. $|[–—]/);
+    expect(title.length, text).toBeLessThanOrEqual(30);
+    expect(says.length, text).toBeLessThanOrEqual(64);
+    const who =
+      (out?.gold && out.neighbor) ||
+      (spot.is === 'ready' && spot.offer.neighbor) ||
+      (spot.is === 'save' && !out?.gold && spot.goal.for) ||
+      ('neighbor' in spot && spot.neighbor);
+    if (who) expect(text).toContain(who.name);
+  }
   if (spot.is === 'ready') expect(card).toBeNull();
   else {
     expect(card?.title).toBeTruthy();
@@ -134,6 +152,35 @@ describe('the gold place on the board', () => {
     expect(checkSpot(one)).toMatchObject({ is: 'tomorrow', neighbor: { id: list[1] } });
     const two = getPaid(game, one, offers(game, one)[0] as Offer, 100);
     expect(checkSpot(two)).toMatchObject({ is: 'buy', ware: { tool: 'pusher' } });
+  });
+
+  it('says it in a line too, wherever they are, with something to do till then', () => {
+    const says = (c: Career, out: Offer | null = null): string => {
+      const { title, says: rest } = nextUp(game, c, out);
+      return `${title}. ${rest}`;
+    };
+    let c = newCareer(game);
+    const first = goldOn(c) as Offer;
+    expect(says(c)).toBe("Mrs. Alder's gold job. It's on the job board");
+    expect(says(c, first)).toBe("Mrs. Alder's gold job. You're on it now");
+    c = getPaid(game, c, first, 100);
+    expect(says(c)).toBe("Town hall's gold job. Tomorrow morning. Take any job till then");
+    c = getPaid(game, c, calls(c, 'birch') as Offer, 100);
+    expect(says(c)).toBe("Get the wide pusher. $45, at the store. Then Mr. Pruitt's gold job");
+    // In bed early without it, it's still what's next once the morning's gold job is out of the way.
+    const early = sleep(game, c);
+    expect(says(early)).toBe("Town hall's gold job. It's on the job board, due by 9 AM");
+    const after = getPaid(game, early, goldOn(early) as Offer, 100);
+    expect(checkSpot(after)).toMatchObject({ is: 'buy', ware: { tool: 'pusher' } });
+    // With it, there's a walk to try it out on, and after that there's only bed.
+    c = buy(game, c, 'pusher') as Career;
+    expect(says(c)).toBe(
+      "Town hall's gold job. Tomorrow morning. Try your wide pusher at the Hawthorns\u2019 today",
+    );
+    const last = offers(game, c)[0] as Offer;
+    expect(says(c, last)).toBe("Town hall's gold job. Tomorrow morning. Finish up here first");
+    c = getPaid(game, c, last, 100);
+    expect(says(c)).toBe("Town hall's gold job. Go to sleep, and it\u2019s there in the morning");
   });
 
   it('is saving up for the pusher, then who it is for', () => {
@@ -355,6 +402,113 @@ describe('the four in the middle', () => {
     expect(helped(game, { done: [] })).toEqual([]);
     expect(helped(game, { done: ['alder', 'hall'] })).toEqual([]);
     expect(helped(game, { done: list }).sort()).toEqual(['grange', 'hens', 'shed', 'side']);
+  });
+});
+
+describe('a gold job that needs something', () => {
+  /** All of them there are, so there's no adding one without it going through this. */
+  const needing = neighbors.filter((n) => list.includes(n.id) && n.needs);
+  /** Everything they'd have to buy for it, in order, and what that comes to. */
+  const buyAll = (c: Career, needs: string): Career => {
+    for (let i = 0; i < 5; i++) {
+      const spot = goldSpot(game, {
+        ...c,
+        done: before(needing.find((n) => n.needs === needs)?.id ?? ''),
+      });
+      if (spot.is !== 'save' && spot.is !== 'buy') break;
+      const what = spot.is === 'buy' ? spot.ware.tool : spot.goal.what;
+      const next =
+        what in game.vehicles
+          ? buyRide(game, c, what as 'truck')
+          : buy(game, c, what as Parameters<typeof buy>[2]);
+      if (!next) throw new Error(`Nobody can buy ${what}`);
+      c = next;
+    }
+    return c;
+  };
+  const owns = (c: Career, needs: string): boolean =>
+    (c.tools as readonly string[]).includes(needs);
+  /** Gets the one job done as soon as it's there, and sees to it that it's only ever paid double the once. */
+  const finish = (c: Career, id: string): void => {
+    for (let d = 0; d < 20 && !c.done.includes(id); d++) {
+      const gold = goldOn(c);
+      expect(nextUp(game, c, null).title).toContain(gold ? gold.neighbor.name : '');
+      if (gold) {
+        const paid = getPaid(game, c, gold, 100);
+        expect(paid.money).toBe(c.money + gold.pays);
+        c = paid;
+      }
+      if (!c.done.includes(id)) c = sleep(game, c);
+    }
+    expect(c.done).toContain(id);
+    const at = list.indexOf(id) + 1;
+    for (let d = 0; d < 12; d++) {
+      c = sleep(game, c);
+      expect(calls(c, id)?.gold ?? false).toBe(false);
+      const { title, says } = nextUp(game, c, null);
+      const now = neighbors.find((n) => n.id === list[at]);
+      if (now) expect(`${title} ${says}`).toContain(now.name);
+    }
+  };
+  const rich = { money: 3000, tools: ['red'] as Career['tools'], day: 8 };
+
+  it('is checked for every one of them', () => {
+    expect(needing.map((n) => n.id)).toEqual(expect.arrayContaining(['pruitt', 'linden']));
+  });
+
+  describe.each(needing.map((n) => [n.name, n] as const))('%s', (_, { id, needs = '' }) => {
+    it('goes straight to the job for somebody who owned it long before', () => {
+      let c = buyAll(newCareerWith(rich), needs);
+      expect(owns(c, needs)).toBe(true);
+      const { money, tools } = c;
+      // Up to there by playing, and nobody asks them to buy it again on the way.
+      for (let d = 0; d < 60 && before(id).some((b) => !c.done.includes(b)); d++) {
+        const spot = checkSpot(c);
+        if (spot.is === 'save') expect(spot.goal.what).not.toBe(needs);
+        if (spot.is === 'buy') expect(spot.ware.tool).not.toBe(needs);
+        c = sleep(
+          game,
+          fullDay(c, (x) => x),
+        );
+      }
+      expect(c.money).toBeGreaterThan(money);
+      expect(c.tools).toEqual(tools);
+      finish(c, id);
+    });
+
+    it('says to buy it while it is what is waited for, and comes the morning after', () => {
+      const c = { ...newCareerWith(rich), done: before(id), everybody: 0 };
+      expect(goldOn(c)).toBeUndefined();
+      expect(['save', 'buy']).toContain(checkSpot(c).is);
+      expect(nextUp(game, c, null).title).toMatch(/^Get the /);
+      const has = buyAll(c, needs);
+      expect(checkSpot(has)).toMatchObject({ is: 'tomorrow', neighbor: { id } });
+      finish(has, id);
+    });
+
+    it('takes it bought in the middle of a day, between two jobs', () => {
+      let c: Career = { ...newCareerWith(rich), done: before(id), everybody: 0 };
+      c = getPaid(game, c, offers(game, c)[0] as Offer, 100);
+      c = buyAll(c, needs);
+      const next = offers(game, c)[0];
+      if (next) c = getPaid(game, c, next, 100);
+      expect(checkSpot(c)).toMatchObject({ is: 'tomorrow', neighbor: { id } });
+      finish(c, id);
+    });
+
+    it('is just there for an older save that owns it already', () => {
+      const has = buyAll({ ...newCareerWith(rich), done: before(id) }, needs);
+      const c = morning(has, { done: before(id), day: 12, night: 11, storm: 'fresh' });
+      expect(owns(c, needs)).toBe(true);
+      finish(c, id);
+    });
+
+    it('is no news to an older save that has done it already', () => {
+      const has = buyAll({ ...newCareerWith(rich), done: before(id) }, needs);
+      const c = morning(has, { done: [...before(id), id], day: 12, night: 11, storm: 'fresh' });
+      expect(goldOn(c)?.neighbor.id).not.toBe(id);
+      expect(calls(c, id)?.gold ?? false).toBe(false);
+    });
   });
 });
 

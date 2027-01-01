@@ -596,19 +596,20 @@ export interface Goal {
 export type GoldSpot =
   | { is: 'ready'; offer: Offer }
   | { is: 'buy'; ware: Ware }
-  | { is: 'tomorrow'; neighbor: Neighbor }
+  | { is: 'tomorrow'; neighbor: Neighbor; today: Today }
   | { is: 'save'; goal: Goal }
   | { is: 'snow'; neighbor: Neighbor; storm: StormId }
   | { is: 'done' };
 
 export function goldSpot(data: GameData, career: Career): GoldSpot {
+  // Anything that comes before every gold job (putting what they've just bought in the trunk, say) goes ahead of it here.
   const offer = offers(data, career).find((o) => o.gold);
   if (offer) return { is: 'ready', offer };
   // The first thing in the shop goes ahead of whoever's next, since the gold jobs soon want it.
   const ware = affordable(data, career);
   if (ware && ware.tool === data.career.shop[0]?.tool) return { is: 'buy', ware };
   const dawn = offers(data, sleep(data, career)).find((o) => o.gold);
-  if (dawn) return { is: 'tomorrow', neighbor: dawn.neighbor };
+  if (dawn) return { is: 'tomorrow', neighbor: dawn.neighbor, today: today(data, career) };
   const [id] = missionsOn(data, career);
   const next = data.career.neighbors.find((n) => n.id === id);
   if (next) {
@@ -619,6 +620,29 @@ export function goldSpot(data: GameData, career: Career): GoldSpot {
   // With no more gold jobs there's only what's left to drive and to put on the front of it, which brings the big ones in.
   const more = ridesFor(data, career)[0] ?? gearWanted(data, career);
   return more ? { is: 'save', goal: wayTo(data, career, more) } : { is: 'done' };
+}
+
+/**
+ * What there is to do till the morning, for somebody with no gold job left today: a neighbor to `try` the pusher out on, if it's
+ * theirs and they've not been out on a second day yet, or any job at all, or nothing but bed.
+ */
+export type Today = { is: 'try'; tool: WareId; at: Neighbor } | { is: 'jobs' } | { is: 'bed' };
+
+function today(data: GameData, career: Career): Today {
+  const [offer] = offers(data, career);
+  if (!offer) return { is: 'bed' };
+  const tool = data.career.shop[0]?.tool;
+  const fresh = career.everybody === null && tool !== undefined && owns(career, tool);
+  return fresh ? { is: 'try', tool, at: offer.neighbor } : { is: 'jobs' };
+}
+
+/** Whose gold job is the first still to come that needs this, if any does. */
+export function wants(data: GameData, { done }: Career, tool: WareId): Neighbor | undefined {
+  const { missions, neighbors } = data.career;
+  return missions.list
+    .filter((id) => !done.includes(id))
+    .flatMap((id) => neighbors.filter((n) => n.id === id))
+    .find((n) => n.needs === tool);
 }
 
 /** What to save up for first, to get to have something: that, or whatever it's no use without. */

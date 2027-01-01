@@ -78,7 +78,13 @@ const plain = (s: string): string => s.replace(/[&<>"]/g, (c) => `&#${String(c.c
 
 /** A neighbor's name in the middle of a sentence. */
 export const inWords = (name: string): string =>
-  name === 'Town hall' ? 'the town hall' : name.replace(/^The /, 'the ');
+  name.startsWith('Town hall') ? `the t${name.slice(1)}` : name.replace(/^The /, 'the ');
+
+/** "Mrs. Alder's", and "The Hallorans\u2019". */
+export const ofName = (name: string): string => `${name}${name.endsWith('s') ? '\u2019' : "'s"}`;
+
+/** "Mrs. Alder's gold job". */
+export const goldJobOf = (name: string): string => `${ofName(name)} gold job`;
 
 /** Between jobs in Career: how the day's going, who's waiting, and bed. */
 export class JobBoard {
@@ -215,7 +221,7 @@ export class JobBoard {
         ? ''
         : `<span class="saved"><i style="width:${String(Math.round(saved * 100))}%"></i></span>`;
     (press ? this.#quest : this.#ahead).innerHTML =
-      `${img}<b>${plain(title)}</b><small>${plain(says)}</small>${bar}${press ? this.#caps(1) : ''}`;
+      `${img}<b>${press ? '' : 'Next: '}${plain(title)}</b><small>${plain(says)}</small>${bar}${press ? this.#caps(1) : ''}`;
     return press;
   }
 
@@ -250,15 +256,14 @@ export class JobBoard {
         : `The old guy at the Plowed Inn has a big blower for your truck, for ${dollars(price)}.`;
     if (gear && career.money >= price) return forSale;
     const rush = waiting.find((o) => o.urgent);
-    if (rush) return `${rush.neighbor.name} can't wait: that's due by ${this.#due(rush)}.`;
+    const hurry = rush && `${rush.neighbor.name} can't wait: that's due by ${this.#due(rush)}.`;
     const gold = waiting.find((o) => o.gold);
     if (gold) {
       const by = this.#due(gold);
-      if (waiting.length === 1 && !by) return 'One neighbor called.';
-      return by
-        ? `The gold one's due by ${by}, or it waits till tomorrow.`
-        : 'Gold jobs pay double, the first time.';
+      const rest = by ? `It's due by ${by}, or it waits till tomorrow.` : 'It pays double.';
+      return `Next: ${inWords(goldJobOf(gold.neighbor.name))}. ${hurry ?? rest}`;
     }
+    if (hurry) return hurry;
     if (gear) return forSale;
     return waiting.length > 1 ? 'Who gets cleared next?' : 'One neighbor called.';
   }

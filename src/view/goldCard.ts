@@ -1,8 +1,8 @@
-import type { Career, Goal, GoldSpot } from '../core/career';
+import { type Career, type Goal, type GoldSpot, type Today, wants } from '../core/career';
 import { isToy } from '../core/belt';
 import type { GameData, Neighbor, VehicleId, WareId } from '../data';
 import { cardPicture, pictureOf } from './cardPictures';
-import { dollars, toolName } from './jobBoard';
+import { dollars, inWords, ofName, toolName } from './jobBoard';
 import { toolPicture } from './toolPictures';
 
 /** What the gold place on the board says while there's no gold job in it. */
@@ -21,11 +21,23 @@ export interface GoldCard {
 const isVehicle = (data: GameData, what: Goal['what']): what is VehicleId => what in data.vehicles;
 
 /** What something they're saving for is called, in the middle of a sentence. */
-function goalName(data: GameData, what: Goal['what']): string {
+export function goalName(data: GameData, what: Goal['what']): string {
   if (isVehicle(data, what)) return data.vehicles[what].name.toLowerCase();
   if (what === 'plow' || what === 'thrower') return data[what].sale.name.toLowerCase();
   return toolName(data, what);
 }
+
+/** Where it's sold, if that isn't the store: somewhere on the map. */
+const soldAt = (data: GameData, what: Goal['what']): string | null =>
+  isVehicle(data, what)
+    ? data.vehicles[what].stands.at
+    : what === 'plow' || what === 'thrower'
+      ? data[what].sale.stands.at
+      : null;
+
+/** The same, in words: "at the store". */
+export const goalAt = (data: GameData, what: Goal['what']): string =>
+  soldAt(data, what) === 'bar' ? 'at the Plowed Inn' : 'at the store';
 
 /** What the money's for, to go after how much it is: whose gold job needs it, or what it'll do once those are all done. */
 function why(data: GameData, { what, for: who }: Goal): string {
@@ -34,6 +46,14 @@ function why(data: GameData, { what, for: who }: Goal): string {
   if (what === 'plow') return 'to plow a whole road with';
   return what === 'thrower' ? 'for what no plow gets through' : 'to carry every tool you have';
 }
+
+/** What to get on with till the morning. */
+export const tillThen = (data: GameData, today: Today): string =>
+  today.is === 'try'
+    ? `Try your ${toolName(data, today.tool)} at ${inWords(ofName(today.at.name))} today`
+    : today.is === 'jobs'
+      ? 'Take any job till then'
+      : 'Go to sleep, and it\u2019s there in the morning';
 
 const yardOf = (data: GameData, { storm }: Career, n: Neighbor): string | undefined =>
   cardPicture(pictureOf(n), storm, data.career.parts[0] ?? 'morning');
@@ -45,9 +65,10 @@ export function goldCard(data: GameData, career: Career, spot: GoldSpot): GoldCa
       return null;
     case 'buy': {
       const { tool, price } = spot.ware;
+      const who = wants(data, career, tool);
       return {
         title: `Get the ${toolName(data, tool)}`,
-        says: `It's ${dollars(price)}, and not one of today's jobs`,
+        says: `It's your next step: ${dollars(price)}${who ? `, and it unlocks ${who.name}'s gold job` : ' at the store'}`,
         ...{ picture: toolPicture(tool), of: 'tool', go: { in: 'store' } },
       };
     }
@@ -57,7 +78,7 @@ export function goldCard(data: GameData, career: Career, spot: GoldSpot): GoldCa
       const again = career.calls.includes(neighbor.id);
       return {
         title: `${neighbor.name} ${again ? 'is back' : 'calls'} tomorrow`,
-        says: "That's the next gold job, and it pays double",
+        says: `${tillThen(data, spot.today)}. It pays double`,
         ...{ picture: yardOf(data, career, neighbor), of: 'yard' },
       };
     }
@@ -79,11 +100,7 @@ export function goldCard(data: GameData, career: Career, spot: GoldSpot): GoldCa
           says: `${dollars(career.money)} of ${dollars(price)}, ${reason}`,
           saved: career.money / price,
         };
-      const at = isVehicle(data, what)
-        ? data.vehicles[what].stands.at
-        : what === 'plow' || what === 'thrower'
-          ? data[what].sale.stands.at
-          : null;
+      const at = soldAt(data, what);
       return {
         ...card,
         title: `Get the ${name}`,

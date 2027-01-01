@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import {
+  apart,
   beenAround,
   everyLesson,
   everywhere,
@@ -171,7 +172,9 @@ test('two jobs buy the wide pusher, and it is still theirs after closing the pag
   // It's the next thing to do, so it's over the neighbors, and goes there as well. Up to the pusher this time, straight
   // ahead on the back wall.
   const quest = board.getByRole('button', { name: 'Get the wide pusher' });
-  await expect(quest).toContainText("It's $45");
+  await expect(quest).toContainText(
+    "It's your next step: $45, and it unlocks Mr. Pruitt's gold job",
+  );
   await quest.tap();
   await walkUpTo(page, 'pusher');
   await expect(store).toContainText('Wide pusher');
@@ -231,7 +234,7 @@ test('the gold place is never empty, and fits over a full board on any phone wit
     const quest = board.locator('.quest:not([hidden])');
     await expect(quest).toHaveCount(1);
     await expect(quest).toContainText(says);
-    await expect(quest).toContainText(money < 45 ? '$20 of $45' : "It's $45");
+    await expect(quest).toContainText(money < 45 ? '$20 of $45' : 'your next step: $45');
     await expect(quest).not.toContainText('ouble');
     // There's nothing to press till they can pay for it.
     await expect(board.getByRole('button', { name: 'the wide pusher' })).toHaveCount(
@@ -536,6 +539,51 @@ test('sleeping through a day and starting over are both asked about first', asyn
   await expect(board.getByRole('heading')).toHaveText('Day 1');
   await expect(board.locator('.purse')).toContainText('$0');
   await expect(board.locator('.call')).toHaveCount(1);
+});
+
+test('what is next in Career is on the screen wherever they are, and says the same everywhere', async ({
+  page,
+}) => {
+  await saved(page, {
+    ...{ version: 1, day: 4, money: 30, tools: ['red'], load: ['red'], worked: [] },
+    ...{ storm: 'fresh', night: 4, calls: ['alder', 'birch'], everybody: 2 },
+    ...{ done: ['alder', 'hall', 'juniper'], taught: everyLesson },
+  });
+  await openMain(page);
+  const next = page.locator('#hud > .next-up');
+  await expect(next).toBeHidden();
+  await page.getByRole('button', { name: 'Career' }).tap();
+  const board = boardOf(page);
+  await expect(board.locator('.ahead')).toContainText('Next: Saving for the wide pusher');
+  // The board has the gold place for it.
+  await expect(next).toBeHidden();
+  const says = /Get the wide pusher\s*\$45, you have \$30\. Then Mr\. Pruitt's gold job/;
+  await board.getByRole('button', { name: 'Garage' }).tap();
+  await expect(next).toContainText(says);
+  await picture(page, 'next-garage');
+  await page.getByRole('button', { name: 'See who called' }).tap();
+  await board.getByRole('button', { name: 'Visit the store' }).tap();
+  await expect(page.getByRole('region', { name: 'Store' })).toBeVisible();
+  await expect(next).toContainText(says);
+  await picture(page, 'next-store');
+  await page.getByRole('button', { name: 'Leave' }).tap();
+  await takeFirstJob(page);
+  await expect(next).toContainText(says);
+  // Clear of everything else up there, on the smallest phone as well.
+  for (const [width, height] of [
+    [844, 390],
+    [667, 375],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    for (const other of ['.gear', '.problem', '.to-map', '.clip'])
+      await apart(next, page.locator(`#hud > ${other}`));
+  }
+  await picture(page, 'next-yard');
+  await page.getByRole('button', { name: 'Settings' }).tap();
+  const settings = page.getByRole('region', { name: 'Settings' });
+  await expect(settings.locator('.next-up')).toBeVisible();
+  await expect(settings.locator('.next-up')).toContainText(says);
+  await picture(page, 'next-settings');
 });
 
 // Two of the gold jobs in the middle of chapter one. One's only part of its yard.

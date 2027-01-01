@@ -109,7 +109,8 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   too. `waits` keeps the first deep night back till they own the pusher. `firstDays` lets
   all of that in a bit at a time. Every driveway `needs` the snowblower, and `until` that's theirs the same people call for
   their front walk instead (`walk`, a job of its own in `src/data/houses.ts`). One more mission is one more neighbor and its
-  id in that list. `src/core/career.ts` Career's
+  id in that list. What's next is `goldSpot` in `src/core/career.ts`, and everywhere that says so asks it: the gold place on
+  the board (`src/view/goldCard.ts`), and the line over everything else, on the clipboard and in Settings (`src/view/nextUp.ts`). `src/core/career.ts` Career's
   own rules (the day, pay, sleeping, the save's shape), with no drawing. `src/view/desk.ts` keeps it on the
   device, apart from Settings, and `src/view/jobBoard.ts` draws the board and the night. The shop is `shop` in the same
   data: one more thing to buy is one more line. A neighbor with `needs` only calls once that's been bought, and

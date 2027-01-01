@@ -44,6 +44,7 @@ import type {
 import { app, storage } from './app';
 import { AskPanel, type Question } from './askPanel';
 import { Mini } from './clipboard/mini';
+import { NextLine, type NextUp } from './nextUp';
 import type { Stroke } from './clipboard/pencil';
 import { Scrawl, type Spot } from './clipboard/scrawl';
 import { CoachView, type Words } from './coachView';
@@ -386,6 +387,9 @@ export class Hud {
   /** What's still up behind that. */
   #beneath: HTMLElement | null = null;
   readonly #mini = new Mini();
+  /** What's next in Career, over everything they do there, and the same in Settings. */
+  readonly #nextLine: NextLine;
+  readonly #nextHere: NextLine;
   readonly #scrawl: Scrawl;
   readonly #ring = new Ring();
   readonly #ringTimer: RingTimer;
@@ -703,12 +707,16 @@ export class Hud {
     get('.problem').addEventListener('click', () => {
       this.report();
     });
+    this.#nextLine = new NextLine(data);
+    this.#nextHere = new NextLine(data);
+    this.#settings.next(this.#nextHere.el);
     // First, so a menu covers it.
     this.#scrawl = new Scrawl({ draw: hooks.scrawl, signed: hooks.sign });
     root.prepend(
       this.#ring.el,
       this.#mini.el,
       this.#nav.el,
+      this.#nextLine.el,
       this.#scrawl.el,
       tuning.sign,
       tuning.news,
@@ -1751,6 +1759,18 @@ export class Hud {
     if (buy && dt > 0) this.#store.buy();
   }
 
+  #sayNext(): void {
+    const { career: now, out } = this.#desk;
+    // Nobody's indoors but in Career, and that can be before they've been out on a job.
+    const career = this.#mode === 'career' || this.#indoors;
+    for (const line of [this.#nextLine, this.#nextHere]) line.update(career ? now : null, out);
+  }
+
+  /** What's next in Career, for the top of the clipboard. */
+  get nextUp(): NextUp | null {
+    return this.#nextLine.says;
+  }
+
   #put(q: Question): void {
     const no = this.#ask.put(q);
     this.#show(this.#el.ask);
@@ -2626,6 +2646,7 @@ export class Hud {
 
   /** `dt` is 0 while the yard waits, so nothing leaves the screen behind a menu. */
   update(state: GameState, using: DeviceKind, kept: boolean, input: Input, dt: number): void {
+    this.#sayNext();
     this.#el.toMap.hidden = !state.motor;
     this.#el.toBoard.hidden = this.#mode !== 'career' || this.#desk.out !== null;
     if (!this.#el.toBoard.hidden) {

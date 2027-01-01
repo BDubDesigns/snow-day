@@ -4,6 +4,7 @@ import { type Job, jobOn } from '../../core/job';
 import type { GameState } from '../../core/state';
 import { asGear, joinGear, METAL, NYLON, PLASTIC } from '../gear/material';
 import { softBox } from '../propKit';
+import type { NextUp } from '../nextUp';
 import { reached, type Stroke } from './pencil';
 import { checkOf, NAME, noteFor, paint, PAPER, type Row, type Sheet, SIGN } from './sheet';
 
@@ -92,6 +93,8 @@ export interface Title {
   who: string;
   what: string;
   bill: (used: Used) => string;
+  /** What's next in Career, for the top of the page. */
+  next?: () => NextUp | null;
 }
 
 /** What the pencil is doing to one line. */
@@ -257,11 +260,12 @@ export class Board {
       const { mark, rub } = this.#marks[i] as Mark;
       return { id: line.id, label: line.label, note: noteFor(line), mark, rub };
     });
-    const { who, what, bill } = this.title;
+    const { who, what, bill, next } = this.title;
     const sheet: Sheet = {
       who,
       what,
       bill: bill(job),
+      next: next?.() ?? null,
       rows,
       signed: this.#signed,
       scrawl: this.scrawl,
