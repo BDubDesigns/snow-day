@@ -25,6 +25,8 @@ export const editions = {
     workshop: false,
     save: 'snow-day-career-demo',
     ends: { at: 'job', neighbor: 'linden' },
+    // For anybody who never takes that job. Without it they could play the whole career for free.
+    lastDay: 3,
   },
   // Carries on from the demo's save the first time it's opened, and leaves that one as it was.
   full: {

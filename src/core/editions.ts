@@ -5,7 +5,8 @@ import { type Career, wares } from './career';
 // it stands, so nothing extra has to be saved.
 
 /** Whether this edition's career has come to its end. Only a demo's ever does. */
-export function isOver(data: GameData, { ends }: Edition, career: Career): boolean {
+export function isOver(data: GameData, { ends, lastDay }: Edition, career: Career): boolean {
+  if (lastDay !== undefined && career.day > lastDay) return true;
   switch (ends?.at) {
     case undefined:
       return false;

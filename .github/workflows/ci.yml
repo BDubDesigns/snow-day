@@ -152,4 +152,9 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           URL: ${{ steps.pages.outputs.url }}
           COMMIT: ${{ github.event.pull_request.head.sha }}
-        run: gh pr comment "$PR" --edit-last --create-if-none --body "Preview of $COMMIT, checks passed - $URL"
+        # Finds its own by how it starts: the last one can be the Windows app's downloads (desktop.yml).
+        run: |
+          body="Preview of $COMMIT, checks passed - $URL"
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" --jq 'map(select(.user.login == "github-actions[bot]" and (.body | startswith("Preview of ")))) | last | .id // empty')
+          if [ -n "$id" ]; then gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body"
+          else gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body"; fi

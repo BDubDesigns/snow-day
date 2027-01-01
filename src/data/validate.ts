@@ -256,15 +256,18 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
     }
   });
   const { editions, achievements } = data;
-  const { ends } = editions.demo;
+  const { ends, lastDay } = editions.demo;
   if (!ends) issue(['editions', 'demo', 'ends'], 'The demo never ends');
+  if (!lastDay)
+    issue(['editions', 'demo', 'lastDay'], 'The demo goes on till they choose to end it');
   if (ends?.at === 'job' && !career.neighbors.some((n) => n.id === ends.neighbor)) {
     issue(['editions', 'demo', 'ends', 'neighbor'], 'There is no neighbor with this id');
   }
   if (ends?.at === 'afford' && !career.shop.some((w) => w.tool === ends.tool)) {
     issue(['editions', 'demo', 'ends', 'tool'], 'The shop has none of these');
   }
-  if (editions.web.ends ?? editions.full.ends) issue(['editions'], 'Only the demo ends early');
+  if ([editions.web, editions.full].some((e) => e.ends ?? e.lastDay))
+    issue(['editions'], 'Only the demo ends early');
   // Starting over in the demo would otherwise wipe out the full game's career.
   if (editions.demo.save === editions.full.save) {
     issue(['editions', 'demo', 'save'], 'The full game saves under this name');

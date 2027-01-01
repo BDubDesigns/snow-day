@@ -902,6 +902,8 @@ const editionSchema = z.object({
   from: z.string().min(1).optional(),
   /** Only a demo has one. */
   ends: demoEnd.optional(),
+  /** And it's over by the end of this day whatever they did, or nobody would have to reach `ends`. */
+  lastDay: count.optional(),
 });
 export const editionsSchema = z.object({
   web: editionSchema,

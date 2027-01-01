@@ -65,6 +65,18 @@ describe('where the demo ends', () => {
     expect(isOver(data, edition, sleep(sleep(start)))).toBe(true);
   });
 
+  it('comes round for somebody who puts off the job it ends with', () => {
+    const seen: number[] = [];
+    let career = start;
+    while (!isOver(data, demo, career) && career.day < 20) {
+      const other = offers(data, career).find((o) => o.neighbor.id !== 'linden');
+      seen.push(career.day);
+      career = other ? work(career, other.neighbor.id) : sleep(career);
+    }
+    expect(career.day).toBe(4);
+    expect(seen.at(-1)).toBe(3);
+  });
+
   it('has to be somewhere there is', () => {
     const withDemo = (change: object): unknown => ({
       ...rawGameData,
@@ -72,6 +84,7 @@ describe('where the demo ends', () => {
     });
     for (const [change, what] of [
       [{ ends: undefined }, /never ends/],
+      [{ lastDay: undefined }, /till they choose/],
       [{ ends: { at: 'job', neighbor: 'nobody' } }, /no neighbor with this id/],
       [{ ends: { at: 'afford', tool: 'hands' } }, /none of these/],
       [{ save: full.save }, /full game saves under this name/],
