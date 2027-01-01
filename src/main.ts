@@ -1,4 +1,5 @@
 import { type Alarm, newAlarm, stepAlarm } from './core/alarm';
+import { newTv, saying, stepTv, type Tv } from './core/tv';
 import { atHouse, houseOf, jobIndex } from './core/house';
 import { allTools, arcadeJob, arcadeRides, type Mode } from './core/recipe';
 import { decksOf, deepOf } from './core/ground';
@@ -24,7 +25,8 @@ import { newThrower } from './core/thrower';
 import { ask, cross, crossing, letOut, refit, townOf } from './core/roam';
 import { newRoute, type RouteJob, startOut } from './core/route';
 import { inHand } from './core/belt';
-import { beaten, gearFor } from './core/career';
+import { beaten, type Career, gearFor, helped, hourOf } from './core/career';
+import type { GameEvent } from './core/events';
 import { newGame, restart, type GameState } from './core/state';
 import { SnowField } from './core/snowField';
 import { walkedIn, walkedOut, walkIn, walkOut } from './core/threshold';
@@ -194,6 +196,8 @@ function start(): void {
   let risesIn = 0;
   /** The alarm that starts it all, till they're out of bed. */
   let alarm: Alarm | null = null;
+  /** The weather, while that's on. */
+  let tv: Tv | null = null;
   const screen = new WideScreen(element('turn'), saved.full, coarse);
 
   /** What's being played, for the log. */
@@ -225,6 +229,7 @@ function start(): void {
       who: state.route?.route.name ?? who ?? houseOf(data, whose).name,
       what: `Overnight: ${state.snow.storm.name.toLowerCase()}`,
       bill: hud.bill,
+      next: () => hud.nextUp,
     });
   };
   /** Whoever's shoveling with them, if anybody. Nothing's connected to until they ask for it. */
@@ -452,6 +457,40 @@ function start(): void {
     if (mode === 'arcade' && !state.route) heading();
   };
 
+  /** Somebody whose gold job's as good as done, and which morning that is. Once it's been paid for, the career knows. */
+  let justHelped: { house: string; morning: string } | null = null;
+  /** The career the town was last brought up to date for, and who they'd helped in it. */
+  let townFor: { career: Career; houses: readonly string[] } | null = null;
+  /**
+   * What their gold jobs have done for the town. For the one thing somebody couldn't wait for that's as soon as it's all
+   * checked off, and for the rest it's once it's signed for.
+   */
+  const changeTown = (events: readonly GameEvent[]): void => {
+    if (mode !== 'career') {
+      view.helped(null);
+      return;
+    }
+    const { out, career, morning } = desk;
+    const house = out?.mission && out.neighbor.house;
+    if (house !== undefined) {
+      // The mail can't come till she's seen it's clear.
+      const errand = houseOf(data, house).errand !== undefined && !out?.mission?.freeze;
+      if (events.some((e) => e.type === 'cleared' || (errand && e.type === 'ready'))) {
+        justHelped = { house, morning };
+        view.help(house);
+      }
+    }
+    if (townFor?.career !== career) townFor = { career, houses: helped(data, career) };
+    const { houses } = townFor;
+    const just = justHelped?.morning === morning ? justHelped.house : null;
+    view.helped(just === null || houses.includes(just) ? houses : [...houses, just]);
+    const hour = hourOf(data, career);
+    view.dancing =
+      just === 'grange' ||
+      (hour !== 'morning' && hour !== 'midday') ||
+      career.worked.some((w) => w.neighbor === 'grange' && w.percent >= 100);
+  };
+
   const desk = new Desk(data, notes, edition, saved.been);
   yards.likely = desk
     .offers()
@@ -652,6 +691,17 @@ function start(): void {
     alarm: () => {
       alarm = newAlarm();
       view.sleepBy(alarm);
+    },
+    tv: (ready) => {
+      tv = newTv(ready);
+      view.watch(tv);
+      sound.sting();
+    },
+    tvOff: () => {
+      if (!tv || tv.off) return;
+      tv.off = true;
+      sound.click();
+      if (controls.using === 'touch') shake(12);
     },
     alarmOff: () => {
       if (!alarm) return;
@@ -928,6 +978,7 @@ function start(): void {
     view.friend(company.friend, theirs, state, Math.min(dt, data.timing.maxStepS));
     for (const e of events) if (e.type === 'wentIn') hud.walkIn(e.to);
     if (mode === 'career' && events.some((e) => e.type === 'opened')) desk.openLoop();
+    changeTown(events);
     if (!shopper && !homebody && !controls.paused) {
       walkOn();
       if (state.motor?.on && state.town) {
@@ -949,7 +1000,7 @@ function start(): void {
     yards.work(
       state,
       tour.workMs ??
-        (alarm
+        (alarm || tv
           ? unseen
           : rises
             ? playing
@@ -990,7 +1041,21 @@ function start(): void {
         controls.face((yawDeg * Math.PI) / 180, (pitchDeg * Math.PI) / 180);
       }
     }
-    const idle = controls.paused && !company.together && !alarm;
+    if (tv && !screen.upright) {
+      const before = tv.off;
+      const { up } = stepTv(tv, data, Math.min(dt, data.timing.maxStepS));
+      hud.caption(saying(tv, data));
+      if (tv.off && !before) {
+        sound.click();
+        hud.tvOver(false);
+      }
+      if (up) {
+        tv = null;
+        view.watch(null);
+        hud.toWork();
+      }
+    }
+    const idle = controls.paused && !company.together && !alarm && !tv;
     // A room's far quicker to draw than a yard, so nothing's worked out from one.
     graphics.before(idle && !shopper && !homebody, dt * 1000);
     view.render(state, Math.min(dt, data.timing.maxStepS));
@@ -1000,6 +1065,8 @@ function start(): void {
     hud.seekAt = view.seekAt(state);
     const hit = view.knocked();
     if (hit !== null) events.push({ type: 'knock', speed: hit, ...state.player });
+    sound.cluck(view.clucked());
+    sound.dance(still ? 0 : view.music);
     const asked = controls.pad.asked();
     if (asked === 'down') reports.look(true);
     else if (asked === 'held') hud.report();

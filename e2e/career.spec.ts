@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import {
+  apart,
   beenAround,
   everyLesson,
   everywhere,
@@ -9,6 +10,7 @@ import {
   nextFrame,
   openMain,
   putAway,
+  readCards,
   scoopAndThrow,
   skipDrive,
   takeFirstJob,
@@ -180,7 +182,9 @@ test('two jobs buy the wide pusher, and it is still theirs after closing the pag
   // It's the next thing to do, so it's over the neighbors, and goes there as well. Up to the pusher this time, straight
   // ahead on the back wall.
   const quest = board.getByRole('button', { name: 'Get the wide pusher' });
-  await expect(quest).toContainText("It's $45");
+  await expect(quest).toContainText(
+    "It's your next step: $45, and it unlocks Mr. Pruitt's gold job",
+  );
   await quest.tap();
   await walkUpTo(page, 'pusher');
   await expect(store).toContainText('Wide pusher');
@@ -226,27 +230,39 @@ test('two jobs buy the wide pusher, and it is still theirs after closing the pag
   await picture(page, 'third-job');
 });
 
-test('buying the pusher fits over a full board on any phone, and never reads as a job', async ({
+test('the gold place is never empty, and fits over a full board on any phone without reading as a job', async ({
   page,
 }) => {
-  const five = ['birch', 'hawthorn', 'juniper', 'grange', 'pruitt'];
-  for (const calls of [five, five.slice(0, 2)]) {
+  const five = ['birch', 'hawthorn', 'juniper', 'halloran', 'alder'];
+  for (const [calls, money, says] of [
+    [five, 60, 'Get the wide pusher'],
+    [five.slice(0, 2), 60, 'Get the wide pusher'],
+    [five, 20, 'Saving for the wide pusher'],
+    [five.slice(0, 2), 20, 'Saving for the wide pusher'],
+  ] as const) {
     await page.addInitScript(
       (text) => {
         localStorage.setItem('snow-day-career', text);
       },
       JSON.stringify({
-        ...{ version: 1, day: 3, money: 60, tools: ['red'], load: ['red'], worked: [], calls },
-        ...{ done: ['alder', 'hall'], everybody: 2, storm: 'fresh', night: 3, been: everywhere },
+        ...{ version: 1, day: 4, money, tools: ['red'], load: ['red'], worked: [], calls },
+        ...{ done: ['alder', 'hall', 'juniper'], everybody: 2, storm: 'fresh', night: 4 },
+        been: everywhere,
         taught: everyLesson,
       }),
     );
     await openMain(page);
     await page.getByRole('button', { name: 'Career' }).tap();
     const board = boardOf(page);
-    const quest = board.locator('.quest');
-    await expect(quest).toContainText('Get the wide pusher');
+    const quest = board.locator('.quest:not([hidden])');
+    await expect(quest).toHaveCount(1);
+    await expect(quest).toContainText(says);
+    await expect(quest).toContainText(money < 45 ? '$20 of $45' : 'your next step: $45');
     await expect(quest).not.toContainText('ouble');
+    // There's nothing to press till they can pay for it.
+    await expect(board.getByRole('button', { name: 'the wide pusher' })).toHaveCount(
+      money < 45 ? 0 : 1,
+    );
     await expect(board.locator('.gold')).toHaveCount(0);
     for (const [width, height] of [
       [986, 443],
@@ -255,10 +271,10 @@ test('buying the pusher fits over a full board on any phone, and never reads as 
       [667, 375],
     ] as const) {
       await page.setViewportSize({ width, height });
-      const size = `${String(calls.length)} callers, ${String(width)} by ${String(height)}`;
+      const size = `${says}, ${String(calls.length)} callers, ${String(width)} by ${String(height)}`;
       await logPicture(page, `quest ${size}`);
       const boxes = await board
-        .locator('.call, .quest, footer button:not([hidden])')
+        .locator('.call, .quest:not([hidden]), footer button:not([hidden])')
         .evaluateAll((all) =>
           all.map((el) => {
             const { top, bottom, left, right } = el.getBoundingClientRect();
@@ -412,7 +428,8 @@ test("Mr. Linden's driveway waits for the snowblower, says what that's for, and 
   const tools = ['red', 'pusher', 'brush', 'blower'];
   await saved(page, {
     ...{ version: 1, day: 7, money: 20, tools, load: tools, rides: ['truck'], worked: [] },
-    ...{ storm: 'fresh', night: 7, done: ['alder', 'hall'], calls: ['linden', 'birch', 'grange'] },
+    ...{ storm: 'fresh', night: 7, calls: ['linden', 'birch', 'grange'] },
+    done: ['alder', 'hall', 'juniper', 'pruitt', 'rink', 'grange', 'tamarack'],
     ...{ everybody: 2, taught: ['few', 'gold', 'everybody', 'store', 'longWalk', 'wet', 'deep'] },
   });
   await openMain(page, '/', true);
@@ -449,7 +466,7 @@ test('an icy job pays more, and what they shake out comes off it', async ({ page
   await expect(board.locator('.news')).toContainText('it froze hard underneath');
   const first = board.locator('.call').first();
   await expect(first).toContainText('Icy');
-  await expect(first).toContainText('$30');
+  await expect(first).toContainText('$45');
   await picture(page, 'icy-morning');
   // The trunk was full when they bought it, so it's still on the wall.
   await expect(first).toContainText('Bring: Steel');
@@ -478,8 +495,8 @@ test('an icy job pays more, and what they shake out comes off it', async ({ page
   await picture(page, 'ice-melt');
 });
 
-test('the shaker waits for the steel shovel', async ({ page }) => {
-  await saved(page, { version: 1, day: 2, money: 200, tools: ['red'], worked: [] });
+test('the shaker can be bought before the steel shovel', async ({ page }) => {
+  await saved(page, { version: 1, day: 2, money: 20, tools: ['red'], worked: [] });
   await openMain(page);
   await page.getByRole('button', { name: 'Career' }).tap();
   await boardOf(page).getByRole('button', { name: 'Visit the store' }).tap();
@@ -487,8 +504,42 @@ test('the shaker waits for the steel shovel', async ({ page }) => {
   await walkUpTo(page, 'pusher');
   // It hangs furthest to the left.
   await stepAlongTo(page, 'salt');
-  await expect(store.getByRole('button', { name: 'Get the steel shovel first' })).toBeDisabled();
   await picture(page, 'store-shaker');
+  await store.getByRole('button', { name: 'Buy it' }).tap();
+  await expect(store.locator('.purse')).toContainText('$5');
+  const text = await page.evaluate(() => localStorage.getItem('snow-day-career'));
+  expect(JSON.parse(text ?? '')).toMatchObject({ tools: ['red', 'salt'] });
+});
+
+test("the first freeze is on TV in the morning, and it's off as soon as they say", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  // The link opens right on that morning.
+  await readCards(page);
+  await page.goto('/?day=freeze');
+  const tv = page.getByRole('region', { name: 'The morning weather' });
+  await expect(tv).toBeVisible();
+  await expect(tv.locator('.says')).not.toBeEmpty();
+  await picture(page, 'morning-weather');
+  await tv.getByRole('button', { name: 'Turn it off' }).tap();
+  // Then it's the garage, and what's next is what he told them to get.
+  const garage = page.getByRole('region', { name: 'Garage' });
+  await expect(garage).toBeVisible();
+  await expect(tv).toBeHidden();
+  await expect(page.locator('#hud > .next-up')).toContainText('ice melt shaker');
+  await expect(page.locator('#hud > .next-up')).toContainText('It freezes tonight');
+  expect(errors).toEqual([]);
+});
+
+test('the TV goes off with a key too', async ({ page }) => {
+  await page.goto('/?day=freeze');
+  const tv = page.getByRole('region', { name: 'The morning weather' });
+  await expect(tv.locator('.says')).not.toBeEmpty();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('region', { name: 'Garage' })).toBeVisible();
+  await expect(tv).toBeHidden();
 });
 
 test('snowshoes go on their feet, and not in the trunk', async ({ page }) => {
@@ -523,7 +574,7 @@ test('the store says how much more to save', async ({ page }) => {
   await page.keyboard.press('KeyE');
   // The steel shovel hangs to the left of it. It says what it's for, and that it opens up better paid jobs.
   await stepAlongTo(page, 'steel');
-  await expect(store).toContainText('icy jobs start calling, for $10 more');
+  await expect(store).toContainText('Icy jobs pay $10 more');
   await expect(store.locator('.purse')).toContainText('$0');
   await picture(page, 'store-steel');
 });
@@ -546,3 +597,75 @@ test('sleeping through a day and starting over are both asked about first', asyn
   await expect(board.locator('.purse')).toContainText('$0');
   await expect(board.locator('.call')).toHaveCount(1);
 });
+
+test('what is next in Career is on the screen wherever they are, and says the same everywhere', async ({
+  page,
+}) => {
+  await saved(page, {
+    ...{ version: 1, day: 4, money: 30, tools: ['red'], load: ['red'], worked: [] },
+    ...{ storm: 'fresh', night: 4, calls: ['alder', 'birch'], everybody: 2 },
+    ...{ done: ['alder', 'hall', 'juniper'], taught: everyLesson },
+  });
+  await openMain(page);
+  const next = page.locator('#hud > .next-up');
+  await expect(next).toBeHidden();
+  await page.getByRole('button', { name: 'Career' }).tap();
+  const board = boardOf(page);
+  await expect(board.locator('.ahead')).toContainText('Next: Saving for the wide pusher');
+  // The board has the gold place for it.
+  await expect(next).toBeHidden();
+  const says = /Get the wide pusher\s*\$45, you have \$30\. Then Mr\. Pruitt's gold job/;
+  await board.getByRole('button', { name: 'Garage' }).tap();
+  await expect(next).toContainText(says);
+  await picture(page, 'next-garage');
+  await page.getByRole('button', { name: 'See who called' }).tap();
+  await board.getByRole('button', { name: 'Visit the store' }).tap();
+  await expect(page.getByRole('region', { name: 'Store' })).toBeVisible();
+  await expect(next).toContainText(says);
+  await picture(page, 'next-store');
+  await page.getByRole('button', { name: 'Leave' }).tap();
+  await takeFirstJob(page);
+  await expect(next).toContainText(says);
+  // Clear of everything else up there, on the smallest phone as well.
+  for (const [width, height] of [
+    [844, 390],
+    [667, 375],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    for (const other of ['.gear', '.problem', '.to-map', '.clip'])
+      await apart(next, page.locator(`#hud > ${other}`));
+  }
+  await picture(page, 'next-yard');
+  await page.getByRole('button', { name: 'Settings' }).tap();
+  const settings = page.getByRole('region', { name: 'Settings' });
+  await expect(settings.locator('.next-up')).toBeVisible();
+  await expect(settings.locator('.next-up')).toContainText(says);
+  await picture(page, 'next-settings');
+});
+
+// Three of the gold jobs in the middle of chapter one. One's only part of its yard, and one's all ice.
+for (const [id, name, line, asks, done] of [
+  ['juniper', 'Miss Juniper', 'Path to hens', 'my hens are buried', 2],
+  ['rink', 'Mrs. Alder', 'Walkway', 'skating rink', 4],
+  ['grange', 'The Grange', 'Walkway', 'Dance tonight', 5],
+] as const)
+  test(`the gold job for ${name} says what it is for, and is only that`, async ({ page }) => {
+    await saved(page, {
+      ...{ version: 1, day: 5, money: 5, tools: ['red'], load: ['red'], worked: [] },
+      ...{ storm: 'fresh', night: 4, calls: [id, 'birch', 'alder'], everybody: 2 },
+      ...{
+        done: ['alder', 'hall', 'juniper', 'pruitt', 'rink'].slice(0, done),
+        taught: everyLesson,
+      },
+    });
+    await openMain(page);
+    await page.getByRole('button', { name: 'Career' }).tap();
+    const first = boardOf(page).locator('.call').first();
+    await expect(first).toContainText(name);
+    await expect(first).toContainText('Pays double');
+    await takeFirstJob(page);
+    await expect(page.locator('.toast.on')).toContainText(asks);
+    await expect(page.locator('.clip')).toContainText(line);
+    await expect(page.locator('.clip li')).toHaveCount(1);
+    await picture(page, `gold-${id}`);
+  });

@@ -14,7 +14,7 @@ const plain = new WeakMap<GameData, GameData>();
  */
 export function atHouse(from: GameData, id?: string): GameData {
   const data = plain.get(from) ?? from;
-  const { id: house, yard = data.yard, iceAt, job, walk } = houseOf(data, id);
+  const { id: house, yard = data.yard, iceAt, job, walk, errand } = houseOf(data, id);
   if (yard === data.yard) return data;
   const home = data.town.homes.find((h) => h.house === house);
   const { halfM } = data.town.streets.find((s) => s.id === home?.street) ?? data.street;
@@ -26,6 +26,7 @@ export function atHouse(from: GameData, id?: string): GameData {
   const jobs: GameData['jobs'] = [
     { ...usual, ...job, lines },
     ...(walk ? [{ ...usual, ...walk, car: job?.car ?? false }] : []),
+    ...(errand ? [{ ...usual, ...errand }] : []),
     ...others,
   ];
   const at = { ...data, yard, street, jobs, ice: { ...data.ice, patch } };
@@ -33,8 +34,12 @@ export function atHouse(from: GameData, id?: string): GameData {
   return at;
 }
 
-/** Which of a yard's jobs they're there for: the first, or only the front walk (houses.ts, `walk`). */
-export const jobIndex = ({ walk }: Pick<Recipe, 'walk'>): number => (walk ? 1 : 0);
+/**
+ * Which of a yard's jobs they're there for: the first, or only the front walk, or the one thing that can't wait (houses.ts,
+ * `walk` and `errand`). No yard has both of those.
+ */
+export const jobIndex = ({ walk, errand }: Pick<Recipe, 'walk' | 'errand'>): number =>
+  walk || errand ? 1 : 0;
 
 /** Which house this is the data for. */
 export function houseIn(data: GameData): House {

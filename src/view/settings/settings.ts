@@ -117,6 +117,11 @@ export class Settings {
     root.append(this.#back, this.#deck.el, this.#bar);
   }
 
+  /** What's next in Career, under whatever page they're on. */
+  next(el: HTMLElement): void {
+    this.#bar.before(el);
+  }
+
   meet(pad: Pad): void {
     this.#controls.meet(pad);
   }

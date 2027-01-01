@@ -99,6 +99,19 @@ async function holdPad(page: Page): Promise<(button: number) => Promise<void>> {
     }, button);
 }
 
+test('a controller turns off the morning weather, and it says with what', async ({ page }) => {
+  const tap = await holdPad(page);
+  await page.goto('/?day=freeze');
+  const tv = page.getByRole('region', { name: 'The morning weather' });
+  await expect(tv).toBeVisible();
+  // Any of its buttons shows it's a controller they're on. Down does nothing else here.
+  await tap(13);
+  await expect(tv.locator('kbd')).toHaveText('A');
+  await tap(1);
+  await expect(page.getByRole('region', { name: 'Garage' })).toBeVisible();
+  await expect(tv).toBeHidden();
+});
+
 test('a controller works the main screen', async ({ page }) => {
   const tap = await holdPad(page);
   await beenAround(page, []);
@@ -250,7 +263,8 @@ test('a full job board and every yard there is still fit on a small phone', asyn
       opened: true,
       worked: [],
       // One of them's gold, and due by nine.
-      ...{ done: ['alder'], storm: 'wet', night: 11 },
+      ...{ storm: 'wet', night: 11 },
+      done: ['alder', 'juniper', 'pruitt', 'rink', 'grange', 'tamarack', 'linden'],
       calls: ['hall', 'birch', 'hawthorn', 'pruitt', 'loop', 'manor'],
     }),
   );

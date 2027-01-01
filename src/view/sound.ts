@@ -2,6 +2,7 @@ import type { Motor } from '../core/drive';
 import type { GameEvent } from '../core/events';
 import type { Plow } from '../core/plow';
 import type { Goes, Storm } from '../data';
+import { Dance } from './dance';
 import { type Pitch, pitchOf, Voice } from './voice';
 
 interface Engine {
@@ -391,6 +392,30 @@ export class Sound {
     this.#puff(160, 1.1, open ? 0.1 : 0.2, 0.006, 0.16, 1.84, 90);
   }
 
+  /** A hen or two with something to say: a few short notes, and a longer one that goes up. */
+  cluck(hens: number): void {
+    for (let n = 0; n < Math.min(3, hens); n++) {
+      const at = n * 0.23 + Math.random() * 0.1;
+      const high = 520 + Math.random() * 160;
+      for (let i = 0; i < 3; i++) this.#squawk(high, high * 0.72, 0.03, 0.075, at + i * 0.15);
+      this.#squawk(high * 0.95, high * 1.5, 0.04, 0.2, at + 0.47);
+    }
+  }
+
+  #squawk(from: number, to: number, vol: number, long: number, at: number): void {
+    this.#tone(from, to, vol, long, 'sawtooth', at);
+    this.#puff(from * 2.6, 5, vol * 0.9, 0.006, long * 0.8, at, to * 2.6);
+  }
+
+  /** The band at the Grange, heard through its walls: how loud that is from here (0 to 1). */
+  dance(near: number): void {
+    const [ctx, out] = [this.#ctx, this.#out];
+    if (!ctx || !out) return;
+    if (near > 0 && !this.muted) this.#band ??= new Dance(ctx, out);
+    this.#band?.play(this.muted ? 0 : near);
+  }
+  #band: Dance | null = null;
+
   /** A phone going off on a wooden table: the motor in it, the table under it, and a jar of change that joins in. */
   buzz(forS: number): void {
     const [ctx, out] = [this.#ctx, this.#out];
@@ -422,6 +447,22 @@ export class Sound {
       this.#puff(210 + (i % 2) * 60, 3, 0.09, 0.004, 0.05, i / 13);
       if (i % 3 === 1) this.#puff(4300 + (i % 5) * 320, 9, 0.014, 0.002, 0.04, i / 13 + 0.02);
     }
+  }
+
+  /** The morning show coming on: four notes out of a small speaker across the room, over a bit of wind. */
+  sting(): void {
+    [523, 659, 784, 1047].forEach((hz, i) => {
+      const long = i === 3 ? 1.1 : 0.34;
+      this.#tone(hz, hz * 0.998, 0.035, long, 'triangle', 0.35 + i * 0.16);
+      this.#tone(hz / 2, hz / 2, 0.022, long, 'sine', 0.35 + i * 0.16);
+    });
+    this.#puff(480, 0.8, 0.02, 1.2, 2.4, 0.3, 760);
+  }
+
+  /** The button on the remote, and the set going off. */
+  click(): void {
+    this.#puff(2600, 2.4, 0.07, 0.002, 0.03);
+    this.#tone(190, 70, 0.05, 0.16, 'sine', 0.03);
   }
 
   /** A thumb on the phone, and it's quiet. */

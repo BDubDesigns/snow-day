@@ -844,6 +844,11 @@ export const jobSchema = z.object({
     shed: z.string().min(1),
     bins: z.string().min(1),
   }),
+  /** The only lines they want done, if it isn't all of them. */
+  only: z
+    .array(z.enum(['path', 'driveway', 'car', 'trail', 'shed', 'bins']))
+    .min(1)
+    .optional(),
   trail: z.object({
     wideM: positive,
     openM: positive,
@@ -869,7 +874,11 @@ export const jobSchema = z.object({
   stakes: z.object({ everyM: positive, outM: z.number().min(0), highM: positive }),
   /** Where they start on it, and where its icy patch is, if that isn't where the yard says. */
   spawn: yardSchema.shape.spawn.optional(),
-  iceAt: patch.partial({ w: true, d: true }).optional(),
+  iceAt: patch
+    .partial({ w: true, d: true })
+    /** The most snow there is on it (m), where it's the whole walk that froze and nothing much has fallen since. */
+    .extend({ dustM: z.number().min(0).optional() })
+    .optional(),
 });
 
 /** What can go on the front of a truck. Only one of them's on it at a time. */
@@ -931,6 +940,8 @@ export const recipeSchema = z.object({
   tools: z.array(toolId).min(1),
   /** It's only the front walk they're here for (houses.ts, `walk`), and not the driveway. */
   walk: z.boolean().optional(),
+  /** It's only the one thing that can't wait they're here for (houses.ts, `errand`), and not the whole yard. */
+  errand: z.boolean().optional(),
   /** Nobody has plowed the roads yet, and there's something with a blade on it out front. */
   plow: z.boolean().optional(),
   /** What's on the front of what they drive, whatever the job is. The town plows for itself, all but the loop. */
@@ -970,7 +981,6 @@ export const careerSchema = z.object({
   firstDays: z.object({
     opens: z.string().min(1),
     few: z.array(z.string().min(1)).min(1),
-    after: z.array(z.string().min(1)),
     longWalks: z.array(z.string().min(1)).min(1),
   }),
   /** Somebody who can't wait. career.ts says how the days are picked. */
@@ -981,7 +991,8 @@ export const careerSchema = z.object({
     everyDays: z.tuple([count, count]),
     by: z.array(hour.extract(['morning', 'midday'])).min(1),
   }),
-  ice: z.object({ needs: toolId, everyDays: count, pays: count, meltPerLb: positive }),
+  /** It freezes now and then, once they've done the gold job `after` is. career.ts says how. */
+  ice: z.object({ after: z.string().min(1), everyDays: count, pays: count, meltPerLb: positive }),
   gasPerMin: positive,
   neighbors: z
     .array(
@@ -1009,6 +1020,33 @@ export const careerSchema = z.object({
         loop: z.enum(['shut', 'open']).optional(),
         /** They pay when it's finished, and nothing at all for some of it. */
         whole: z.boolean().default(false),
+        /** What's different about it the first time, for one that's gold then. Only for those (career.ts, `missions`). */
+        mission: z
+          .object({
+            /** What a link calls it (?day=hens). */
+            id: z.string().min(1),
+            /** What its card says, what they're told once they've got there, and what they hear once it's signed for. */
+            says: line,
+            asks: line,
+            thanks: line,
+            /** It's no use any later in the day than this, and it's back in the morning. */
+            by: hour.extract(['morning', 'midday']).optional(),
+            /** It waits for a night like this. Once it's called, it goes on calling. */
+            snow: stormId.optional(),
+            /**
+             * It's on TV the morning before, so there's a day to get ready: what they say to have for it, and what falls
+             * that night. Everybody's ground is frozen solid on the day.
+             */
+            freeze: z
+              .object({
+                buy: z.enum([...shovelId.options, 'salt', 'brush', 'snowshoes']),
+                storm: stormId,
+              })
+              .optional(),
+          })
+          .optional(),
+        /** They only ever call about this the once, so after that it's no regular job. */
+        once: z.boolean().default(false),
         /** They don't call every day: the first day they might, how many days apart, and never after these. */
         comes: z
           .object({
@@ -1031,7 +1069,13 @@ export const careerSchema = z.object({
     /** After that these are shuffled, and shuffled again once they've all fallen. The same for everybody, too. */
     deck: z.array(stormId).min(2),
     /** One that never falls till they own that. Till then it's one of the others. */
-    waits: z.object({ storm: stormId, needs: toolId, meanwhile: z.array(stormId).min(2) }),
+    waits: z.object({
+      storm: stormId,
+      needs: toolId,
+      /** And till this gold job's done. */
+      done: z.string().min(1),
+      meanwhile: z.array(stormId).min(2),
+    }),
   }),
   shop: z.array(
     z.object({
@@ -1142,6 +1186,19 @@ export const openingSchema = z.object({
   alarm: line,
   note: z.object({ from: line, says: line }),
   says: line,
+});
+
+/** The weather on TV, the morning before the first freeze. news.ts says what each part of it is. */
+export const newsSchema = z.object({
+  beforeS: positive,
+  lines: z
+    .array(
+      z.object({ says: line, ready: line.optional(), s: positive, low: z.boolean().optional() }),
+    )
+    .min(1),
+  banner: z.object({ title: line, under: line, tag: line }),
+  low: z.object({ title: line, temp: line }),
+  offS: positive,
 });
 
 /** When a demo is over: one of these. editions.ts says what each one means. */
@@ -1367,6 +1424,11 @@ export const houseSchema = z.object({
     .optional(),
   /** The front walk as a job of its own, at a house where the job's usually something else: where that starts and freezes. */
   walk: jobSchema.pick({ spawn: true, iceAt: true }).required().optional(),
+  /** One thing here that can't wait, as a job of its own: what it's called, and the only lines there are on its clipboard. */
+  errand: jobSchema
+    .pick({ name: true, only: true, iceAt: true })
+    .required({ name: true, only: true })
+    .optional(),
   /** Whether it's one to pick in Arcade. */
   arcade: z.boolean().default(true),
   /** Where its icy patch is, and how big, if it isn't the usual size. */
@@ -2306,6 +2368,7 @@ export const gameDataShape = z.object({
   career: careerSchema,
   lessons: lessonsSchema,
   opening: openingSchema,
+  news: newsSchema,
   people: peopleSchema,
   editions: editionsSchema,
   achievements: z.array(achievementSchema),

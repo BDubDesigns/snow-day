@@ -140,12 +140,16 @@ describe('what goes along', () => {
   });
 
   it('never leaves anybody stuck without that, nor sends an old save back for it', () => {
-    const c = buy(data, { ...start, money: 1000, everybody: 0, day: 3 }, 'pusher') as Career;
+    const done = ['alder', 'hall', 'juniper', 'pruitt'];
+    const c = buy(data, { ...start, done, money: 1000, everybody: 0, day: 3 }, 'pusher') as Career;
     const walk = offers(data, c).find((o) => o.neighbor.needs === 'pusher') as Offer;
     // Whoever needs it has them load it, and then that's done as well.
     expect(leftHome(data, c, walk)).toEqual(['pusher']);
     expect(repack(c, loadFor(data, c, walk))).toMatchObject({ load: ['red', 'pusher'] });
     expect(toStow(data, repack(c, loadFor(data, c, walk)))).toBeUndefined();
+    // The truck takes it along by itself, and then that's done too.
+    const trucker = buyRide(data, c, 'truck') as Career;
+    expect([trucker.load.includes('pusher'), toStow(data, trucker)]).toEqual([true, undefined]);
     // With no room for it there's nothing to send them for.
     expect(toStow(data, { ...c, tools: all, load: ['red', 'brush', 'salt'] })).toBeUndefined();
     const old = JSON.parse(toSave(c)) as Record<string, unknown>;
@@ -232,7 +236,7 @@ describe('what goes along', () => {
   it('knows what a job needs from what would only help, and all of that is worth packing', () => {
     let both = 0;
     // With a snowblower at home too, there are cars to clear.
-    const done = ['alder', 'hall', 'linden'];
+    const done = ['alder', 'hall', 'rink', 'linden'];
     const c0 = morning(owner, { tools: [...all, 'blower'], rides: ['truck'], done });
     for (let c = c0, day = 0; day < 7; day++, c = sleep(data, c))
       for (const o of offers(data, c)) {
@@ -252,7 +256,7 @@ describe('what goes along', () => {
   });
 
   it('is what they have on the job, with no salt when there is no ice', () => {
-    const icy: Career = { ...owner, load: ['steel', 'salt'] };
+    const icy: Career = { ...owner, done: [...owner.done, 'rink'], load: ['steel', 'salt'] };
     const [offer] = offers(data, icy) as [Offer];
     expect(offer.icy).toBe(true);
     expect(careerJob(data, icy, offer.neighbor).tools).toEqual(['salt', 'steel']);
@@ -263,7 +267,7 @@ describe('what goes along', () => {
     const blows = morning(trucker, {
       tools: [...all, 'blower'],
       load: ['steel', 'brush', 'blower'],
-      done: ['alder', 'hall'],
+      done: data.career.missions.list.slice(0, -1),
     });
     const linden = from(blows, 'linden');
     expect(linden.car).toBe(true);
@@ -371,7 +375,8 @@ describe('the car and the truck', () => {
     // All of it goes in the truck, but only ever the one shovel that lifts.
     expect([...back.load].sort()).toEqual(all.filter((t) => t !== 'red').sort());
     // With a job on, what that needs goes in the trunk first.
-    const long = offers(data, { ...packed, calls: ['pruitt'] }).find(
+    const { list } = data.career.missions;
+    const long = offers(data, { ...packed, calls: ['pruitt'], done: list }).find(
       (o) => o.neighbor.id === 'pruitt',
     );
     if (!long) throw new Error('Nobody wants a long walk cleared');

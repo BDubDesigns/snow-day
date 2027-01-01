@@ -62,7 +62,7 @@ export interface Job {
 }
 
 export function newJob(data: GameData, tools: readonly ToolId[], index = 0): Job {
-  const { name, area, car, lines } = data.jobs[index] ?? data.jobs[0];
+  const { name, area, car, lines, only } = data.jobs[index] ?? data.jobs[0];
   const line = (id: keyof typeof lines): Line => lineOf(id, lines[id]);
   // Nobody can be asked to clear a car without a brush. It goes first, since its snow lands on the rest.
   const parts = area === 'path' ? data.yard.legs.flatMap((l) => l.line ?? []) : [];
@@ -72,7 +72,7 @@ export function newJob(data: GameData, tools: readonly ToolId[], index = 0): Job
     // Whatever goes off somewhere else has a line to itself.
     ...[...new Set(parts)].map(line),
     ...(data.yard.trail ? [line('trail')] : []),
-  ];
+  ].filter((l) => !only || only.some((id) => id === l.id));
   return { ...blankJob(name, all), index };
 }
 
@@ -127,10 +127,11 @@ type Area = Omit<Box, 'h'> & { line?: LineId | undefined };
  * lawn's snow leans in.
  */
 export function jobAreas(state: GameState, data: GameData): Area[] {
-  const { area, insetM } = jobData(state, data);
+  const { area, insetM, only } = jobData(state, data);
   const { yard } = data;
   const all: Area[] = area === 'path' ? walkLegs(yard) : [yard[area]];
-  return all.map((a) => ({ ...a, w: a.w - insetM * 2, d: a.d - insetM * 2 }));
+  const wanted = all.filter((a) => !only || only.some((id) => id === (a.line ?? area)));
+  return wanted.map((a) => ({ ...a, w: a.w - insetM * 2, d: a.d - insetM * 2 }));
 }
 
 /** The ground each line on the clipboard is for, and how much of all of it that is (0 to 1). The first line has none of its own. */

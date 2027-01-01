@@ -7,9 +7,9 @@ const { neighbors } = data.career;
 const offer = (id: string, more: Partial<Offer> = {}): Offer => {
   const neighbor = neighbors.find((n) => n.id === id);
   if (!neighbor) throw new Error(`No ${id}`);
-  const { pays } = neighbor;
+  const { pays, says } = neighbor;
   return {
-    ...{ neighbor, pays, usual: pays, car: false, icy: false, gold: false, urgent: false },
+    ...{ neighbor, says, pays, usual: pays, car: false, icy: false, gold: false, urgent: false },
     ...more,
   };
 };

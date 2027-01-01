@@ -31,7 +31,10 @@ test('a job that needs something off the wall is packed for in the garage, and h
       ...{ version: 1, day: 3, money: 40, worked: [], storm: 'wet', night: 3 },
       tools: ['red', 'pusher', 'brush', 'steel', 'salt'],
       load: ['pusher', 'brush', 'steel'],
-      ...{ done: ['alder', 'hall'], calls: ['birch', 'hawthorn', 'pruitt', 'juniper', 'grange'] },
+      ...{
+        done: ['alder', 'hall', 'rink'],
+        calls: ['birch', 'hawthorn', 'pruitt', 'juniper', 'grange'],
+      },
       ...{ everybody: 2, taught: ['few', 'gold', 'everybody', 'store', 'trunk', 'wet'] },
       been: everywhere,
     }),
