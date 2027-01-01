@@ -10,7 +10,9 @@ import type {
   ToolId,
   VehicleId,
   Ware,
+  WareId,
 } from '../data';
+import { isToy } from './belt';
 import { bestShovel, drives, loadFor, packs, ridesOf, takeHome } from './garage';
 import { houseOf } from './house';
 import { lessonIds, longSince } from './lessons';
@@ -45,6 +47,8 @@ export interface Career {
   tools: readonly ToolId[];
   /** Which of those are loaded in the back of what they drive. The rest hang in the garage at home. */
   load: readonly ToolId[];
+  /** They've bought the snowshoes, and never take them off. They go on their feet, so they're no tool, and never in the back. */
+  snowshoes: boolean;
   /** What they've bought to drive, the newest first. */
   rides: readonly VehicleId[];
   /** What they've picked to go to work in, if it isn't the first of those. */
@@ -95,6 +99,7 @@ export function newCareer(data: GameData): Career {
     money: 0,
     tools: data.career.tools,
     load: [bestShovel(data, data.career)],
+    snowshoes: false,
     rides: [],
     plow: false,
     thrower: false,
@@ -191,6 +196,13 @@ export function missionsOn({ career }: GameData, { done }: Career): string[] {
   const { list, atOnce } = career.missions;
   return list.filter((id) => !done.includes(id)).slice(0, atOnce);
 }
+
+/**
+ * Whether they've beaten it, which is what puts the toys on the shelf and in Arcade. For now that's having done every gold
+ * job there is, so more of them in data/career.ts, or a proper ending here, move it along by themselves.
+ */
+export const beaten = ({ career }: GameData, { done }: Pick<Career, 'done'>): boolean =>
+  career.missions.list.every((id) => done.includes(id));
 
 /** Who can't wait today, and till when, if it's one of those days. */
 export function urgentOn(data: GameData, day: number): { id: string; by: Hour } | null {
@@ -370,9 +382,9 @@ export function stillWaits(data: GameData, career: Career, { neighbor }: Offer):
   return offers(data, then).some((o) => o.neighbor.id === neighbor.id);
 }
 
-/** Whether they have something already: a tool, something to drive, or what goes on the front of that. */
-const owns = (career: Career, what: ToolId | VehicleId | Fitted): boolean =>
-  what === 'plow' || what === 'thrower'
+/** Whether they have something already: a tool, snowshoes, something to drive, or what goes on the front of that. */
+const owns = (career: Career, what: WareId | ToolId | VehicleId | Fitted): boolean =>
+  what === 'plow' || what === 'thrower' || what === 'snowshoes'
     ? career[what]
     : [...career.tools, ...career.rides].includes(what);
 
@@ -432,15 +444,16 @@ export function takeRide(
 /**
  * What they have with them on a job. The shaker stays put when there's nothing to melt. The newest shovel is the one in
  * hand, but for the snowblower: that's only what they start with when it's what the job `needs`, since it costs them gas.
+ * Any toys are in a coat pocket, so they always come.
  */
 export function alongOn(
-  { load }: Pick<Career, 'load'>,
+  { load, tools }: Pick<Career, 'load' | 'tools'>,
   icy: boolean,
   needs?: Neighbor['needs'],
 ): ToolId[] {
   const along = load.filter((t) => icy || t !== 'salt').reverse();
   const last = (t: ToolId): number => (t !== 'blower' ? 1 : needs === t ? 0 : 2);
-  return along.sort((a, b) => last(a) - last(b));
+  return [...along.sort((a, b) => last(a) - last(b)), ...tools.filter(isToy)];
 }
 
 /** The yard for one of today's jobs, with the tools they've loaded. */
@@ -524,8 +537,9 @@ export const wellTravelled = (data: GameData, career: Career): Career => ({
 });
 
 /** What the shop still has for them: everything they don't own yet. */
-export function wares(data: GameData, { tools }: Career): Ware[] {
-  return data.career.shop.filter(({ tool }) => !tools.includes(tool));
+export function wares(data: GameData, career: Career): Ware[] {
+  const out = beaten(data, career);
+  return data.career.shop.filter((w) => !owns(career, w.tool) && (out || !w.beaten));
 }
 
 /** What they'd have to buy before this is any use to them, if anything. */
@@ -535,19 +549,36 @@ export function waitsFor({ needs }: Ware, career: Career): Ware['needs'] {
 
 /**
  * The next thing in the shop, once they could walk out with it. It's in the order the shop has them, so nobody's sent to
- * spend what they're saving for the pusher on a brush. What's no use to them yet is passed over.
+ * spend what they're saving for the pusher on a brush. What's no use to them yet is passed over, and so is any toy.
  */
 export function affordable(data: GameData, career: Career): Ware | undefined {
-  const next = wares(data, career).find((w) => !waitsFor(w, career));
+  const next = wares(data, career).find((w) => !w.beaten && !waitsFor(w, career));
   return next && next.price <= career.money ? next : undefined;
 }
 
+/** Something silly that's out on the shelf now they've beaten it, and isn't theirs yet. */
+export const treat = (data: GameData, career: Career): Ware | undefined =>
+  wares(data, career).find((w) => w.beaten);
+
+/**
+ * The first thing in the shop, once they've the money for it and till it's theirs: the next thing to go and do. It waits for a
+ * gold job to be out of the way, so there's only ever the one.
+ */
+export function questOn(data: GameData, career: Career): Ware | undefined {
+  const next = affordable(data, career);
+  const first = next && next.tool === data.career.shop[0]?.tool;
+  return first && !offers(data, career).some((o) => o.gold) ? next : undefined;
+}
+
 /** Paid for, and theirs from now on. Null if they own it already, haven't the money, or it's no use to them yet. */
-export function buy(data: GameData, career: Career, tool: ToolId): Career | null {
+export function buy(data: GameData, career: Career, tool: WareId): Career | null {
   const ware = wares(data, career).find((w) => w.tool === tool);
   if (!ware || ware.price > career.money || waitsFor(ware, career)) return null;
   const money = career.money - ware.price;
-  const next = { ...wentTo(career, 'store'), money, tools: [...career.tools, ware.tool] };
+  const paid = { ...wentTo(career, 'store'), money };
+  // Those go straight on their feet.
+  if (ware.tool === 'snowshoes') return { ...paid, snowshoes: true };
+  const next = { ...paid, tools: [...career.tools, ware.tool] };
   return wordGetsRound(data, career, takeHome(data, next, ware.tool));
 }
 
@@ -616,18 +647,19 @@ export function gearCall(
  * A career at the moment they've saved up for a tool and bought it, and everything before it in the shop,
  * for trying what comes after. If that's the end of a day, it's the next morning. Something to drive comes after
  * all the tools but the ones that go in the back of it, and the plow and the big blower after those. With `loop` they've dug their way through to that, too.
+ * The toys come last of all, once it's beaten.
  */
 export function justBought(
   data: GameData,
-  what: ToolId | VehicleId | Fitted | 'loop',
+  what: WareId | ToolId | VehicleId | Fitted | 'loop',
 ): Career | null {
   const all: ((c: Career) => Career | null)[] = [];
   const names: string[] = [];
   const rides = ridesFor(data, newCareer(data));
   const wants = (needs: Ware['needs']): VehicleId | undefined => rides.find((r) => r === needs);
-  const shop = (ride?: VehicleId): void => {
-    for (const { tool, needs } of data.career.shop) {
-      if (wants(needs) !== ride) continue;
+  const shop = (ride?: VehicleId, last = false): void => {
+    for (const { tool, needs, beaten } of data.career.shop) {
+      if (wants(needs) !== ride || (beaten ?? false) !== last) continue;
       all.push((c) => buy(data, c, tool));
       names.push(tool);
     }
@@ -644,6 +676,7 @@ export function justBought(
   }
   all.push((c) => (c.opened ? c : openLoop(data, c)));
   names.push('loop');
+  shop(undefined, true);
   const list = all.slice(0, names.indexOf(what) + 1);
   if (!list.length) return null;
   let career = newCareer(data);
@@ -730,13 +763,19 @@ export function fromSave(
     return null;
   }
   if (typeof old !== 'object' || old?.['version'] !== VERSION) return null;
-  // One from before there was anything to drive hasn't bought any of it, nor the plow, and hasn't been anywhere with it.
+  // One from before there was anything to drive hasn't bought any of it, nor the plow, and hasn't been anywhere with it. Nor
+  // has one from before there were snowshoes got any of those.
   const { day, money, tools, load, worked, rides = [], plow = false, thrower = false } = old;
   // It used to be a pile that a plow could break up. Without the big blower, nobody's been through the drift.
   const opened = thrower === true && old['opened'] === true;
+  const snowshoes = old['snowshoes'] === true;
   const whole = (n: unknown, least: number): n is number =>
     typeof n === 'number' && Number.isSafeInteger(n) && n >= least;
-  const known: readonly string[] = [...Object.keys(data.tools.shovels), 'salt', 'hands', 'brush'];
+  const known: readonly string[] = [
+    ...Object.keys(data.tools.shovels),
+    ...['salt', 'hands', 'brush'],
+    ...Object.keys(data.toys),
+  ];
   if (!whole(day, 1) || !whole(money, 0)) return null;
   if (!Array.isArray(tools) || !Array.isArray(worked) || !Array.isArray(rides)) return null;
   if (!rides.every((r, i) => (r as string) in data.vehicles && rides.indexOf(r) === i)) return null;
@@ -772,6 +811,7 @@ export function fromSave(
       Array.isArray(load) && packs(data, owns, load)
         ? load
         : loadFor(data, { ...owns, load: [] }, null),
+    snowshoes,
     plow,
     thrower,
     opened,

@@ -679,6 +679,9 @@ const REST_STEP = 6;
 const ROWS = 3;
 /** Half the fine patch, in snow squares. It divides by 2 and by 3, so its corners land on the wide sheet's. */
 const FINE = 72;
+/** It's in this many pieces each way, so only the ones in sight are drawn. Each is an even number of squares. */
+const PIECES = 4;
+const PIECE = (FINE * 2) / PIECES;
 /** How many blocks the wide sheet is cut into, each way. */
 const BLOCKS = 3;
 
@@ -963,21 +966,23 @@ export class SnowMesh {
   /** The fine patch that goes along with them. */
   #patch(): THREE.Mesh[] {
     const { cell } = this.#field;
-    const half = (from: number): number[] =>
-      Array.from({ length: FINE + 1 }, (_, i) => (from + i) * cell);
-    return [0, 1, 2, 3].map((q) => {
-      const geo = grid(half(q % 2 ? 0 : -FINE), half(q > 1 ? 0 : -FINE), 1);
-      this.#quarter(geo, q, 0, 0);
+    const run = (n: number): number[] =>
+      Array.from({ length: PIECE + 1 }, (_, i) => (n * PIECE - FINE + i) * cell);
+    return Array.from({ length: PIECES * PIECES }, (_, q) => {
+      const geo = grid(run(q % PIECES), run(Math.floor(q / PIECES)), 1);
+      this.#piece(geo, q, 0, 0);
       const mesh = this.#sheet(geo);
       mesh.renderOrder = ORDER.closeSnow;
       return mesh;
     });
   }
 
-  /** Where one quarter of it is, with its middle here. */
-  #quarter(geo: THREE.BufferGeometry, q: number, x: number, z: number): void {
-    const m = FINE * this.#field.cell;
-    const [x0, z0] = [q % 2 ? x : x - m, q > 1 ? z : z - m];
+  /** Where one piece of it is, with the middle of it all here. */
+  #piece(geo: THREE.BufferGeometry, q: number, x: number, z: number): void {
+    const { cell } = this.#field;
+    const m = PIECE * cell;
+    const x0 = x - FINE * cell + (q % PIECES) * m;
+    const z0 = z - FINE * cell + Math.floor(q / PIECES) * m;
     around(geo, x0, x0 + m, z0, z0 + m);
   }
 
@@ -1161,7 +1166,7 @@ export class SnowMesh {
     value.y = z;
     if (moved)
       this.#fine.forEach((mesh, q) => {
-        this.#quarter(mesh.geometry, q, x, z);
+        this.#piece(mesh.geometry, q, x, z);
       });
     (this.#uniforms['uEye'] as THREE.IUniform<THREE.Vector3>).value.copy(eye);
     return this.#putTiles(x, z, moved) || moved;
@@ -1307,12 +1312,22 @@ export class SnowMesh {
     return (this.#ice = { coldPx, cold, from, cracksPx, cracks });
   }
 
+  /** Where it was different the last time anything was, from the lowest it's been there to the highest. */
+  changed: readonly THREE.Box3[] = [];
+
   #write(changed: readonly Patch[], cold: boolean): void {
-    const { cols, rows } = this.#field;
+    const f = this.#field;
+    const { cols, rows } = f;
     for (const p of changed) this.#due.mark(p, REDRAW);
     const due = this.#due.patches();
     this.#due.clear();
-    for (const p of due) this.#measure(p);
+    this.changed = due.map((p) => {
+      const [low, high] = this.#measure(p);
+      return new THREE.Box3(
+        new THREE.Vector3(f.xOf(p.i0), low, f.zOf(p.j0)),
+        new THREE.Vector3(f.xOf(p.i1), high, f.zOf(p.j1)),
+      ).expandByScalar(f.cell * 2);
+    });
     for (const p of due) this.#writeRows(p, cold);
     // Only what's new goes to the graphics chip, unless that's most of it.
     const cells = due.reduce((n, p) => n + (p.i1 - p.i0 + 1) * (p.j1 - p.j0 + 1), 0);
@@ -1333,14 +1348,23 @@ export class SnowMesh {
   }
   readonly #box = new THREE.Box2();
 
-  /** How high the snow lies in each square, for working out how far down in a hole the ones round it are. */
-  #measure({ i0, i1, j0, j1 }: Patch): void {
+  /**
+   * How high the snow lies in each square, for working out how far down in a hole the ones round it are. Returns the
+   * lowest and the highest of it, before and after.
+   */
+  #measure({ i0, i1, j0, j1 }: Patch): [number, number] {
     const f = this.#field;
+    let [low, high] = [Infinity, -Infinity];
     for (let j = j0; j <= j1; j++)
       for (let i = i0; i <= i1; i++) {
         const k = j * f.cols + i;
-        this.#tops[k] = f.surface(k);
+        const was = this.#tops[k] as number;
+        const now = f.surface(k);
+        low = Math.min(low, was, now);
+        high = Math.max(high, was, now);
+        this.#tops[k] = now;
       }
+    return [low, high];
   }
 
   #writeRows({ i0, i1, j0, j1 }: Patch, cold: boolean): void {

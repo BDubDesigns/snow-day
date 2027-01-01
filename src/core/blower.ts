@@ -5,6 +5,7 @@ import { distToBox } from './snowField';
 import { fencesOf } from './ground';
 import { begin } from './player';
 import type { Blow, GameState, Input } from './state';
+import { slideAlong } from './walls';
 
 // The snowblower. It pulls itself along at a pace the snow sets, eats everything down to a thin film, and throws
 // it out of a chute that can point left, right or straight on. It slows down and never sticks.
@@ -34,6 +35,61 @@ const LIP_M = 0.17;
 /** Points along the mouth, across (half widths). */
 const ACROSS = [-1, -0.5, 0, 0.5, 1];
 
+/** Whether there's room for the whole machine with its mouth here: clear of every wall and of the car. */
+function fits(state: GameState, data: GameData, yaw: number, spot: Spot): boolean {
+  const { snow, car } = state;
+  const { bladeW, bladeL } = bladeOf(state, data);
+  const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
+  const { shape } = car;
+  const open = [0, bladeL].every((back) =>
+    ACROSS.every((u) => {
+      const x = spot.x - sin * back + (cos * bladeW * u) / 2;
+      const z = spot.z + cos * back + (sin * bladeW * u) / 2;
+      // Past the edge of a yard there's more of the town, unless this yard's all there is. And it's too tall to go in
+      // under a bumper.
+      const off = !state.town && snow.past(x, z);
+      return !off && shape.outside(x - shape.x, z - shape.z) > CAR_M;
+    }),
+  );
+  if (!open) return false;
+  const at = slideAlong(snow.walls, { ...spot, yaw, w: bladeW, l: bladeL });
+  return !at.stuck && at.x === spot.x && at.z === spot.z;
+}
+
+/** Whether they can stand here with it pointing this way, however close in they hold it. */
+function room(state: GameState, data: GameData, blow: Blows, yaw: number, feet: Spot): boolean {
+  const r = blow.closeM;
+  const spot = { x: feet.x + Math.sin(yaw) * r, z: feet.z - Math.cos(yaw) * r };
+  return fits(state, data, yaw, spot) && state.snow.sees(feet.x, feet.z, spot.x, spot.z);
+}
+
+/** The way it can point that's nearest to the way they're looking: that way itself, unless there's something there. */
+function clearYaw(state: GameState, data: GameData, blow: Blows): number {
+  const { player: p } = state;
+  for (let turn = 0; turn <= 180; turn += 5)
+    for (const yaw of [p.yaw + turn * RAD, p.yaw - turn * RAD])
+      if (room(state, data, blow, yaw, p)) return yaw;
+  return p.yaw;
+}
+
+/**
+ * Where they get to with it, if they meant to step from where they are to `to`: no further than there's room for the
+ * machine in front of them. Along a wall it slides, and they can always pull it back out.
+ */
+export function bringAlong(state: GameState, data: GameData, to: Spot): Spot {
+  const { player: p } = state;
+  const blow = blowerOf(state, data);
+  const { yaw } = p.blow;
+  const ok = (at: Spot): boolean => !blow || room(state, data, blow, yaw, at);
+  if (ok(to) || !ok(p)) return to;
+  return (
+    [
+      { x: to.x, z: p.z },
+      { x: p.x, z: to.z },
+    ].find(ok) ?? { x: p.x, z: p.z }
+  );
+}
+
 /** Where the middle of its mouth can be, as near as it gets to `most` ahead of the feet, and what stops it there. */
 function mouthAt(
   state: GameState,
@@ -43,27 +99,16 @@ function mouthAt(
   most: number,
 ): Spot & { reach: number; blocked: Blow['blocked'] } {
   const { player: p, snow } = state;
-  const { bladeW, bladeL } = bladeOf(state, data);
+  const { bladeW } = bladeOf(state, data);
   const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
-  const { shape } = state.car;
   const at = (r: number): Spot => ({ x: p.x + sin * r, z: p.z - cos * r });
   const feet = snow.footing(p.x, p.z, yaw, bladeW * 0.5);
-  // Past the edge of a yard there's more of the town, unless this yard's all there is.
-  const shut = (x: number, z: number): boolean =>
-    snow.blocked(x, z) && (snow.holds(x, z) || !state.town);
   // The machine's too long to stand any nearer than this, whatever's there.
   const way = Math.max(blow.closeM, wayTo(snow, p, yaw, most));
   let blocked: Blow['blocked'] = way < most ? 'wall' : null;
   for (let r = way; ; r -= 0.03) {
     const spot = at(r);
-    const open = [0, bladeL].every((back) =>
-      ACROSS.every((u) => {
-        const x = spot.x - sin * back + (cos * bladeW * u) / 2;
-        const z = spot.z + cos * back + (sin * bladeW * u) / 2;
-        // It's too tall to go in under a bumper.
-        return !shut(x, z) && shape.outside(x - shape.x, z - shape.z) > CAR_M;
-      }),
-    );
+    const open = fits(state, data, yaw, spot);
     const step = Math.abs(snow.footing(spot.x, spot.z, yaw, bladeW) - feet) > blow.stepM;
     if (open && !step) return { ...spot, reach: r, blocked };
     blocked ??= step ? 'step' : 'wall';
@@ -77,7 +122,8 @@ export function takeHold(state: GameState, data: GameData): void {
   const blow = blowerOf(state, data);
   if (!blow) return;
   const b = p.blow;
-  b.yaw = p.yaw;
+  // With a wall right there, it stands beside them instead.
+  b.yaw = clearYaw(state, data, blow);
   b.chute = b.way * blow.chute.aroundDeg * RAD;
   const { reach, blocked } = mouthAt(state, data, blow, b.yaw, blow.nearM);
   Object.assign(b, { reach, blocked, mps: 0, strain: 0, flow: 0, held: 0 });
@@ -131,9 +177,13 @@ export function steerBlower(state: GameState, data: GameData, input: Input, dt: 
   b.chute += clamp(way * chute.aroundDeg * RAD - b.chute, -swing, swing);
 
   const most = (p.act.kind === 'blow' ? blow.turnDegPerS : blow.wheelDegPerS) * RAD * dt;
-  const off = angleTo(b.yaw, p.yaw);
   // Quick to begin with, and it eases in as it comes round.
-  b.yaw += clamp(off * (1 - Math.exp(-9 * dt)), -most, most);
+  const swung = (to: number): number =>
+    b.yaw + clamp(angleTo(b.yaw, to) * (1 - Math.exp(-9 * dt)), -most, most);
+  const yaw = swung(p.yaw);
+  // It doesn't swing into a wall, and if it's ever in one it comes straight back out.
+  if (!room(state, data, blow, b.yaw, p)) b.yaw = swung(clearYaw(state, data, blow));
+  else if (room(state, data, blow, yaw, p)) b.yaw = yaw;
   const at = mouthAt(state, data, blow, b.yaw, Math.min(blow.nearM, b.reach + blow.easeMps * dt));
   b.reach = at.reach;
   // Back out at arm's length, whatever it was is behind them.

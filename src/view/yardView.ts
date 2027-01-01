@@ -8,21 +8,27 @@ import type { GameData, House, Look, Tier } from '../data';
 import { CarView } from './car/carView';
 import { FarCar } from './car/farCar';
 import { Flags } from './flag';
+import type { Sender } from '../quality/sender';
 import type { Mirror } from './mirror';
 import { glowPoints } from './particles';
-import type { Walls } from './propKit';
+import { atOnce } from '../core/atOnce';
+import { inBlocks, type Walls } from './propKit';
 import { Ride } from './ride';
-import { FarSnowman, SnowmanView } from './snowmanView';
+import { FarSnowman, readySnowman, SnowmanView } from './snowmanView';
 import { type Detail, SnowMesh } from './snowMesh';
 import { townFrame } from './townView';
 import { wireMaterial } from './wireFence';
 import { MatView } from './trampoline';
 import { buildingYard, buildYard, type YardModels } from './yardProps';
 
+/** What stands in it is drawn in blocks this wide (m). */
+const BLOCK_M = 6;
+
 /** What every yard is drawn with. */
 export interface Kit {
   renderer: THREE.WebGLRenderer;
   mirror: Mirror;
+  sender: Sender;
   noise: THREE.Texture;
   clods: THREE.Data3DTexture;
   gear: THREE.Material;
@@ -64,17 +70,23 @@ export class YardView {
   #field: SnowField | null = null;
   #carSnow: CarSnow | null = null;
   #man: Lies['snowman'] | null = null;
-  #env: THREE.WebGLRenderTarget | null = null;
   readonly #frame: THREE.Matrix4;
 
   /** The same thing, a little at a time. */
   static *making(data: GameData, kit: Kit): Generator<void, YardView> {
     const models = yield* buildingYard(data);
     yield;
-    return new YardView(data, kit, models);
+    const blocks = yield* inBlocks(models.solid, BLOCK_M);
+    yield* readySnowman(data);
+    return new YardView(data, kit, models, blocks);
   }
 
-  constructor(data: GameData, kit: Kit, models = buildYard(data)) {
+  constructor(
+    data: GameData,
+    kit: Kit,
+    models = buildYard(data),
+    blocks = atOnce(inBlocks(models.solid, BLOCK_M)),
+  ) {
     this.data = data;
     this.#kit = kit;
     this.id = houseIn(data).id;
@@ -84,11 +96,14 @@ export class YardView {
     this.group.matrix.copy(this.#frame);
     this.wind = windAt(data, this.place);
 
-    const { solid: shape, lit: shine, glows, flags, chimney, walls, wire }: YardModels = models;
-    const solid = new THREE.Mesh(shape, kit.prop(walls));
-    solid.castShadow = solid.receiveShadow = true;
+    const { lit: shine, glows, flags, chimney, walls, wire }: YardModels = models;
+    for (const block of blocks) {
+      const solid = new THREE.Mesh(block, kit.prop(walls));
+      solid.castShadow = solid.receiveShadow = true;
+      this.#props.add(solid);
+    }
     this.glows = glowPoints(glows);
-    this.#props.add(solid, new THREE.Mesh(shine, SHINE), this.glows);
+    this.#props.add(new THREE.Mesh(shine, SHINE), this.glows);
     if (wire) {
       this.#wire = wireMaterial(kit.noise);
       this.#props.add(new THREE.Mesh(wire, this.#wire));
@@ -156,7 +171,7 @@ export class YardView {
   }
 
   /** Shows what's just been laid in it, a little at a time, while they're busy in another yard. */
-  *laying({ snowman }: Lies, look: Look, packSquash: number): Generator<void> {
+  *laying({ snowman }: Lies, look: Look, packSquash: number): Generator {
     if (!this.snow) return;
     yield* this.snow.drawing();
     this.snow.setLook(this.#here(look), packSquash);
@@ -170,6 +185,7 @@ export class YardView {
       this.#kit.renderer.initTexture(tex);
       yield;
     }
+    yield* this.#kit.sender.send(this.group);
   }
 
   #stand(snowman: Lies['snowman']): void {
@@ -187,22 +203,19 @@ export class YardView {
   /** Takes on this storm, at this hour: the light on the snow and in the car's paint. The sun is where it is over the town. */
   dress(look: Look, packSquash: number): void {
     this.snow?.setLook(this.#here(look), packSquash);
-    // The picture its car reflects is dear, so that's only taken once there's somebody to see it.
-    this.#unseen = look;
-    if (this.#props.visible) this.#reflect(look);
+    this.#reflect(look);
   }
-  #unseen: Look | null = null;
 
   #here(look: Look): Look {
     return { ...look, sun: { ...look.sun, ...turned(this.place, look.sun) } };
   }
 
   #reflect(look: Look): void {
-    this.#unseen = null;
     if (!this.car) return;
-    this.#env?.dispose();
-    this.#env = this.#kit.mirror.street(this.#here(look));
-    this.car.setLook(this.#here(look), this.#env.texture);
+    const here = this.#here(look);
+    this.#kit.mirror.street(this, this.place.faces, look, (picture) => {
+      this.car?.setLook(here, picture);
+    });
   }
 
   /**
@@ -213,7 +226,6 @@ export class YardView {
     // They've just walked off, and may have brushed the car or knocked his head off first.
     if (this.#props.visible && !props) this.#farAgain();
     this.#props.visible = props;
-    if (props && this.#unseen) this.#reflect(this.#unseen);
     this.#far.visible = inSight && !props;
     if (this.car) this.car.group.visible = props;
     if (!this.snow) return;
@@ -227,16 +239,24 @@ export class YardView {
     return { props: this.#props.visible, snow: this.snow?.group.visible ?? false };
   }
 
-  /** What's changed since the last frame, in the yard they're in. Returns true if the shadows are due. */
-  update(state: GameState, friend: Player | null, dt: number): boolean {
+  /**
+   * What's changed since the last frame, in the yard they're in. Returns true if the shadows are due. `lay` hears about
+   * each place where nothing but the snow has changed, in its own metres.
+   */
+  update(
+    state: GameState,
+    friend: Player | null,
+    dt: number,
+    lay: (where: THREE.Box3) => void,
+  ): boolean {
     // A plow, or a blower that big, changes so much of it at once that every other frame has to do. At that speed, nobody can tell.
     this.#skip = !this.#skip && ((state.plow?.takes ?? 0) > 0 || (state.thrower?.flow ?? 0) > 0);
-    const snow = (!this.#skip && this.snow?.update()) || false;
+    if (!this.#skip && this.snow?.update()) this.snow.changed.forEach(lay);
     this.#mat?.update(friend ? [state.player, friend] : [state.player], dt);
     this.#man = state.snowman;
     const man = this.#snowman.update(state, dt);
     const car = this.car?.update(dt) ?? false;
-    return snow || man || car;
+    return man || car;
   }
 
   /** Lets go of everything it had on the graphics chip, for good. */
@@ -247,7 +267,7 @@ export class YardView {
     this.#flags?.dispose();
     this.#mat?.dispose();
     this.car?.dispose();
-    this.#env?.dispose();
+    this.#kit.mirror.drop(this);
     // Anything else that's left is drawn with what every yard is.
     this.#wire?.dispose();
     (this.glows.material as THREE.Material).dispose();

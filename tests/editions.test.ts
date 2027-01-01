@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type Career, getPaid, newCareer, offers, sleep } from '../src/core/career';
+import { buy, type Career, getPaid, newCareer, offers, sleep } from '../src/core/career';
 import { earned, isOver, nextUp } from '../src/core/editions';
 import type { Edition } from '../src/data';
 import { GameDataError, parseGameData, rawGameData } from '../src/data';
@@ -29,13 +29,8 @@ describe('where the demo ends', () => {
     for (let i = 0; i < 12 && !isOver(data, demo, career); i++) {
       seen.push(false);
       // They buy what they've saved for as soon as they can.
-      const next = data.career.shop.find((w) => !career.tools.includes(w.tool));
-      if (next && next.price <= career.money)
-        career = {
-          ...career,
-          money: career.money - next.price,
-          tools: [...career.tools, next.tool],
-        };
+      const next = nextUp(data, career);
+      career = (next && buy(data, career, next)) ?? career;
       const last = offers(data, career).at(-1);
       career = last ? work(career, last.neighbor.id) : sleep(data, career);
     }
@@ -99,9 +94,11 @@ describe('achievements', () => {
 
   it('says what is next in the shop', () => {
     expect(nextUp(data, start)).toBe('pusher');
-    expect(nextUp(data, { ...start, tools: ['red', 'pusher', 'brush'] })).toBe('steel');
-    const all = data.career.shop.map((w) => w.tool);
-    expect(nextUp(data, { ...start, tools: ['red', ...all] })).toBeUndefined();
+    const some: Career = { ...start, tools: ['red', 'pusher', 'brush'] };
+    expect(nextUp(data, some)).toBe('snowshoes');
+    expect(nextUp(data, { ...some, snowshoes: true })).toBe('steel');
+    const tools: Career['tools'] = [...some.tools, 'steel', 'blower', 'salt'];
+    expect(nextUp(data, { ...some, tools, snowshoes: true })).toBeUndefined();
   });
 });
 

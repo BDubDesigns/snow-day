@@ -69,18 +69,33 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   it gets them up on is a trampoline: `trampoline` in a yard's data, and the snow drifts in round it by itself (`drifted` in
   `src/core/snowField.ts`). It springs once enough of it's been dug clear. `src/view/trampoline.ts` draws it. `/?bounce`
   starts in Arcade right beside it, on the stone manor's front lawn
+- `src/core/walls.ts` what stops a blade: it slides along the side of a wall, a hedge or a fence, and never goes in. What
+  snow it can get at is `sees` in `snowField.ts`
+- `src/core/treads.ts` clearing steps from the top. Facing down them, one press of any shovel pushes the nearest step that
+  has snow on it clear, off the front and onto the next one down (`pushOff` in `src/core/snowField.ts`), and nothing ends up
+  on the blade. Held, it goes on down. The heap at the foot is an ordinary one, to scoop up and throw. From below, or along a
+  step, a shovel scoops the same as anywhere. Its numbers are `tools.steps` in `src/data/play.ts`. `/?steps` starts at the top
+  of the porch steps, and `/?steps=grange` at the top of any other yard's
 - `src/core/pusher.ts` the wide pusher (`snowField.ts` packs what it pushes; `src/view/clods.ts` is the loose lumps on the
   pile and `src/view/ride.ts` keeps how far each bit of it has been pushed, so its clods stay put in it), `src/core/stuckPiles.ts` the piles it got stuck in,
   `src/core/ice.ts` chopping, prying and salting
 - `src/core/blower.ts` the snowblower, with its numbers under `blow` in `src/data/play.ts`: it pulls itself along at a pace
   the snow sets, and throws what it eats left, right or straight on, no further than a fence. Arcade only so far.
   `src/view/gear/blower.ts` is the machine and `src/view/blowerPlume.ts` the snow coming out of it
+- `src/data/toys.ts` and `src/core/toys.ts` what's only for fun, which is firecrackers so far: hold to light one, let go to
+  throw it, and it blows a hole in the snow. It all comes down again in a ring round the hole, on a walk that's just been
+  cleared as soon as anywhere, and that's what keeps a shovel the better way to do a job. A friend's bang is only for show on
+  the other phone: the snow it moved comes over like any other digging does. `src/view/toysView.ts` draws the bang, and how
+  many sparks and how much smoke there are goes by the graphics level. `/?firecrackers` starts in Arcade with one in hand,
+  and `&house=grange` picks the yard. Another toy is its numbers in `toys.ts`, its line in the `shop`, a place on the
+  wheel (`toolWheel` in `src/data/look.ts`), and what it looks like in `src/view/held.ts`
 - `src/data/jobs.ts` the job, and `src/core/job.ts` how one is measured, checked off and signed for. Each part
   of it is a line on the clipboard, with its check at 95% clear and gone again under 93%. `src/core/wayOut.ts` is
   the rule that a car has to be able to get out of a finished driveway, and `src/core/trail.ts` the one for a yard
   that wants a way through to somewhere (`trail` in its plan), by whichever way they like
 - `src/view/clipboard/` the clipboard: the paper, the pencil, the little one at the side of the screen, and signing
-  with a finger. `src/view/leftover.ts` is the orange light on what's still to clear
+  with a finger. `src/view/leftover.ts` is the orange light on what's still to clear. On a phone it goes down out of the way
+  while they walk with it up, and with a line to sign there's no walking till it's signed or put away
 - `src/core/recipe.ts` one go at a job, as a recipe: house, storm, ice and tools. Arcade fills it in from
   the cards, and Career from whichever neighbor they take. The yard plays the recipe and never knows
   which mode wrote it. `src/view/mainScreen.ts` picks the mode
@@ -98,12 +113,14 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   own rules (the day, pay, sleeping, the save's shape), with no drawing. `src/view/desk.ts` keeps it on the
   device, apart from Settings, and `src/view/jobBoard.ts` draws the board and the night. The shop is `shop` in the same
   data: one more thing to buy is one more line. A neighbor with `needs` only calls once that's been bought, and
-  something in the shop with `needs` can't be bought before it. `ice` there says who gets icy jobs, how often, what they
+  something in the shop with `needs` can't be bought before it. One with `beaten` is a toy: it's on the shelf once
+  they've beaten Career (`beaten` in `src/core/career.ts`, every gold job done for now, and the one place to change when it
+  gets an ending), and that's when Arcade has it too, unless **Unlock everything** is on in Settings. `ice` there says who gets icy jobs, how often, what they
   add and what ice melt costs a pound, which comes off the job's pay and never out of savings, the same as `gasPerMin` for
   the snowblower. Opening
-  `/?with=pusher`, `/?with=brush`, `/?with=steel`, `/?with=salt`, `/?with=truck`, `/?with=blower`, `/?with=plow`,
+  `/?with=pusher`, `/?with=brush`, `/?with=snowshoes`, `/?with=steel`, `/?with=salt`, `/?with=truck`, `/?with=blower`, `/?with=plow`,
   `/?with=thrower` or `/?with=loop` (once the drift's gone) with no save starts a career right there, for playtests, and
-  `/?money=65` starts one with that much saved. `/?day=hall` and `/?day=doctor` open on the first morning the town hall or the
+  `/?money=65` starts one with that much saved (`&storm=deep` picks what fell). `/?day=hall` and `/?day=doctor` open on the first morning the town hall or the
   doctor calls (any neighbor's id will do), and `/?opening` on the alarm. Those three never touch the save on the device. The sky for each
   part of the day is `hours` in `src/data/look.ts`
 - `src/data/lessons.ts` how Career's taught. The `cards` say what's going on and why. `src/core/lessons.ts` says when each is
@@ -111,8 +128,9 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   clock ever puts one away: that takes a hold of its button (`src/view/press.ts`). The HUD asks for one in the garage, at the
   board, in a yard once they've looked round, and when they're paid, so one more card is a line in the data, a rule for its
   `when` if it's a new kind of thing, and a place that asks. The `steps` say how, one at a time, beside the button they're
-  about, till they've been done or hidden. `src/core/coach.ts` has when each is up and what counts as doing it, and
-  `src/view/coachView.ts` and `src/view/beside.ts` find it a spot that covers nothing. What a career's been taught is in its
+  about, till they've been done. Put away, one's only a question mark that brings it back, with what it's about still lit.
+  `src/core/coach.ts` has when each is up and what counts as doing it, and `src/view/coachView.ts` and `src/view/beside.ts`
+  find it a spot that covers nothing and isn't under a phone's camera. What a career's been taught is in its
   save (`taught`), so a new one starts over. `src/view/lessonList.ts`, off Settings' Help page, is for reading them again
 - `src/data/opening.ts` how Career starts: the phone's alarm at six, and what's said once they're up. `src/core/alarm.ts` says
   when it buzzes, and `src/view/opening/` is the bedroom and the phone's screen. After it, and every morning, the big door
@@ -130,7 +148,7 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 - `src/data/garage.ts` home, and the garage every Career day starts in: how many tools go in the back of what they drive
   (`holds.car.room` is the one to try first; what they take is `takes` in the save, and `takeRide` in `src/core/career.ts` moves the
   tools over), which shovels lift (one of those always comes along, and never two), and where each tool hangs. `src/core/garage.ts` has
-  the rules of loading, with no drawing, `src/view/garage/` builds the room and the words over it, `src/view/homeFront.ts` is the
+  the rules of loading, with no drawing, `src/view/garage/` builds the room and the words over it, with the tools in a drawer behind the count of what's loaded, `src/view/homeFront.ts` is the
   house from outside with its big door. Seen from out there with the door up, it's the very same room: the town's drawn over it
   (`#peek` in `src/view/gameView.ts`), so there's only the one garage to change. `button` in the data is the door's own button,
   on foot or from behind the wheel, and `src/core/storeDoor.ts` moves it. `src/view/cargo.ts` says how each tool lies in the trunk or the truck bed. What's
@@ -181,6 +199,14 @@ What's picked is kept with everything else the game saves (`Saved` in `src/view/
 The game keeps a log on the player's own device: which controls, each scoop and throw, how far along
 the walk is every 10 seconds, how long it took, how each drive went (speeds, road and snow, slides), the
 frame rate, and the browser and screen size. It only leaves by itself as part of a report from a preview (below). `src/view/playLog.ts` writes the lines, and `src/data/logs.ts` has its numbers.
+
+Two kinds of line are for when it doesn't run smoothly:
+
+- **`perf.hitch`** is one frame that came badly late, with what the frame before it did: how long the page worked
+  (`pageMs`), how much of that was getting yards ready, which one and its longest step, what was new to the graphics chip,
+  and which houses were close. A late one with a small `pageMs` was the graphics chip, or the device itself
+- **`sound.gap`** is sound that was lost: how much (`lostMs`), over how long, and how far ahead it's made. `sound.state` says when
+  the device stops the sound and starts it again, as it can for a phone call
 
 Settings has two buttons for it:
 

@@ -302,6 +302,11 @@ export function cross(state: GameState, to: string): Crossed | null {
   p.scoop.yaw += turn;
   p.blow.yaw += turn;
   p.shove.refused = false;
+  // So did a push down a step, which goes by where the step was.
+  if (p.scoop.drop) {
+    p.scoop.drop = null;
+    p.act = { kind: 'none', s: 0, done: false };
+  }
   // A pusher or a snowblower that was working stopped at the line. With the button still down, it goes on over here.
   if (p.shovel && isPushed(bladeOf(state, data)) && p.load <= 0) p.mainSpent = false;
   state.last = { ...state.last, yaw: state.last.yaw + turn };

@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 import { lessons } from '../src/data/lessons';
 import { routes } from '../src/data/routes';
 import { town } from '../src/data/town';
@@ -11,7 +11,7 @@ export const everywhere = [
 ];
 
 /** Every card and step that Career has to teach, for somebody who's had them all. */
-const everyLesson = [...lessons.cards, ...lessons.steps].map((l): string => l.id);
+export const everyLesson = [...lessons.cards, ...lessons.steps].map((l): string => l.id);
 
 /**
  * Before the page opens: a career that hasn't begun, for somebody who's driven all over town already, and knows how it goes,
@@ -177,11 +177,12 @@ export async function apart(a: Locator, b: Locator): Promise<void> {
 }
 
 /**
- * Puts a small picture of the page in the log on GitHub, as text, for whoever can only read that. The full ones are in the
- * report. It's a line for each: its name, and then the picture itself (JPEG, base64).
+ * A small picture of the page for the report, and on GitHub for the log too, as text, for whoever can only read that. It's a
+ * line for each: its name, and then the picture itself (JPEG, base64).
  */
 export async function logPicture(page: Page, name: string): Promise<void> {
-  if (!process.env['CI']) return;
   const small = await page.screenshot({ type: 'jpeg', quality: 45, scale: 'css' });
-  console.log(`PICTURE ${name.replace(/\W+/g, '-')} ${small.toString('base64')}`);
+  await test.info().attach(name, { body: small, contentType: 'image/jpeg' });
+  if (process.env['CI'])
+    console.log(`PICTURE ${name.replace(/\W+/g, '-')} ${small.toString('base64')}`);
 }

@@ -34,6 +34,9 @@ const BARE_M = 0.02;
 /** How many come up with a whole m³ of packed snow. */
 const PER_M3 = 320;
 
+/** And with a whole m³ going over the front of a step. */
+const SPILLS_PER_M3 = 420;
+
 /** A few lumps coming down together: how big they are and how far apart (m), and how they come to rest. */
 export interface Fall {
   n: number;
@@ -59,8 +62,9 @@ export class Clods {
   readonly #paint: THREE.MeshLambertMaterial | null = null;
   readonly #live: Clod[] = [];
   #owed = 0;
-  /** Lumps still owed to the scoop so far. */
+  /** Lumps still owed to the scoop so far, and to what's going over the front of a step. */
   #dug = 0;
+  #fell = 0;
   #facing = { x: 0, z: -1 };
   #snow: SnowField | null = null;
   #stormWas = '';
@@ -166,6 +170,26 @@ export class Clods {
       0.16,
       0.9,
     );
+  }
+
+  /** Lumps going over the front of a step: off the lip all along the blade, and on down whatever's below. */
+  spill({ x, y, z, w, dir, volume }: Event<'spill'>, chunky: number): void {
+    const snow = this.#snow;
+    if (!snow) return;
+    const { smallM, bigM } = this.#look;
+    this.#fell += volume * SPILLS_PER_M3 * chunky;
+    for (; this.#fell >= 1; this.#fell--) {
+      const side = (Math.random() - 0.5) * w * 0.94;
+      const out = 0.02 + Math.random() * 0.06;
+      const [cx, cz] = [x + dir.x * out - dir.z * side, z + dir.z * out + dir.x * side];
+      if (snow.blocked(cx, cz)) continue;
+      const r = smallM * 0.8 + (bigM * 1.2 - smallM) * Math.random() ** 2;
+      const mps = 0.45 + Math.random() * 0.75;
+      const aside = (Math.random() - 0.5) * 0.5;
+      const go = { x: dir.x * mps - dir.z * aside, z: dir.z * mps + dir.x * aside };
+      const from = Math.max(snow.heightAt(cx, cz), y + 0.03 + Math.random() * 0.1);
+      this.#add(cx, from, cz, go, 0.25 + Math.random() * 0.45, r, SITS - 0.45 * Math.random());
+    }
   }
 
   /** A bit of the rim breaks up as it lets go. */

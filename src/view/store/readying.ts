@@ -1,14 +1,15 @@
 import * as THREE from 'three';
-import type { Tier, ToolId } from '../../data';
+import type { Tier, WareId } from '../../data';
+import type { Taker } from '../../quality/taker';
 
 /** What a room is drawn with that isn't its own. */
 export interface Uses {
   renderer: THREE.WebGLRenderer;
-  taker: THREE.PMREMGenerator;
+  taker: Taker;
   noise: THREE.Texture;
   tier: Tier;
   /** A shovel's own shape, if it's been made already. */
-  shovel: (id: ToolId) => THREE.BufferGeometry | undefined;
+  shovel: (id: WareId) => THREE.BufferGeometry | undefined;
   /** Eyes like theirs, to get everything ready for. */
   camera: THREE.Camera;
 }
@@ -39,9 +40,16 @@ export class Readying {
     const scene = this.#room;
     // What shines reflects the room itself: a tiny picture of it from head height, taken once. The first one's
     // black, so everything's made ready for one that size before there is one.
-    taker.compileCubemapShader();
+    yield* this.#turn();
+    taker.now((own) => {
+      own.compileCubemapShader();
+    });
     yield;
-    const black = taker.fromScene(new THREE.Scene(), 0, 0.1, 1, { size: ENV_PX });
+    yield* this.#turn();
+    const black = taker.begin((own) =>
+      own.fromScene(new THREE.Scene(), 0, 0.1, 1, { size: ENV_PX }),
+    );
+    yield* this.#turn();
     for (const m of shiny) m.envMap = black.texture;
     yield;
     // Out past the glass there's only pale daylight, for that.
@@ -57,12 +65,22 @@ export class Readying {
       this.#into(round, i, scene, cube.children[i] as THREE.PerspectiveCamera);
       yield;
     }
-    const env = taker.fromCubemap(round.texture);
+    yield* this.#turn();
+    const env = taker.begin((own) => own.fromCubemap(round.texture));
+    yield* this.#turn();
     for (const m of shiny) m.envMap = env.texture;
     // From here on what's past the glass is the real thing, and it's drawn over whatever was there.
     scene.background = null;
     black.dispose();
     round.dispose();
+  }
+
+  /** Waits for the picture that's being taken, this one or another. */
+  *#turn(): Generator<'wait' | undefined> {
+    const { taker } = this.#uses;
+    const hurry = (): boolean => this.rushed;
+    while (taker.busy && !hurry()) yield 'wait';
+    taker.finish();
   }
 
   /**

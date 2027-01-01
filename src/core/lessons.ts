@@ -1,5 +1,5 @@
 import type { GameData, Hour, Lesson, LessonWhen, Neighbor } from '../data';
-import { affordable, type Career, lastNight, type Offer, offers, type Worked } from './career';
+import { type Career, lastNight, type Offer, offers, questOn, type Worked } from './career';
 import { leavesAny } from './garage';
 import { houseOf } from './house';
 
@@ -79,7 +79,9 @@ const RULES: Record<LessonWhen, Rule> = {
     due: (data, career) => {
       const { few } = data.career.firstDays;
       const there = offers(data, career).map((o) => o.neighbor.id);
-      return career.everybody === null && few.every((id) => there.includes(id)) ? {} : null;
+      // It says there's time for both of them.
+      const time = data.career.parts.length - career.worked.length >= few.length;
+      return career.everybody === null && time && few.every((id) => there.includes(id)) ? {} : null;
     },
     past: (_, { everybody }) => everybody !== null,
   },
@@ -105,10 +107,10 @@ const RULES: Record<LessonWhen, Rule> = {
   // The first thing in the shop. By the next, they know the way.
   firstTool: {
     due: (data, career) => {
-      const next = affordable(data, career);
-      return next && next === data.career.shop[0] ? { tool: next.tool } : null;
+      const next = questOn(data, career);
+      return next ? { tool: next.tool } : null;
     },
-    past: (data, { tools }) => data.career.shop.slice(0, 1).some((w) => tools.includes(w.tool)),
+    past: (data, { tools }) => tools.some((t) => t === data.career.shop[0]?.tool),
   },
   // What the pusher's for, on the first long walk they've got it with them for.
   longWalk: {

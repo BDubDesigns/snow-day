@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { toyIds } from '../core/belt';
 
 // What two games say to each other in words, apart from the snow and where everybody is. The page is
 // public and so is this, so everything that comes in is checked against these before it's looked at.
@@ -18,6 +19,8 @@ const said = z.discriminatedUnion('t', [
     house: z.string().max(20),
     storm: z.string().max(20),
     icy: z.boolean(),
+    /** They've the toys, so whoever comes round gets to play with them as well. */
+    toys: z.boolean(),
   }),
   /** From the friend: it's laid, and a number for how it lay. */
   z.object({ t: z.literal('laid'), epoch, sum: z.number().int().min(0).max(0xffffffff) }),
@@ -118,7 +121,11 @@ const done = z.discriminatedUnion('type', [
     tool: z.string().max(10),
     side: z.union([z.literal(-1), z.literal(1)]),
   }),
-  z.object({ type: z.literal('throw'), power: share }),
+  z.object({ type: z.literal('spill'), ...spot, volume: amount, w: amount, dir: way }),
+  z.object({ type: z.literal('throw'), power: share, toy: z.enum(toyIds).optional() }),
+  z.object({ type: z.literal('strike'), toy: z.enum(toyIds) }),
+  z.object({ type: z.literal('lit'), toy: z.enum(toyIds) }),
+  z.object({ type: z.literal('doused'), toy: z.enum(toyIds) }),
   z.object({ type: z.literal('lift'), volume: amount, tool: z.string().max(10) }),
   z.object({ type: z.literal('heft'), strain: amount }),
 ]);

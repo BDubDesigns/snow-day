@@ -184,7 +184,7 @@ export const career = {
       comes: { notAfter: ['deep'] },
     },
     {
-      // Five steps as wide as a road, and nothing but a shovel's any use on them.
+      // Five steps as wide as a road, and nothing but a shovel gets all of it off them.
       id: 'grange',
       name: 'The Grange',
       says: 'Big front steps, and a dance tonight',
@@ -285,6 +285,12 @@ export const career = {
       price: 20,
     },
     {
+      // Worn, not carried: they take up no room in the back, and there's nothing to get out or put away.
+      tool: 'snowshoes',
+      says: 'Walk at full speed through any snow, however deep or heavy. You wear them, so they take no room.',
+      price: 50,
+    },
+    {
       tool: 'steel',
       says: 'Breaks up ice in half the time. Own it and icy jobs start calling, for $10 more.',
       price: 60,
@@ -301,6 +307,14 @@ export const career = {
       says: 'Melts ice while you shovel. What you shake out comes off the pay, $2 a pound.',
       price: 15,
       needs: 'steel',
+    },
+    {
+      // Only for the fun of it, so nobody's offered any till they've done every gold job there is. The price is a
+      // PLACEHOLDER: dear, for something that's no help at all. Bought once, they never run out.
+      tool: 'firecracker',
+      says: 'Light one, throw it, stand back. Blows a hole in the snow and a mess everywhere else.',
+      price: 250,
+      beaten: true,
     },
   ],
 } satisfies GameDataInput['career'];

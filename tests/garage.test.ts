@@ -137,8 +137,9 @@ describe('what goes along', () => {
         for (const o of offers(data, c)) {
           const load = loadFor(data, c, o);
           expect(packs(data, c, load), o.neighbor.id).toBe(true);
-          const { needs } = o.neighbor;
-          if (needs) expect(load).toContain(needs);
+          // What a road needs goes on the front of the truck, and not in the back of it.
+          const { needs, route } = o.neighbor;
+          if (needs && !route) expect(load).toContain(needs);
           // Three's enough for any job that's going, whatever's called for.
           if (callsFor(data, c, o).length <= car.room)
             expect(leftHome(data, { ...c, load }, o)).toEqual([]);

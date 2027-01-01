@@ -161,7 +161,7 @@ export class StoreView {
       if (card) {
         // On the floor it's propped up in front, facing whoever comes round to look.
         if (floor) card.position.set(floor.x, 0.5, floor.z - 0.37);
-        else card.position.set(at.x + 0.33, at.y - 0.3, rack.z + 0.04);
+        else card.position.set(at.x + at.tag.x, at.y + at.tag.y, rack.z + 0.04);
         card.rotation.y = floor ? Math.PI : 0;
         card.rotation.z = -0.04;
         scene.add(card);

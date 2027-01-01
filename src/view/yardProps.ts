@@ -899,11 +899,16 @@ export function* buildingYard(data: GameData, far = false): Generator<void, Yard
   for (const [i, t] of posts.entries()) {
     // Trees stand any way round. A mailbox faces the street.
     const tree = ['pine', 'bare', 'birch', 'maple'].includes(t.kind);
+    // All those hanging twigs take longer than everything else in the yard.
+    if (t.kind === 'birch') {
+      p.frame = place(t.x, 0, t.z, i * 1.7);
+      yield* birch(p, t.h, t.r);
+      continue;
+    }
     at(place(t.x, 0, t.z, tree ? i * 1.7 : 0), (own) => {
       const deep = fallenDepth(data.snow, bumps, t.x, t.z);
       if (t.kind === 'pine') pine(p, t.h, `pine${i}`, 8, 11, far ? 'plain' : 'fine');
       else if (t.kind === 'bare') bareTree(p, t.h, `bare${i}`);
-      else if (t.kind === 'birch') birch(p, t.h, t.r);
       else if (t.kind === 'bush') bush(p, t.h, t.r);
       else if (t.kind === 'maple') maple(p, t.h, t.r);
       else if (t.kind === 'oldMaple') oldMaple(p, t.h, t.r);

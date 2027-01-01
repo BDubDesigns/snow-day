@@ -4,6 +4,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { loadGameData, type ToolId } from '../../src/data';
 import { BlowerView } from '../../src/view/gear/blower';
 import { brushGeometry } from '../../src/view/gear/brush';
+import { firecrackerGeometry } from '../../src/view/gear/firecracker';
 import { Hand, SHAPES } from '../../src/view/gear/hand';
 import { gearMaterial } from '../../src/view/gear/material';
 import { saltGeometry } from '../../src/view/gear/salt';
@@ -23,6 +24,7 @@ const TURN: Record<ToolId, { x: number; y: number; z: number; fill?: number; lig
   salt: { x: 14, y: -34, z: 12, fill: 0.86 },
   brush: { x: 34, y: 0, z: 40 },
   hands: { x: 68, y: 0, z: 14, fill: 0.96 },
+  firecracker: { x: 24, y: 0, z: 40, fill: 0.92 },
 };
 
 const noise = noiseTexture();
@@ -51,7 +53,9 @@ function model(id: ToolId): THREE.Object3D {
       ? saltGeometry()
       : id === 'brush'
         ? brushGeometry(data)
-        : shovelGeometry(id, data);
+        : id === 'firecracker'
+          ? firecrackerGeometry()
+          : shovelGeometry(id, data);
   // Off the shelf, with no snow stuck to it.
   const surface = g.getAttribute('aGear');
   for (let i = 0; i < surface.count; i++) surface.setY(i, -1);

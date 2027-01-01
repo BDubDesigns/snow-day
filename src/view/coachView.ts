@@ -1,4 +1,4 @@
-import { type Box, beside } from './beside';
+import { type Box, beside, type Insets } from './beside';
 
 /** Everything it keeps clear of: whatever can be pressed, and what they need to read. */
 const LEAVE =
@@ -18,27 +18,28 @@ export type Words = readonly (string | { cap: string } | { name: string })[];
 
 /**
  * The how-to step that's up: a line on a small strip of packed snow beside the thing it's about, which lights up. It takes no
- * presses itself but the one that hides it, so it's never in the way of anything.
+ * presses itself but the one that makes it small, so it's never in the way of anything. Small, it's a question mark that
+ * glows, with what it's about still lit, and a press on that brings the words back.
  */
 export class CoachView {
   readonly el = document.createElement('div');
   readonly #root: HTMLElement;
   readonly #says: HTMLElement;
-  readonly #hide: HTMLButtonElement;
+  readonly #shrink: HTMLButtonElement;
   #lit: HTMLElement | null = null;
   #drawn = '';
   #againS = 0;
 
-  constructor(root: HTMLElement, hide: () => void) {
+  constructor(root: HTMLElement, shrink: () => void) {
     this.#root = root;
     this.el.className = 'coach';
     this.el.hidden = true;
     this.el.setAttribute('role', 'status');
-    this.el.innerHTML = `<p></p><button class="not-now" aria-label="Hide this tip"><span></span></button>`;
+    this.el.innerHTML = `<p></p><button class="not-now"><b aria-hidden="true">?</b><span></span></button>`;
     this.#says = this.el.querySelector('p') as HTMLElement;
-    this.#hide = this.el.querySelector('button') as HTMLButtonElement;
-    this.#hide.tabIndex = -1;
-    this.#hide.addEventListener('click', hide);
+    this.#shrink = this.el.querySelector('button') as HTMLButtonElement;
+    this.#shrink.tabIndex = -1;
+    this.#shrink.addEventListener('click', shrink);
   }
 
   /** What it's about right now, so a label that's been learned comes back for it. */
@@ -52,12 +53,18 @@ export class CoachView {
   }
 
   /**
-   * One frame. `key` changes whenever the words do, `by` is what it's beside, if that's on the screen, `hide` is what sends it
-   * away, or nothing where there's no button for that, and `inYard` keeps the middle of the picture clear.
+   * One frame. `key` changes whenever the words do, `by` is what it's beside, if that's on the screen, `press` is what makes
+   * it small and brings it back, or nothing where there's no button for that, and so no getting it back either, and `inYard` keeps the middle of the picture clear.
    */
   show(
-    up: { key: string; words: () => Words; by: HTMLElement | null; well: boolean } | null,
-    hide: string,
+    up: {
+      key: string;
+      words: () => Words;
+      by: HTMLElement | null;
+      well: boolean;
+      small: boolean;
+    } | null,
+    press: string,
     inYard: boolean,
     dt: number,
   ): void {
@@ -75,7 +82,8 @@ export class CoachView {
       this.#drawn = '';
       return;
     }
-    const drawn = `${up.key} ${hide}`;
+    const small = up.small && press !== '';
+    const drawn = `${up.key} ${press} ${String(small)}`;
     if (drawn !== this.#drawn) {
       this.#drawn = drawn;
       this.#says.replaceChildren(
@@ -86,8 +94,12 @@ export class CoachView {
           return cap;
         }),
       );
-      (this.#hide.querySelector('span') as HTMLElement).textContent = hide;
-      this.#hide.hidden = !hide;
+      // On glass the question mark's what they tap, so there's nothing more to say.
+      const tap = press === '\u00d7';
+      (this.#shrink.querySelector('span') as HTMLElement).textContent = small && tap ? '' : press;
+      this.#shrink.hidden = !press;
+      this.#shrink.setAttribute('aria-label', small ? 'Show this tip' : 'Hide this tip');
+      this.el.classList.toggle('small', small);
       this.#againS = 0;
     }
     this.el.classList.toggle('well', up.well);
@@ -96,6 +108,18 @@ export class CoachView {
     if (this.#againS > 0 || by?.matches('.stick.on')) return;
     this.#againS = AGAIN_S;
     this.#put(inYard);
+  }
+
+  /** What the camera's cutout and the like take off each edge, which only the styles can say (index.html). */
+  #cut(): Insets {
+    const s = getComputedStyle(this.el);
+    const px = (v: string): number => parseFloat(v) || 0;
+    return {
+      top: px(s.scrollMarginTop),
+      right: px(s.scrollMarginRight),
+      bottom: px(s.scrollMarginBottom),
+      left: px(s.scrollMarginLeft),
+    };
   }
 
   #put(inYard: boolean): void {
@@ -123,7 +147,14 @@ export class CoachView {
       w: inYard ? VIEW.w * all.width : 0,
       h: inYard ? VIEW.h * all.height : 0,
     };
-    const { x, y, side } = beside(at, size, { wide: all.width, high: all.height }, leave, view);
+    const { x, y, side } = beside(
+      at,
+      size,
+      { wide: all.width, high: all.height },
+      leave,
+      view,
+      this.#cut(),
+    );
     this.el.style.transform = `translate(${String(Math.round(x))}px, ${String(Math.round(y))}px)`;
     this.el.dataset['side'] = side ?? '';
   }

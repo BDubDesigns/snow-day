@@ -8,13 +8,10 @@ import {
   nextFrame,
   openMain,
   putAway,
+  scoopAndThrow,
   takeFirstJob,
   turnTo,
 } from './yard';
-
-const picture = async (page: Page, name: string): Promise<void> => {
-  await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
-};
 
 /** One that's wrong doesn't stop the rest being looked at. */
 const softly = expect.configure({ soft: true });
@@ -52,7 +49,6 @@ async function looksRight(page: Page, name: string, press: readonly string[]): P
     // It looks again at where everything is a few times a second. All measured in one go, since a slow machine takes its time
     // over each thing it's asked.
     await softly.poll(() => page.evaluate(wrongWith, press), { message: size }).toEqual([]);
-    await picture(page, size);
     await logPicture(page, size);
   }
   await page.setViewportSize({ width: 844, height: 390 });
@@ -83,11 +79,21 @@ test('a new Career says what is going on, and then how to do each thing, till it
   const step = page.locator('.coach');
   await expect(step).toContainText('Find out who called');
   await looksRight(page, 'garage step', ['.shed button', '.shed .news']);
+  // Out of the way, it's a question mark, and what it's about is still lit. A tap on that brings the words back.
+  await step.getByRole('button', { name: 'Hide this tip' }).tap();
+  await expect(step).not.toContainText('Find out who called', { useInnerText: true });
+  await expect(page.locator('.shed .look-here')).toBeVisible();
+  await looksRight(page, 'garage step small', ['.shed button', '.shed .news']);
+  const back = step.getByRole('button', { name: 'Show this tip' });
+  await back.tap();
+  await expect(step).toContainText('Find out who called', { useInnerText: true });
+  await step.getByRole('button', { name: 'Hide this tip' }).tap();
   await page
     .getByRole('region', { name: 'Garage' })
     .getByRole('button', { name: 'See who called' })
     .tap();
-  await expect(step).toContainText('Take the job');
+  // The next one's there in full.
+  await expect(step).toContainText('Take the job', { useInnerText: true });
   await looksRight(page, 'board step', ['.board button', '.board .purse']);
   await page.getByRole('region', { name: 'Job board' }).locator('.call').first().tap();
   // At the wheel, with a word on that as well. It's still there a good while later.
@@ -96,10 +102,10 @@ test('a new Career says what is going on, and then how to do each thing, till it
   await looksRight(page, 'wheel step', ['.round', '.nav canvas', '.nav p', '.pill']);
   await page.waitForTimeout(8000);
   await expect(step).toContainText('Left thumb drives');
-  // Hidden, it's gone for good, and the next thing there is to know has its turn.
+  // Small, it's off the road, and not had.
   await step.getByRole('button', { name: 'Hide this tip' }).tap();
-  await expect(step).toContainText('Follow the green line to Mrs. Alder');
-  await looksRight(page, 'line step', ['.round', '.nav canvas', '.nav p', '.pill']);
+  await expect(page.locator('.look-here')).toHaveClass(/stick/);
+  await looksRight(page, 'wheel step small', ['.round', '.nav canvas', '.nav p', '.pill']);
   // Any of it can be read again, off the Help page in Settings, and there's a way out of the rest.
   await page.getByRole('button', { name: 'Settings' }).tap();
   await expect(step).toBeHidden();
@@ -124,7 +130,7 @@ test('a new Career says what is going on, and then how to do each thing, till it
 test('in the yard a card says what the job is, and the steps how to shovel it', async ({
   page,
 }) => {
-  await beenAround(page, everywhere, ['walk', 'over', 'fill', 'throw', 'more']);
+  await beenAround(page, everywhere, ['walk', 'fill', 'throw', 'more']);
   await openMain(page, '/', true);
   await getUp(page);
   await takeFirstJob(page);
@@ -132,17 +138,40 @@ test('in the yard a card says what the job is, and the steps how to shovel it', 
   await logPicture(page, 'what a job is');
   await putAway(page);
   const step = page.locator('.coach');
-  const hide = step.getByRole('button', { name: 'Hide this tip' });
   const press = ['.round', '.main', '.pill', '.clip'];
-  await expect(step).toContainText('Left thumb walks');
-  await looksRight(page, 'walk step', press);
-  await hide.tap();
   await expect(step).toContainText('hold Shovel to fill up');
   await looksRight(page, 'fill step', press);
-  // Hiding one leaves the rest to come. There's nothing on the shovel to throw yet.
-  await hide.tap();
+  // Done, each makes way for the next, whether or not it was out of the way.
+  await step.getByRole('button', { name: 'Hide this tip' }).tap();
+  await scoopAndThrow(page);
   await expect(step).toContainText('it adds up here');
   await looksRight(page, 'more step', press);
+});
+
+test('a few throws in, a step says how to see the snow that is left', async ({ page }) => {
+  await beenAround(page, everywhere, ['look']);
+  await openMain(page);
+  await getUp(page);
+  await takeFirstJob(page);
+  const step = page.locator('.coach');
+  const press = ['.round', '.main', '.pill', '.clip'];
+  // Each throw leaves them turned to a fresh bit of snow.
+  await scoopAndThrow(page, -60);
+  await scoopAndThrow(page, -60);
+  await scoopAndThrow(page);
+  await expect(step).toContainText("the snow that's left lights up");
+  await looksRight(page, 'look step', press);
+  await page.locator('#hud .clip').tap();
+  await expect(page.locator('.look-here')).toHaveCount(0);
+});
+
+test('the line to follow is explained on the way, beside the small map', async ({ page }) => {
+  await beenAround(page, [], ['line']);
+  await openMain(page, '/', true);
+  await getUp(page);
+  await page.getByRole('region', { name: 'Job board' }).locator('.call').first().tap();
+  await expect(page.locator('.coach')).toContainText('Follow the green line to Mrs. Alder');
+  await looksRight(page, 'line step', ['.round', '.nav canvas', '.nav p', '.pill']);
 });
 
 test('somebody who has played before can skip the lot from the first card', async ({ page }) => {

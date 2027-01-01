@@ -25,15 +25,21 @@ function clearThrow(s: Script, yaw: number, metres: number): boolean {
 
 /**
  * Clears the front walk the way a person would: works up it in strips, throws each load onto the
- * nearer lawn, then goes back for whatever's left. Returns when the job's done or time runs out.
+ * nearer lawn, then goes back for whatever's left. `who` is whose luck they have with where each scoop lands.
+ * Returns when the job's done or time runs out.
  */
-export function clearWalk(s: Script, pace: Pace, maxS = 900): { scoops: number; seconds: number } {
+export function clearWalk(
+  s: Script,
+  pace: Pace,
+  maxS = 900,
+  who = 'walker',
+): { scoops: number; seconds: number } {
   const { path } = s.data.yard;
   const { state } = s;
   const { job, player: p } = state;
   const under = data.jobs[0].clearM;
   let scoops = 0;
-  const rng = new Rng('walker');
+  const rng = new Rng(who);
   const off = (): number => rng.range(-1, 1) * (pace.slopM ?? 0.04);
   const turnTo = (yaw: number, pitch: number, seconds: number): void => {
     const n = Math.max(1, Math.round(seconds * 60));

@@ -10,7 +10,9 @@ import { FrameRecorder } from '@qcfailed/kit/perf';
 import type { GameEvent } from '../core/events';
 import type { GameState } from '../core/state';
 import type { GameData } from '../data';
+import { HitchLog, type Went } from './hitchLog';
 import { PlayLog, type Scene } from './playLog';
+import { SoundLog } from './soundLog';
 
 /** How many of the newest lines are kept at hand. */
 const FRESH = 1500;
@@ -47,17 +49,21 @@ export class Playtest implements Log {
   #logger: EventLogger | null = null;
   readonly #play: PlayLog;
   readonly #frames: FrameRecorder;
+  readonly #hitches: HitchLog;
+  readonly #sound: SoundLog;
   #events: Promise<LogEvent[]> | null = null;
   #screen = 'loading';
   /** This session's newest lines, for a report made in the middle of play, when reading them all back would show. */
   #fresh: LogEvent[] = [];
 
   constructor(data: GameData, start: Record<string, unknown>) {
-    const { dbName, keepEvents, filePrefix, frames, upload } = data.logs;
+    const { dbName, keepEvents, filePrefix, frames, upload, hitch, sound } = data.logs;
     this.#prefix = filePrefix;
     this.#upload = upload;
     this.#play = new PlayLog(this, data);
     this.#frames = new FrameRecorder(this, frames);
+    this.#hitches = new HitchLog(this, hitch);
+    this.#sound = new SoundLog(this, sound);
     this.#opening = startLogger({
       dbName,
       keepEvents,
@@ -96,6 +102,12 @@ export class Playtest implements Log {
     this.#screen = scene.screen;
     this.#play.frame(state, events, scene, dt);
     this.#frames.frame(drawn.ms, scene.screen, drawn.pixelRatio);
+  }
+
+  /** At the very end of every frame: how long since the last one, what went into it, and what the sound's playing on. */
+  ran(ms: number, playing: boolean, went: Went, heard: AudioContext | null): void {
+    this.#hitches.frame(ms, playing, went);
+    this.#sound.frame(heard, performance.now());
   }
 
   /** Reads the log ahead of the tap that saves it: a phone only shares straight after a tap. */

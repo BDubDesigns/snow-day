@@ -140,6 +140,44 @@ function parts(data: GameData, far: boolean): Record<'base' | 'middle' | 'head' 
   return { base, middle, head, hat };
 }
 
+type Part = 'base' | 'middle' | 'head' | 'hat';
+
+/** There's one in every yard and they're all alike, so each shape is made once. They're never thrown away. */
+const made = new Map<string, unknown>();
+function once<T>(name: string, data: GameData, make: () => T): T {
+  const key = `${name} ${JSON.stringify(data.snowman)}`;
+  if (!made.has(key)) made.set(key, make());
+  return made.get(key) as T;
+}
+
+const shapes = (data: GameData): Record<Part, THREE.BufferGeometry> =>
+  once('near', data, () => {
+    const { base, middle, head, hat } = parts(data, false);
+    return {
+      ...{ base: base.geometry(), middle: middle.geometry() },
+      ...{ head: head.geometry(), hat: hat.geometry() },
+    };
+  });
+
+const farShape = (data: GameData, man: Snowman): THREE.BufferGeometry => {
+  const standing = standingParts(man, data);
+  return once(`far ${standing.map(({ part }) => part).join()}`, data, () => {
+    const all = once('far', data, () => parts(data, true));
+    const whole = new Pieces();
+    for (const { part, y } of standing)
+      whole.join(all[part], new THREE.Matrix4().makeTranslation(0, y, 0));
+    return whole.geometry();
+  });
+};
+
+/** Has him made, a little at a time, before there's one to be put in a yard. */
+export function* readySnowman(data: GameData): Generator<void> {
+  shapes(data);
+  yield;
+  farShape(data, newSnowman(data));
+  yield;
+}
+
 /** Him from over the road, in the yard's own metres, with whatever he still has on him. It's one small mesh. */
 export class FarSnowman {
   readonly mesh: THREE.Mesh;
@@ -160,12 +198,7 @@ export class FarSnowman {
     const now = standing.map(({ part }) => part).join();
     if (now === this.#was) return;
     this.#was = now;
-    const all = parts(this.#data, true);
-    const whole = new Pieces();
-    for (const { part, y } of standing)
-      whole.join(all[part], new THREE.Matrix4().makeTranslation(0, y, 0));
-    this.mesh.geometry.dispose();
-    this.mesh.geometry = whole.geometry();
+    this.mesh.geometry = farShape(this.#data, man);
   }
 }
 
@@ -186,9 +219,9 @@ export class SnowmanView {
   constructor(data: GameData, material: THREE.Material) {
     this.#data = data;
     const s = data.snowman;
-    const { base, middle, head, hat } = parts(data, false);
-    const mesh = (p: Pieces, y: number): THREE.Mesh => {
-      const m = new THREE.Mesh(p.geometry(), material);
+    const { base, middle, head, hat } = shapes(data);
+    const mesh = (shape: THREE.BufferGeometry, y: number): THREE.Mesh => {
+      const m = new THREE.Mesh(shape, material);
       m.position.y = y;
       m.castShadow = m.receiveShadow = true;
       return m;

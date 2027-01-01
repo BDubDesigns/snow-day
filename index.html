@@ -400,13 +400,15 @@
       .hint > span,
       .tips li,
       .home :is(h1, .mode),
-      .call {
+      .call,
+      .quest {
         position: relative;
       }
       .hint > span::before,
       .tips li::before,
       .home :is(h1, .mode)::before,
-      .call::before {
+      .call::before,
+      .quest::before {
         content: '';
         position: absolute;
         left: 9px;
@@ -879,6 +881,10 @@
       }
       .no-mini.touch .clip.up {
         opacity: 0;
+      }
+      /* There's no walking while there's a line to sign on, and no stick for it. */
+      .touch.signing .stick {
+        visibility: hidden;
       }
       /* Whatever was being said is over once they're reading the clipboard. */
       .reading .toast.on {
@@ -1969,7 +1975,7 @@
       }
       /* The shovel's red shows under what can be pressed, as it does on a key cap. */
       .home button,
-      .board :is(.call, footer button),
+      .board :is(.call, .quest, footer button),
       .store button {
         box-shadow:
           0 0 0 1px rgb(23 51 92 / 22%),
@@ -2062,6 +2068,68 @@
         font-size: 15px;
         line-height: 20px;
       }
+      .lead {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .lead .news {
+        align-self: center;
+      }
+      /* What to do next, when it isn't a job: a low gold strip over them, with the tool it's about. */
+      .board .quest {
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        column-gap: 8px;
+        flex: none;
+        margin: 2px auto;
+        padding: 5px 14px 7px 8px;
+        text-align: left;
+        touch-action: pan-y;
+        transition: transform 0.12s cubic-bezier(0.3, 1.8, 0.5, 1);
+        box-shadow:
+          0 0 0 3px #f2b93b,
+          0 5px 16px rgb(140 92 10 / 38%);
+      }
+      .quest:active {
+        transform: scale(0.97);
+      }
+      .quest img {
+        grid-area: 1 / 1 / span 2 / 1;
+        width: 52px;
+        height: 42px;
+        object-fit: contain;
+        pointer-events: none;
+      }
+      .quest b {
+        grid-column: 2;
+        align-self: end;
+        font-size: 18px;
+        font-weight: 600;
+        line-height: 1.15;
+      }
+      .quest small {
+        grid-column: 2;
+        font-size: 13px;
+        font-weight: 500;
+        line-height: 1.2;
+      }
+      .quest kbd {
+        display: none;
+        grid-area: 1 / 3 / span 2 / 3;
+        place-self: center;
+        margin: 0;
+        pointer-events: none;
+      }
+      /* It takes its room from the pictures under it. */
+      @media (max-height: 420px) {
+        .lead:has(.quest:not([hidden])) ~ .calls .call img {
+          height: 16vh;
+        }
+        .lead:has(.quest:not([hidden])) ~ .calls:has(.call:nth-child(5)) .call img {
+          height: 11vh;
+        }
+      }
       .calls {
         display: flex;
         flex-wrap: wrap;
@@ -2141,8 +2209,8 @@
         margin: 6px;
         pointer-events: none;
       }
-      .keys .call kbd.number,
-      .pad .call.picked kbd.yes:not(:empty) {
+      .keys :is(.call, .quest) kbd.number,
+      .pad :is(.call, .quest).picked kbd.yes:not(:empty) {
         display: inline-block;
       }
       .call b {
@@ -2207,6 +2275,44 @@
         }
         .calls:has(.call:nth-child(5)) .call i {
           margin: 3px;
+        }
+      }
+      /* On the smallest phone that's how four go in one row as well. */
+      @media (max-width: 720px) {
+        .calls:has(.call:nth-child(4)) {
+          gap: 9px;
+        }
+        .calls:has(.call:nth-child(4)) .call {
+          flex-basis: 0;
+          min-width: 96px;
+        }
+        .calls:has(.call:nth-child(4)) .call :is(b, small) {
+          grid-column: 1 / -1;
+          margin-left: 5px;
+        }
+        .calls:has(.call:nth-child(4)) .call b {
+          font-size: 15px;
+        }
+        .calls:has(.call:nth-child(4)) .call small {
+          font-size: 12px;
+        }
+        .calls:has(.call:nth-child(4)) .call i {
+          z-index: 1;
+          grid-area: 1 / 1 / auto / -1;
+          place-self: start end;
+          margin: 3px;
+          padding: 0 8px 2px;
+          font-size: 20px;
+          background: linear-gradient(var(--snow-top), var(--snow-low));
+          border-radius: 9px 11px 8px 12px;
+        }
+        .calls:has(.call:nth-child(4)) .call em {
+          gap: 2px;
+          margin: 3px;
+        }
+        .calls:has(.call:nth-child(4)) .call em span {
+          padding-inline: 6px;
+          font-size: 11.5px;
         }
       }
       /* Six on the smallest phone: there's only room for one of those, and the gold edge still says the other. */
@@ -2351,16 +2457,125 @@
       .ware button:is(:disabled, [aria-disabled='true']) kbd {
         display: none;
       }
-      /* In the garage: a button for each tool along the top, lit while it's loaded, and one for whatever's next. */
+      /* In the garage: the car or the truck, once there's both. */
       .shed .pegs {
         display: flex;
-        flex-wrap: wrap;
         gap: 9px;
-        margin-top: 13px;
       }
-      /* The car or the truck, up beside what's in the back of it. */
-      .shed header .pegs {
-        flex-wrap: nowrap;
+      /* How full the back of it is, a tab on the edge of the screen, with whatever there is to say beside it. */
+      .shed .under {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin: 12px 0 0 calc(-1 * max(20px, env(safe-area-inset-left)));
+      }
+      /* Two lines of it at the most, so it stays above the drawer. */
+      .shed .under .news {
+        max-width: min(500px, 100%);
+        margin: 0;
+      }
+      #hud .shed .purse {
+        align-items: center;
+        flex: none;
+        gap: 7px;
+        min-height: 44px;
+        padding: 0 12px 2px max(20px, env(safe-area-inset-left));
+        border-radius: 0 14px 15px 0 / 0 15px 12px 0;
+      }
+      .shed .purse b {
+        font-size: 19px;
+      }
+      .shed .purse svg {
+        width: 14px;
+        margin-left: 2px;
+        transition: transform 0.2s;
+      }
+      .shed .purse kbd {
+        margin: 0;
+      }
+      .shed .purse[aria-expanded='true'] svg {
+        transform: rotate(90deg);
+      }
+      .shed .purse:disabled {
+        cursor: default;
+      }
+      .shed .purse:disabled svg {
+        display: none;
+      }
+      /* The drawer under it, off the edge till it's wanted: a row for each tool, and what a press on it does. */
+      .shed .tools {
+        position: absolute;
+        left: 0;
+        top: calc(max(14px, env(safe-area-inset-top)) + 106px);
+        display: grid;
+        gap: 6px;
+        width: min(316px, 50%);
+        max-height: calc(
+          100% - 120px - max(14px, env(safe-area-inset-top)) - env(safe-area-inset-bottom)
+        );
+        box-sizing: border-box;
+        padding: 8px 8px 9px max(12px, env(safe-area-inset-left));
+        overflow-y: auto;
+        touch-action: pan-y;
+        pointer-events: auto;
+        color: var(--ink);
+        background: linear-gradient(var(--snow-top), var(--snow-low));
+        border-radius: 0 16px 15px 0;
+        box-shadow: 0 7px 14px rgb(23 51 92 / 22%);
+        visibility: hidden;
+        transform: translateX(-104%);
+        transition:
+          transform 0.22s ease-in,
+          visibility 0s 0.22s;
+      }
+      .shed .tools.on {
+        visibility: visible;
+        transform: none;
+        transition: transform 0.22s ease-out;
+      }
+      #hud .shed .tools button {
+        display: grid;
+        grid-template-columns: 40px 1fr auto auto;
+        align-items: center;
+        column-gap: 8px;
+        min-height: 46px;
+        padding: 2px 6px;
+        font-size: 15px;
+        line-height: 1.15;
+        text-align: left;
+        touch-action: pan-y;
+        background: #fff;
+        border-radius: 11px;
+        box-shadow: 0 0 0 1px rgb(23 51 92 / 16%);
+      }
+      .shed .tools img {
+        width: 40px;
+        height: 38px;
+        object-fit: contain;
+      }
+      .shed .tools b {
+        padding: 5px 11px 6px;
+        font-weight: 600;
+        white-space: nowrap;
+        color: #fff;
+        background: var(--ink);
+        border-radius: 9px;
+      }
+      /* One that's in there already. */
+      .shed .tools .in b {
+        color: var(--ink);
+        background: #dbe7f7;
+      }
+      /* One that has to stay put says why when it's pressed, so it only looks switched off. */
+      #hud .shed .tools [aria-disabled='true'] {
+        color: rgb(23 51 92 / 62%);
+        cursor: default;
+      }
+      .shed .tools [aria-disabled='true'] b {
+        color: rgb(23 51 92 / 50%);
+        background: rgb(23 51 92 / 9%);
+      }
+      .shed .tools kbd {
         margin: 0;
       }
       .shed .pegs[hidden] {
@@ -2373,17 +2588,6 @@
       }
       #hud .shed .pegs [aria-pressed='true'] {
         background: var(--ink);
-        color: #fff;
-      }
-      /* One that has to stay put says why when it's pressed, so it only looks switched off. */
-      #hud .shed .pegs [aria-disabled='true'] {
-        background: #dbe7f7;
-        color: rgb(23 51 92 / 62%);
-        box-shadow: none;
-        cursor: default;
-      }
-      #hud .shed .pegs [aria-pressed='true'][aria-disabled='true'] {
-        background: #5f7190;
         color: #fff;
       }
       .shed .go {
@@ -2942,6 +3146,9 @@
         gap: 4px;
         width: max-content;
         max-width: min(270px, 46vw);
+        /* Nothing scrolls to it. That's where view/coachView.ts reads what's cut out of the screen. */
+        scroll-margin: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+          env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
         padding: 6px 4px 7px 12px;
         color: var(--ink);
         font-size: 15px;
@@ -3036,6 +3243,48 @@
         padding: 1px 5px;
         border-radius: 6px;
         box-shadow: inset 0 0 0 1px rgb(23 51 92 / 55%);
+      }
+      .coach .not-now b {
+        display: none;
+      }
+      /* Made small, it's a question mark that glows, to say there's something there to press. */
+      .coach.small {
+        padding: 0;
+        border-radius: 50%;
+        animation: glow 1.5s ease-in-out infinite;
+      }
+      .coach.small p {
+        display: none;
+      }
+      .coach.small .not-now {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        min-width: 40px;
+        height: 40px;
+        padding: 0;
+        opacity: 1;
+      }
+      .coach.small .not-now b {
+        display: block;
+        font-size: 24px;
+        text-decoration: none;
+      }
+      /* With a key or a button to say, it's wider. */
+      :is(.keys, .pad) .coach.small {
+        border-radius: 20px;
+      }
+      :is(.keys, .pad) .coach.small .not-now {
+        padding: 0 11px;
+      }
+      @keyframes glow {
+        50% {
+          box-shadow:
+            inset -1.5px -2.5px 0 var(--snow-shade),
+            0 0 0 3px #ffb743,
+            0 0 20px 7px rgb(255 183 67 / 85%);
+        }
       }
       /* A finger needs more than that to hit. */
       .coach .not-now::after {

@@ -1,5 +1,5 @@
 import type { GameData } from '../data';
-import { inHand, nextTool, type ToolId } from './belt';
+import { inHand, isToy, nextTool, type ToolId } from './belt';
 import { atDoor, rideOf } from './drive';
 import { atGear } from './gearSale';
 import { canChop } from './ice';
@@ -7,7 +7,9 @@ import { atGarage } from './storeDoor';
 import { dumps, shovelInReach } from './player';
 import { isPushed } from './aim';
 import { jobOn } from './job';
+import { burning } from './toys';
 import type { GameState } from './state';
+import { stepBelow } from './treads';
 
 export type ButtonIcon =
   | 'push'
@@ -31,13 +33,15 @@ export type ButtonIcon =
   | 'bladeDown'
   | 'bladeUp'
   | 'throwLeft'
-  | 'throwRight';
+  | 'throwRight'
+  | 'firecracker';
 
 /** What a tool goes by on a button. */
 export function faceOf(id: ToolId, data: GameData): { icon: ButtonIcon; label: string } {
   if (id === 'brush') return { icon: 'sweep', label: 'Brush' };
   if (id === 'salt') return { icon: 'salt', label: 'Salt' };
   if (id === 'hands') return { icon: 'scoop', label: 'Hands' };
+  if (isToy(id)) return { icon: id, label: data.toys[id].short };
   const { push, blow, name, short } = data.tools.shovels[id];
   return { icon: blow ? 'blow' : push ? 'push' : 'dig', label: short ?? name };
 }
@@ -125,6 +129,19 @@ export function buttonsFor(
       tool: next,
       tip: false,
     };
+  if (p.toy) {
+    const lit = p.act.kind === 'wind' || p.act.kind === 'throw';
+    return {
+      main: lit
+        ? { icon: 'throw', label: 'Let go' }
+        : { icon: p.toy, label: burning(state) ? 'Wait for it' : 'Light it' },
+      second: p.act.kind === 'wind' ? { icon: 'cancel', label: 'Put it out' } : null,
+      grab: garage || near || door || selling ? grab : null,
+      source: null,
+      tool: next,
+      tip: false,
+    };
+  }
   if (p.shovel && data.tools.shovels[p.shovel].blow) {
     const { way, blocked } = p.blow;
     const no = p.act.kind === 'blow' && p.act.done ? blocked : null;
@@ -148,7 +165,9 @@ export function buttonsFor(
             icon: 'push' as const,
             label: p.act.kind === 'shove' && p.shove.refused ? 'Too heavy' : 'Push',
           }
-        : { icon: 'dig' as const, label: 'Shovel' };
+        : stepBelow(state, data) || (p.act.kind === 'dig' && p.scoop.drop)
+          ? { icon: 'push' as const, label: 'Push' }
+          : { icon: 'dig' as const, label: 'Shovel' };
     // Only while there's bare ice in front of them.
     const second = canChop(state, data) ? { icon: 'chop' as const, label: 'Chop' } : null;
     const tip = loaded && dumps(state, data, true);

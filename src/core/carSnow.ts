@@ -855,6 +855,26 @@ export class CarSnow {
     return this.#data.car.snow.mirrorM3;
   }
 
+  /** A bang shakes a share of what's on top loose, out to `r` from a spot. Returns the snow in it (m³). */
+  shake(x: number, z: number, r: number, share: number): number {
+    let off = 0;
+    for (let j = 0; j < this.rows; j++)
+      for (let i = 0; i < this.cols; i++) {
+        const k = j * this.cols + i;
+        const has = this.amount[k] as number;
+        const near = 1 - Math.hypot(this.xOf(i) - x, this.zOf(j) - z) / r;
+        if (has <= 0 || near <= 0) continue;
+        const go = has * share * Math.min(1, near * 2);
+        this.amount[k] = has - go;
+        this.loose[k] = 1;
+        this.#stir(i, j);
+        off += go;
+        this.shedAt(this.xOf(i), this.zOf(j), go * this.cell * this.cell);
+      }
+    if (off > 0) this.changed.top = this.changed.cling = true;
+    return off * this.cell * this.cell;
+  }
+
   /** One tick of the last scraps letting go. */
   finish(): void {
     let left = 0;
