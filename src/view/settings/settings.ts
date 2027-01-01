@@ -7,8 +7,9 @@ import { Deck, type Page } from './deck';
 import { gamePage } from './gamePage';
 import { GraphicsPage } from './graphicsPage';
 import { HelpPage } from './helpPage';
+import { BACK_ARROW } from './icons';
 import { near } from './near';
-import { button } from './rows';
+import { button, find, write } from './rows';
 import './settings.css';
 
 /** What's kept that Settings can change. It's all part of what the game saves (`Saved`, hud.ts). */
@@ -66,8 +67,8 @@ export interface Ways {
 const READ_PX = 90;
 
 /**
- * Settings: a page for each kind of thing, and along the bottom the ways out of it, which are there whatever page they're
- * on. A new page is one more in the list, and a new row goes in the file for its page.
+ * Settings: a page for each kind of thing, a small arrow back in the top corner, and along the bottom everywhere else
+ * there is to go. Those are there whatever page they're on. A new page is one more in the list, and a new row goes in the file for its page.
  */
 export class Settings {
   readonly #deck: Deck;
@@ -75,7 +76,8 @@ export class Settings {
   readonly #controls: ControlsPage;
   readonly #help: HelpPage;
   readonly #bar = document.createElement('div');
-  readonly #ways: Record<keyof Ways, HTMLButtonElement>;
+  readonly #back: HTMLButtonElement;
+  readonly #ways: Record<Exclude<keyof Ways, 'back'>, HTMLButtonElement>;
 
   constructor(
     root: HTMLElement,
@@ -103,11 +105,12 @@ export class Settings {
       fresh: button('New storm', hooks.fresh, 'fresh'),
       pop: button('Go home for a tool', hooks.pop, 'pop-home'),
       map: button('Map', hooks.map, 'see-map'),
-      back: button('Back to the yard', hooks.back, 'back'),
     };
+    this.#back = button('', hooks.back, 'out');
+    this.#back.innerHTML = `${BACK_ARROW}<kbd aria-hidden="true" hidden></kbd>`;
     this.#bar.className = 'acts ways';
     this.#bar.append(...Object.values(this.#ways));
-    root.append(this.#deck.el, this.#bar);
+    root.append(this.#back, this.#deck.el, this.#bar);
   }
 
   meet(pad: Pad): void {
@@ -127,24 +130,32 @@ export class Settings {
   /** The ways out of it, for wherever they are now. Anything a page was in the middle of is off. */
   ways({ back, fresh, home, map, pop }: Ways): void {
     this.#deck.page.left?.();
-    this.#ways.back.textContent = back;
+    this.#back.setAttribute('aria-label', back);
+    this.#back.title = back;
     this.#ways.fresh.textContent = fresh ?? '';
     this.#ways.fresh.hidden = fresh === null;
     this.#ways.home.hidden = !home;
     this.#ways.map.hidden = !map;
     this.#ways.pop.hidden = !pop;
+    // With nowhere else to go the pages have all the room.
+    this.#bar.hidden = Object.values(this.#ways).every((way) => way.hidden);
   }
 
-  /** What every button does, and the hints, in the words for what they're using. `turns` is what turns the page on it. */
+  /** What every button does, and the hints, in the words for what they're using. `turns` is what turns the page on it, and
+   * `out` what goes back. Nothing on glass. */
   words(
     using: DeviceKind,
     presses: readonly Press[],
     hints: readonly string[],
     turns: [back: string, on: string],
+    out: string,
   ): void {
     this.#controls.draw(using, presses);
     this.#help.hints(hints);
     this.#deck.keys(...turns);
+    const cap = find(this.#back, 'kbd');
+    write(cap, out);
+    cap.hidden = !out;
   }
 
   /**
@@ -156,8 +167,13 @@ export class Settings {
     const ways = this.#all(this.#bar);
     const on = picked && page.includes(picked);
     const below = picked && ways.includes(picked);
-    const first = page[0] ?? this.#ways.back;
+    const first = page[0] ?? this.#back;
     if (step === 'back' || step === 'on') return this.#turn(step === 'on' ? 1 : -1, picked);
+    // The arrow's up in the corner, before everything else.
+    if (picked === this.#back) {
+      if (step === 'right' || step === 'down') return first;
+      return step === 'left' || step === 'up' ? picked : null;
+    }
     if (!on && !below) {
       if (step === 'left' || step === 'right') return this.#turn(step === 'right' ? 1 : -1, null);
       return step === 'no' || step === 'menu' ? null : first;
@@ -171,7 +187,8 @@ export class Settings {
     const next = this.#near(picked, on ? page : ways, step);
     if (next) return next;
     if (on && this.#read(step)) return picked;
-    if (on && step === 'down') return this.#near(picked, ways, step) ?? this.#ways.back;
+    if (on && step === 'down') return this.#near(picked, ways, step) ?? ways[0] ?? picked;
+    if (on && step === 'up') return this.#back;
     if (below && step === 'up') return this.#near(picked, page, step) ?? first;
     return picked;
   }
@@ -182,9 +199,9 @@ export class Settings {
   }
 
   #turn(by: 1 | -1, picked: HTMLElement | null): HTMLElement {
-    const stays = picked && this.#bar.contains(picked) ? picked : null;
+    const stays = picked === this.#back || (picked && this.#bar.contains(picked)) ? picked : null;
     if (!this.#deck.turn(by) && picked) return picked;
-    return stays ?? this.#page()[0] ?? this.#ways.back;
+    return stays ?? this.#page()[0] ?? this.#back;
   }
 
   /** What there is to pick on the page they're on, and in the bar under it. */

@@ -178,7 +178,8 @@ How long that takes, and how far a swipe has to go, is `pages` in `src/data/look
 - **A new row** goes in the file for its page: `gamePage.ts`, `graphicsPage.ts`, `controlsPage.ts` or `helpPage.ts`. For
   something to switch on or off that's one `Switch`, and for a button one `button` (`rows.ts`)
 - **A new page** is a file like those, and one more in the list in `settings.ts`
-- **The ways out** along the bottom are there on every page. Which of them there are is `ways`, called from the HUD
+- **The ways out** are there on every page: a small arrow back in the top corner, and everywhere else to go along the
+  bottom. Which of them there are is `ways`, called from the HUD
 - **Changing what a button does** is `padButtons.ts`, for a controller. The same for the keyboard would be one more in
   `#change` in `controlsPage.ts`
 
