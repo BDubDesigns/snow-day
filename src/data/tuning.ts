@@ -572,6 +572,29 @@ export const tuning = {
       ],
     },
     {
+      name: 'Angled pusher',
+      dials: [
+        {
+          id: 'tools.shovels.pusher.push.angle.deg',
+          name: 'Angle',
+          says: 'How far round the blade goes to one side',
+          unit: '\u00b0',
+          min: 10,
+          max: 45,
+          step: 1,
+        },
+        {
+          id: 'tools.shovels.pusher.push.angle.slides',
+          name: 'Rolls off',
+          says: 'How much slides off the end. High gets further before it sticks, and straight never changes',
+          unit: '',
+          min: 0,
+          max: 1,
+          step: 0.01,
+        },
+      ],
+    },
+    {
       name: 'Snowblower',
       dials: [
         {

@@ -560,6 +560,11 @@ export class Sound {
         case 'angle':
           this.#tone(190, 235, 0.035, 0.3, 'sawtooth');
           break;
+        case 'turned':
+          // Gloves shift on the shaft, and the plastic edge scrapes round.
+          this.#puff(520, 3, 0.09, 0.01, 0.07);
+          this.#puff(1900, 1.4, 0.07, 0.02, 0.13, 0.05);
+          break;
         case 'chute':
           // The crank rattles round.
           for (let i = 0; i < 4; i++) this.#puff(1500 + i * 90, 5, 0.06, 0.003, 0.025, i * 0.05);

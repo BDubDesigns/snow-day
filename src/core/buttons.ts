@@ -63,7 +63,7 @@ export function buttonsFor(
   tip: boolean;
   /** They're in the car, so the buttons are its pedals. */
   drives?: boolean;
-  /** There's a plow on it, or a chute: these are the sides that can still go round to. */
+  /** There's a plow on it, a chute, or a pusher in hand: these are the sides that can still go round to. */
   sides?: { left: boolean; right: boolean };
 } {
   const p = state.player;
@@ -171,7 +171,10 @@ export function buttonsFor(
     // Only while there's bare ice in front of them.
     const second = canChop(state, data) ? { icon: 'chop' as const, label: 'Chop' } : null;
     const tip = loaded && dumps(state, data, true);
-    return { main, second, grab, source: null, tool: next, tip };
+    // The pusher turns to one side or the other, and what it can't carry rolls off it there.
+    const { way } = p.shove;
+    const sides = data.tools.shovels[p.shovel].push && { left: way > -1, right: way < 1 };
+    return { main, second, grab, source: null, tool: next, tip, ...(sides && { sides }) };
   }
   const source = p.source;
   const tool = next;

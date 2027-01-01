@@ -184,7 +184,7 @@ add(
     p.scoop.work.sinceS = v;
   },
 );
-inside('glide', 'shove', 'reach', 'strain');
+inside('glide', 'shove', 'reach', 'strain', 'angle');
 inside('turn', 'blow', 'yaw');
 inside('glide', 'blow', 'reach', 'chute', 'strain', 'flow', 'farM');
 inside('glide', 'sweep', 'x', 'y', 'z', 'nx', 'ny', 'nz', 'speed');

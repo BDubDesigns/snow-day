@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { edgeOn, facing } from '../core/pusher';
 import type { GameState } from '../core/state';
 
 /** The clods in a pile repeat after this far (m), so that's as far as how it's been carried has to count. */
@@ -74,7 +75,8 @@ export class Ride {
 
   /** Takes in how far the snow has been pushed. Returns how much of that is since the last time (m). */
   update(state: GameState, bladeW: number): number {
-    const { act, digAt, yaw, shove } = state.player;
+    const { player } = state;
+    const { act, yaw, shove } = player;
     if (act.kind !== 'shove' || !act.done) {
       this.#from = null;
       return 0;
@@ -88,7 +90,7 @@ export class Ride {
     const went = dx * Math.sin(yaw) - dz * Math.cos(yaw);
     if (!this.#met) {
       // Nothing moves until the blade gets to it.
-      const k = snow.pileAt(digAt, yaw, bladeW * 0.8);
+      const k = snow.pileAt(edgeOn(player, player.digAt), facing(player), bladeW * 0.8);
       if (k >= 0) this.#meet(state, bladeW, k);
       return Math.max(0, went);
     }
@@ -98,24 +100,26 @@ export class Ride {
     pile.z = share(pile.z + dz / CARRY_M);
     this.#farM = Math.max(this.#farM, snow.shovedM);
     // Scraps can be pushed up against a pile that's stuck, and that one stays where it is.
-    const moving = snow.pile(digAt, yaw, bladeW, this.#farM).filter((k) => !snow.stuckAt(k));
+    const pushed = snow.pile(edgeOn(player, player.digAt), facing(player), bladeW, this.#farM);
+    const moving = pushed.filter((k) => !snow.stuckAt(k));
     this.#mark(moving, state);
     return went;
   }
 
   /** The blade comes up against a pile. It starts from wherever that had got to, so nothing on it jumps. */
-  #meet({ snow, player: { digAt, yaw } }: GameState, bladeW: number, k: number): void {
+  #meet({ snow, player }: GameState, bladeW: number, k: number): void {
+    const [at, yaw] = [edgeOn(player, player.digAt), facing(player)];
     this.#met = true;
     const [x, z] = this.carried(k);
     Object.assign(this.#pile, { x: x / CARRY_M, z: z / CARRY_M });
     this.#farM = 0;
     if (!x && !z) return;
     // All that came along last time comes along again, right from the start.
-    for (const n of snow.pile(digAt, yaw, bladeW, TALL_M)) {
+    for (const n of snow.pile(at, yaw, bladeW, TALL_M)) {
       const [nx, nz] = this.carried(n);
       if (nx !== x || nz !== z) continue;
       const i = n % this.#cols;
-      const [ex, ez] = [snow.xOf(i) - digAt.x, snow.zOf((n - i) / this.#cols) - digAt.z];
+      const [ex, ez] = [snow.xOf(i) - at.x, snow.zOf((n - i) / this.#cols) - at.z];
       this.#farM = Math.max(this.#farM, ex * Math.sin(yaw) - ez * Math.cos(yaw) + 0.01);
     }
   }
@@ -124,8 +128,10 @@ export class Ride {
    * Everything in these squares has come as far as the pile has. So has the bare ground right round
    * them, or the pile's steep back, which stands between the two, would lose its clods.
    */
-  #mark(squares: readonly number[], { snow, player: { digAt, yaw } }: GameState): void {
+  #mark(squares: readonly number[], { snow, player }: GameState): void {
     if (!squares.length) return;
+    const { digAt } = player;
+    const yaw = facing(player);
     const { x, z } = this.#pile;
     const cols = this.#cols;
     const px = this.#whole();
