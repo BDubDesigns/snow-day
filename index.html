@@ -2277,6 +2277,44 @@
           margin: 3px;
         }
       }
+      /* On the smallest phone that's how four go in one row as well. */
+      @media (max-width: 720px) {
+        .calls:has(.call:nth-child(4)) {
+          gap: 9px;
+        }
+        .calls:has(.call:nth-child(4)) .call {
+          flex-basis: 0;
+          min-width: 96px;
+        }
+        .calls:has(.call:nth-child(4)) .call :is(b, small) {
+          grid-column: 1 / -1;
+          margin-left: 5px;
+        }
+        .calls:has(.call:nth-child(4)) .call b {
+          font-size: 15px;
+        }
+        .calls:has(.call:nth-child(4)) .call small {
+          font-size: 12px;
+        }
+        .calls:has(.call:nth-child(4)) .call i {
+          z-index: 1;
+          grid-area: 1 / 1 / auto / -1;
+          place-self: start end;
+          margin: 3px;
+          padding: 0 8px 2px;
+          font-size: 20px;
+          background: linear-gradient(var(--snow-top), var(--snow-low));
+          border-radius: 9px 11px 8px 12px;
+        }
+        .calls:has(.call:nth-child(4)) .call em {
+          gap: 2px;
+          margin: 3px;
+        }
+        .calls:has(.call:nth-child(4)) .call em span {
+          padding-inline: 6px;
+          font-size: 11.5px;
+        }
+      }
       /* Six on the smallest phone: there's only room for one of those, and the gold edge still says the other. */
       @media (max-width: 700px) {
         .calls:has(.call:nth-child(6)) .call em span:nth-last-child(2) {
@@ -2427,12 +2465,14 @@
       /* How full the back of it is, a tab on the edge of the screen, with whatever there is to say beside it. */
       .shed .under {
         display: flex;
-        align-items: flex-start;
+        align-items: center;
         gap: 12px;
         margin: 12px 0 0 calc(-1 * max(20px, env(safe-area-inset-left)));
       }
+      /* Two lines of it at the most, so it stays above the drawer. */
       .shed .under .news {
-        margin-top: 6px;
+        max-width: min(500px, 100%);
+        margin: 0;
       }
       #hud .shed .purse {
         align-items: center;

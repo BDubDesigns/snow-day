@@ -148,11 +148,12 @@ test('in the yard a card says what the job is, and the steps how to shovel it', 
   await looksRight(page, 'fill step', press);
   // Done, each makes way for the next, whether or not it was out of the way.
   await step.getByRole('button', { name: 'Hide this tip' }).tap();
-  await scoopAndThrow(page);
+  // Each throw leaves them turned to a fresh bit of snow.
+  await scoopAndThrow(page, -60);
   await expect(step).toContainText('it adds up here');
   await looksRight(page, 'more step', press);
   // A few throws in, there's how to see what's left. Doing it is the end of that.
-  await scoopAndThrow(page);
+  await scoopAndThrow(page, -60);
   await scoopAndThrow(page);
   await expect(step).toContainText("the snow that's left lights up");
   await looksRight(page, 'look step', press);
