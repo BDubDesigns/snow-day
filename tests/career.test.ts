@@ -36,6 +36,7 @@ import {
   wares,
   weatherTold,
 } from '../src/core/career';
+import { walkLegs } from '../src/core/ground';
 import { atHouse, jobIndex } from '../src/core/house';
 import { shareToSay } from '../src/core/job';
 import { newGame } from '../src/core/state';
@@ -745,7 +746,7 @@ describe('the snowblower', () => {
     );
     expect(ice.length).toBeGreaterThan(100);
     for (const x of ice) expect(Math.abs(x - path.x)).toBeLessThan(path.w / 2 + 0.05);
-    state.snow.wipe(path);
+    for (const leg of walkLegs(atHouse(data, 'drive').yard)) state.snow.wipe(leg);
     tick(state, state.last, atHouse(data, 'drive'));
     for (let i = 0; i < 10; i++) tick(state, state.last, atHouse(data, 'drive'));
     expect(state.job.ready).toBe(true);

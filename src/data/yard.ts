@@ -5,11 +5,11 @@ import type { GameDataInput } from './schema';
 // Every box and post is both what you bump into and what the view builds its models from.
 export const yard = {
   seed: 'snow-day-yard',
-  walk: { minX: -11.35, maxX: 11.35, minZ: -8.2, maxZ: 8.6 },
-  spawn: { x: -3, z: 8.45, yawDeg: 0, pitchDeg: -24 },
+  walk: { minX: -11.35, maxX: 11.35, minZ: -8.2, maxZ: 10 },
+  spawn: { x: -3, z: 9.6, yawDeg: 0, pitchDeg: -24 },
   boxes: {
     house: { x: -3.75, z: -10.3, w: 14.5, d: 7.4, h: 5.4 },
-    porch: { x: -3, z: -5.75, w: 5, d: 1.7, h: 0.32 },
+    porch: { x: -3, z: -5.75, w: 5, d: 1.7, h: 0.48, open: true },
     // There's room to walk in behind the car, and shovel there.
     garage: { x: 7.25, z: -9.9, w: 6.5, d: 7.2, h: 3.9 },
     car: { x: 7.3, z: -2.5, w: 1.72, d: 4.3, h: 1.37 },
@@ -31,7 +31,18 @@ export const yard = {
     { kind: 'mailbox', x: 4.2, z: 10.8, r: 0.12, h: 1.2 },
   ],
   driveway: { x: 7.25, z: 1.65, w: 5, d: 15.9, lessM: 0.02 },
-  path: { x: -3, z: 1.5, w: 1.3, d: 12.8 },
+  // From the steps out through the gate, and right up to the sidewalk.
+  path: { x: -3, z: 2.46, w: 1.3, d: 13.28 },
+  steps: {
+    x: -3,
+    z: -4.18,
+    w: 1.5,
+    rises: 2,
+    riseM: 0.16,
+    treadM: 0.36,
+    topM: 0.36,
+    rails: 'none',
+  },
   sidewalk: { x: 0, z: 9.75, w: 190, d: 1.3, leftM: 0.02 },
   plowBank: { x: 7.25, z: 11.4, w: 5.2, d: 1.5, extraM: 0.62 },
   // Shovels lying about to pick up. None for now: each job hands you one.

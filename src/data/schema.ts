@@ -82,7 +82,7 @@ const stepsSchema = spot.extend({
   treadM: positive,
   topM: positive,
   /** Which sides have a handrail. */
-  rails: z.enum(['west', 'both']).default('west'),
+  rails: z.enum(['none', 'west', 'both']).default('west'),
 });
 
 export const yardSchema = z.object({
@@ -110,7 +110,8 @@ export const yardSchema = z.object({
   spawn: spot.extend({ yawDeg: z.number(), pitchDeg: z.number() }),
   boxes: z.object({
     house: boxSchema,
-    porch: boxSchema.optional(),
+    /** One that's `open` has steps up to it and boards to walk on, with a railing along its front either side of them. */
+    porch: boxSchema.extend({ open: z.boolean().optional() }).optional(),
     /** A small lot may have no garage, and be open to the street. */
     garage: boxSchema.optional(),
     car: boxSchema,
