@@ -12,92 +12,118 @@ const HEDGE = 0x6f9a62;
 const LEAVES = [0x3d6040, 0x4b7349, 0x34553a, 0x5a8252] as const;
 const GREY_WOOD = 0x8b7763;
 
-/** A clipped evergreen hedge, along z, with last night's snow in a long loaf on top of it. */
+/** How far in from each end it starts to turn the corner (m), and how many steps that takes. */
+const TURN_M = 0.36;
+
+/** Rows along something `d` long whose ends are rounded: where each is, and how much of its width it has there (0 to 1). */
+function rounded(d: number, every: number, corner: number): { z: number; wide: number }[] {
+  const turn = Math.min(TURN_M, d / 2);
+  const straight = d / 2 - turn;
+  const steps = Math.max(1, Math.ceil((straight * 2) / every));
+  const rows: { z: number; wide: number }[] = [];
+  for (let i = corner; i > 0; i--) {
+    const a = ((i / corner) * Math.PI) / 2;
+    rows.push({ z: -straight - turn * Math.sin(a), wide: Math.cos(a) });
+  }
+  for (let i = 0; i <= steps; i++)
+    rows.push({ z: -straight + (i / steps) * straight * 2, wide: 1 });
+  return [
+    ...rows,
+    ...rows
+      .slice(0, corner)
+      .map(({ z, wide }) => ({ z: -z, wide }))
+      .reverse(),
+  ];
+}
+
+/** The triangles of a sheet with so many rows, and so many squares across each. */
+function sheet(rows: number, across: number): number[] {
+  const index: number[] = [];
+  for (let j = 0; j < rows - 1; j++)
+    for (let i = 0; i < across; i++) {
+      const k = j * (across + 1) + i;
+      const m = k + across + 1;
+      index.push(k, m, k + 1, k + 1, m, m + 1);
+    }
+  return index;
+}
+
+function made(pos: number[], index: number[]): THREE.BufferGeometry {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(index);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** A clipped evergreen hedge, along z, with last night's snow in a long loaf on top of it. Its ends are rounded, and shut. */
 export function hedge(p: Pieces, { w, d, h }: Box): void {
   const rng = new Rng('hedge');
   const bumps = new Bumps('hedge');
   const top = h - 0.12;
   /** Round it from the foot of one side, over the top, to the foot of the other (0 to 1), at a spot along it. */
-  const on = (u: number, z: number, out: number): THREE.Vector3 => {
+  const on = (u: number, z: number, wide: number, out: number): THREE.Vector3 => {
     const side = Math.sign(u - 0.5);
     const v = Math.abs(u - 0.5) * 2;
     // Flat along the top as far as the shoulder, then down a side that leans out a little to its foot.
     const shoulder = 0.24;
     const lump = 0.055 * bumps.at(u * 9 + 3, z * 1.7) + 0.03 * bumps.at(u * 21, z * 4.3);
     const half = w / 2 - 0.05;
-    // Its two ends are rounded in.
-    const end = Math.sqrt(Math.max(0, 1 - Math.max(0, (Math.abs(z) - d / 2 + 0.35) / 0.35) ** 2));
     if (v < shoulder) {
       const t = v / shoulder;
       const x = side * t * (half - 0.09);
-      return new THREE.Vector3(x * end, top + lump + out - 0.03 * t * t, z);
+      return new THREE.Vector3(x * wide, top + lump * wide + out - 0.03 * t * t, z);
     }
     const t = (v - shoulder) / (1 - shoulder);
     const round = 0.09 * (1 - Math.min(1, t / 0.12)) ** 2;
     const x = side * (half - round + 0.03 * t + lump + out);
-    return new THREE.Vector3(x * (0.35 + 0.65 * end), top * (1 - t) - 0.04 * t, z);
+    return new THREE.Vector3(x * wide, top * (1 - t) - 0.04 * t, z);
   };
-  const [round, long] = p.far ? [8, Math.ceil(d / 0.9)] : [22, Math.ceil(d / 0.22)];
-  const pos: number[] = [];
-  const index: number[] = [];
-  for (let j = 0; j <= long; j++)
-    for (let i = 0; i <= round; i++)
-      pos.push(...on(i / round, -d / 2 + (j / long) * d, -0.03).toArray());
-  const n = round + 1;
-  for (let j = 0; j < long; j++)
-    for (let i = 0; i < round; i++) {
-      const k = j * n + i;
-      index.push(k, k + n, k + 1, k + 1, k + n, k + n + 1);
-    }
-  const body = new THREE.BufferGeometry();
-  body.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  body.setIndex(index);
-  body.computeVertexNormals();
-  p.add(body, { colour: HEDGE, snow: 0.5, pattern: LEAFY });
+  const across = p.far ? 8 : 22;
+  const rows = rounded(d, p.far ? 0.9 : 0.22, p.far ? 3 : 7);
+  const pos = rows.flatMap(({ z, wide }) =>
+    Array.from({ length: across + 1 }, (_, i) => on(i / across, z, wide, -0.03).toArray()).flat(),
+  );
+  p.add(made(pos, sheet(rows.length, across)), { colour: HEDGE, snow: 0.5, pattern: LEAFY });
   // Leaves that stick out, so its edges aren't cut with a ruler. From over the road nobody can tell.
   const leaf = new THREE.ConeGeometry(0.017, 0.07, 3, 1, true);
   leaf.scale(1, 1, 0.45);
   leaf.translate(0, 0.02, 0);
   const many = p.far ? 0 : Math.round(d * 230);
+  const straight = d / 2 - Math.min(TURN_M, d / 2);
   for (let i = 0; i < many; i++) {
     const u = rng.range(0.02, 0.98);
-    const z = rng.range(-d / 2 + 0.03, d / 2 - 0.03);
-    const at = on(u, z, rng.range(-0.025, 0.03));
+    // Evenly all the way round, ends and all.
+    const along = rng.range(-1, 1) * (straight + (TURN_M * Math.PI) / 2);
+    const a = Math.max(0, Math.abs(along) - straight) / TURN_M;
+    const way = Math.sign(along);
+    const z = way * (Math.min(Math.abs(along), straight) + TURN_M * Math.sin(a));
+    const at = on(u, z, Math.cos(a), rng.range(-0.025, 0.03));
     const side = Math.sign(u - 0.5);
     p.add(leaf, {
       colour: LEAVES[i % 4] as number,
       at: at.toArray(),
-      turn: [rng.range(-0.9, 0.9), rng.range(-0.7, 0.7), -side * rng.range(0.6, 1.9)],
+      turn: [
+        rng.range(-0.9, 0.9),
+        rng.range(-0.7, 0.7) - side * way * a,
+        -side * rng.range(0.6, 1.9),
+      ],
     });
   }
   // The snow on it: thick along the middle, thin at the shoulders, and gone here and there at the edge.
-  const cap: number[] = [];
-  const caps: number[] = [];
-  const [across, steps] = p.far ? [4, Math.ceil(d / 1.2)] : [10, Math.ceil(d / 0.16)];
-  for (let j = 0; j <= steps; j++) {
-    const z = -d / 2 + 0.06 + (j / steps) * (d - 0.12);
-    const end = Math.sqrt(Math.max(0, 1 - Math.max(0, (Math.abs(z) - d / 2 + 0.4) / 0.35) ** 2));
-    for (let i = 0; i <= across; i++) {
-      const s = (i / across) * 2 - 1;
-      const wide =
-        (w / 2 - 0.02 + 0.07 * bumps.at(z * 1.3 + 40, s > 0 ? 4 : 11)) * (0.2 + 0.8 * end);
-      const deep = 0.15 * (1 - s ** 4) * end * (1 + 0.3 * bumps.at(s * 1.2 + 9, z * 1.1));
+  const slices = p.far ? 4 : 10;
+  const drift = rounded(d - 0.06, p.far ? 1.2 : 0.16, p.far ? 3 : 6);
+  const cap = drift.flatMap(({ z, wide }) =>
+    Array.from({ length: slices + 1 }, (_, i) => {
+      const s = (i / slices) * 2 - 1;
+      const half = (w / 2 - 0.02 + 0.07 * bumps.at(z * 1.3 + 40, s > 0 ? 4 : 11)) * wide;
+      const deep = 0.15 * (1 - s ** 4) * wide * (1 + 0.3 * bumps.at(s * 1.2 + 9, z * 1.1));
       // Here and there a bit of it hangs over the edge.
       const sag = (0.05 + 0.05 * Math.max(0, bumps.at(z * 2.1, s > 0 ? 20 : 30))) * s * s;
-      cap.push(s * wide, top - sag + deep, z);
-    }
-  }
-  for (let j = 0; j < steps; j++)
-    for (let i = 0; i < across; i++) {
-      const k = j * (across + 1) + i;
-      const m = k + across + 1;
-      caps.push(k, m, k + 1, k + 1, m, m + 1);
-    }
-  const snow = new THREE.BufferGeometry();
-  snow.setAttribute('position', new THREE.Float32BufferAttribute(cap, 3));
-  snow.setIndex(caps);
-  snow.computeVertexNormals();
-  p.add(snow, { colour: WHITE, keep: true });
+      return [s * half, top - Math.max(sag, 0.05 * (1 - wide)) + deep, z];
+    }).flat(),
+  );
+  p.add(made(cap, sheet(drift.length, slices)), { colour: WHITE, keep: true });
 }
 
 /**

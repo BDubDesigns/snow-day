@@ -98,10 +98,27 @@ for (const [width, height, size] of [
       await now.evaluate((el) =>
         Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)),
       );
-      if (size === 'computer') await picture(page, `${name}, ${size}`);
+      // On every edge the drawing, the button that turns to it and the name each have their own bit of it.
+      const tight = await settings.locator('.edge').evaluateAll((edges) =>
+        edges.flatMap((edge) => {
+          const parts = [...edge.querySelectorAll('svg, kbd:not([hidden]), span')]
+            .map((el) => el.getBoundingClientRect())
+            .sort((a, b) => a.top - b.top);
+          return parts.slice(1).filter((b, i) => b.top - (parts[i]?.bottom ?? 0) < 10).length
+            ? [edge.textContent]
+            : [];
+        }),
+      );
+      expect(tight, `on the edges, ${size}`).toEqual([]);
+      await picture(page, `${name}, ${size}`);
     }
     await page.keyboard.press('q');
     await expect(now).toHaveAttribute('data-page', 'controls');
+    if (size === 'small phone') {
+      const letGo = await drag(page, { x: 200, y: 200 }, 230);
+      await picture(page, 'halfway, small phone');
+      await letGo();
+    }
     await page.keyboard.press('Escape');
     await expect(settings).toBeHidden();
   });

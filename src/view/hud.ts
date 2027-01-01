@@ -17,11 +17,12 @@ import {
   weatherTold,
   type Worked,
 } from '../core/career';
+import { Coach, type Now, type Place } from '../core/coach';
 import { nextUp } from '../core/editions';
 import type { GameEvent } from '../core/events';
-import { type Job, jobOn, toSay } from '../core/job';
+import { type Job, jobAreas, jobOn, toSay } from '../core/job';
 import { hops } from '../core/hop';
-import type { Moment } from '../core/lessons';
+import { type Moment, wordsAgain } from '../core/lessons';
 import { powerLeft } from '../core/player';
 import type { Mode } from '../core/recipe';
 import type { GameState, Input } from '../core/state';
@@ -33,6 +34,7 @@ import type {
   Hour,
   Recipe,
   RideId,
+  Step,
   Storm,
   ToolId,
   VehicleId,
@@ -43,6 +45,7 @@ import { AskPanel, type Question } from './askPanel';
 import { Mini } from './clipboard/mini';
 import type { Stroke } from './clipboard/pencil';
 import { Scrawl, type Spot } from './clipboard/scrawl';
+import { CoachView, type Words } from './coachView';
 import type { ControlParts } from './controls';
 import type { CoopPanel } from './coop/panel';
 import type { Desk } from './desk';
@@ -51,14 +54,24 @@ import type { Graphics } from './graphics';
 import type { DeviceKind } from './input/moves';
 import type { Nav, Pad, PadChanges } from './input/pad';
 import { AT, buttonName, capFor, noButton, type PadAction, yesButton } from './input/padLayout';
-import { dollars, JobBoard, NightScreen, toolName, usedUp } from './jobBoard';
+import { dollars, inWords, JobBoard, NightScreen, toolName, usedUp } from './jobBoard';
 import { LessonCard } from './lessonCard';
+import { LessonList } from './lessonList';
 import { MainScreen } from './mainScreen';
 import { PadTest } from './padTest';
 import { goalsIn } from '../core/places';
 import { NavMap } from './map/navMap';
 import { type Here, TownMap } from './map/townMap';
-import { type Hint, Hints, hintsWith, type Label, type Learned, Labels, RingTimer } from './quiet';
+import {
+  COVERED,
+  type Hint,
+  Hints,
+  hintsWith,
+  type Label,
+  type Learned,
+  Labels,
+  RingTimer,
+} from './quiet';
 import { Ring } from './ring';
 import { StormPicker, type Morning } from './stormPicker';
 import type { Reports } from './report/reports';
@@ -149,6 +162,10 @@ const PROBLEM = line(
   '<path d="M8 9h32a3 3 0 0 1 3 3v19a3 3 0 0 1-3 3H25l-10 8v-8H8a3 3 0 0 1-3-3V12a3 3 0 0 1 3-3z" fill="currentColor" fill-opacity=".2"/><path d="M24 15v8M24 28.4v.1"/>',
 );
 
+/** This near what's to be cleared is as good as on it, and this near the store's doors is there (m). */
+const NEAR_M = 0.6;
+const NEAR_STORE_M = 45;
+
 /** Driving off this far puts the finish card away too (m). Backing out to have a look at it doesn't. */
 const OFF_M = 10;
 /** The finish card tucks itself away after this long, or as soon as they dig again (s). */
@@ -179,6 +196,9 @@ const NEWS = /^(Grab|Get in|For sale|Open the garage)/;
 
 /** The key for the garage door's opener, at the wheel. */
 const OPENER_KEY = 'F';
+
+/** The keys that put a card away, held. */
+const CLOSES: readonly string[] = ['Enter', 'Space', 'KeyE'];
 
 /** The key that waves a hint away. */
 const HIDE_KEY = 'X';
@@ -300,6 +320,7 @@ export class Hud {
     | 'alarm'
     | 'ask'
     | 'lesson'
+    | 'lessons'
     | 'chart'
     | 'tuner'
     | 'coop'
@@ -337,6 +358,17 @@ export class Hud {
   readonly #night: NightScreen;
   readonly #ask: AskPanel;
   readonly #lesson: LessonCard;
+  readonly #lessons: LessonList;
+  /** Where the list of them was opened from. */
+  #lessonsFrom: HTMLElement | null = null;
+  /** The how-to steps, in Career. */
+  readonly #coach: Coach;
+  readonly #coachView: CoachView;
+  /** How far they've driven since they got in (m), and whether that's to where they were off to. */
+  #droveM = 0;
+  #there = false;
+  /** Whoever the GPS last took them to. */
+  #goingTo: string | null = null;
   /** What's still up behind that. */
   #beneath: HTMLElement | null = null;
   readonly #mini = new Mini();
@@ -451,6 +483,7 @@ export class Hud {
       <section class="alarm" hidden aria-label="Alarm"><button class="shut-off"><span>Shut it off<kbd></kbd></span></button></section>
       <section class="menu ask" hidden aria-label="Are you sure?"></section>
       <section class="lesson" hidden aria-label="Something new"></section>
+      <section class="menu lessons" hidden aria-label="Lessons"></section>
       <section class="menu test" hidden aria-label="Controller test">
         <h2>Controller test</h2>
         <div class="bench"></div>
@@ -508,6 +541,7 @@ export class Hud {
       alarm: get('.alarm'),
       ask: get('.ask'),
       lesson: get('.lesson'),
+      lessons: get('.lessons'),
       chart: get('.chart'),
       tuner: get('.tuner'),
       coop: get('.coop'),
@@ -559,6 +593,10 @@ export class Hud {
       },
       test: () => {
         this.#show(test);
+      },
+      lessons: () => {
+        this.#lessonsFrom = menu;
+        this.#openLessons();
       },
       back: () => {
         this.#leave();
@@ -803,6 +841,43 @@ export class Hud {
     });
     this.#ask = new AskPanel(this.#el.ask);
     this.#lesson = new LessonCard(this.#el.lesson, data);
+    this.#lessons = new LessonList(this.#el.lessons, data, {
+      read: (card) => {
+        this.#lesson.put(
+          { card, words: wordsAgain(data, card) },
+          desk.career,
+          () => {
+            this.#openLessons();
+          },
+          true,
+        );
+        this.#beneath = null;
+        this.#show(this.#el.lesson);
+        this.#lesson.front();
+      },
+      again: () => {
+        desk.stepsAgain();
+        this.#openLessons();
+      },
+      skip: () => {
+        desk.skipLessons();
+        this.#openLessons();
+      },
+      close: () => {
+        this.#leave();
+      },
+    });
+    this.#coach = new Coach(
+      data.lessons,
+      () => desk.career.taught,
+      (id) => {
+        desk.taught(id);
+      },
+    );
+    this.#coachView = new CoachView(root, () => {
+      this.#coach.hide();
+    });
+    root.append(this.#coachView.el);
     get('.shut-off').addEventListener('click', () => {
       this.#shutOff();
     });
@@ -827,10 +902,10 @@ export class Hud {
       }
       // Nothing else does anything till that's been read.
       if (panel === this.#el.lesson) {
-        if (['Enter', 'Space', 'KeyE'].includes(e.code)) {
-          e.preventDefault();
-          this.#lesson.press();
-        }
+        const skips = e.code === `Key${HIDE_KEY}`;
+        if (!skips && !CLOSES.includes(e.code)) return;
+        e.preventDefault();
+        this.#lesson.press(skips ? 'skip' : 'read');
         return;
       }
       const { storms, board, night, ask, coop: friends, report } = this.#el;
@@ -848,7 +923,7 @@ export class Hud {
       else if (!panel && this.#inGarage && e.code === 'Escape') this.#garage.leave();
       else if (e.code === 'Escape' && panel === this.#el.menu) this.#leave();
       else if (e.code === 'Escape') this.pause();
-      if (e.code === `Key${HIDE_KEY}` && !panel) this.#hints.dismiss();
+      if (e.code === `Key${HIDE_KEY}`) this.#wave(panel !== null);
       if (e.code === 'Enter' && this.asking) this.closeFinish();
       if (panel === this.#el.menu) this.#settingsKey(e);
       if (!panel || !front) return;
@@ -869,6 +944,15 @@ export class Hud {
         } as const
       )[e.code];
       if (step) this.nav([step]);
+    });
+    // Whichever of them it was, it's let go of. A press on a button that's lit is for when it's held long enough, and no sooner.
+    window.addEventListener('keyup', (e) => {
+      if (this.#el.lesson.hidden) return;
+      e.preventDefault();
+      this.#lesson.letGo();
+    });
+    window.addEventListener('blur', () => {
+      this.#lesson.letGo();
     });
     app?.onFill((on) => {
       saved.full = on;
@@ -971,6 +1055,7 @@ export class Hud {
     return [
       // First, since there can be one up behind it.
       this.#el.lesson,
+      this.#el.lessons,
       ...[menu, test, lost, storms, home, board, night, alarm],
       ...[ask, chart, tuner, coop, report],
     ];
@@ -989,6 +1074,7 @@ export class Hud {
   /** Puts one panel up and the rest away, or all of them away for the yard. */
   #show(panel: HTMLElement | null): void {
     const { tuner, home, storms, board, night, alarm, lesson } = this.#el;
+    this.#lesson.letGo();
     if (panel === home) this.#front = true;
     // Behind any of these is the yard they're about to be in, so that's ready by the time they've picked.
     else if (!panel || [storms, board, night, alarm, lesson].includes(panel)) this.#front = false;
@@ -1218,6 +1304,10 @@ export class Hud {
       if (this.#under === tuner) this.#pick(this.#tuning.opened());
       else if (this.#under) this.#pick(this.#underPick);
       this.#under = this.#underPick = null;
+    } else if (!this.#el.lessons.hidden) {
+      const from = this.#lessonsFrom;
+      this.#show(from);
+      this.#pick(null);
     } else if (!this.#el.ask.hidden) this.#ask.no();
     else if (this.#choosing) this.#drive();
     else if (this.#indoors) this.#show(null);
@@ -1305,14 +1395,28 @@ export class Hud {
     if (!due) return null;
     const picked = this.#picked;
     this.#beneath = beneath;
-    this.#lesson.put(due, this.#desk.career, () => {
-      this.#desk.taught(due.card.id);
+    this.#lesson.put(due, this.#desk.career, (answer) => {
+      this.#desk.read(due.card.id, moment.at);
+      if (answer === 'skip') this.#desk.skipLessons();
       this.#show(beneath);
       this.#pick(picked);
+      if (answer === 'skip') this.#toast("No more lessons. They're in Settings if you want one", 3);
     });
     this.#show(this.#el.lesson);
-    this.#lesson.hold();
+    this.#lesson.front();
     return due.card.when;
+  }
+
+  /** The lessons they've had, over Settings or the board. */
+  #openLessons(): void {
+    this.#lessons.draw(this.#desk.career);
+    this.#show(this.#el.lessons);
+  }
+
+  /** They'd rather not have whatever the game's telling them: the step that's up, or a hint. */
+  #wave(behind: boolean): void {
+    if (this.#coachView.up) this.#coach.hide();
+    else if (!behind) this.#hints.dismiss();
   }
 
   /** They've had a moment in the yard they've come to: the card about it, or a word from whoever's it is. */
@@ -1360,6 +1464,7 @@ export class Hud {
     this.#root.classList.add('in-store');
     this.#garage.open(came);
     this.#hooks.garage(came === 'lot' ? 'in' : came === 'up' && !worked.length ? 'wake' : 'pop');
+    this.#lookS = this.#desk.lesson({ at: 'garage' }) ? this.#data.lessons.lookS : 0;
     this.#show(null);
   }
 
@@ -1376,6 +1481,7 @@ export class Hud {
     const came = this.#inGarage;
     if (!came) return;
     this.#shutGarage();
+    this.#lookS = came === 'packing' || came === 'job' ? this.#data.career.weather.told.afterS : 0;
     if (came === 'up') this.#play('career');
     if (onFoot || came === 'up' || came === 'lot') this.#hooks.garage('out');
     else this.#setOff();
@@ -1425,6 +1531,11 @@ export class Hud {
     const swap = this.#using === 'touch' ? '' : this.#name('source');
     this.#garage.update(at, { press: yes, leave, swap }, dt);
     if (press && dt > 0) this.#garage.press();
+    // They get to see where they are first.
+    if (this.#lookS > 0 && dt > 0 && this.#inGarage) {
+      this.#lookS -= dt;
+      if (this.#lookS <= 0) this.#teach({ at: 'garage' });
+    }
   }
 
   /** The other one of what they've got to drive, for a key or a controller. */
@@ -1762,6 +1873,11 @@ export class Hud {
       no: this.#desk.over ? 'Keep it' : 'Keep going',
       onYes: () => {
         this.#desk.startOver();
+        // It's all new again, down to what the buttons do.
+        this.#saved.hints.length = 0;
+        for (const label of Object.keys(this.#saved.labels))
+          Reflect.deleteProperty(this.#saved.labels, label);
+        this.#save();
         this.#risen = false;
         this.open();
       },
@@ -1800,8 +1916,13 @@ export class Hud {
     el?.scrollIntoView({ block: 'nearest' });
   }
 
-  /** Steps made with a controller: through a panel if one's up, and otherwise only to open one. */
-  nav(steps: readonly Nav[]): void {
+  /**
+   * Steps made with a controller: through a panel if one's up, and otherwise only to open one. `down` is whether its yes or
+   * its no still is.
+   */
+  nav(steps: readonly Nav[], down = false): void {
+    if (this.#nodding && !down) this.#lesson.letGo();
+    this.#nodding = down;
     for (const step of steps) {
       const panel = this.#panel();
       if (panel === this.#el.menu) {
@@ -1814,7 +1935,7 @@ export class Hud {
         continue;
       }
       if (panel === this.#el.lesson) {
-        if (step === 'yes') this.#lesson.press();
+        if (step === 'yes' || step === 'no') this.#lesson.press(step === 'yes' ? 'read' : 'skip');
         continue;
       }
       if (!panel) {
@@ -1827,7 +1948,7 @@ export class Hud {
           else if (step === 'no') this.#garage.leave();
           // At the wheel that button slides the back out.
         } else if (this.asking) this.#answer(step);
-        else if (step === this.#spare('no')) this.#hints.dismiss();
+        else if (step === this.#spare('no')) this.#wave(false);
         continue;
       }
       if (panel === this.#el.lost) return;
@@ -1861,6 +1982,9 @@ export class Hud {
       }
     }
   }
+
+  /** One of those is down on a controller. */
+  #nodding = false;
 
   /** Whether the card at the end of a job is waiting for an answer, with the yard still going on behind it. */
   get asking(): boolean {
@@ -1966,6 +2090,133 @@ export class Hud {
       .replace('{jump}', this.#name('jump'))
       .replace('{left}', this.#side('left'))
       .replace('{right}', this.#side('right'));
+  }
+
+  /** A step, in the words for whatever they're using, with each button in it as a cap to look for. */
+  #stepWords({ say }: Step, now: Now): Words {
+    const text = typeof say === 'string' ? say : say[this.#using ?? 'touch'];
+    const touch = this.#using === 'touch';
+    const cap = (press: string): { cap: string } => ({ cap: capFor(press) });
+    // On glass a button goes by what's written on it.
+    const as = (i: number, press: string): Words[number] =>
+      touch ? { name: this.#now[i]?.does ?? '' } : cap(press);
+    const { neighbor } = this.#desk.out ?? {};
+    const goal = goalsIn(this.#data).find((g) => g.id === this.#goingTo)?.name ?? '';
+    const fill: Record<string, () => Words[number]> = {
+      main: () => as(0, this.#using === 'keys' ? 'Left button' : this.#name('shovel')),
+      // It only comes up once they've stopped.
+      grab: () => (touch ? { name: 'Get out' } : cap(this.#name('grab'))),
+      tool: () => as(4, this.#name('swap')),
+      board: () => cap(this.#name('board')),
+      gas: () => cap(this.#pedals()[1] ?? ''),
+      brake: () => cap(this.#pedals()[3] ?? ''),
+      turnLeft: () => cap('A'),
+      turnRight: () => cap('D'),
+      walk: () => cap('W A S D'),
+      who: () => inWords(neighbor?.name ?? goal),
+      ware: () => (now.can ? toolName(this.#data, now.can as WareId) : ''),
+    };
+    return text.split(/(\{\w+\})/).map((part) => fill[part.slice(1, -1)]?.() ?? part);
+  }
+
+  /** What each step sits beside. With a mouse or a controller, a button's line in the list of them. */
+  #besideFor({ beside }: Step): HTMLElement | null {
+    const { tips, finish, board, store, garage, toBoard } = this.#el;
+    const { main, grab, tool, stick } = this.parts;
+    const touch = this.#using === 'touch';
+    const row = (i: number): HTMLElement | null => tips.children.item(i) as HTMLElement | null;
+    const at: Record<Step['beside'], HTMLElement | null> = {
+      go: garage.querySelector('.ware.on .buy, .go.on'),
+      call: board.querySelector('.call'),
+      stick: touch ? stick : this.#root.classList.contains('driving') ? row(1) : null,
+      nav: this.#nav.el,
+      grab: touch ? grab : row(2),
+      main: touch ? main : row(0),
+      clip: this.#mini.el,
+      tool: touch ? tool : row(4),
+      again: finish.querySelector('.again'),
+      news: null,
+      buy: store.querySelector('.buy'),
+      toBoard,
+      bed: board.querySelector('.bed'),
+    };
+    const el = at[beside];
+    return el && !el.closest('[hidden]') ? el : null;
+  }
+
+  /** How things stand, for the steps. Null anywhere there's nothing to teach. */
+  #standing(state: GameState, here: GameData): Now | null {
+    const panel = this.#panel();
+    const { career, out } = this.#desk;
+    const { board, finish } = this.#el;
+    const { town, motor, player: p } = state;
+    const driving = motor?.on === true;
+    const yard = !!out && (!town?.asked || town.asked === town.house) && !out.neighbor.route;
+    const at = ((): Place | null => {
+      if (panel) return panel === board ? 'board' : null;
+      if (this.#inStore) return this.#mode === 'arcade' ? null : 'store';
+      if (this.#inGarage) return 'garage';
+      if (this.#mode !== 'career') return null;
+      if (!finish.hidden) return this.#paid ? 'paid' : null;
+      if (this.#finishIn > 0) return null;
+      if (driving) return 'wheel';
+      return !out ? 'town' : yard ? 'yard' : null;
+    })();
+    // Where a card's on its way, that goes first.
+    if (!at || (this.#lookS > 0 && (at === 'yard' || at === 'garage'))) return null;
+    const on = jobAreas(state, here);
+    const can = affordable(this.#data, career)?.tool ?? null;
+    return {
+      at,
+      out: out !== null,
+      worked: career.worked.length,
+      evening: career.worked.length >= this.#data.career.parts.length,
+      going: !!town?.gps.to,
+      there: this.#there,
+      droveM: this.#droveM,
+      onIt: on.some(
+        (a) => Math.abs(p.x - a.x) < a.w / 2 + NEAR_M && Math.abs(p.z - a.z) < a.d / 2 + NEAR_M,
+      ),
+      load: p.load > 0 && p.act.kind !== 'dig',
+      tool: inHand(state),
+      owns: career.tools.length,
+      board: p.board,
+      ready: this.#ready,
+      store: storeAway(state, this.#data, 'store') < NEAR_STORE_M,
+      can,
+      sees: this.#inStore ? this.#store.at : null,
+      packs: this.#inGarage !== null && this.#garage.wanted.length > 0,
+    };
+  }
+
+  /** One frame of whatever step's up, wherever they are. `here` is the yard they're in. */
+  coach(state: GameState, here: GameData, dt: number): void {
+    const { motor, town } = state;
+    if (motor?.on) this.#droveM += Math.hypot(motor.vx, motor.vz) * dt;
+    if (town?.gps.to) {
+      this.#goingTo = town.gps.to;
+      this.#there = false;
+    }
+    const now = this.#standing(state, here);
+    const up = this.#coach.update(now, dt);
+    this.#hints.taught = this.#mode === 'career' ? COVERED : [];
+    const panel = this.#panel() !== null;
+    // In a menu the button that would hide it does something else on a controller.
+    const hide =
+      this.#using === 'pad' && (panel || this.#indoors || this.asking) ? '' : this.#hideWith();
+    this.#coachView.show(
+      up && now
+        ? {
+            key: `${up.step.id} ${String(this.#using)} ${this.#now.map((l) => l?.does ?? '').join()} ${now.can ?? ''}`,
+            words: () => this.#stepWords(up.step, now),
+            by: this.#besideFor(up.step),
+            well: up.well,
+          }
+        : null,
+      hide,
+      !panel && !this.#indoors,
+      dt,
+    );
   }
 
   /** What comes after a job, as a button. */
@@ -2103,6 +2354,11 @@ export class Hud {
         : this.#using === 'keys'
           ? 'Enter'
           : '',
+      pad
+        ? capFor(buttonName(pad.brand, noButton(pad.brand)))
+        : this.#using === 'keys'
+          ? HIDE_KEY
+          : '',
     );
     this.#board.press(pad ? capFor(buttonName(pad.brand, yesButton(pad.brand))) : '');
     const hints = hintsWith(this.#tools)
@@ -2129,11 +2385,15 @@ export class Hud {
   react(events: readonly GameEvent[]): void {
     for (const e of events) {
       this.#hints.react(e);
+      if (this.#mode === 'career') this.#coach.react(e);
+      if (e.type === 'gotIn' || e.type === 'gotOut') this.#droveM = 0;
+      if (e.type === 'gotOut') this.#there = false;
       if (e.type === 'progress' && Math.abs(e.share - 0.5) < 0.1) this.#toast('Halfway there!');
       if (e.type === 'lift' || e.type === 'shoved') this.closeFinish();
       // Off somewhere else. The way back to the board stays on the screen.
       if (e.type === 'gotIn' && !this.#el.finish.hidden) this.closeFinish();
       if (e.type === 'arrived') {
+        this.#there = true;
         const { out } = this.#desk;
         const theirs = out && (out.neighbor.route ?? out.neighbor.house) === e.at;
         const goal = goalsIn(this.#data).find((g) => g.id === e.at);
@@ -2245,6 +2505,7 @@ export class Hud {
     this.#openS = 0;
     this.#openAt = null;
     this.#pick(null);
+    if (paid) this.#teach({ at: 'paid', paid });
   }
 
   /** Every so often, how much salt they've got through. In Career the clipboard says, so only once the pay's all gone. */
@@ -2468,14 +2729,16 @@ export class Hud {
       ],
       dt,
     );
+    const { lit } = this.#coachView;
+    const buttons = [main, second, grab, null, tool, left, right, jump, opener];
     this.#now.forEach((l, i) => {
-      // Standing by a shovel is news every time.
-      const known = !!l && !NEWS.test(l.does) && this.#labels.known(l);
-      this.#el.tips.children[i]?.classList.toggle('known', known);
-      [main, second, grab, null, tool, left, right, jump, opener][i]?.classList.toggle(
-        'known',
-        known,
-      );
+      const row = this.#el.tips.children[i] ?? null;
+      const button = buttons[i] ?? null;
+      // Standing by a shovel is news every time, and so is whatever a step's about.
+      const about = lit !== null && (lit === row || lit === button);
+      const known = !!l && !about && !NEWS.test(l.does) && this.#labels.known(l);
+      row?.classList.toggle('known', known);
+      button?.classList.toggle('known', known);
     });
     const holding = bladeOf(state, this.#data);
     const winding = p.act.kind === 'wind';
@@ -2546,7 +2809,7 @@ export class Hud {
     this.#awake ||= input.moveX !== 0 || input.moveZ !== 0;
     // The finish card has the floor while it's up.
     const say = this.#hints.update(kept && p.load > 0, this.#awake, finishing ? 0 : dt);
-    this.#el.hint.classList.toggle('on', say !== null && !finishing);
+    this.#el.hint.classList.toggle('on', say !== null && !finishing && !this.#coachView.up);
     if (say !== null) {
       // The words stay put while it fades, so they're only changed for the next one.
       const [text, hide] = this.#el.hint.children as unknown as [HTMLElement, HTMLElement];

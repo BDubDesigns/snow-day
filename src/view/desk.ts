@@ -26,7 +26,7 @@ import {
 } from '../core/career';
 import { earned, isOver } from '../core/editions';
 import { drives, packs } from '../core/garage';
-import { lessonDue, type Moment } from '../core/lessons';
+import { lessonDue, lessonIds, type Moment } from '../core/lessons';
 import type { Edition, Fitted, GameData, Recipe, RideId, ToolId, VehicleId, Ware } from '../data';
 import { app, storage } from './app';
 
@@ -240,26 +240,53 @@ export class Desk {
     return careerJob(this.#data, this.#career, neighbor);
   }
 
-  /** The card about something new to put up here. Never a second one before they've been out on a job. */
+  /** The card about something new to put up here. Never a second one in the same place before they've been out on a job. */
   lesson(moment: Moment): ReturnType<typeof lessonDue> {
-    return this.#toldAt === this.#slot ? null : lessonDue(this.#data, this.#career, moment);
+    return this.#toldAt.includes(`${this.#slot} ${moment.at}`)
+      ? null
+      : lessonDue(this.#data, this.#career, moment);
   }
 
-  /** They've read it, so that's the last they'll see of it. */
+  /** They've read it, so that's the last they'll see of it, unless they ask. `at` is where that was. */
+  read(id: string, at: Moment['at']): void {
+    this.#toldAt = [...this.#toldAt.filter((t) => t.startsWith(this.#slot)), `${this.#slot} ${at}`];
+    this.taught(id);
+  }
+
+  /** They've had one of the cards, or done one of the steps. */
   taught(id: string): void {
-    this.catchUp();
-    this.#toldAt = this.#slot;
     if (this.#career.taught.includes(id)) return;
+    this.catchUp();
     this.#career = { ...this.#career, taught: [...this.#career.taught, id] };
     this.#save();
     this.#log.log('career.taught', { id, day: this.#career.day });
   }
 
+  /** They know how it goes, so there'll be no more of any of it. */
+  skipLessons(): void {
+    this.catchUp();
+    this.#career = { ...this.#career, taught: lessonIds(this.#data) };
+    this.#save();
+    this.#log.log('career.skipLessons', { day: this.#career.day });
+  }
+
+  /** They'd like to be shown how again, from the next thing they do. */
+  stepsAgain(): void {
+    this.catchUp();
+    const steps = this.#data.lessons.steps.map((s): string => s.id);
+    this.#career = {
+      ...this.#career,
+      taught: this.#career.taught.filter((id) => !steps.includes(id)),
+    };
+    this.#save();
+    this.#log.log('career.stepsAgain', { day: this.#career.day });
+  }
+
   /** Which part of which day it is. */
   get #slot(): string {
-    return `${String(this.#career.day)} ${String(this.#career.worked.length)}`;
+    return `${String(this.#career.day)}.${String(this.#career.worked.length)}`;
   }
-  #toldAt = '';
+  #toldAt: string[] = [];
 
   sleep(): void {
     const { day, money, worked } = this.#career;
@@ -275,7 +302,7 @@ export class Desk {
     this.#out = null;
     this.#career = newCareer(this.#data);
     this.#starts++;
-    this.#toldAt = '';
+    this.#toldAt = [];
     this.#save();
   }
 

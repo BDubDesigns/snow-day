@@ -33,7 +33,8 @@ export interface SettingsHooks {
   install: () => void;
   saveLog: () => Promise<string>;
   sendLog: () => Promise<string>;
-  /** Over to another panel: a report, the sliders, or the controller test. */
+  /** Over to another panel: the lessons, a report, the sliders, or the controller test. */
+  lessons: () => void;
   report: () => void;
   tuner: () => void;
   test: () => void;

@@ -91,7 +91,8 @@
     0 0 / 100% 100% no-repeat;
 }
 
-/* Its edge, which always shows: what the page is, reading up it, and what turns to it. */
+/* Its edge, which always shows: a drawing of what the page is, the right way up, and its name on its side down at the
+   bottom. The button that turns to it goes between them. */
 .settings .edge {
   position: absolute;
   inset: 0 auto 0 0;
@@ -99,9 +100,9 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  justify-content: space-between;
   width: var(--edge);
-  padding: 13px 0 12px;
+  padding: 12px 0 15px;
   background: #cfdcf0;
   background: color-mix(in srgb, #f6f9fe, #b4c8e6 calc(var(--far) * 30%));
   color: var(--ink);
@@ -112,8 +113,8 @@
 }
 .settings .edge svg {
   flex: none;
-  width: 26px;
-  height: 26px;
+  width: calc(var(--edge) - 14px);
+  height: calc(var(--edge) - 14px);
 }
 .settings .edge span {
   writing-mode: vertical-rl;
@@ -122,10 +123,12 @@
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
+  order: 2;
 }
 .settings .edge kbd {
+  order: 1;
   min-width: 28px;
-  margin: auto 0 0;
+  margin: 0;
   padding: 0 5px;
 }
 .settings .now .edge {

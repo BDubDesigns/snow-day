@@ -23,7 +23,7 @@ export class HelpPage implements Page {
     const { keepDays } = data.logs.upload;
     this.el = sheet(
       'help',
-      `<div class="col"><h3>Hints</h3><ul class="hints"></ul></div>
+      `<div class="col"><div class="acts learn"></div><h3>Hints</h3><ul class="hints"></ul></div>
       <div class="col">
         <h3>Something wrong?</h3>
         <div class="acts one"></div>
@@ -39,6 +39,8 @@ export class HelpPage implements Page {
     this.#said = find(this.el, '.log-said');
     this.#share = find(this.el, '.share');
     this.#install = button('Install the game', hooks.install, 'install');
+    // Career's own, to read again, be shown once more, or skip.
+    find(this.el, '.learn').append(button('Lessons', hooks.lessons, 'to-lessons'));
     find(this.el, '.one').append(button('Report a problem', hooks.report, 'tell'));
     const send = button(
       'Send it',

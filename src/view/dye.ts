@@ -11,12 +11,13 @@ const EACH = 4;
 const NEAR = 6;
 
 /**
- * The way to wherever they're off to, on the road itself. It's sprayed on, like the blue dye that marks out a ski run: it
- * darkens the snow it's on and nothing more, so it's in the light and the shadows that are there already and never glows.
+ * The way to wherever they're off to, on the road itself. It's sprayed on, like the dye that marks out a ski run: it
+ * tints the snow it's on, so it's in the light and the shadows that are there already. On top of that goes a little light
+ * of its own, which nobody can see by day, and which keeps it green once the snow's too dark for a tint to show.
  * In the town's own metres.
  */
 export class Dye {
-  readonly mesh: THREE.Mesh;
+  readonly mesh = new THREE.Group();
   readonly #data: GameData['gps'];
   readonly #pos: THREE.BufferAttribute;
   readonly #on: THREE.BufferAttribute;
@@ -30,7 +31,7 @@ export class Dye {
 
   constructor({ gps }: GameData, noise: THREE.Texture) {
     this.#data = gps;
-    const { colour, strong, aheadM, fadeM, fromM } = gps.dye;
+    const { colour, strong, glow, aheadM, fadeM, fromM } = gps.dye;
     this.#many = Math.ceil(aheadM / gps.stepM) + NEAR + 2;
     const geo = new THREE.BufferGeometry();
     this.#pos = new THREE.BufferAttribute(new Float32Array(this.#many * 6), 3);
@@ -50,14 +51,15 @@ export class Dye {
       uDye: { value: new THREE.Vector4(...new THREE.Color(colour).toArray(), strong) },
       uEnds: { value: new THREE.Vector3(fromM, aheadM, fadeM) },
     };
-    const mat = new THREE.ShaderMaterial({
-      uniforms: this.#uniforms,
-      vertexShader: `attribute vec2 aOn; varying vec2 vOn; varying vec2 vSpot;
+    const mat = (tints: boolean): THREE.ShaderMaterial =>
+      new THREE.ShaderMaterial({
+        uniforms: this.#uniforms,
+        vertexShader: `attribute vec2 aOn; varying vec2 vOn; varying vec2 vSpot;
         void main() {
           vOn = aOn; vSpot = position.xz;
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
         }`,
-      fragmentShader: `varying vec2 vOn; varying vec2 vSpot;
+        fragmentShader: `varying vec2 vOn; varying vec2 vSpot;
         uniform float uAt; uniform sampler2D uNoise; uniform vec4 uDye; uniform vec3 uEnds;
         void main() {
           float ahead = vOn.y - uAt;
@@ -68,23 +70,29 @@ export class Dye {
           a *= clamp(.92 + rough * .5 + fine * .3, 0., 1.);
           a *= smoothstep(uEnds.x - 1., uEnds.x + 3., ahead);
           a *= 1. - smoothstep(uEnds.y - uEnds.z, uEnds.y, ahead);
-          a *= uDye.a;
           if (a < .01) discard;
-          gl_FragColor = vec4(mix(vec3(1.), uDye.rgb, a), 1.);
+          ${
+            tints
+              ? 'gl_FragColor = vec4(mix(vec3(1.), uDye.rgb, a * uDye.a), 1.);'
+              : `gl_FragColor = vec4(uDye.rgb * a * ${glow.toFixed(3)}, 1.);`
+          }
           #include <colorspace_fragment>
         }`,
-      blending: THREE.MultiplyBlending,
-      premultipliedAlpha: true,
-      transparent: true,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      polygonOffset: true,
-      polygonOffsetFactor: -5,
-      polygonOffsetUnits: -5,
-    });
-    this.mesh = new THREE.Mesh(geo, mat);
-    this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = 1;
+        blending: tints ? THREE.MultiplyBlending : THREE.AdditiveBlending,
+        premultipliedAlpha: true,
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -5,
+        polygonOffsetUnits: -5,
+      });
+    for (const tints of [true, false]) {
+      const mesh = new THREE.Mesh(geo, mat(tints));
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 1;
+      this.mesh.add(mesh);
+    }
     this.mesh.visible = false;
   }
 

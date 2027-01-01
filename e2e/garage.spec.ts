@@ -32,7 +32,8 @@ test('a job that needs something off the wall is packed for in the garage, and h
       tools: ['red', 'pusher', 'brush', 'steel', 'salt'],
       load: ['pusher', 'brush', 'steel'],
       ...{ done: ['alder', 'hall'], calls: ['birch', 'hawthorn', 'pruitt', 'juniper', 'grange'] },
-      ...{ everybody: 2, taught: ['few', 'gold', 'everybody', 'store', 'wet'], been: everywhere },
+      ...{ everybody: 2, taught: ['few', 'gold', 'everybody', 'store', 'trunk', 'wet'] },
+      been: everywhere,
     }),
   );
   await openMain(page);

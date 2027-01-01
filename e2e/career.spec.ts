@@ -7,6 +7,7 @@ import {
   newsOf,
   nextFrame,
   openMain,
+  putAway,
   scoopAndThrow,
   skipDrive,
   takeFirstJob,
@@ -183,8 +184,7 @@ test('a playtest can start with the pusher just bought, and the first long walk 
   const news = newsOf(page);
   // The town hall's new to them as well.
   await expect(news).toContainText('The town hall needs you');
-  await news.getByRole('button', { name: 'Got it' }).tap();
-  await expect(news).toBeHidden();
+  await putAway(page);
   await board.locator('.call').filter({ hasText: 'Town hall' }).tap();
   await skipDrive(page);
   await expect(page.locator('body')).toHaveAttribute('data-main', 'Push');
@@ -225,7 +225,7 @@ test('something new comes up on a card that has to be read before it can be put 
   await page.getByRole('button', { name: 'Career' }).tap();
   const [board, news] = [boardOf(page), newsOf(page)];
   await expect(news).toBeVisible();
-  const ok = news.getByRole('button', { name: 'Got it' });
+  const ok = news.getByRole('button', { name: 'Hold to close' });
   // Whatever they press meanwhile, and wherever, it stays put, and so does what's behind it.
   await expect(ok).toBeDisabled();
   for (const key of ['Enter', 'Escape', 'Space', 'KeyE', 'KeyR', 'KeyM', 'Digit1'])
@@ -233,7 +233,7 @@ test('something new comes up on a card that has to be read before it can be put 
   await page.touchscreen.tap(8, 8);
   await expect(news).toBeVisible();
   await expect(news).toContainText('Gold jobs pay double');
-  await expect(news).toContainText('done by 9 AM');
+  await expect(news).toContainText('due by 9 AM');
   await picture(page, 'card-waits');
   await page.evaluate(() => {
     (window as unknown as { letGo: () => void }).letGo();
@@ -259,8 +259,12 @@ test('something new comes up on a card that has to be read before it can be put 
     await picture(page, `card, ${size}`);
     if (width === 740) await logPicture(page, 'card');
   }
+  // A stray tap on it, or a key only pressed, is no reason for it to go.
   await ok.tap();
-  await expect(news).toBeHidden();
+  await page.keyboard.press('Enter');
+  await nextFrame(page);
+  await expect(news).toBeVisible();
+  await putAway(page);
   // The board's as it was, with the town hall on it all by itself, and nobody's told twice.
   await expect(board.locator('.call')).toHaveCount(1);
   await expect(board.locator('.call')).toContainText('Town hall');
@@ -285,14 +289,16 @@ test('the yard waits behind a card about the snow, which comes once they have lo
   await takeFirstJob(page);
   await expect(news).toContainText('Wet snow is heavy');
   await picture(page, 'card-in-yard');
-  await expect(news.getByRole('button', { name: 'Got it' })).toBeEnabled();
+  await expect(news.getByRole('button', { name: 'Hold to close' })).toBeEnabled();
   // A key does as well as a finger. The card said it, so nobody has to say it again.
-  await page.keyboard.press('Enter');
+  await page.keyboard.down('Enter');
   await expect(news).toBeHidden();
+  await page.keyboard.up('Enter');
   await expect(page.locator('body')).toHaveAttribute('data-main', 'Shovel');
   await expect(page.locator('.toast')).not.toContainText('heavy stuff');
   const kept = await page.evaluate(() => localStorage.getItem('snow-day-career'));
-  expect(JSON.parse(kept ?? '{}')).toMatchObject({ taught: ['few', 'gold', 'everybody', 'wet'] });
+  const { taught } = JSON.parse(kept ?? '{}') as { taught: string[] };
+  expect(taught).toEqual(expect.arrayContaining(['few', 'gold', 'everybody', 'wet']));
 });
 
 test("Mr. Linden's driveway waits for the snowblower, says what that's for, and gas comes off the pay", async ({
@@ -314,8 +320,7 @@ test("Mr. Linden's driveway waits for the snowblower, says what that's for, and 
   const news = newsOf(page);
   await expect(news).toContainText('Time for the snowblower');
   await picture(page, 'card-snowblower');
-  await news.getByRole('button', { name: 'Got it' }).tap();
-  await expect(news).toBeHidden();
+  await putAway(page);
   // It's what they start with here, and it starts costing them once it's at work.
   const body = page.locator('body');
   await expect(body).toHaveAttribute('data-main', 'Blow');
