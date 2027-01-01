@@ -1,5 +1,5 @@
 import type { Achievement, Edition, GameData, WareId } from '../data';
-import { type Career, wares } from './career';
+import { type Career, toOwn, wares } from './career';
 
 // What sets the demo and the full game apart, and what Steam remembers: both only ever looked up from the career as
 // it stands, so nothing extra has to be saved.
@@ -30,10 +30,12 @@ export function earned(data: GameData, career: Career): Achievement[] {
       ? finished >= has.jobs
       : 'own' in has
         ? owns.includes(has.own)
-        : career.day >= has.day,
+        : 'only' in has
+          ? career.feats.includes(has.only)
+          : career.day >= has.day,
   );
 }
 
 /** The first thing in the shop they don't own, for saying what's next. */
 export const nextUp = (data: GameData, career: Career): WareId | undefined =>
-  wares(data, career)[0]?.tool;
+  toOwn(data, career)[0]?.tool;

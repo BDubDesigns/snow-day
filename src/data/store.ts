@@ -62,6 +62,7 @@ export const store = {
   takeS: 0.55,
   /** For this long after buying something nothing else sells, so a second tap doesn't buy what's hanging next to it. */
   againS: 0.8,
+  more: { afterS: 0.45, everyS: 0.08 },
   /** How long the word on what they bought stays up. */
   newsS: 6,
   // Everything on the floor that's in the way, laid out the way the owner knows it. Walking in, the tills are

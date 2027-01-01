@@ -1,21 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import {
+  affordable,
   alongOn,
-  beaten,
   buy,
   type Career,
   fromSave,
-  justBought,
   newCareer,
+  toOwn,
   toSave,
-  treat,
   wares,
 } from '../src/core/career';
 import { buttonsFor } from '../src/core/buttons';
 import { packs } from '../src/core/garage';
+import { atHouse } from '../src/core/house';
+import { onlyWith } from '../src/core/job';
+import { leftOf } from '../src/core/purse';
 import { arcadeJob } from '../src/core/recipe';
 import { restart } from '../src/core/state';
 import { stormOf } from '../src/core/storm';
+import { blowClear } from './bangs';
 import { data, game, Script } from './play';
 
 const cracker = data.toys.firecracker;
@@ -112,28 +115,34 @@ describe('a firecracker', () => {
 });
 
 describe('the bang', () => {
-  it('blows a hole down to the grass and throws the same snow out round it', () => {
+  it('blows a hole down to the grass and throws most of the snow out round it', () => {
     const s = light(thrower());
     const was = litres(s);
     while (!s.saw('bang')) s.run(1 / 60);
     const bang = s.state.events.find((e) => e.type === 'bang');
     if (bang?.type !== 'bang') throw new Error('Nothing went off');
     expect(bang.volume * 1000).toBeGreaterThan(60);
-    // Every bit of it's in the air.
-    expect(litres(s) + aloft(s)).toBeCloseTo(was, 1);
+    // Every bit of it's in the air, but for what's only a cloud by now.
+    const gone = bang.volume * 1000 * cracker.blast.mist;
+    expect(litres(s) + aloft(s)).toBeCloseTo(was - gone, 1);
     const { snow } = s.state;
     expect(snow.depthAt(bang.x, bang.z)).toBeLessThan(0.02);
+    /** How deep it is on average, a good way out from the hole. */
+    const ring = (at: { x: number; z: number }): number => {
+      let sum = 0;
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * Math.PI * 2;
+        sum += snow.depthAt(at.x + Math.cos(a) * 2, at.z + Math.sin(a) * 2) / 24;
+      }
+      return sum;
+    };
+    const before = ring(bang);
     s.run(3);
     expect(s.state.bodies).toHaveLength(0);
-    expect(litres(s)).toBeCloseTo(was, 0);
+    expect(litres(s)).toBeCloseTo(was - gone, 0);
     // It's still a hole, and the snow's deeper than it was all round it.
     expect(snow.depthAt(bang.x, bang.z)).toBeLessThan(bang.deep * 0.6);
-    let round = 0;
-    for (let i = 0; i < 24; i++) {
-      const a = (i / 24) * Math.PI * 2;
-      round += snow.depthAt(bang.x + Math.cos(a) * 1.5, bang.z + Math.sin(a) * 1.5) / 24;
-    }
-    expect(round).toBeGreaterThan(bang.deep * 1.05);
+    expect(ring(bang)).toBeGreaterThan(before);
   });
 
   for (const storm of ['powder', 'deep', 'wet'])
@@ -145,14 +154,15 @@ describe('the bang', () => {
       for (const v of s.state.snow.amount) expect(v).toBeGreaterThanOrEqual(0);
     });
 
-  it('leaves ice where it is', () => {
+  it('breaks up the ice right under it, and leaves the rest', () => {
     const { x, z } = data.ice.patch;
     const s = thrower({ x, z: z + 2.6 }, 0, -0.5, 'fresh', true);
     const ice = (): number => s.state.snow.ice.reduce((sum, v) => sum + v, 0);
     const was = ice();
     light(s).run(5);
     expect(s.saw('bang')).toBe(1);
-    expect(ice()).toBe(was);
+    expect(ice()).toBeLessThan(was * 0.95);
+    expect(ice()).toBeGreaterThan(was * 0.3);
   });
 
   it('takes the snowman apart, and makes a hash of a walk that was clear', () => {
@@ -187,36 +197,99 @@ describe('the bang', () => {
 });
 
 describe('getting some', () => {
-  const list = game.career.missions.list;
-  const before = { ...newCareer(game), money: 5000 };
-  const after: Career = { ...before, done: list };
+  const before: Career = { ...newCareer(game), money: 3 };
 
-  it('waits till every gold job in Career is done', () => {
-    expect(beaten(game, { done: list.slice(0, -1) })).toBe(false);
-    expect(beaten(game, { done: list })).toBe(true);
-    expect(wares(game, before).some((w) => w.tool === 'firecracker')).toBe(false);
-    expect(buy(game, before, 'firecracker')).toBeNull();
-    expect(treat(game, before)).toBeUndefined();
-    expect(treat(game, after)?.tool).toBe('firecracker');
+  it('is a dollar each from the very start, as many as they have the money for', () => {
+    let c = before;
+    for (const left of [2, 1, 0]) {
+      c = buy(game, c, 'firecracker') as Career;
+      expect([c.money, c.stash.firecracker]).toEqual([left, 3 - left]);
+    }
+    expect(buy(game, c, 'firecracker')).toBeNull();
+    // There are always more on the wall, and nobody's ever told to save up for one.
+    expect(wares(game, c).some((w) => w.tool === 'firecracker')).toBe(true);
+    expect(toOwn(game, c).some((w) => w.tool === 'firecracker')).toBe(false);
+    expect(affordable(game, before)).toBeUndefined();
   });
 
-  it('is bought once, comes on every job, and takes up no room', () => {
-    const c = buy(game, after, 'firecracker') as Career;
-    expect(c.money).toBe(5000 - (treat(game, after)?.price ?? 0));
-    expect(c.load).toEqual(after.load);
+  it('comes on every job while there are any left, and takes up no room', () => {
+    const c = buy(game, before, 'firecracker') as Career;
+    expect(c.load).toEqual(before.load);
     expect(packs(game, c, c.load)).toBe(true);
     expect(alongOn(c, false)).toEqual(['red', 'firecracker']);
-    expect(treat(game, c)).toBeUndefined();
-    expect(fromSave(game, toSave(c))?.tools).toEqual(c.tools);
-  });
-
-  it('can be got to by playing, and by a link', () => {
-    expect(justBought(game, 'firecracker')?.tools).toContain('firecracker');
+    expect(alongOn({ ...c, stash: { firecracker: 0 } }, false)).toEqual(['red']);
+    expect(fromSave(game, toSave(c))).toEqual(c);
   });
 
   it('is only out in Arcade for whoever has earned it', () => {
     const picked = { house: 'single', storm: 'fresh', icy: false, plow: false } as const;
     expect(arcadeJob(game, picked).tools).not.toContain('firecracker');
     expect(arcadeJob(game, picked, [], true).tools).toContain('firecracker');
+  });
+});
+
+describe('a pocketful', () => {
+  const pocket = (s: Script, firecracker: number): Script => {
+    s.state.purse = { money: 0, credit: { melt: 0, gas: 0 }, stash: { firecracker } };
+    return s;
+  };
+
+  it('goes one to a throw, and then there are none', () => {
+    const s = pocket(thrower(), 2);
+    for (const left of [1, 0]) {
+      light(s).run(5);
+      expect(leftOf(s.state, 'firecracker')).toBe(left);
+    }
+    expect(buttonsFor(s.state, data).main.label).toBe('None left');
+    light(s).run(5);
+    expect([s.saw('bang'), s.saw('noneLeft')]).toEqual([2, 1]);
+  });
+
+  it('keeps the one that was pinched out, and not the one that went off in their hand', () => {
+    const s = pocket(thrower(), 2);
+    s.run(cracker.lightS + 0.2, { main: true }).run(0.05, { second: true });
+    s.run(0.5, { main: false, second: false });
+    expect(leftOf(s.state, 'firecracker')).toBe(2);
+    s.run(cracker.lightS + 0.1, { main: true });
+    s.state.player.lit = 0.01;
+    s.run(0.1);
+    expect(leftOf(s.state, 'firecracker')).toBe(1);
+  });
+});
+
+describe('a job with nothing but firecrackers', () => {
+  const out = (house: string, storm: string, icy = false): Script => {
+    const at = atHouse(game, house);
+    const s = new Script('test', at);
+    restart(s.state, at, 'test', stormOf(at, storm), icy, ['red', 'hands', 'firecracker']);
+    return s.run(0.05, { pick: 'firecracker' }).run(0.05, { pick: null });
+  };
+
+  // Somebody who picks the worst of it each time, stands a few steps off, and is up to 20 cm out with every one.
+  for (const [house, storm, icy] of [
+    ['single', 'powder', false],
+    ['single', 'fresh', false],
+    ['single', 'wet', false],
+    ['short', 'deep', false],
+    ['hall', 'fresh', false],
+    ['steps', 'fresh', false],
+    ['single', 'fresh', true],
+  ] as const)
+    it(`gets all of it clear: ${house}, ${storm}${icy ? ' over ice' : ''}`, () => {
+      const s = out(house, storm, icy);
+      const { thrown } = blowClear(s, { slopM: 0.2, thinkS: 0.3 });
+      expect(s.state.job.ready).toBe(true);
+      expect(onlyWith(s.state.job)).toBe('firecracker');
+      // And it's a silly way to do it: each is a dollar, so most of what they're paid went up with them.
+      expect(thrown).toBeGreaterThan(5);
+      expect(thrown).toBeLessThan(120);
+    });
+
+  it('is nothing of the kind once a shovel has been in it', () => {
+    const s = light(out('single', 'fresh')).run(5);
+    expect(onlyWith(s.state.job)).toBe('firecracker');
+    s.run(0.05, { pick: 'red' }).run(0.3, { pick: null });
+    s.run(1, { main: true, pitch: -0.9 });
+    expect(onlyWith(s.state.job)).toBeNull();
   });
 });

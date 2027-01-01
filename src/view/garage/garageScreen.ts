@@ -1,4 +1,3 @@
-import { isToy } from '../../core/belt';
 import { alongOn, icyToday, type Offer, rideFor } from '../../core/career';
 import {
   backOf,
@@ -107,7 +106,7 @@ export class GarageScreen {
 
   /** Everything of theirs that hangs on a wall or rides in the back, which a toy never does. */
   get #gear(): ToolId[] {
-    return this.#desk.career.tools.filter((t) => !isToy(t));
+    return [...this.#desk.career.tools];
   }
 
   /** The drawer's out. */

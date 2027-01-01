@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import type { Used } from '../../core/career';
 import { type Job, jobOn } from '../../core/job';
 import type { GameState } from '../../core/state';
 import { asGear, joinGear, METAL, NYLON, PLASTIC } from '../gear/material';
@@ -91,7 +90,7 @@ function pageGeometry(): THREE.BufferGeometry {
 export interface Title {
   who: string;
   what: string;
-  bill: (used: Used) => string;
+  bill: () => string;
 }
 
 /** What the pencil is doing to one line. */
@@ -261,7 +260,7 @@ export class Board {
     const sheet: Sheet = {
       who,
       what,
-      bill: bill(job),
+      bill: bill(),
       rows,
       signed: this.#signed,
       scrawl: this.scrawl,

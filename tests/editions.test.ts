@@ -90,6 +90,7 @@ describe('achievements', () => {
       'TRUCK',
     ]);
     expect(ids({ ...start, day: 7 })).toEqual(['WEEK']);
+    expect(ids({ ...start, feats: ['firecracker'] })).toEqual(['FIRECRACKERS_ONLY']);
   });
 
   it('says what is next in the shop', () => {

@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { holdDown, nextFrame, openMain, turnTo } from './yard';
+import { everyLesson, everywhere, holdDown, nextFrame, openMain, skipDrive, turnTo } from './yard';
 
 const picture = async (page: Page, name: string): Promise<void> => {
   await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
@@ -34,6 +34,46 @@ test('a firecracker gets lit and thrown by thumb, and lit and put out again by k
   await page.keyboard.up('KeyV');
   await expect(body).toHaveAttribute('data-main', 'Light it');
   expect(errors).toEqual([]);
+});
+
+test('in Career each throw is one less in their pocket, and the last one leaves none', async ({
+  page,
+}) => {
+  await page.addInitScript(
+    (text) => {
+      localStorage.setItem('snow-day-career', text);
+    },
+    JSON.stringify({
+      ...{
+        version: 1,
+        day: 2,
+        money: 0,
+        tools: ['red'],
+        load: ['red'],
+        worked: [],
+        taught: everyLesson,
+      },
+      ...{ storm: 'fresh', night: 2, done: ['alder'], everybody: 2, calls: ['hawthorn'] },
+      ...{ been: everywhere, stash: { firecracker: 1 } },
+    }),
+  );
+  await openMain(page);
+  await page.getByRole('button', { name: 'Career' }).tap();
+  await page.getByRole('region', { name: 'Job board' }).locator('.call').first().tap();
+  await skipDrive(page);
+  const body = page.locator('body');
+  await expect(body).toHaveAttribute('data-main', 'Shovel');
+  await page.keyboard.press('KeyB');
+  await expect(body).toHaveAttribute('data-main', 'Light it');
+  const left = page.locator('.cost');
+  await expect(left).toHaveClass(/on/);
+  await expect(left).toContainText('1left');
+  await page.keyboard.down('KeyV');
+  await expect(body).toHaveAttribute('data-main', 'Let go');
+  await page.keyboard.up('KeyV');
+  await expect(left).toContainText('0left');
+  await expect(body).toHaveAttribute('data-main', 'None left');
+  await picture(page, 'none-left');
 });
 
 test('a switch in Settings puts them in Arcade, where a controller finds them on the wheel', async ({

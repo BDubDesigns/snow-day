@@ -5,6 +5,7 @@ import {
   hourOf,
   icyToday,
   lastNight,
+  madeOn,
   madeToday,
   missed,
   missionsOn,
@@ -12,13 +13,12 @@ import {
   questOn,
   rideFor,
   rideInReach,
-  type Worked,
-  treat,
+  type Spent,
 } from '../core/career';
 import { faceOf } from '../core/buttons';
 import { drives, extrasFor, leavesAny, leftHome, needsFor } from '../core/garage';
-import { isToy } from '../core/belt';
-import type { GameData, Hour, WareId } from '../data';
+import { isToy, toyIds } from '../core/belt';
+import type { GameData, Hour, ToyId, WareId } from '../data';
 import { cardPicture, pictureOf } from './cardPictures';
 import type { Desk } from './desk';
 import { toolPicture } from './toolPictures';
@@ -64,14 +64,26 @@ export const toStore = ({ been }: Pick<Career, 'been'>): string =>
 
 export const toolName = (data: GameData, id: WareId): string => wareName(data, id).toLowerCase();
 
-export const dollars = (n: number): string => `$${n.toLocaleString('en-US')}`;
+export const dollars = (n: number): string =>
+  `${n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString('en-US')}`;
 
-/** What was used up on a job and came off the pay for it, as "$3 of ice melt and $5 of gas". Nothing for nothing. */
-export const usedUp = ({ melt, gas }: Pick<Worked, 'melt' | 'gas'>): string =>
-  [
+/** What a job used up, as "$3 of ice melt, $5 of gas and 22 firecrackers". Nothing for nothing. */
+export function usedUp(data: GameData, spent: Spent = {}): string {
+  const { melt, gas } = spent;
+  const all = [
     ...(melt ? [`${dollars(melt)} of ice melt`] : []),
     ...(gas ? [`${dollars(gas)} of gas`] : []),
-  ].join(' and ');
+    ...toyIds.flatMap((t) => (spent[t] ? [some(data, t, spent[t])] : [])),
+  ];
+  const last = all.pop() ?? '';
+  return all.length ? `${all.join(', ')} and ${last}` : last;
+}
+
+/** So many of a toy: "1 firecracker", "22 firecrackers". */
+export function some(data: GameData, toy: ToyId, n: number): string {
+  const name = toolName(data, toy);
+  return `${n.toLocaleString('en-US')} ${n === 1 ? name.replace(/s$/, '') : name}`;
+}
 
 /** Any text that goes into markup. The data is ours, and this keeps an ampersand in a name harmless. */
 const plain = (s: string): string => s.replace(/[&<>"]/g, (c) => `&#${String(c.charCodeAt(0))};`);
@@ -135,9 +147,9 @@ export class JobBoard {
         const now = i === career.worked.length;
         const { name, icon: drawn } = HOURS[part];
         const who = did && neighbors.find((n) => n.id === did.neighbor)?.name;
-        const said = did ? `<b>${dollars(did.paid)}</b>` : name;
+        const said = did ? `<b>${dollars(madeOn(did))}</b>` : name;
         const title = did
-          ? `${name}: ${plain(who ?? '')}, ${String(did.percent)}% done, ${dollars(did.paid)}`
+          ? `${name}: ${plain(who ?? '')}, ${String(did.percent)}% done, ${dollars(madeOn(did))}`
           : name;
         return `<li class="${did ? 'did' : now ? 'now' : 'later'}"${now ? ' aria-current="step"' : ''} aria-label="${title}">${icon(drawn)}<span>${said}</span></li>`;
       })
@@ -183,8 +195,7 @@ export class JobBoard {
     // they can buy something.
     const can = affordable(this.#data, career) ?? rideInReach(this.#data, career);
     const door = this.#root.querySelector('.door') as HTMLElement;
-    const fun = treat(this.#data, career);
-    door.classList.toggle('can', can !== undefined || (!!fun && fun.price <= career.money));
+    door.classList.toggle('can', can !== undefined);
     // They've got to find it before they can skip the drive to it.
     door.textContent = toStore(career);
     const bed = this.#root.querySelector('.bed') as HTMLButtonElement;
@@ -316,12 +327,14 @@ export class NightScreen {
     const line = (what: string, how: string, sum: string): string =>
       `<li><span>${what}</span><small>${how}</small><b>${sum}</b></li>`;
     (this.#root.querySelector('ul') as HTMLElement).innerHTML = [
-      ...worked.map(({ neighbor, percent, paid, ...used }) => {
+      ...worked.map((job) => {
+        const { neighbor, percent, spent } = job;
         const name = this.#data.career.neighbors.find((n) => n.id === neighbor)?.name ?? '';
+        const less = usedUp(this.#data, spent);
         return line(
           plain(name),
-          `${percent >= 100 ? 'All clear' : `${String(percent)}% done`}${usedUp(used) && `, less ${usedUp(used)}`}`,
-          dollars(paid),
+          `${percent >= 100 ? 'All clear' : `${String(percent)}% done`}${less && `, with ${less}`}`,
+          dollars(madeOn(job)),
         );
       }),
       line(worked.length ? 'Today' : 'A day off', '', dollars(made)),

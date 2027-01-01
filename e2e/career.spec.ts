@@ -4,6 +4,7 @@ import {
   everyLesson,
   everywhere,
   getUp,
+  holdDown,
   logPicture,
   newsOf,
   nextFrame,
@@ -130,17 +131,24 @@ async function oneStep(page: Page, code: string): Promise<void> {
 
 /**
  * From in front of the pusher on up to the rack, then along it to the left a step at a time, till they're looking at
- * something. On a slow machine a step's a long one, so they turn back once they must have gone by it.
+ * something. How far a step goes depends on how slow the machine is, so nobody counts them: once there's nothing in front of
+ * them any more they've gone off the end of the rack, and turn back.
  */
 async function stepAlongTo(page: Page, tool: string): Promise<void> {
   const store = page.getByRole('region', { name: 'Store' });
   await page.keyboard.down('KeyW');
   await page.waitForTimeout(1500);
-  for (let i = 0; i < 12; i++) await nextFrame(page);
+  // However slow it is they only go so far in a frame, and short of the rack the coffee bar's in their way.
+  for (let i = 0; i < 20; i++) await nextFrame(page);
   await page.keyboard.up('KeyW');
-  let steps = 0;
+  let way = 'KeyA';
+  // The peg they start in front of can be empty already.
+  let saw = false;
   await expect(async () => {
-    await oneStep(page, steps++ % 24 < 12 ? 'KeyA' : 'KeyD');
+    const sees = Boolean(await store.getAttribute('data-at'));
+    if (saw && !sees) way = way === 'KeyA' ? 'KeyD' : 'KeyA';
+    saw = sees;
+    await oneStep(page, way);
     await expect(store).toHaveAttribute('data-at', tool, { timeout: 500 });
     // They glide on a little once the key's up, which can take them past it, so it has to be there once they've stopped as well.
     await page.waitForTimeout(400);
@@ -179,8 +187,8 @@ test('two jobs buy the wide pusher, and it is still theirs after closing the pag
   await store.getByRole('button', { name: 'Buy it' }).tap();
   await expect(store).toContainText('The wide pusher is yours');
   await expect(store.locator('.purse')).toContainText('$0');
-  // Its peg's empty, so there's nothing there to look at any more.
-  await expect(store).toHaveAttribute('data-at', '');
+  // Its peg's empty, so what's in front of them now is the firecrackers on the next one over.
+  await expect(store).toHaveAttribute('data-at', 'firecracker');
   await picture(page, 'store-bought');
   // Out by the door, which is behind them, and into the lot. The next job's a press away.
   await page.keyboard.down('KeyS');
@@ -384,7 +392,7 @@ test('the yard waits behind a card about the snow, which comes once they have lo
   expect(taught).toEqual(expect.arrayContaining(['few', 'gold', 'everybody', 'wet']));
 });
 
-test("Mr. Linden's driveway waits for the snowblower, says what that's for, and gas comes off the pay", async ({
+test("Mr. Linden's driveway waits for the snowblower, says what that's for, and gas is paid for as it burns", async ({
   page,
 }) => {
   const tools = ['red', 'pusher', 'brush', 'blower'];
@@ -409,17 +417,21 @@ test("Mr. Linden's driveway waits for the snowblower, says what that's for, and 
   await expect(body).toHaveAttribute('data-main', 'Blow');
   const clipboard = page.getByRole('button', { name: /^Clipboard/ });
   await expect(clipboard).not.toHaveAttribute('aria-label', /Gas/);
+  // What they have, and what it'll cost them, is there before they start.
+  const cost = page.locator('.cost');
+  await expect(cost).toContainText('$20Gas, $5 a minute');
   const button = await page.locator('#hud .main').boundingBox();
   if (!button) throw new Error('The big button is not on the screen');
   const touchPoints = [{ x: button.x + button.width / 2, y: button.y + button.height / 2 }];
   const thumb = await page.context().newCDPSession(page);
   await thumb.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints });
   await expect(clipboard).toHaveAttribute('aria-label', /Gas -\$\d/);
+  await expect(cost.locator('b')).toHaveText(/^\$1\d$/);
   await thumb.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await picture(page, 'gas-on-the-bill');
 });
 
-test('an icy job pays more, and what they shake out comes off it', async ({ page }) => {
+test('an icy job pays more, and what they shake out is paid for as it goes', async ({ page }) => {
   // The shaker's just been bought, and it froze overnight.
   await openMain(page, '/?with=salt');
   await page.getByRole('button', { name: 'Career' }).tap();
@@ -487,6 +499,31 @@ test('snowshoes go on their feet, and not in the trunk', async ({ page }) => {
   await expect(store.locator('.purse')).toContainText('$0');
   const text = await page.evaluate(() => localStorage.getItem('snow-day-career'));
   expect(JSON.parse(text ?? '')).toMatchObject({ snowshoes: true, load: ['red', 'pusher'] });
+});
+
+test('firecrackers are a dollar each, and holding the button buys a pocketful', async ({
+  page,
+}) => {
+  await saved(page, { version: 1, day: 2, money: 4, tools: ['red'], load: ['red'], worked: [] });
+  await openMain(page);
+  await page.getByRole('button', { name: 'Career' }).tap();
+  await boardOf(page).getByRole('button', { name: 'Visit the store' }).tap();
+  const store = page.getByRole('region', { name: 'Store' });
+  await expect(store).toBeVisible();
+  // They hang just to the left of the pusher.
+  await stepAlongTo(page, 'firecracker');
+  await expect(store.locator('.ware')).toContainText('$1 each');
+  await store.getByRole('button', { name: 'Buy one. You have 0' }).tap();
+  await expect(store.getByRole('button', { name: 'You have 1' })).toBeVisible();
+  await expect(store).toContainText('1 firecracker in your coat pocket');
+  // All the rest of it goes on more of them, and then it's no use holding on.
+  await holdDown(page, store.locator('.buy'), () =>
+    expect(store.locator('.purse')).toContainText('$0'),
+  );
+  await expect(store.getByRole('button', { name: '$1 more to go' })).toBeDisabled();
+  await picture(page, 'store-firecrackers');
+  const text = await page.evaluate(() => localStorage.getItem('snow-day-career'));
+  expect(JSON.parse(text ?? '')).toMatchObject({ money: 0, stash: { firecracker: 4 } });
 });
 
 test('the store says how much more to save', async ({ page }) => {

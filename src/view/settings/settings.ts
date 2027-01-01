@@ -20,7 +20,7 @@ export interface SettingsSaved {
   tuning: boolean;
   mini: boolean;
   full: boolean;
-  /** Everything that Career has to be beaten for is out in Arcade already. */
+  /** Everything they'd have to buy in Career first is out in Arcade already. */
   unlocked: boolean;
 }
 
