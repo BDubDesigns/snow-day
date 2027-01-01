@@ -8,6 +8,7 @@ import { houseIn } from './house';
 import { placeOf, toTown } from './town';
 import { Rng } from './rng';
 import { snowUnder, stormOf } from './storm';
+import { between, nearWall, type Wall } from './walls';
 
 /** A block of grid squares, inclusive: what has changed or may still slide. */
 export interface Patch {
@@ -178,7 +179,10 @@ export class SnowField {
   readonly solid: Uint8Array;
   /** The thin things among those, which snow is drawn right up to: the open squares beside each one. */
   readonly #beside = new Map<number, readonly number[]>();
-  /** Boxes round them, for telling when snow might be about to go through one. */
+  /** Everything standing in it that no blade goes into, but the car. The buildings and hedges among them come first. */
+  readonly walls: readonly Wall[];
+  readonly #thick: readonly Wall[];
+  /** Boxes round the thin ones, for telling when snow might be about to go through one. */
   readonly #thin: { x0: number; x1: number; z0: number; z1: number }[] = [];
   /** How much fell on each square, which is what lies on past the edge of the grid. */
   readonly #fell: Float32Array;
@@ -315,6 +319,9 @@ export class SnowField {
     this.mat = trampoline !== undefined;
     this.stepped = steps !== undefined || decks.length > 0 || trampoline !== undefined;
     this.#grip = new Float32Array(cols * rows);
+    const { house, porch, garage } = data.yard.boxes;
+    this.#thick = [house, porch, garage, ...data.yard.blocks].filter((b) => b !== undefined);
+    this.walls = [...this.#thick, ...this.#rows(), ...this.#rounds()];
     if (later === 'all') return;
     atOnce(this.#parts());
     if (!later) this.fall();
@@ -360,7 +367,7 @@ export class SnowField {
 
   /** Stands the fences, the trees and the snowman in it, so snow piles up against them. */
   #stand(): void {
-    const { yard, snowman } = this.#data;
+    const { yard } = this.#data;
     const { cols, cell } = this;
     const half = cell / 2;
     // A fence is one square thick, and the snow on both sides of it shows.
@@ -381,11 +388,7 @@ export class SnowField {
           this.#beside.set(k, [k - by, k + by]);
         }
     }
-    const rounds = [
-      ...yard.posts.map(({ x, z, r }) => ({ x, z, r: r * TRUNK })),
-      { x: yard.snowman.x, z: yard.snowman.z, r: snowman.base.r * TRUNK },
-    ];
-    for (const { x, z, r } of rounds) {
+    for (const { x, z, r } of this.#rounds()) {
       this.#thin.push(around(x, z, r, r));
       const p = this.#patch(x, z, r + cell);
       const inside = (i: number, j: number): boolean =>
@@ -407,6 +410,40 @@ export class SnowField {
           this.#beside.set(j * cols + i, [oj * cols + oi]);
         }
     }
+  }
+
+  /** The trees and the like, and the snowman, as far out as no snow goes. */
+  #rounds(): { x: number; z: number; r: number }[] {
+    const { yard, snowman } = this.#data;
+    return [
+      ...yard.posts.map(({ x, z, r }) => ({ x, z, r: r * TRUNK })),
+      { x: yard.snowman.x, z: yard.snowman.z, r: snowman.base.r * TRUNK },
+    ];
+  }
+
+  /** The fences, as thick as the row of squares each takes up. A blade gets at the snow right up to that on both sides. */
+  #rows(): Wall[] {
+    const { cell } = this;
+    return fencesOf(this.#data.yard).map(({ x, z, w, d }) => {
+      // The one square whose middle is nearest the line, as `#stand` has it.
+      const on = (v: number, first: number): number =>
+        first + Math.ceil((v - cell / 2 - 1e-6 - first) / cell) * cell;
+      return d > w
+        ? { x: on(x, this.xOf(0)), z, w: cell, d }
+        : { x, z: on(z, this.zOf(0)), w, d: cell };
+    });
+  }
+
+  /** Whether anything a blade would have to reach round or through is near a patch. */
+  #byWall(p: Patch): boolean {
+    const [x0, x1, z0, z1] = [this.xOf(p.i0), this.xOf(p.i1), this.zOf(p.j0), this.zOf(p.j1)];
+    const [at, r] = [{ x: (x0 + x1) / 2, z: (z0 + z1) / 2 }, Math.max(x1 - x0, z1 - z0) / 2];
+    return this.#byThin(p) || this.#thick.some((w) => nearWall(w, at, r));
+  }
+
+  /** Whether snow at one spot can be got at from another, with nothing that stands in the yard between the two. */
+  sees(x0: number, z0: number, x1: number, z1: number): boolean {
+    return !between(this.#thick, { x: x0, z: z0 }, { x: x1, z: z1 }) && this.#clear(x0, z0, x1, z1);
   }
 
   /** Whether a patch reaches anything thin enough for snow to skip through. */
@@ -770,8 +807,10 @@ export class SnowField {
     const cos = Math.cos(blade.yaw);
     const squash = this.#snow.packSquash;
     const area = this.cell * this.cell;
+    const walled = this.#byWall(p);
     const take = (k: number, i: number, j: number): number => {
       if (this.solid[k]) return 0;
+      if (walled && !this.sees(blade.x, blade.z, this.xOf(i), this.zOf(j))) return 0;
       const dx = this.xOf(i) - blade.x;
       const dz = this.zOf(j) - blade.z;
       const side = Math.abs(dx * cos - dz * sin);
@@ -861,7 +900,10 @@ export class SnowField {
     });
   }
 
-  /** Goes over the squares ahead of a blade's edge (or behind it, below 0), as wide as the blade. */
+  /**
+   * Goes over the squares ahead of a blade's edge (or behind it, below 0), as wide as the blade. Nothing on the far side
+   * of a wall counts, or of a hedge or a fence.
+   */
   #ahead(
     at: { x: number; z: number },
     yaw: number,
@@ -873,6 +915,7 @@ export class SnowField {
     const sin = Math.sin(yaw);
     const cos = Math.cos(yaw);
     const p = this.#patch(at.x, at.z, Math.hypot(w / 2, Math.max(-from, to)) + this.cell);
+    const walled = this.#byWall(p);
     for (let j = p.j0; j <= p.j1; j++) {
       for (let i = p.i0; i <= p.i1; i++) {
         const k = j * this.cols + i;
@@ -881,7 +924,13 @@ export class SnowField {
         const dz = this.zOf(j) - at.z;
         const side = dx * cos + dz * sin;
         const ahead = dx * sin - dz * cos;
-        if (Math.abs(side) <= w / 2 && ahead > from && ahead <= to) each(k, side, ahead);
+        if (Math.abs(side) > w / 2 || ahead <= from || ahead > to) continue;
+        if (walled) {
+          // Out along the blade, and then straight on from there.
+          const [x, z] = [at.x + cos * side, at.z + sin * side];
+          if (!this.sees(at.x, at.z, x, z) || !this.sees(x, z, this.xOf(i), this.zOf(j))) continue;
+        }
+        each(k, side, ahead);
       }
     }
     return p;
@@ -1234,14 +1283,8 @@ export class SnowField {
     const sin = Math.sin(yaw);
     const cos = Math.cos(yaw);
     const near = this.#patch(at.x, at.z, Math.hypot(w / 2, far) + this.cell);
-    const thin = this.#byThin(near);
-    this.#ahead(at, yaw, w, 0, far, (k, side) => {
-      // What's on the other side of a fence isn't in the way, and there's no room there either.
-      if (thin) {
-        const x = this.xOf(k % this.cols);
-        const z = this.zOf(Math.floor(k / this.cols));
-        if (!this.#clear(at.x + cos * side, at.z + sin * side, x, z)) return;
-      }
+    // What's on the other side of a fence isn't in the way, and there's no room there either.
+    this.#ahead(at, yaw, w, 0, far, (k) => {
       const lies = this.amount[k] as number;
       sum += lies;
       if ((this.churn[k] as number) > DUG) {
@@ -1462,6 +1505,11 @@ export class SnowField {
     }
   }
 
+  /** Whether a spot is past the edge of the grid, with no square of its own. */
+  past(x: number, z: number): boolean {
+    return this.#at(x, z) < 0;
+  }
+
   /** Is this spot under a building or the car, or off the edge? */
   blocked(x: number, z: number): boolean {
     const k = this.#at(x, z);
@@ -1491,6 +1539,7 @@ export class SnowField {
     const half = Math.abs((to.x - from.x) * sin - (to.z - from.z) * cos) / 2 + this.cell * 0.55;
     const p = this.#patch(mx, mz, Math.hypot(half, w / 2 + edge));
     p.j1 = Math.min(p.j1, this.#end);
+    const walled = this.#byWall(p);
     const area = this.cell * this.cell;
     const take = (k: number, i: number, j: number): number => {
       // Snow lying on the next step up is out of its way.
@@ -1500,6 +1549,8 @@ export class SnowField {
       if (Math.abs(dx * sin - dz * cos) > half) return 0;
       const out = (Math.abs(dx * cos + dz * sin) - (w / 2 - edge)) / (2 * edge);
       if (out >= 1) return 0;
+      // Nor does it reach through a fence, or round behind a hedge.
+      if (walled && !this.sees(mx, mz, mx + dx, mz + dz)) return 0;
       // The blade's sides turn up a little, so the cut has steep walls and a flat floor.
       const low = Math.max(this.ground[k] as number, floor) + (out > 0 ? out * out * 0.3 : 0);
       const over = this.surface(k) - low;
