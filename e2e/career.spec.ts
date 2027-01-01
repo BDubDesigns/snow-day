@@ -120,7 +120,14 @@ async function stepAlongTo(page: Page, tool: string): Promise<void> {
   await page.keyboard.up('KeyW');
   let steps = 0;
   await expect(async () => {
-    await page.keyboard.press(steps++ % 24 < 12 ? 'KeyA' : 'KeyD', { delay: 100 });
+    // Down till it's been drawn with the key down, and looked at once it's been drawn without. When a frame takes longer than
+    // the press, it's up again before the game has seen it, and they'd hardly ever move.
+    const key = steps++ % 24 < 12 ? 'KeyA' : 'KeyD';
+    await page.keyboard.down(key);
+    await page.waitForTimeout(100);
+    await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(drawn)));
+    await page.keyboard.up(key);
+    await nextFrame(page);
     await expect(store).toHaveAttribute('data-at', tool, { timeout: 500 });
   }).toPass({ intervals: [100] });
 }
