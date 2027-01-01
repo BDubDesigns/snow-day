@@ -586,4 +586,81 @@ export const houses = [
     },
     iceAt: { x: -3.1, z: 1.2, w: 2.2, d: 2.4 },
   },
+  {
+    id: 'bar',
+    name: 'Plowed Inn',
+    // No house and no yard: only the side of the road out front, where three cars were left and the plow came by. The bar and
+    // the fire station next door are the town's (town.ts, `landmarks`), and so is how the snow lies. To get a car out it
+    // takes a way along the side of it, and a bit past its nose, on the road's side.
+    arcade: false,
+    job: { name: 'Three stuck cars', area: 'path', insetM: 0.05, line: 'The blue car' },
+    yard: {
+      seed: 'snow-day-yard',
+      style: 'inn',
+      asTown: true,
+      walk: { minX: -11.35, maxX: 11.35, minZ: 3.4, maxZ: 16 },
+      spawn: { x: 9.6, z: 14.9, yawDeg: -72, pitchDeg: -14 },
+      boxes: {
+        house: { x: 0, z: 0, w: 11, d: 14, h: 5.1 },
+        car: { x: 7.3, z: -2.5, w: 1.72, d: 4.3, h: 1.37 },
+      },
+      blocks: [
+        { x: -13.5, z: -10.1, w: 12, d: 29, h: 5.5, on: 'wall' },
+        // A little smaller than the cars, so the snow's drawn right up under the sides of them (leavers.ts).
+        ...[-4.1, 1, 6.1].map((x) => ({
+          ...{ x, z: 11.95, w: 4.06, d: 1.56, h: 1.37 },
+          ...{ on: 'wall' as const, is: 'stuck' as const },
+        })),
+      ],
+      noCar: true,
+      posts: [],
+      driveway: { x: 0, z: 40, w: 1, d: 1, lessM: 0 },
+      path: { x: -4.4, z: 13.25, w: 5.1, d: 0.9 },
+      legs: [
+        { x: 0.7, z: 13.25, w: 5.1, d: 0.9, line: 'second' },
+        { x: 5.8, z: 13.25, w: 5.1, d: 0.9, line: 'third' },
+      ],
+      paving: 'road',
+      shovelSpots: [],
+      // Under the board with their motto on it, and out of the way of anybody on the sidewalk.
+      snowman: { x: 7.6, z: 4.7, yawDeg: 0 },
+    },
+    iceAt: { x: -4.4, z: 13.25, w: 2.2, d: 1.3 },
+  },
+  {
+    id: 'barn',
+    name: 'The farm',
+    // A white farmhouse, and a red barn with a camper in it. It wants its doors dug out, and then only the two strips its
+    // wheels go on, all the way to the road and through what the plow left there. Each is as wide as the pusher.
+    arcade: false,
+    job: { name: 'Out of the barn', area: 'path', insetM: 0.05, line: 'Left wheel track' },
+    yard: {
+      seed: 'snow-day-yard',
+      style: 'farm',
+      walk: { minX: -11.35, maxX: 11.35, minZ: -8.2, maxZ: 13.1 },
+      spawn: { x: 2.6, z: 10.6, yawDeg: 20, pitchDeg: -12 },
+      boxes: {
+        house: { x: -6.3, z: -7.6, w: 9.8, d: 7, h: 5.7 },
+        porch: { x: -6.3, z: -3.25, w: 6.2, d: 1.7, h: 0.32 },
+        car: { x: 7.3, z: -2.5, w: 1.72, d: 4.3, h: 1.37 },
+      },
+      blocks: [{ x: 6.6, z: -6.2, w: 7.4, d: 9, h: 6.6, on: 'wood', is: 'barn' }],
+      noCar: true,
+      posts: [
+        { kind: 'maple', x: -9.8, z: 4.2, r: 0.3, h: 7.4 },
+        { kind: 'pine', x: 11.4, z: 4.4, r: 0.28, h: 6.4 },
+        { kind: 'bare', x: 1.3, z: 2.1, r: 0.2, h: 5.4 },
+      ],
+      driveway: { x: 0, z: 40, w: 1, d: 1, lessM: 0 },
+      path: { x: 5.72, z: 6, w: 0.8, d: 12.2 },
+      legs: [
+        { x: 7.48, z: 6, w: 0.8, d: 12.2, line: 'right' },
+        { x: 6.6, z: -0.9, w: 3.7, d: 1.6, line: 'doors' },
+      ],
+      paving: 'worn',
+      shovelSpots: [],
+      snowman: { x: -1.2, z: 6.4, yawDeg: -14 },
+    },
+    iceAt: { x: 5.72, z: 5.4, w: 1.2, d: 2.2 },
+  },
 ] satisfies GameDataInput['houses'];

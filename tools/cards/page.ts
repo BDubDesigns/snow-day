@@ -7,6 +7,7 @@ import { stormOf } from '../../src/core/storm';
 import { type GameData, type Hour, loadGameData, type StormId } from '../../src/data';
 import { GameView } from '../../src/view/gameView';
 import { pictureOf } from '../../src/view/cardPictures';
+import { withLeavers } from './leaving';
 import { plowing } from './road';
 import { VIEWS, yardOf } from './views';
 
@@ -32,7 +33,9 @@ function cleared(
   const state = newGame(at, 'snow-day', new SnowField(at, stormOf(at, storm)));
   const { area } = at.jobs[which] ?? at.jobs[0];
   for (const part of area === 'path' ? walkLegs(at.yard) : [at.yard[area]]) state.snow.wipe(part);
-  return { state, view: draw(at, state), spot: ([x = 0, y = 0, z = 0]) => ({ x, y, z }) };
+  const view = draw(at, state);
+  withLeavers(yard, at, state, view);
+  return { state, view, spot: ([x = 0, y = 0, z = 0]) => ({ x, y, z }) };
 }
 
 /** One yard under one snowfall, at each part of the day. Names and WebP data URLs. */

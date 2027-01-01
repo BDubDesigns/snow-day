@@ -11,6 +11,7 @@ import { cargoAt, packable, type Packed } from './cargo';
 import { hanging } from './gear/hanging';
 import { gearMaterial } from './gear/material';
 import { pickupModel } from './pickup/model';
+import { saleSigns } from './pickup/sign';
 import { softShade } from './softShade';
 
 /** What something to drive looks like: its body, its windows, and wheels that turn. It faces +z. */
@@ -35,7 +36,12 @@ const FAR_M = { from: 6, to: 11 };
 const CLINGS = 46;
 
 /** The little car, in the same bodywork as the ones parked in the yards. */
-function carModel(data: GameData, noise: THREE.Texture, brake: THREE.IUniform<number>): Model {
+function carModel(
+  data: GameData,
+  noise: THREE.Texture,
+  brake: THREE.IUniform<number>,
+  paint: number = data.drive.paint,
+): Model {
   const shape = new CarShape(data);
   const cling = new THREE.DataTexture(new Uint8Array([CLINGS]), 1, 1, THREE.RedFormat);
   cling.needsUpdate = true;
@@ -48,7 +54,6 @@ function carModel(data: GameData, noise: THREE.Texture, brake: THREE.IUniform<nu
     uGlowCol: { value: new THREE.Color() },
     uBrake: brake,
   };
-  const { paint } = data.drive;
   const { geo, pane } = modelled(shape, paint, false);
   const { r, w } = shape.data.tyre;
   return {
@@ -73,8 +78,11 @@ function modelOf(
   is: RideId,
   noise: THREE.Texture,
   brake: THREE.IUniform<number>,
+  paint?: number,
 ): Model {
-  return is === 'car' ? carModel(data, noise, brake) : pickupModel(data.vehicles[is], noise, brake);
+  return is === 'car'
+    ? carModel(data, noise, brake, paint)
+    : pickupModel(data.vehicles[is], noise, brake);
 }
 
 /**
@@ -102,11 +110,13 @@ export class RideView {
   #around: THREE.Texture | null = null;
   #turned = 0;
 
-  constructor(data: GameData, is: RideId, noise: THREE.Texture) {
+  /** Somebody else's little car is another colour (`paint`). */
+  constructor(data: GameData, is: RideId, noise: THREE.Texture, paint?: number) {
     this.#data = data;
     this.#is = is;
+    if (is !== 'car') this.#asks = data.vehicles[is].price;
     this.#noise = noise;
-    const model = modelOf(data, is, noise, this.#brake);
+    const model = modelOf(data, is, noise, this.#brake, paint);
     const { skin, panes } = model;
     this.#r = model.tyreM;
     const glass = (this.#glass = new THREE.Mesh(model.glass, panes));
@@ -126,10 +136,21 @@ export class RideView {
     this.forSale(false);
   }
 
-  /** Whether it has its sign up. */
-  forSale(on: boolean): void {
-    if (this.#sign) this.#sign.visible = on;
+  /** Something else that goes along with its body. */
+  add(part: THREE.Object3D): void {
+    this.#body.add(part);
   }
+
+  /** Whether it has its sign up, and what that says, once it's come down in price. */
+  forSale(on: boolean, now?: number): void {
+    if (!this.#sign) return;
+    this.#sign.visible = on;
+    if (!on || this.#is === 'car' || now === undefined || now === this.#asks) return;
+    this.#asks = now;
+    this.#sign.geometry.dispose();
+    this.#sign.geometry = saleSigns(this.#data.vehicles[this.#is], now);
+  }
+  #asks: number | undefined;
 
   /** Whether it throws the sun's own shadow. */
   set casts(on: boolean) {

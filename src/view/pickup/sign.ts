@@ -32,10 +32,11 @@ function board(
   }
 }
 
-export function saleSigns({ price, size, body }: Vehicle): THREE.BufferGeometry {
+/** With `now`, it's been painted over with what it's come down to. */
+export function saleSigns({ price, size, body }: Vehicle, now = price): THREE.BufferGeometry {
   const p = new Panels();
   const [red, ink] = [0xb3231a, 0x1c1d20];
-  const cost = `$${String(price)}`;
+  const cost = `$${String(now)}`;
   const at = (
     x: number,
     y: number,
@@ -57,7 +58,12 @@ export function saleSigns({ price, size, body }: Vehicle): THREE.BufferGeometry 
       { text: 'FOR SALE', y: 0.28, tall: 0.158, colour: red },
       { text: 'BY OWNER', y: 0.07, tall: 0.115, colour: ink },
       { text: cost, y: -0.165, tall: 0.2, colour: ink },
-      { text: 'RUNS GOOD', y: -0.36, tall: 0.085, colour: ink },
+      {
+        text: now < price ? `WAS $${String(price)}` : 'RUNS GOOD',
+        y: -0.36,
+        tall: 0.085,
+        colour: ink,
+      },
     ],
     1,
   );

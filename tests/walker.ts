@@ -418,6 +418,7 @@ export function clearLegs(
     back: number;
     side: number;
     key: string;
+    leg: number;
   }
   const tried = new Map<string, number>();
   /** How much there is to take from a blade's width of ground, going forward from a spot. */
@@ -469,7 +470,7 @@ export function clearLegs(
             0.5 * (tried.get(key) ?? 0);
           if (best && score <= most) continue;
           most = score;
-          best = { x, z, yaw, back: row.back, side, key };
+          best = { x, z, yaw, back: row.back, side, key, leg: n };
         }
     });
     return best;
@@ -492,7 +493,21 @@ export function clearLegs(
     scoops++;
     if (p.load > 0) {
       const near = at.side < 0 ? -1.25 : 1.25;
-      const way = [near, -near].find((off) => clearThrow(s, at.yaw + off, 2));
+      const ways = [near, -near].filter((off) => clearThrow(s, at.yaw + off, 2));
+      // Nobody throws it from one track onto the one beside it.
+      const beside = (off: number): boolean => {
+        const way = { x: Math.sin(at.yaw + off), z: -Math.cos(at.yaw + off) };
+        const [x, z] = [at.x + way.x * 1.76, at.z + way.z * 1.76];
+        return legs.some(
+          (l, n) =>
+            n !== at.leg &&
+            l.yaw === at.yaw &&
+            l.line !== undefined &&
+            Math.abs(x - l.x) < l.w / 2 &&
+            Math.abs(z - l.z) < l.d / 2,
+        );
+      };
+      const way = ways.find((off) => !beside(off)) ?? ways[0];
       if (way !== undefined) turnTo(at.yaw + way, -0.36, 0.35);
       else {
         // Walls both sides: round they go, and out with it till they can throw it off to one side.

@@ -74,6 +74,10 @@ export const town = {
     { house: 'single', street: 'lower', side: 'north', at: 64, frontM: 14.5 },
     // The biggest of them all, in the middle of the loop. The road in from the gate runs straight at its front door.
     { house: 'manor', street: 'loopTop', side: 'south', at: 340, frontM: 24 },
+    // Out in front of the bar, where three cars got plowed in.
+    { house: 'bar', street: 'main', side: 'west', at: -154.5, frontM: 16.4, before: 'bar' },
+    // A farm on the way out to the store, with a camper in its barn.
+    { house: 'barn', street: 'link', side: 'west', at: -351, frontM: 16 },
   ],
   others: [
     // The main street, west side, from the north.
@@ -110,8 +114,7 @@ export const town = {
     { street: 'top', side: 'north', at: -146, wall: 0xb0453a, door: 0xe7e2d5, roof: 0x555a66 },
     { street: 'top', side: 'south', at: -196, wall: 0xcbb68e, door: 0x2f5d50, roof: 0x4b4a55 },
     { street: 'top', side: 'north', at: -246, wall: 0xb8bfc9, door: 0x37506e, roof: 0x4f4a48 },
-    // Farmhouses out by the highway.
-    { street: 'link', side: 'west', at: -330, wall: 0xe4e2da, door: 0x6d2f2f, roof: 0x4f4a48 },
+    // Farmhouses out by the highway, besides the one with the barn.
     { street: 'farLink', side: 'east', at: -392, wall: 0xb0453a, door: 0xe7e2d5, roof: 0x555a66 },
     { street: 'highway', side: 'south', at: -174, wall: 0x9aa0a6, door: 0x2f5d50, roof: 0x54505c },
     { street: 'highway', side: 'north', at: 352, wall: 0xb9a98c, door: 0x37506e, roof: 0x4c4540 },
@@ -179,8 +182,8 @@ export const town = {
     {
       id: 'bar',
       name: 'Plowed Inn',
-      // Out in the road, past the cars that are stuck there.
-      stop: { x: -1, z: 14.7 },
+      // At the side of the road by the way in to the lot, behind the cars that are stuck there and out of their way.
+      stop: { x: 14.2, z: 12.7 },
       street: 'main',
       side: 'west',
       at: -154.5,

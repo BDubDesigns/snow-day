@@ -430,7 +430,7 @@ test("Mr. Linden's driveway waits for the snowblower, says what that's for, and 
   await saved(page, {
     ...{ version: 1, day: 7, money: 20, tools, load: tools, rides: ['truck'], worked: [] },
     ...{ storm: 'fresh', night: 7, calls: ['linden', 'birch', 'grange'] },
-    done: ['alder', 'hall', 'juniper', 'pruitt', 'rink', 'grange', 'tamarack'],
+    done: ['alder', 'hall', 'juniper', 'pruitt', 'rink', 'grange', 'tamarack', 'mill', 'laurel'],
     ...{ everybody: 2, taught: ['few', 'gold', 'everybody', 'store', 'longWalk', 'wet', 'deep'] },
   });
   await openMain(page, '/', true);

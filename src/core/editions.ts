@@ -5,7 +5,8 @@ import { type Career, toOwn, wares } from './career';
 // it stands, so nothing extra has to be saved.
 
 /** Whether this edition's career has come to its end. Only a demo's ever does. */
-export function isOver(data: GameData, { ends }: Edition, career: Career): boolean {
+export function isOver(data: GameData, { ends, lastDay }: Edition, career: Career): boolean {
+  if (lastDay !== undefined && career.day > lastDay) return true;
   switch (ends?.at) {
     case undefined:
       return false;
@@ -15,7 +16,8 @@ export function isOver(data: GameData, { ends }: Edition, career: Career): boole
         wares(data, career).some((w) => w.tool === ends.tool && w.price <= career.money)
       );
     case 'job':
-      return career.worked.some((w) => w.neighbor === ends.neighbor);
+      // Left early it isn't, since a gold one's back in the morning.
+      return career.done.includes(ends.neighbor);
     case 'day':
       return career.day > ends.day;
   }

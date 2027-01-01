@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { leaversOn } from '../src/core/leaving';
 import { Solids } from '../src/core/solids';
 import { parkedIn, rowOf } from '../src/core/town';
 import { TownSnow } from '../src/core/townSnow';
@@ -17,12 +18,14 @@ describe('the cars left out front of the bar', () => {
   };
   const [from, to] = [Math.min(...cars.map((c) => c.z)) - 3, Math.max(...cars.map((c) => c.z)) + 3];
 
-  it('are on the street, along the front of it, and nobody can walk or drive through them', () => {
+  it('are on the street, along the front of it, with somebody waiting on each of them', () => {
     expect(cars).toHaveLength(3);
     for (const { x, z } of cars) {
       expect(x).toBeGreaterThan(-main.halfM);
       expect(Math.abs(z - bar.at)).toBeLessThan(bar.w / 2 + 1);
-      for (const along of [-1.8, 0, 1.8]) expect(free(x, z + along, 0.3)).toBe(false);
+      const stuck = leaversOn(data).find(({ m }) => Math.hypot(m.x - x, m.z - z) < 0.3);
+      expect(stuck?.is).toBe('stuck');
+      expect(stuck?.who.house).toBe('bar');
     }
   });
 

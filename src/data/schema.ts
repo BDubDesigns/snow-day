@@ -102,7 +102,7 @@ export const yardSchema = z.object({
         'butter',
         'manor',
       ] as const),
-      ...(['grange', 'slate', 'cedar'] as const),
+      ...(['grange', 'slate', 'cedar', 'farm', 'inn'] as const),
     ])
     .default('gold'),
   /** Where the player can walk. */
@@ -131,7 +131,22 @@ export const yardSchema = z.object({
     .array(
       boxSchema.extend({
         on: z.enum(['wall', 'wood']),
-        is: z.enum(['hedge', 'gate', 'bench', 'coop', 'woodpile', 'woodshed', 'bins']).optional(),
+        is: z
+          .enum([
+            ...([
+              'hedge',
+              'gate',
+              'bench',
+              'coop',
+              'woodpile',
+              'woodshed',
+              'bins',
+              'barn',
+            ] as const),
+            // Somebody's car, with the snow packed in round it. It drives off once it's been dug out (leavers.ts).
+            'stuck',
+          ])
+          .optional(),
       }),
     )
     .default([]),
@@ -168,7 +183,15 @@ export const yardSchema = z.object({
    * `line` goes off somewhere else, and gets a check of its own on the clipboard.
    */
   path: patch,
-  legs: z.array(patch.extend({ line: z.enum(['shed', 'bins']).optional() })).default([]),
+  legs: z
+    .array(
+      patch.extend({
+        line: z.enum(['shed', 'bins', 'doors', 'right', 'second', 'third']).optional(),
+      }),
+    )
+    .default([]),
+  /** The snow on it lies just as the town's does (core/townSnow.ts), sidewalks and plowed-in cars and all, with nothing of its own. */
+  asTown: z.boolean().default(false),
   /** Somewhere to dig a way through to, over the lawn from the walk: just outside a door. */
   trail: z.object({ x: z.number(), z: z.number() }).optional(),
   /**
@@ -180,7 +203,7 @@ export const yardSchema = z.object({
     .extend({ r: positive, matR: positive, h: positive, driftM: positive, share, mostM: positive })
     .optional(),
   /** What the walk is laid in. */
-  paving: z.enum(['concrete', 'worn']).default('concrete'),
+  paving: z.enum(['concrete', 'worn', 'road']).default('concrete'),
   steps: stepsSchema.optional(),
   /** A public sidewalk along the street, cleared already but for a few scraps this deep. No job counts it. */
   sidewalk: patch.extend({ leftM: z.number().min(0) }).optional(),
@@ -269,7 +292,14 @@ export const townSchema = z.object({
   /** From a street's edge to the middle of its sidewalks, and how wide those are. */
   sidewalk: z.object({ offM: positive, wideM: positive }),
   /** Where each of the houses is. `frontM` is from the middle of its yard to the middle of its street. */
-  homes: z.array(lotSchema.extend({ house: z.string().min(1), frontM: positive })),
+  homes: z.array(
+    lotSchema.extend({
+      house: z.string().min(1),
+      frontM: positive,
+      /** It's only the ground in front of this landmark, which stands in it just as it is. */
+      before: z.string().min(1).optional(),
+    }),
+  ),
   /** Everybody else's: plain houses with no yard to play in. `frontM` is to the middle of the house. */
   others: z.array(
     lotSchema.extend({
@@ -849,6 +879,11 @@ export const jobSchema = z.object({
     /** Walks that go off somewhere else in the yard (`line` on a leg of it). */
     shed: z.string().min(1),
     bins: z.string().min(1),
+    /** The way out of a barn: its doors, and the other wheel's track. And the second and third of three cars in a row. */
+    doors: z.string().min(1),
+    right: z.string().min(1),
+    second: z.string().min(1),
+    third: z.string().min(1),
   }),
   /** The only lines they want done, if it isn't all of them. */
   only: z
@@ -964,6 +999,12 @@ export const recipeSchema = z.object({
 
 const line = z.string().min(1);
 
+/** Everything on a clipboard that can get a check of its own. */
+const lineId = z.enum([
+  ...(['path', 'driveway', 'car', 'trail', 'shed', 'bins', 'doors', 'right'] as const),
+  ...(['second', 'third'] as const),
+]);
+
 /** Career: who calls, what they pay, and what falls each night. career.ts says what each one does. */
 export const careerSchema = z.object({
   tools: z.array(toolId).min(1),
@@ -983,6 +1024,10 @@ export const careerSchema = z.object({
     pays: positive,
     list: z.array(z.string().min(1)),
   }),
+  /** Where each part of the story ends: with this gold job done, and everything before it, the first time they drive off in that. */
+  chapters: z.array(
+    z.object({ title: line, says: line, next: line, last: z.string().min(1), ride: vehicleId }),
+  ),
   /** Who calls in the first days, by neighbor. career.ts says how it goes. */
   firstDays: z.object({
     opens: z.string().min(1),
@@ -1050,6 +1095,13 @@ export const careerSchema = z.object({
                 storm: stormId,
               })
               .optional(),
+            /** What somebody has to say as each thing on the clipboard gets its check. */
+            grumbles: z.partialRecord(lineId, line).optional(),
+            /**
+             * It's what they're selling that it pays for. What it pays comes off the price of that, or it's cash for somebody
+             * who owns one already. They call once somebody's saved this share of the price.
+             */
+            off: z.object({ ride: vehicleId, from: share }).optional(),
           })
           .optional(),
         /** They only ever call about this the once, so after that it's no regular job. */
@@ -1094,6 +1146,42 @@ export const careerSchema = z.object({
       needs: z.enum([...toolId.options, ...vehicleId.options]).optional(),
       /** They can buy as many as they like, one at a time, and each is gone once it's used. */
       each: z.literal(true).optional(),
+    }),
+  ),
+});
+
+/** Whoever's snowed in, and drives off once they've been dug out. leavers.ts says what each one does. */
+const nose = spot.extend({ noseDeg: z.number() });
+export const leaversSchema = z.object({
+  pullMps2: positive,
+  topMps: positive,
+  turnM: positive,
+  lookM: positive,
+  waitM: positive,
+  honkS: positive,
+  doorsS: positive,
+  who: z.array(
+    z.object({
+      id: z.string().min(1),
+      /** Whose yard it's in, and which line on the clipboard it goes by: its engine starts once that's checked. */
+      house: z.string().min(1),
+      line: lineId.optional(),
+      look: z.discriminatedUnion('is', [
+        /** `tag` is what's on its aerial. */
+        z.object({ is: z.literal('car'), paint: colour, tag: colour.optional() }),
+        z.object({ is: z.literal('camper') }),
+      ]),
+      size: z.object({ w: positive, d: positive }),
+      /** Where it stands till then, in that yard's metres. `noseDeg` is how far round from facing the road it's turned. */
+      stands: nose,
+      /** Where it drives to, one spot after another, in the town's. */
+      goes: z.array(z.tuple([z.number(), z.number()])).min(2),
+      /** How long after it's all been signed for (s). */
+      afterS: z.number().min(0),
+      /** Where it's left from the next morning on, if they ever come back. */
+      later: nose.optional(),
+      /** Something they'll sell out of the trunk of it there. */
+      sells: toyId.optional(),
     }),
   ),
 });
@@ -1230,6 +1318,8 @@ const editionSchema = z.object({
   from: z.string().min(1).optional(),
   /** Only a demo has one. */
   ends: demoEnd.optional(),
+  /** And it's over by the end of this day whatever they did, or nobody would have to reach `ends`. */
+  lastDay: count.optional(),
 });
 export const editionsSchema = z.object({
   web: editionSchema,
@@ -2379,6 +2469,7 @@ export const gameDataShape = z.object({
   jobs: z.tuple([jobSchema]).rest(jobSchema),
   routes: z.array(routeSchema),
   career: careerSchema,
+  leavers: leaversSchema,
   lessons: lessonsSchema,
   opening: openingSchema,
   news: newsSchema,
@@ -2430,6 +2521,8 @@ export type VehicleId = z.output<typeof vehicleId>;
 export type RideId = 'car' | VehicleId;
 /** How one of them goes. */
 export type Goes = Vehicle['drive'];
+/** Somebody who's snowed in, as the data has them. */
+export type Leaver = GameData['leavers']['who'][number];
 export type Pickup = Vehicle['body'];
 export type ShovelId = keyof GameData['tools']['shovels'];
 export type ToolId = z.output<typeof toolId>;

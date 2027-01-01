@@ -5,9 +5,10 @@ import { Blocks } from './blocks';
 import { CarShape } from './carShape';
 import { Bumps, decksOf, fallenDepth, fencesOf, ragged, roadside, stepAt } from './ground';
 import { houseIn } from './house';
-import { placeOf, toTown } from './town';
+import { lotAt, type Place, placeOf, toTown, toYard } from './town';
 import { Rng } from './rng';
 import { snowUnder, stormOf } from './storm';
+import { type Lies, TownSnow } from './townSnow';
 import { between, grazes, nearWall, type Wall } from './walls';
 
 /** A block of grid squares, inclusive: what has changed or may still slide. */
@@ -196,8 +197,8 @@ export class SnowField {
   /** The thin things among those, which snow is drawn right up to: the open squares beside each one. */
   readonly #beside = new Map<number, readonly number[]>();
   /** Everything standing in it that no blade goes into, but the car. The buildings and hedges among them come first. */
-  readonly walls: readonly Wall[];
-  readonly #thick: readonly Wall[];
+  walls: readonly Wall[] = [];
+  #thick: readonly Wall[] = [];
   /** Boxes round the thin ones, for telling when snow might be about to go through one. */
   readonly #thin: { x0: number; x1: number; z0: number; z1: number }[] = [];
   /** How much fell on each square, which is what lies on past the edge of the grid. */
@@ -336,14 +337,51 @@ export class SnowField {
     this.mat = trampoline !== undefined;
     this.stepped = steps !== undefined || decks.length > 0 || trampoline !== undefined;
     this.#grip = new Float32Array(cols * rows);
-    const { house, porch, garage } = data.yard.boxes;
-    const shut = porch?.open ? undefined : porch;
-    this.#thick = [house, shut, garage, ...data.yard.blocks].filter((b) => b !== undefined);
-    this.walls = [...this.#thick, ...this.#rows(), ...this.#rounds()];
+    this.#wall();
     if (later === 'all') return;
     atOnce(this.#parts());
     if (!later) this.fall();
   }
+
+  /** What a blade doesn't go into: all that's built there, and any cars that are still stuck. */
+  #wall(): void {
+    this.#thick = this.#built();
+    this.walls = [...this.#thick, ...this.#rows(), ...this.#rounds()];
+  }
+
+  #built(): Box[] {
+    const { boxes, blocks } = this.#data.yard;
+    const stand = blocks.filter((b) => b.is !== 'stuck' || !this.#left);
+    const shut = boxes.porch?.open ? undefined : boxes.porch;
+    return [boxes.house, shut, boxes.garage, ...stand].filter((b) => b !== undefined);
+  }
+
+  /**
+   * Whether the cars that were snowed in here have driven off. Where they stood there's only bare ground, till it snows again. The
+   * plow goes straight by from then on.
+   */
+  get left(): boolean {
+    return this.#left;
+  }
+  set left(on: boolean) {
+    if (on === this.#left) return;
+    this.#left = on;
+    this.#wall();
+    for (const b of this.#data.yard.blocks) {
+      if (b.is !== 'stuck') continue;
+      this.#within({ ...b, w: b.w + this.cell * 2, d: b.d + this.cell * 2 }, (k) => {
+        if (this.solid[k] !== WALL) return;
+        this.solid[k] = 0;
+        this.amount[k] = 0;
+        this.churn[k] = 1;
+      });
+      const r = Math.max(b.w, b.d) / 2 + 0.3;
+      const p = this.#patch(b.x, b.z, r);
+      this.#changed.mark(p);
+      this.#sliding.mark(p);
+    }
+  }
+  #left = false;
 
   /** One with no snow in it yet, a little at a time. */
   static *making(data: GameData, storm: Storm): Generator<void, SnowField> {
@@ -529,11 +567,10 @@ export class SnowField {
     const bumps = this.#bumps;
     const halfX = this.xOf(this.cols - 1);
     const place = placeOf(this.#data, houseIn(this.#data).id);
-    const { house, porch, garage } = yard.boxes;
-    const { plowBank, sidewalk, apron, blocks, trampoline } = yard;
+    const { plowBank, sidewalk, apron, trampoline } = yard;
     const decks = decksOf(yard);
-    const shut = porch?.open ? undefined : porch;
-    const solids = [house, shut, garage, ...blocks].filter((b) => b !== undefined);
+    const solids = this.#built();
+    const asTown = yard.asTown ? this.#asTown(place) : null;
     const car = new CarShape(this.#data);
     const { under } = this.#data.car;
     const walls = [...solids, ...fencesOf(yard)];
@@ -554,6 +591,14 @@ export class SnowField {
         // There's a roof over it, so it's as dry as it was yesterday.
         if (decks.some((b) => distToBox(b, x, z) < 1e-6)) {
           this.amount[k] = this.churn[k] = 0;
+          continue;
+        }
+        if (asTown) {
+          const { deep, road, swept } = asTown(x, z);
+          this.pack[k] = road;
+          this.#fell[k] = this.amount[k] = deep;
+          const thrown = Math.max(0, deep - snow.depthM - snow.varyM);
+          this.churn[k] = swept ? 0.7 : Math.max(Math.min(0.8, thrown * 2.4), road * 0.6);
           continue;
         }
         let depth = fallenDepth(snow, bumps, x, z);
@@ -614,6 +659,32 @@ export class SnowField {
     this.meets = this.plowed = false;
     this.mornings++;
     this.#changed.mark({ i0: 0, i1: this.cols - 1, j0: 0, j1: this.rows - 1 });
+  }
+
+  /** How it lies at a spot in a yard that has nothing of its own but what the town has there. */
+  #asTown(place: Place): (x: number, z: number) => Lies {
+    const { town } = this.#data;
+    // With the cars gone there's nothing out there for the plow to go round.
+    const parked = this.#left ? town.parked.filter((p) => !this.#along(p, place)) : town.parked;
+    const all = new TownSnow({ ...this.#data, town: { ...town, parked } }, this.snowedIn);
+    const size = Math.max(this.cols, this.rows) * this.cell * 1.5;
+    const lies = all.within(place.x - size / 2, place.z - size / 2, size);
+    return (x, z) => {
+      const at = toTown(place, { x, z });
+      return lies(this.#snow, at.x, at.z);
+    };
+  }
+
+  /** Whether that row of cars is the one in front of here. */
+  #along(row: GameData['town']['parked'][number], place: Place): boolean {
+    const { halfM = 0 } = this.#data.town.streets.find((s) => s.id === row.street) ?? {};
+    return row.at.some((at) => {
+      const { x, z } = toYard(
+        place,
+        lotAt(this.#data.town, { ...row, at, frontM: halfM - row.inM }),
+      );
+      return this.holds(x, z);
+    });
   }
 
   /** Somewhere to keep what becomes of ice, from the first time anybody's at work on some. */

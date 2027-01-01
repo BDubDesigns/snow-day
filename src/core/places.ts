@@ -16,7 +16,9 @@ export interface Goal extends Spot {
 export function goalsIn(data: GameData): Goal[] {
   const { homes, landmarks } = data.town;
   return [
-    ...homes.map(({ house }) => {
+    ...homes.flatMap(({ house, before }) => {
+      // That's on there already, under the same name.
+      if (before !== undefined) return [];
       const { x, z } = placeOf(data, house);
       return { id: house, name: houseOf(data, house).name, x, z };
     }),

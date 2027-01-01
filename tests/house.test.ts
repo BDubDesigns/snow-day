@@ -30,8 +30,8 @@ it('every mailbox stands out by the street, where a person walking the yard neve
   for (const { id } of data.houses) {
     const { posts, walk } = atHouse(data, id).yard;
     const boxes = posts.filter((p) => p.kind === 'mailbox');
-    // Two of them have a letter box by the door, and nobody lives at the Grange.
-    expect(boxes).toHaveLength(['hall', 'brick', 'grange'].includes(id) ? 0 : 1);
+    // Two of them have a letter box by the door, the farm's mail is held for the winter, and nobody lives at the Grange or the bar.
+    expect(boxes).toHaveLength(['hall', 'brick', 'barn', 'grange', 'bar'].includes(id) ? 0 : 1);
     for (const b of boxes) expect(b.z).toBeGreaterThan(walk.maxZ + b.r + data.player.radiusM);
   }
 });

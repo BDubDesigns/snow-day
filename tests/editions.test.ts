@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { buy, type Career, getPaid, newCareer, offers, sleep } from '../src/core/career';
+import {
+  buy,
+  type Career,
+  fromSave,
+  getPaid,
+  morningOf,
+  newCareer,
+  offers,
+  sleep,
+  toSave,
+} from '../src/core/career';
 import { earned, isOver, nextUp } from '../src/core/editions';
 import type { Edition } from '../src/data';
 import { GameDataError, parseGameData, rawGameData } from '../src/data';
@@ -26,12 +36,12 @@ describe('where the demo ends', () => {
   it('is somewhere they get to, playing it as it comes', () => {
     let career = start;
     const seen: boolean[] = [];
-    for (let i = 0; i < 12 && !isOver(data, demo, career); i++) {
+    for (let i = 0; i < 30 && !isOver(data, demo, career); i++) {
       seen.push(false);
       // They buy what they've saved for as soon as they can.
       const next = nextUp(data, career);
       career = (next && buy(data, career, next)) ?? career;
-      const last = offers(data, career).at(-1);
+      const last = offers(data, career).find((o) => o.gold) ?? offers(data, career).at(-1);
       career = last ? work(career, last.neighbor.id) : sleep(data, career);
     }
     expect(isOver(data, demo, career)).toBe(true);
@@ -47,11 +57,48 @@ describe('where the demo ends', () => {
     expect(isOver(data, edition, { ...saved, money: 0, tools: ['red', 'pusher'] })).toBe(true);
   });
 
-  it("can be one neighbor's job, done or left early", () => {
+  it("can be one neighbor's job, once that's finished", () => {
     const edition = ending({ at: 'job', neighbor: 'birch' });
     const one = work(start, 'alder');
     expect(isOver(data, edition, one)).toBe(false);
-    expect(isOver(data, edition, work(one, 'birch', 40))).toBe(true);
+    // Left early, they're still waiting.
+    expect(isOver(data, edition, work(one, 'birch', 40))).toBe(false);
+    const done = work(one, 'birch');
+    expect(isOver(data, edition, done)).toBe(true);
+    // And it stays over, whatever they do about it.
+    expect(isOver(data, edition, sleep(data, done))).toBe(true);
+  });
+
+  it("is Mr. Pruitt's long walk, well before the day it stops at anyway", () => {
+    const career = morningOf(data, 'pruitt') as Career;
+    expect(isOver(data, demo, career)).toBe(false);
+    expect(isOver(data, demo, work(career, 'pruitt', 60))).toBe(false);
+    expect(isOver(data, demo, work(career, 'pruitt'))).toBe(true);
+    expect(career.day).toBeLessThan((demo.lastDay as number) - 1);
+  });
+
+  it('comes round for somebody who puts that off', () => {
+    let career = start;
+    let last = 0;
+    while (!isOver(data, demo, career) && career.day < 20) {
+      last = career.day;
+      const ware = nextUp(data, career);
+      career = (ware && buy(data, career, ware)) ?? career;
+      const other = offers(data, career).find((o) => o.neighbor.id !== 'pruitt');
+      career = other ? work(career, other.neighbor.id) : sleep(data, career);
+    }
+    expect(career.done).not.toContain('pruitt');
+    expect(last).toBe(demo.lastDay);
+  });
+
+  it('carries on from there in the full game, with everything they had', () => {
+    const over = work(morningOf(data, 'pruitt') as Career, 'pruitt');
+    expect(full.from).toBe(demo.save);
+    const next = fromSave(data, toSave(over)) as Career;
+    expect(next).toEqual(over);
+    expect(isOver(data, full, next)).toBe(false);
+    // The next morning has the first freeze on TV, just as it would have.
+    expect(sleep(data, next).news?.about).toBe('rink');
   });
 
   it('can be the end of a day', () => {
@@ -67,6 +114,7 @@ describe('where the demo ends', () => {
     });
     for (const [change, what] of [
       [{ ends: undefined }, /never ends/],
+      [{ lastDay: undefined }, /till they choose/],
       [{ ends: { at: 'job', neighbor: 'nobody' } }, /no neighbor with this id/],
       [{ ends: { at: 'afford', tool: 'hands' } }, /none of these/],
       [{ save: full.save }, /full game saves under this name/],

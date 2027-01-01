@@ -5,11 +5,14 @@ import {
   buyGear,
   buyRide,
   type Career,
+  type Chapter,
   careerJob,
+  endingIn,
   fromSave,
   getPaid,
   hourOf,
   justBought,
+  lastStretch,
   newCareer,
   type Offer,
   offers,
@@ -25,6 +28,8 @@ import {
   wellTravelled,
   wentTo,
   type Worked,
+  turnPage,
+  priceOf,
 } from '../core/career';
 import { earned, isOver } from '../core/editions';
 import type { Purse } from '../core/purse';
@@ -308,11 +313,11 @@ export class Desk {
   /** Buys something to drive, if they can. */
   buyRide(ride: VehicleId): boolean {
     this.catchUp();
+    const price = priceOf(this.#data, this.#career, ride);
     const next = buyRide(this.#data, this.#career, ride);
     if (!next) return false;
     this.#career = next;
     this.#save();
-    const { price } = this.#data.vehicles[ride];
     this.#log.log('career.bought', { ride, price, day: next.day, money: next.money });
     return true;
   }
@@ -336,6 +341,17 @@ export class Desk {
     this.#career = openLoop(this.#data, this.#career);
     this.#save();
     this.#log.log('career.opened', { day: this.#career.day });
+  }
+
+  /** They're driving off in this. Returns the chapter that's the end of, if it is, and that's kept at once. */
+  driveOff(ride: RideId): Chapter | null {
+    const ends = endingIn(this.#data, this.#career, ride);
+    if (!ends) return null;
+    this.catchUp();
+    this.#career = turnPage(this.#career);
+    this.#save();
+    this.#log.log('career.chapter', { ended: this.#career.ended, day: this.#career.day });
+    return ends;
   }
 
   /** A walk round town with no job on: the yard the next one's in, or anybody's, lying behind it. */
@@ -469,8 +485,9 @@ export class Desk {
 
   /**
    * For showing somebody something: a career that a link starts and nothing keeps, over whatever they've saved. ?opening
-   * is the very start, and ?day=hall and ?day=doctor the mornings those are gold, and can't wait. So are ?day=hens, shop, dance
-   * firewood and ice, for the missions that call themselves that (career.ts), and ?day=freeze the morning that one's on TV.
+   * is the very start, and ?day=hall and ?day=doctor the mornings those are gold, and can't wait. So are ?day=hens, shop, dance,
+   * firewood, ice, inn and sale, for the missions that call themselves that (career.ts), and ?day=freeze the morning that one's
+   * on TV. ?day=truck is the last stretch of chapter one: all that's left is to buy it and drive off.
    */
   #aside(): Career | null {
     const ask = new URLSearchParams(location.search);
@@ -485,7 +502,7 @@ export class Desk {
       told !== undefined
         ? morningOf(this.#data, told, true)
         : id === undefined
-          ? null
+          ? lastStretch(this.#data, day)
           : morningOf(this.#data, id);
     if (career) this.#log.log('career.aside', { day: career.day, for: day });
     return career;

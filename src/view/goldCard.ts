@@ -41,6 +41,8 @@ export const goalAt = (data: GameData, what: Goal['what']): string =>
 
 /** What the money's for, to go after how much it is: whose gold job needs it, or what it'll do once those are all done. */
 function why(data: GameData, { what, for: who }: Goal): string {
+  // Half of it, for whoever's selling it to hear about.
+  if (who && !who.needs) return 'and then whoever\u2019s selling it calls';
   if (who?.needs === what) return `for ${who.name}'s gold job`;
   if (who) return `to carry a ${toolName(data, who.needs as WareId)} to ${who.name}'s`;
   if (what === 'plow') return 'to plow a whole road with';
@@ -109,7 +111,9 @@ export function goldCard(data: GameData, career: Career, spot: GoldSpot): GoldCa
       const reason = why(data, spot.goal);
       const drives = isVehicle(data, what) || what === 'plow' || what === 'thrower';
       const picture = drives
-        ? cardPicture(what === 'thrower' ? 'drift' : 'sides', career.storm, 'midday')
+        ? what === 'truck'
+          ? cardPicture('forSale', 'fresh', 'midday')
+          : cardPicture(what === 'thrower' ? 'drift' : 'sides', career.storm, 'midday')
         : isToy(what)
           ? undefined
           : toolPicture(what);

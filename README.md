@@ -131,9 +131,18 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   `/?with=pusher`, `/?with=brush`, `/?with=snowshoes`, `/?with=steel`, `/?with=salt`, `/?with=truck`, `/?with=blower`, `/?with=plow`,
   `/?with=thrower` or `/?with=loop` (once the drift's gone) with no save starts a career right there, for playtests, and
   `/?money=65` starts one with that much saved (`&storm=deep` picks what fell). `/?day=hall` and `/?day=doctor` open on the first morning the town hall or the
-  doctor calls (any neighbor's id will do), `/?day=hens`, `/?day=shop`, `/?day=dance`, `/?day=firewood` and `/?day=ice` on the morning of that
-  mission (`mission.id`), `/?day=freeze` on the morning the first freeze is on TV, and `/?opening` on the alarm. None of those touch the save on the device. The sky for each
+  doctor calls (any neighbor's id will do), `/?day=hens`, `/?day=shop`, `/?day=dance`, `/?day=firewood`, `/?day=ice`, `/?day=inn` and `/?day=sale` on
+  the morning of that mission (`mission.id`), `/?day=truck` with all of chapter one done but buying the truck and driving off, `/?day=freeze` on the morning the first freeze is on TV, and `/?opening` on the alarm. None of those touch the save on the device. The sky for each
   part of the day is `hours` in `src/data/look.ts`
+- `chapters` in `src/data/career.ts` where each part of the story ends: with that gold job and all before it done, the first time
+  they drive off in `ride`, whenever they bought it (`endingIn` in `src/core/career.ts`). `src/view/chapterEnd.ts` says so over
+  the road, and `src/view/farewell.ts` is what plays. A mission with `off` pays in money off something that's for sale
+  (`priceOf`), calls once they've saved that share of it, and pays cash to anybody who's bought it already
+- `src/data/leavers.ts` whoever's snowed in and drives off once they've been dug out: the three cars in front of the bar, and the
+  camper in a barn. `src/core/leaving.ts` starts them up, sends them down their way and has them wait for anybody in front of
+  them, and `src/view/leaving/` draws them, the barn and its doors. The morning after, the cars are in the bar's lot, and
+  `trunkOf` says where to stand behind the one with something to sell. The bar's own yard is only the side of the road: with
+  `asTown` its snow lies just as the town's does there, bank, heaps and all
 - `src/data/lessons.ts` how Career's taught. The `cards` say what's going on and why. `src/core/lessons.ts` says when each is
   due (once in a career, and never two in one place without a job in between), and `src/view/lessonCard.ts` draws them. No
   clock ever puts one away: that takes a hold of its button (`src/view/press.ts`). Skipping them all from the first card asks
@@ -404,7 +413,7 @@ that visit only.
 here or on the web page needs it. The web page is built exactly as before.
 
 - **Three editions from one code base,** in `src/data/editions.ts`: `web`, `demo` and `full`. A build is one of them for
-  good (`EDITION`). Where the demo stops is one setting there, `ends`, and `src/core/editions.ts` is the rule
+  good (`EDITION`). Where the demo stops is two settings there, `ends` and `lastDay`, and `src/core/editions.ts` is the rule
 - **What the page knows of the app** is `src/view/app.ts`, and `desktop/preload.cjs` is the other end of it. On the web
   there's no app, and it all falls back to what the browser does
 - **Saves** are small JSON files (`desktop/saves.js`), in `Its Sticking/saves` in the system's own place for them:

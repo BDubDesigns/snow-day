@@ -15,7 +15,7 @@ import {
 import type { GameData, RideId, ToolId } from '../../data';
 import type { Desk } from '../desk';
 import type { DeviceKind } from '../input/moves';
-import { dollars, inWords, toolName, wareName } from '../jobBoard';
+import { dollars, inWords, payWords, toolName, wareName } from '../jobBoard';
 import { toolPicture } from '../toolPictures';
 import { greet } from './greet';
 
@@ -470,7 +470,7 @@ export class GarageScreen {
     } else if (at === 'calls') {
       const who = this.#desk.offers().map((o) => inWords(o.neighbor.name));
       const says = offer
-        ? `You're off to ${inWords(offer.neighbor.name)}, for ${dollars(offer.pays)}.`
+        ? `You're off to ${inWords(offer.neighbor.name)}, for ${payWords(this.#data, offer)}.`
         : who.length
           ? `${capital(list(who))}.`
           : 'Nobody else today.';
