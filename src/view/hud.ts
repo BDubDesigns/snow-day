@@ -1,5 +1,5 @@
 import { bladeOf } from '../core/aim';
-import { inHand, lastTool } from '../core/belt';
+import { inHand, isToy, lastTool } from '../core/belt';
 import { buttonsFor, type ButtonIcon, faceOf } from '../core/buttons';
 import {
   affordable,
@@ -16,6 +16,7 @@ import {
   type Used,
   weatherTold,
   type Worked,
+  treat,
 } from '../core/career';
 import { Coach, type Now, type Place } from '../core/coach';
 import { nextUp } from '../core/editions';
@@ -54,7 +55,7 @@ import type { Graphics } from './graphics';
 import type { DeviceKind } from './input/moves';
 import type { Nav, Pad, PadChanges } from './input/pad';
 import { AT, buttonName, capFor, noButton, type PadAction, yesButton } from './input/padLayout';
-import { dollars, inWords, JobBoard, NightScreen, toolName, usedUp } from './jobBoard';
+import { dollars, inWords, JobBoard, NightScreen, toolName, usedUp, wareName } from './jobBoard';
 import { LessonCard } from './lessonCard';
 import { LessonList } from './lessonList';
 import { MainScreen } from './mainScreen';
@@ -136,6 +137,9 @@ const ICONS: Record<ButtonIcon, string> = {
     '<rect x="11" y="9" width="26" height="32" rx="3" fill="currentColor" fill-opacity=".22"/><path d="M19 9c0-5 10-5 10 0"/><path d="M24 18v14M18 27l6 6 6-6"/>',
   ),
   cancel: line('<path d="M15 15l18 18M33 15L15 33"/>'),
+  firecracker: line(
+    '<path d="M9 33l15-15 9 9-15 15z" fill="currentColor" fill-opacity=".22"/><path d="M28.5 22.5c3-5 6-6 9-5M41 6v5M43 20l-4-2M33 7l2 4M44 11l-3 2"/>',
+  ),
   bladeDown: line(
     '<path d="M8 22c7 3 7 12 0 16h32c-6-4-6-13 0-16z" fill="currentColor" fill-opacity=".22"/><path d="M24 4v12M18 11l6 6 6-6"/>',
   ),
@@ -206,6 +210,8 @@ const HIDE_KEY = 'X';
 export interface MenuHooks {
   sensitivity: (v: number) => void;
   muted: (v: boolean) => void;
+  /** They want the toys in Arcade without beating Career for them, or they've changed their mind. */
+  unlock: () => void;
   /** Arcade, and what they've picked for it: a whole fresh yard of it. */
   arcade: (morning: Morning) => void;
   /** The same, for a yard that a friend can come to. */
@@ -573,6 +579,7 @@ export class Hud {
       save,
       sensitivity: hooks.sensitivity,
       muted: hooks.muted,
+      unlock: hooks.unlock,
       mini: (on) => {
         root.classList.toggle('no-mini', !on);
       },
@@ -808,6 +815,11 @@ export class Hud {
       buy: (ware) => {
         if (!desk.buy(ware)) return;
         hooks.bought();
+        if (isToy(ware.tool)) {
+          this.#bought = `${wareName(data, ware.tool)} in your coat pocket, and you'll never run out. They're on your tool wheel.`;
+          this.#store.tell(this.#bought);
+          return;
+        }
         const called = desk.offers().find((o) => o.neighbor.needs === ware.tool);
         const home = !desk.career.load.includes(ware.tool);
         const next = home
@@ -1581,6 +1593,7 @@ export class Hud {
     this.#store.open(
       this.#mode === 'arcade' && from === 'lot',
       this.#mode !== 'arcade' && ridesFor(this.#data, this.#desk.career).length > 0,
+      this.#tools.some(isToy),
     );
     this.#hooks.store(true);
     this.#show(null);
@@ -2478,13 +2491,16 @@ export class Hud {
     const can = affordable(this.#data, career);
     const ride = rideInReach(this.#data, career);
     const gear = gearWanted(this.#data, career);
+    const fun = treat(this.#data, career);
     const enough = can
       ? `, enough for the ${toolName(this.#data, can.tool)}!`
       : ride
         ? `, enough for the ${this.#data.vehicles[ride].name.toLowerCase()} out at the store!`
         : gear && career.money >= this.#data[gear].sale.price
           ? `, enough for the ${FITTED[gear]} up at the Plowed Inn!`
-          : ' saved.';
+          : fun
+            ? ` saved. And there's something silly at the store: ${toolName(this.#data, fun.tool)}.`
+            : ' saved.';
     (box.querySelector('.more') as HTMLElement).textContent =
       paid && who
         ? `${who} paid you ${dollars(paid.paid)}${this.#double ? ', double for the first time' : ''}${usedUp(paid) && ` after ${usedUp(paid)}`}. That's ${dollars(career.money)}${enough}`

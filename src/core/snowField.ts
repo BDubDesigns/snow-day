@@ -854,6 +854,37 @@ export class SnowField {
     return sum * this.cell * this.cell;
   }
 
+  /**
+   * Blows a hole in the snow: a bowl `r` across from the middle, with a ragged edge, and no more than `deep` down. `turn`
+   * is which way round its lobes lie. Ice stays stuck where it is. Returns the snow that was in it (m³).
+   */
+  blast(x: number, z: number, r: number, deep: number, turn: number): number {
+    const { packSquash, churn } = this.#snow;
+    let [sum, wet, broken, packed] = [0, 0, 0, 0];
+    this.#round(x, z, r * 1.25, (k) => {
+      const dx = this.xOf(k % this.cols) - x;
+      const dz = this.zOf(Math.floor(k / this.cols)) - z;
+      const way = Math.atan2(dz, dx) + turn;
+      const edge = r * (1 + 0.1 * Math.sin(way * 3) + 0.07 * Math.sin(way * 7 + turn * 5));
+      const out = Math.sqrt(dx * dx + dz * dz) / edge;
+      const has = this.amount[k] as number;
+      if (out >= 1 || has <= 0) return;
+      // Steep at the rim and flat in the middle.
+      const down = deep * smooth((1 - out) * 1.7);
+      const takes = Math.min(has, down / (1 - packSquash * (this.pack[k] as number)));
+      this.amount[k] = has - takes;
+      this.churn[k] = Math.max(this.churn[k] as number, churn.byCut);
+      sum += takes;
+      wet += takes * (this.wet[k] as number);
+      broken += takes * (this.broken[k] as number);
+      packed += takes * (this.#lumpy[k] as number);
+    });
+    if (sum <= 0) return 0;
+    this.took = { wet: wet / sum, broken: broken / sum, side: 0, firm: 0, packed: packed / sum };
+    this.#touch(this.#patch(x, z, r * 1.25), true);
+    return sum * this.cell * this.cell;
+  }
+
   #round(x: number, z: number, r: number, each: (k: number) => void): void {
     this.#within({ x, z, w: r * 2, d: r * 2 }, (k) => {
       const [dx, dz] = [this.xOf(k % this.cols) - x, this.zOf(Math.floor(k / this.cols)) - z];

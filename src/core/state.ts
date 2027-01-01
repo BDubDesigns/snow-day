@@ -1,4 +1,4 @@
-import type { GameData, ShovelId, ToolId } from '../data';
+import type { GameData, ShovelId, ToolId, ToyId } from '../data';
 import { CarSnow, type Face } from './carSnow';
 import type { GameEvent } from './events';
 import { newJob, type Job } from './job';
@@ -109,7 +109,8 @@ export type ActKind =
   | 'heave'
   | 'blow'
   | 'chop'
-  | 'salt';
+  | 'salt'
+  | 'light';
 
 export interface Player {
   x: number;
@@ -135,6 +136,9 @@ export interface Player {
   brush: boolean;
   /** The salt spreader is out. */
   salting: boolean;
+  /** One of the toys is out, and how much of its fuse is left once it's lit (s). */
+  toy: ToyId | null;
+  lit: number | null;
   /** Snow on the shovel or in the arms (m³). */
   load: number;
   /** Which side of the blade the load came on, on average: -1 is the left end, 0 even, 1 the right. */
@@ -323,7 +327,7 @@ export interface ShovelItem {
   held: boolean;
 }
 
-export type BodyKind = 'ball' | 'clump' | 'head' | 'hat';
+export type BodyKind = 'ball' | 'clump' | 'head' | 'hat' | 'toy';
 
 /** Something in the air (or a hat lying in the snow). */
 export interface Body {
@@ -349,6 +353,10 @@ export interface Body {
   fromZ: number;
   /** It came out of a snowblower, so it comes down as part of a stream and not as a lump of its own. */
   blown?: true;
+  /** One of the toys, and how long till it goes off (s). `perched` is lying on something that isn't snow. */
+  toy?: ToyId;
+  fuseS?: number;
+  perched?: boolean;
   /** Another player threw it. It only flies here: what it does where it lands is done in their game. */
   theirs?: boolean;
 }
@@ -479,6 +487,8 @@ export function newGame(
       shovel: brought[0] ?? null,
       brush: false,
       salting: false,
+      toy: null,
+      lit: null,
       load: 0,
       lean: 0,
       wet: 0,

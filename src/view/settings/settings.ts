@@ -19,6 +19,8 @@ export interface SettingsSaved {
   tuning: boolean;
   mini: boolean;
   full: boolean;
+  /** Everything that Career has to be beaten for is out in Arcade already. */
+  unlocked: boolean;
 }
 
 export interface SettingsHooks {
@@ -27,6 +29,7 @@ export interface SettingsHooks {
   sensitivity: (v: number) => void;
   muted: (v: boolean) => void;
   mini: (on: boolean) => void;
+  unlock: (on: boolean) => void;
   full: (v: boolean) => void;
   fps: (on: boolean) => void;
   tuning: (on: boolean) => void;

@@ -1,3 +1,4 @@
+import { isToy } from '../../core/belt';
 import { alongOn, icyToday, type Offer, rideFor } from '../../core/career';
 import {
   backOf,
@@ -31,6 +32,9 @@ interface Hooks {
 
 /** Any of their tools that has a name to put on a button. */
 type Named = Exclude<ToolId, 'hands'>;
+
+/** Everything of theirs that hangs on a wall or rides in the back, which a toy never does. */
+const gear = (tools: readonly ToolId[]): ToolId[] => tools.filter((t) => !isToy(t));
 
 /**
  * The words over the garage: how full the back of the car is, a button for each of their tools, a card about whatever
@@ -308,7 +312,7 @@ export class GarageScreen {
     pegs.setAttribute('aria-label', `In the ${backOf(this.#data, career).name.toLowerCase()}`);
     pegs.hidden = career.tools.length < 2;
     pegs.replaceChildren(
-      ...career.tools.map((tool) => {
+      ...gear(career.tools).map((tool) => {
         const el = document.createElement('button');
         el.textContent = wareName(this.#data, tool as Named);
         el.setAttribute('aria-pressed', String(career.load.includes(tool)));

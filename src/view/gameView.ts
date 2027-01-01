@@ -58,6 +58,7 @@ import { THICK } from './storeFront';
 import { GroundView } from './groundView';
 import { HAZE } from './haze';
 import { Hills } from './hills';
+import { ToysView } from './toysView';
 import { townFrame, TownView } from './townView';
 import { Tracks } from './tracks';
 import type { Vista } from './vista';
@@ -147,6 +148,7 @@ export class GameView {
   #met = false;
   readonly #particles: Particles;
   readonly #spray: PlowSpray;
+  readonly #toys: ToysView;
   /** What comes out of their snowblower, the other player's, and the big one on the truck. */
   readonly #plumes: readonly [mine: BlowerPlume, theirs: BlowerPlume, truck: BlowerPlume];
   /** Lumps off a plow, where the machine's good for them. */
@@ -300,6 +302,11 @@ export class GameView {
     const cloth = gearMaterial(noise);
     cloth.defines = { GEAR_REST: '' };
     this.#gear = [gear, cloth];
+    this.#toys = new ToysView(gear, noise, tier.toys, {
+      sparks: most((t) => t.toys.sparks),
+      smoke: most((t) => t.toys.smoke),
+      scraps: most((t) => t.toys.scraps),
+    });
     this.#prop = prop;
     this.#town = new TownView(data, tier, noise, (walls) => this.#propFor(walls));
     this.#ground = new GroundView(data, noise);
@@ -355,7 +362,7 @@ export class GameView {
 
     this.#held = new Held(data, gear, cloth);
     scene.add(this.#held.group);
-    scene.add(this.#particles.points, this.#flakes);
+    scene.add(this.#particles.points, this.#flakes, this.#toys.group);
     this.#fit(tier);
     this.#lay(state);
     this.#dress(state.snow.storm);
@@ -435,6 +442,7 @@ export class GameView {
     snowDetail.set(tier.snow);
     const { puffs, powder, puffPx, lumps, banksShade } = tier.plow;
     this.#particles.limit(puffs, puffPx);
+    this.#toys.much = tier.toys;
     for (const s of [this.#spray, ...this.#plumes]) s.much = powder;
     if (this.#tumblers?.most !== lumps) {
       this.#tumblers?.mesh.removeFromParent();
@@ -670,6 +678,7 @@ export class GameView {
     this.#laid.add(was.id);
     const by = townFrame(this.#at.place).invert().multiply(townFrame(was.place));
     this.#particles.move(by);
+    this.#toys.move(by);
     const m = new THREE.Matrix4();
     for (let i = 0; i < this.#splats.count; i++) {
       this.#splats.getMatrixAt(i, m);
@@ -1148,6 +1157,7 @@ export class GameView {
   #scale(fovDeg = this.#vista?.fovDeg ?? this.#fov): void {
     const pxPerM = (this.#size.h * this.#ratio) / 2 / Math.tan((fovDeg * Math.PI) / 360);
     this.#particles.setScale(pxPerM);
+    this.#toys.setScale(pxPerM);
     const glows = [...this.#yards.values()].map((y) => y.glows);
     for (const p of [this.#flakes, ...glows, ...this.#town.glows]) {
       ((p.material as THREE.ShaderMaterial).uniforms['uScale'] as THREE.IUniform<number>).value =
@@ -1537,7 +1547,22 @@ export class GameView {
           this.#puff({ at, n: 3, dir, spread: 0.5, size: 0.17, life: 0.6, mist: 1, alpha: 0.26 });
           break;
         }
+        case 'bang':
+          this.#bang(e);
+          break;
+        case 'plop':
+          if (e.on === 'snow')
+            this.#puff({
+              at: e,
+              n: 7,
+              dir: { x: 0, y: 0.9, z: 0 },
+              spread: 0.5,
+              size: 0.02,
+              life: 0.4,
+            });
+          break;
         case 'throw': {
+          if (e.toy) break;
           const at = held.palm();
           this.#puff({ at, n: 4, spread: 0.7, size: 0.012, life: 0.35 });
           break;
@@ -1617,6 +1642,30 @@ export class GameView {
           break;
       }
     }
+  }
+
+  /** The powder that a bang throws up: a column of it, a skirt along the ground, and crumbs all over. */
+  #bang(e: Extract<GameEvent, { type: 'bang' }>): void {
+    this.#toys.bang(e);
+    const snowy = Math.min(1, e.deep / 0.12) * Math.min(1, e.r / 0.5);
+    if (snowy <= 0.05) return;
+    const much = snowy * (1 - 0.6 * e.wet) * this.#tier.plow.powder;
+    const at = { x: e.x, y: e.y + 0.1, z: e.z };
+    const cloud = { life: 1.3, mist: 1, fluffy: true };
+    const up = { x: 0, y: 7.5, z: 0 };
+    this.#puff({ at, n: 9 * much, dir: up, spread: 1.5, size: 0.5, alpha: 0.6, ...cloud });
+    this.#puff({
+      at,
+      n: 9 * much,
+      dir: { x: 0, y: 1.1, z: 0 },
+      spread: 4.6,
+      size: 0.46,
+      alpha: 0.5,
+      ...cloud,
+    });
+    this.#puff({
+      ...{ at, n: 60 * much, dir: { x: 0, y: 4.2, z: 0 }, spread: 3, size: 0.045, life: 1 },
+    });
   }
 
   /** A flattened blob of snow left on whatever the ball hit. */
@@ -1741,7 +1790,9 @@ export class GameView {
       eye.y + step + lean.y,
       eye.z + ahead.x * lean.x - ahead.z * lean.z,
     );
-    cam.rotation.set(p.pitch + lean.pitch, -p.yaw, lean.roll, 'YXZ');
+    const { kick } = this.#toys;
+    cam.rotation.set(p.pitch + lean.pitch + kick.pitch, -p.yaw, lean.roll + kick.roll, 'YXZ');
+    this.#renderer.toneMappingExposure = this.#data.look.exposure * (1 + 0.35 * kick.light);
     // First, since the wheels throw up this storm's snow, and a new hour of the day has only just put the old look away.
     this.#dress(state.snow.storm);
     const drives = this.#drive(state, dt);
@@ -1775,6 +1826,7 @@ export class GameView {
 
     this.#placeShovels(state);
     this.#placeBodies(state);
+    this.#playing(state, dt);
     this.#air(dt, drives ? null : cam);
     this.#porches(state, dt);
     for (const yard of this.#yards.values()) yard.blow(dt);
@@ -2097,6 +2149,21 @@ export class GameView {
       mesh.position.set(s.x, s.y - 0.2, s.z);
       mesh.rotation.set(-1.02, -s.yaw + Math.PI, 0.07, 'YXZ');
     }
+  }
+
+  /** Anything lit, in either player's hand, in the air or lying there fizzing. */
+  #playing(state: GameState, dt: number): void {
+    const theirs = this.#company && this.#friend;
+    for (const [held, p] of [
+      [this.#held, state.player],
+      ...(theirs ? [[theirs.held, this.#company as Player] as const] : []),
+    ] as const) {
+      const { fuse, flame } = held.fire(p);
+      if (fuse && dt > 0) this.#toys.fizz(fuse, dt);
+      if (flame && dt > 0) this.#toys.flame(flame, dt);
+    }
+    if (state.ticks === 0) this.#toys.clear();
+    this.#toys.update(state.bodies, (x, z) => state.snow.heightAt(x, z), dt);
   }
 
   #placeBodies(state: GameState): void {

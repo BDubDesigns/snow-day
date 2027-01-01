@@ -1,5 +1,5 @@
 import type { GameData, RideId, ToolId } from '../data';
-import { belt, inHand } from './belt';
+import { belt, inHand, isToy } from './belt';
 import type { Career, Offer } from './career';
 import type { Motor } from './drive';
 import { type Job, lineOf } from './job';
@@ -38,9 +38,9 @@ export const backOf = (data: GameData, career: Rides): GameData['garage']['holds
 
 const lifts = ({ garage }: GameData, tool: ToolId): boolean => garage.lifts.includes(tool);
 
-/** Everything of theirs that would go in the back at all, one at a time. */
+/** Everything of theirs that would go in the back at all, one at a time. Toys ride in a coat pocket. */
 const goes = (data: GameData, career: Owns): ToolId[] =>
-  career.tools.filter((t) => !backOf(data, career).tooBig.includes(t));
+  career.tools.filter((t) => !isToy(t) && !backOf(data, career).tooBig.includes(t));
 
 /** The best of their shovels that lift. One of those always comes along. */
 export const bestShovel = (data: GameData, { tools }: Pick<Career, 'tools'>): ToolId =>
@@ -52,7 +52,7 @@ const theShovel = (data: GameData, career: Loads): ToolId =>
 
 /** Whether there's a tool of theirs at home that could have come along. Only one shovel ever does, so another isn't one. */
 export const leavesAny = (data: GameData, { tools, load }: Loads): boolean =>
-  tools.some((t) => !load.includes(t) && !lifts(data, t));
+  tools.some((t) => !load.includes(t) && !lifts(data, t) && !isToy(t));
 
 /** What a job can't be done without, out of what they own. */
 export function needsFor(data: GameData, career: Loads, { neighbor }: Offer): ToolId[] {
@@ -157,6 +157,7 @@ export function comeBackWith(state: GameState, data: GameData, tools: readonly T
   // On a job they haven't been to yet, it's whatever that job starts with.
   if (state.ticks === 0 || !belt(state).includes(inHand(state))) {
     p.brush = p.salting = p.ball = false;
+    p.toy = null;
     p.shovel = ids[0] ?? null;
   }
   if (p.hadTool && !tools.includes(p.hadTool)) p.hadTool = null;

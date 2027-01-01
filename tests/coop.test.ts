@@ -193,6 +193,47 @@ describe('two players in one yard', () => {
     expect(two.apart().mostM).toBeLessThan(0.0002);
   });
 
+  it('shows both of them the same bang, and the same hole after it', () => {
+    const plan: Plan = { house: 'short', storm: 'fresh', icy: false, toys: true };
+    const two = new Two(new Line(0.08), plan);
+    two.connect();
+    two.run(2);
+    const { host, friend } = two;
+    host.put(-3, 6);
+    friend.put(-3, 1);
+    host.state.tools = [...host.state.tools, 'firecracker'];
+    Object.assign(host.input, { yaw: 0, pitch: -0.2, pick: 'firecracker' });
+    const bangs: string[] = [];
+    const hear = (): void => {
+      for (const [who, side] of Object.entries({ host, friend }))
+        for (const e of side.state.events)
+          if (e.type === 'bang') bangs.push(`${who} ${String(e.theirs)}`);
+    };
+    // Listening in between the rules and what's sent, since that empties them.
+    for (const side of [host, friend]) {
+      const { game } = side;
+      const after = game.after.bind(game);
+      game.after = (events) => {
+        side.state.events = events;
+        hear();
+        side.state.events = [];
+        after(events);
+      };
+    }
+    two.run(0.1);
+    host.input.pick = null;
+    two.run(0.8, () => (host.input.main = true));
+    expect(friend.game.friend?.player).toMatchObject({ toy: 'firecracker' });
+    expect(friend.game.friend?.player.lit).toBeGreaterThan(2);
+    host.input.main = false;
+    two.run(1);
+    expect(friend.state.bodies).toMatchObject([{ toy: 'firecracker', theirs: true }]);
+    two.rest();
+    expect(bangs.sort()).toEqual(['friend true', 'host false']);
+    expect(host.state.snow.churn.some((v) => v > 0)).toBe(true);
+    expect(two.apart().mostM).toBeLessThan(0.003);
+  });
+
   for (const [name, line] of [
     ['a good line', () => new Line(0.04)],
     ['a slow one that loses a third of the quick messages', () => new Line(0.4, 0.33)],

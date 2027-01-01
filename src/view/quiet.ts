@@ -267,6 +267,17 @@ export const HINTS: readonly Hint[] = [
     tool: 'brush',
   },
   {
+    id: 'firecracker',
+    say: {
+      touch: 'Hold Light it, slide to aim, and let go to throw. Then stand back',
+      keys: 'Hold {main} to light it, aim, and let go to throw. Then stand back',
+      pad: 'Hold {main} to light it, aim, and let go to throw. Then stand back',
+    },
+    when: (e) => e.type === 'tool' && e.to === 'firecracker',
+    done: (e) => e.type === 'bang' && !e.theirs,
+    tool: 'firecracker',
+  },
+  {
     id: 'mat',
     quiet: true,
     say: 'There\u2019s something springy under here. Shovel it off',

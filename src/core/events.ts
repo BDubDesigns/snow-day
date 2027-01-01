@@ -1,4 +1,4 @@
-import type { Fitted, LineId, RideId, ShovelId, VehicleId } from '../data';
+import type { Fitted, LineId, RideId, ShovelId, ToyId, VehicleId } from '../data';
 import type { ToolId } from './belt';
 import type { Face } from './carSnow';
 import type { Why } from './neighbors';
@@ -124,7 +124,27 @@ export type GameEvent =
   | { type: 'noSnow' }
   | { type: 'tired' }
   | { type: 'draw' }
-  | { type: 'throw'; power: number }
+  /** A snowball, or one of the toys. */
+  | { type: 'throw'; power: number; toy?: ToyId | undefined }
+  /** They're at a toy's fuse with the lighter, it's caught, or it's been pinched out again. It's landed on something, and it's gone off. */
+  | { type: 'strike'; toy: ToyId }
+  | { type: 'lit'; toy: ToyId }
+  | { type: 'doused'; toy: ToyId }
+  | ({ type: 'plop'; toy: ToyId; on: Surface; speed: number } & At)
+  | ({
+      type: 'bang';
+      toy: ToyId;
+      /** The snow it threw up (m³), how far across the hole is from the middle, and how deep the snow was there (m). */
+      volume: number;
+      r: number;
+      deep: number;
+      /** How much of that snow is slush (0 to 1). */
+      wet: number;
+      /** How far from the player it was (m). */
+      away: number;
+      /** The other player threw it. */
+      theirs: boolean;
+    } & At)
   | { type: 'grab'; shovel: ShovelId }
   | { type: 'putDown'; shovel: string }
   | ({

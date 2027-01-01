@@ -21,7 +21,7 @@ export const enterStore = ({ store }: GameData): Shopper => ({
 export const stands = ({ store }: GameData, id: WareId): id is 'blower' => id in store.floor;
 
 /** Which peg a tool hangs on. It keeps the same one whatever else has been bought. */
-export function slotOf(data: GameData, id: WareId): { x: number; y: number } {
+export function slotOf(data: GameData, id: WareId): GameData['store']['slots'][number] {
   const hung = data.career.shop.filter((w) => !stands(data, w.tool));
   return data.store.slots[hung.findIndex((w) => w.tool === id)] ?? data.store.slots[0];
 }
