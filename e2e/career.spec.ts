@@ -142,7 +142,8 @@ async function stepAlongTo(page: Page, tool: string): Promise<void> {
   for (let i = 0; i < 20; i++) await nextFrame(page);
   await page.keyboard.up('KeyW');
   let way = 'KeyA';
-  let saw = true;
+  // The peg they start in front of can be empty already.
+  let saw = false;
   await expect(async () => {
     const sees = Boolean(await store.getAttribute('data-at'));
     if (saw && !sees) way = way === 'KeyA' ? 'KeyD' : 'KeyA';
