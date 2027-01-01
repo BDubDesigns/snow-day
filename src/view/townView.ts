@@ -235,6 +235,11 @@ export class TownView {
     this.#storeShell?.slide(open);
   }
 
+  /** The store's doors light up round their edge, for somebody who's looking for them. */
+  storeGlow(on: boolean, dt: number): void {
+    this.#storeShell?.glow(on, dt);
+  }
+
   /** Rolls the garage door at home up to where it is, 0 shut and 1 all the way up. True if it moved. */
   garageDoor(open: number): boolean {
     return this.#homeShell?.slide(open) ?? false;

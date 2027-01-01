@@ -5,7 +5,8 @@ import type { GameEvent } from './events';
 // done it. They can make it small, and it's still what there is to do. No drawing in here: the HUD says how things stand, and shows what it's told (view/hud.ts).
 
 /** Where they are, as far as that goes. `yard` is the job's own, and `town` is anywhere with no job on. */
-export type Place = 'garage' | 'board' | 'wheel' | 'yard' | 'paid' | 'store' | 'town';
+/** `away` is on foot, and too far from wherever they're going to walk it. */
+export type Place = 'garage' | 'board' | 'wheel' | 'yard' | 'paid' | 'store' | 'town' | 'away';
 
 /** How things stand for them this frame. */
 export interface Now {
@@ -19,6 +20,8 @@ export interface Now {
   calls: boolean;
   /** There's a line to follow to wherever the GPS is taking them, and whether that's where they've just pulled up. */
   going: boolean;
+  /** They're off to somewhere they picked themselves. */
+  strays: boolean;
   there: boolean;
   /** How far they've driven since they got in (m). */
   droveM: number;
@@ -120,10 +123,17 @@ const RULES: Record<Step['id'], Rule> = {
     did: (e) => e.type === 'cleared',
   },
   home: { up: ({ at }) => at === 'paid', done: ({ at }) => at !== 'paid' },
-  inside: {
+  ride: { up: ({ at }) => at === 'away' },
+  park: {
     up: ({ at, there, store, out, can }) =>
-      ((at === 'wheel' && there) || at === 'town') && store && !out && can !== null,
+      at === 'wheel' && there && store && !out && can !== null,
+    done: ({ at }) => at !== 'wheel',
+  },
+  inside: {
+    up: ({ at, store, out, can }) => at === 'town' && store && !out && can !== null,
     done: ({ at }) => at === 'store',
+    // Somebody who's been in there knows how to get to places.
+    also: ['park', 'ride'],
   },
   ware: {
     up: ({ at, can, sees }) => at === 'store' && can !== null && sees !== can,
@@ -135,7 +145,8 @@ const RULES: Record<Step['id'], Rule> = {
   },
   back: {
     // Or sitting in the car with nowhere to go.
-    up: ({ at, out, going }) => at === 'town' || (at === 'wheel' && !out && !going),
+    up: ({ at, out, going, strays }) =>
+      at === 'town' || (at === 'wheel' && !out && !going && !strays),
     done: ({ at }) => at === 'board',
   },
   load: {

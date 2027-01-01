@@ -1058,13 +1058,14 @@ const lessonWhen = z.enum([
 const stepId = z.enum([
   'calls', 'pick', 'go', 'line', 'stop', 'over', 'fill', 'throw', 'look', 'more',
   'push', 'swap', 'ready', 'sign', 'home', 'inside', 'ware', 'buy', 'back', 'load', 'bed', 'open', 'stow',
+  'park', 'ride',
 ]);
 
 /** What on the screen a step can sit beside. */
 // prettier-ignore
 const besideWhat = z.enum([
   'go', 'call', 'stick', 'nav', 'grab', 'main', 'clip', 'tool', 'again', 'news', 'buy', 'toBoard', 'bed',
-  'trunk', 'row',
+  'trunk', 'row', 'board', 'doors', 'ride',
 ]);
 
 /** The cards about something new, and the steps. lessons.ts says what each part is for. */
@@ -1110,6 +1111,8 @@ export const lessonsSchema = z.object({
         say: z.union([line, z.object({ touch: line, keys: line, pad: line })]),
         /** Said instead while there's a flight of steps below them to push clear. */
         onSteps: line.optional(),
+        /** Said instead once they've found what it has them look for, and there's a button for it. */
+        found: line.optional(),
       }),
     )
     .min(1),

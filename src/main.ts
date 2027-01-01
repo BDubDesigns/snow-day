@@ -16,6 +16,7 @@ import {
 } from './core/gps';
 import { goTo, landIn, reached, spareAtHome, stopAt } from './core/places';
 import { jobOn, sign as signJob } from './core/job';
+import { rest } from './core/player';
 import { picks } from './core/picks';
 import { newPlow, wearsPlow } from './core/plow';
 import { gearStand } from './core/gearSale';
@@ -905,6 +906,8 @@ function start(): void {
     }
     // The view turns as smoothly as the screen does, however often the rules tick.
     if (state.motor?.on && !controls.paused) state.player.yaw = input.yaw;
+    // They're still getting their breath back in there.
+    if ((shopper || homebody) && !controls.paused) rest(state.player, data, dt);
     const still = controls.paused || shopper !== null || homebody !== null;
     const events = state.events.splice(0);
     for (const e of events)
@@ -953,7 +956,8 @@ function start(): void {
               )),
     );
     const { career } = desk;
-    view.carry(mode === 'career' ? career : null);
+    const { tools, load } = career;
+    view.carry(mode === 'career' ? { tools, load, notes: hud.notes } : null);
     // Behind a menu it can be a moment before the garage is all there. On their feet in it, it has to be.
     if (tour.showing) view.stayHome(null);
     else if (homebody && !shopper && (view.homeReady || !controls.paused))
@@ -961,6 +965,7 @@ function start(): void {
         homebody,
         tools: career.tools,
         load: career.load,
+        notes: hud.notes,
         is: drives(data, career),
         wanted: hud.wanted,
         open: state.town?.home?.open ?? 1,
@@ -988,6 +993,8 @@ function start(): void {
     view.render(state, Math.min(dt, data.timing.maxStepS));
     tour.after();
     graphics.after();
+    view.seek(hud.seeks, dt);
+    hud.seekAt = view.seekAt(state);
     const hit = view.knocked();
     if (hit !== null) events.push({ type: 'knock', speed: hit, ...state.player });
     const asked = controls.pad.asked();

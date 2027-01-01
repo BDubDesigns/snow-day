@@ -10,7 +10,15 @@ const { lessons } = data;
 
 const start: Now = {
   at: 'garage',
-  ...{ out: false, worked: 0, evening: false, going: false, there: false, droveM: 0 },
+  ...{
+    out: false,
+    worked: 0,
+    evening: false,
+    going: false,
+    strays: false,
+    there: false,
+    droveM: 0,
+  },
   ...{ onIt: false, load: false, tool: 'red', owns: 1, board: false, ready: false },
   ...{
     store: false,
@@ -204,14 +212,30 @@ describe('the how-to steps in Career', () => {
     b.had.push('go', 'line', 'stop', 'home');
     const drives: Partial<Now> = { at: 'wheel', can: 'pusher', worked: 2, going: true };
     expect(b.wait(1, drives)).toBeNull();
-    expect(b.wait(1, { going: false, there: true, store: true })).toBe('inside');
-    expect(b.wait(1, { at: 'town' })).toBe('inside');
+    expect(b.wait(1, { going: false, there: true, store: true })).toBe('park');
+    expect(b.wait(2, { at: 'town' })).toBe('inside');
     expect(b.wait(1, { at: 'store' })).toBe('ware');
+    expect(b.had).toEqual(expect.arrayContaining(['park', 'inside', 'ride']));
     expect(b.wait(1, { sees: 'pusher' })).toBe('buy');
     expect(b.wait(0.2, { can: null, sees: null, owns: 2 })).toBeNull();
     expect(b.wait(1, { at: 'town' })).toBe('back');
     expect(b.wait(1, { at: 'board' })).toBe('pick');
     expect(b.wait(1, { at: 'yard', out: true, onIt: true, tool: 'pusher' })).toBe('push');
+  });
+
+  it('go by how far off they are on foot: in at the doors from near, and back in the car from a way off', () => {
+    const b = new Beginner();
+    b.had.push('go', 'line', 'stop', 'home', 'calls', 'pick');
+    const walks: Partial<Now> = { at: 'town', can: 'pusher', worked: 2, store: true };
+    expect(b.wait(1, walks)).toBe('inside');
+    expect(b.wait(1, { at: 'away', store: false })).toBe('ride');
+    expect(b.wait(1, { at: 'wheel', strays: true })).toBeNull();
+    expect(b.wait(1, { strays: false, there: true, store: true })).toBe('park');
+    expect(b.wait(2, { at: 'town' })).toBe('inside');
+    // It's the same with a job: nothing about shoveling till they're there.
+    const job: Partial<Now> = { can: null, out: true, store: false, there: false };
+    expect(b.wait(1, { ...job, at: 'away' })).toBe('ride');
+    expect(b.wait(1, { at: 'yard' })).toBe('over');
   });
 
   it('are short enough to read at a glance, on whatever they are playing with', () => {

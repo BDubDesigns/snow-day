@@ -177,8 +177,13 @@ export const lessons = {
     { id: 'stow', beside: 'row', say: 'Load it, and it rides along to every job from now on' },
     {
       id: 'calls',
-      beside: 'go',
-      say: "This is home, and your shovel's in the car. Find out who called",
+      beside: 'board',
+      say: {
+        touch: 'Good morning! Look round with your right thumb, to the board: who called?',
+        keys: 'Good morning! Look round with the mouse, to the board: who called?',
+        pad: 'Good morning! Look round with the right stick, to the board: who called?',
+      },
+      found: 'There it is! Have a look at who called',
     },
     {
       id: 'pick',
@@ -202,6 +207,16 @@ export const lessons = {
         touch: "You're here! Stop, and tap {grab}",
         keys: "You're here! Stop, and press {grab} to get out",
         pad: "You're here! Stop, and press {grab} to get out",
+      },
+    },
+    // On foot, and a drive from wherever they're going. It's the same for a job and for the store.
+    {
+      id: 'ride',
+      beside: 'ride',
+      say: {
+        touch: "It's a drive from here. Go up to the {ride} and get in",
+        keys: "It's a drive from here. Go up to the {ride}, and press {grab} to get in",
+        pad: "It's a drive from here. Go up to the {ride}, and press {grab} to get in",
       },
     },
     {
@@ -261,10 +276,15 @@ export const lessons = {
     },
     { id: 'home', beside: 'again', say: 'Go home to pick your next job' },
     {
-      id: 'inside',
+      id: 'park',
       beside: 'grab',
-      say: 'This is the store. Get out, and walk in at the doors on the right',
+      say: {
+        touch: 'This is the store. Stop, and tap {grab}',
+        keys: 'This is the store. Stop, and press {grab} to get out',
+        pad: 'This is the store. Stop, and press {grab} to get out',
+      },
     },
+    { id: 'inside', beside: 'doors', say: 'This is the store. Walk in at the glowing doors' },
     { id: 'ware', beside: 'news', say: 'Walk up to the {ware}, on the board straight ahead' },
     { id: 'buy', beside: 'buy', say: "This is the one! Once it's yours, it waits in your garage" },
     { id: 'back', beside: 'toBoard', say: "Press this when you're ready for the next job" },

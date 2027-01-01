@@ -16,7 +16,7 @@ import {
 import type { GameData, RideId, ToolId } from '../../data';
 import type { Desk } from '../desk';
 import type { DeviceKind } from '../input/moves';
-import { dollars, toolName, wareName } from '../jobBoard';
+import { dollars, inWords, toolName, wareName } from '../jobBoard';
 import { toolPicture } from '../toolPictures';
 
 /** How they came to be in here: they've just got up, a job's waiting, they popped back from one, or they walked in. */
@@ -81,6 +81,19 @@ export class GarageScreen {
     this.#get('.go').addEventListener('click', () => {
       this.#next();
     });
+  }
+
+  /** The button to see who called, once they're looking at the board for it. */
+  get board(): HTMLElement | null {
+    return this.#at === 'calls' && this.#picks ? this.#get('.ware .buy') : null;
+  }
+
+  /** The button that gets the job they've taken a step further, if what they're looking at has one. */
+  get next(): HTMLElement | null {
+    const at = this.#at;
+    if (at === null) return this.#root.querySelector('.go.on');
+    const helps = at === 'back' ? this.#offer !== null : at !== 'calls' && this.wanted.includes(at);
+    return helps ? this.#root.querySelector('.ware.does .buy:not([aria-disabled="true"])') : null;
   }
 
   /** What the job can only be done in, while they're taking something else. */
@@ -219,16 +232,26 @@ export class GarageScreen {
     else this.#hooks.go();
   }
 
-  /** The one button: whatever they're looking at, and otherwise whatever comes next. */
+  /** The one button: whatever they're looking at. With a job on, it's what comes next for that from anywhere else. */
   press(): void {
     const at = this.#at;
-    if (at === null || at === 'back') this.#next();
-    else if (at === 'calls') {
+    if (at === 'calls') {
+      if (this.#picks) this.#hooks.calls();
+      else this.#next();
+    } else if (at === null || at === 'back') {
       if (this.#offer) this.#next();
-      else this.#hooks.calls();
-    } else this.#stow(at);
+      else if (at) this.slide();
+      else if (this.#came !== 'lot') this.tell('Who called is on the board by the kitchen door');
+    } else if (this.#desk.career.tools.includes(at)) this.#stow(at);
+    else this.tell("That one's still at the store");
   }
 
+  /** They can still say which job it'll be. */
+  get #picks(): boolean {
+    return !this.#offer || this.#came === 'up' || this.#came === 'packing';
+  }
+
+  /** What comes next for the job they've taken. */
   #next(): void {
     const pack = this.#pack;
     if (this.#onlyIn) this.#take(this.#onlyIn);
@@ -236,8 +259,7 @@ export class GarageScreen {
       this.#desk.load(pack);
       this.#hooks.stowed();
       this.tell('All loaded up!');
-    } else if (this.#offer || this.#came === 'lot') this.#hooks.go();
-    else this.#hooks.calls();
+    } else this.#hooks.go();
   }
 
   #stow(tool: ToolId): void {
@@ -336,15 +358,14 @@ export class GarageScreen {
       : "You don't need it, but it melts the ice.";
   }
 
-  /** What the big button does right now. */
+  /** What the big button does for the job they've taken. */
   #says(): string {
     if (this.#onlyIn) return `Take the ${this.#called(this.#onlyIn)}`;
     if (this.#pack)
       return this.wanted.every((t) => this.#extra(t))
         ? 'Load what would help'
         : 'Load what it needs';
-    if (this.#offer) return this.#came === 'job' ? 'Back to the job' : 'Head out';
-    return this.#came === 'lot' ? 'Go outside' : 'See who called';
+    return this.#came === 'job' ? 'Back to the job' : 'Head out';
   }
 
   /** A button for each thing they could take, once there's more than the car. The key for it's on the one that isn't lit. */
@@ -417,9 +438,11 @@ export class GarageScreen {
     const { career } = this.#desk;
     const card = this.#get('.ware');
     card.classList.toggle('on', at !== null);
-    this.#get('.go').classList.toggle('on', at === null);
+    this.#get('.go').classList.toggle('on', at === null && this.#offer !== null);
     if (at === null) return;
+    // With nothing to do about it there's no button.
     const set = (title: string, price: string, says: string, does: string, can = true): void => {
+      card.classList.toggle('does', does !== '');
       this.#get('.ware h3').textContent = title;
       this.#get('.ware i').textContent = price;
       this.#get('.ware p').textContent = says;
@@ -431,18 +454,22 @@ export class GarageScreen {
     const offer = this.#offer;
     if (at === 'back') {
       const names = career.load.map((t) => toolName(this.#data, t as Named));
-      set(back.name, '', `In there now: ${list(names)}.`, next);
+      const opens = this.#gear.length > 1 ? (this.#out ? 'Close it' : 'Change what goes') : '';
+      set(back.name, '', `In there now: ${list(names)}.`, offer ? next : opens);
     } else if (at === 'calls') {
+      const who = this.#desk.offers().map((o) => inWords(o.neighbor.name));
       const says = offer
-        ? `${offer.neighbor.name}, ${dollars(offer.pays)}.`
-        : `${String(this.#desk.offers().length)} waiting for somebody with a shovel.`;
-      set('Who called', '', says, offer ? next : 'See who called');
+        ? `You're off to ${inWords(offer.neighbor.name)}, for ${dollars(offer.pays)}.`
+        : who.length
+          ? `${capital(list(who))}.`
+          : 'Nobody else today.';
+      set('Who called', '', says, this.#picks ? 'See who called' : next);
     } else {
       const name = wareName(this.#data, at as Named);
       if (!career.tools.includes(at)) {
         const price = this.#data.career.shop.find((w) => w.tool === at)?.price ?? 0;
         const place = at === 'blower' ? 'spot on the floor' : 'place on the wall';
-        set(name, dollars(price), `Its ${place} is waiting.`, 'At the store', false);
+        set(name, dollars(price), `It's at the store. Its ${place} is waiting.`, '');
         return;
       }
       const inIt = career.load.includes(at);
@@ -485,6 +512,8 @@ export function leftBehind(data: GameData, is: RideId, left: readonly ToolId[]):
     ? `${named.replace('the', 'The')} won't fit in the ${back}`
     : `The ${back} holds ${String(room)}, so ${named} ${left.length > 1 ? 'stay' : 'stays'} at home`;
 }
+
+const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** One thing, or two with an "and" between them, or more with commas. */
 export const list = (names: readonly string[]): string =>

@@ -880,8 +880,13 @@ function firstDays(
   const { everybody, taught } = old;
   const known = lessonIds(data);
   const whole = typeof everybody === 'number' && Number.isSafeInteger(everybody);
-  if (Array.isArray(taught) && (everybody === null || (whole && everybody >= 0)))
-    return { everybody, taught: known.filter((id) => taught.includes(id)) };
+  if (Array.isArray(taught) && (everybody === null || (whole && everybody >= 0))) {
+    // The way into the store was all one step once, so somebody who's had that has had the rest of it.
+    const had: unknown[] = taught.includes('inside')
+      ? [...(taught as unknown[]), 'park', 'ride']
+      : taught;
+    return { everybody, taught: known.filter((id) => had.includes(id)) };
+  }
   const early = now.day === 1 && now.worked.length < 2;
   const then = { ...now, everybody: early ? null : 0 };
   return { ...then, taught: longSince(data, then) };

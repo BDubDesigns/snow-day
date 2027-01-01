@@ -2669,6 +2669,10 @@
       .shed .go.on {
         visibility: visible;
       }
+      /* Something they're looking at that there's nothing to do about. */
+      .shed .ware:not(.does) .buy {
+        display: none;
+      }
       .call .bring {
         margin-top: 2px;
       }
@@ -3270,7 +3274,7 @@
       }
       .coach[data-side='above']::after,
       .coach[data-side='below']::after {
-        left: calc(50% - 8px);
+        left: calc(var(--to, 50%) - 8px);
         width: 16px;
         height: 9px;
       }

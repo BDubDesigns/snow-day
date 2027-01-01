@@ -13,6 +13,18 @@ const STICK = 126;
 /** How often it looks again at where everything is (s). */
 const AGAIN_S = 0.3;
 
+/** Somewhere out in the world on the screen (px): how far across, and its top and bottom. `off` is which side it's off past. */
+export interface Out {
+  x: number;
+  top: number;
+  bottom: number;
+  off: -1 | 0 | 1;
+}
+
+/** Something in the world sits this far from its words, and they stay this far down from the top of the screen (px). */
+const ROOM = 12;
+const TOP = 58;
+
 /** Some words, and a button here and there between them. */
 export type Words = readonly (string | { cap: string } | { name: string })[];
 
@@ -61,6 +73,8 @@ export class CoachView {
       key: string;
       words: () => Words;
       by: HTMLElement | null;
+      /** Where that is, for something out in the world. The words go along with it as they look round. */
+      out: Out | null;
       well: boolean;
       small: boolean;
     } | null,
@@ -104,6 +118,11 @@ export class CoachView {
     }
     this.el.classList.toggle('well', up.well);
     this.#againS -= dt;
+    if (up.out && !by && !small) {
+      this.#follow(up.out);
+      this.#againS = 0;
+      return;
+    }
     // The stick goes wherever their thumb does. The words stay where they were.
     if (this.#againS > 0 || by?.matches('.stick.on')) return;
     this.#againS = AGAIN_S;
@@ -120,6 +139,31 @@ export class CoachView {
       bottom: px(s.scrollMarginBottom),
       left: px(s.scrollMarginLeft),
     };
+  }
+
+  /** Over something in the world, or under it where it's too high up for that, or at the edge of the screen it's off past. */
+  #follow({ x, top, bottom, off }: Out): void {
+    const { clientWidth: wide, clientHeight: high } = this.#root;
+    const { offsetWidth: w, offsetHeight: h } = this.el;
+    const cut = this.#cut();
+    const [left, right] = [cut.left + ROOM, wide - cut.right - ROOM - w];
+    const clamp = (v: number, lo: number, hi: number): number =>
+      Math.round(Math.max(lo, Math.min(Math.max(lo, hi), v)));
+    const low = cut.top + TOP;
+    const floor = high - cut.bottom - ROOM - h;
+    const over = top - ROOM - h >= low;
+    const at = off
+      ? { x: off < 0 ? left : right, y: clamp(high * 0.42 - h / 2, low, floor) }
+      : {
+          x: clamp(x - w / 2, left, right),
+          y: clamp(over ? top - ROOM - h : bottom + ROOM, low, floor),
+        };
+    this.el.style.transform = `translate(${String(at.x)}px, ${String(at.y)}px)`;
+    // `side` is where the words are from it, so the arrow goes the other way.
+    this.el.dataset['side'] = off ? (off < 0 ? 'right' : 'left') : over ? 'above' : 'below';
+    // It's still over that when the words can't go any further across.
+    const mid = off ? 50 : Math.max(8, Math.min(92, ((x - at.x) / Math.max(1, w)) * 100));
+    this.el.style.setProperty('--to', `${mid.toFixed(1)}%`);
   }
 
   #put(inYard: boolean): void {
@@ -156,6 +200,8 @@ export class CoachView {
       this.#cut(),
     );
     this.el.style.transform = `translate(${String(Math.round(x))}px, ${String(Math.round(y))}px)`;
-    this.el.dataset['side'] = side ?? '';
+    // With nothing to sit beside there's nothing to point at.
+    this.el.dataset['side'] = this.#lit ? (side ?? '') : '';
+    this.el.style.removeProperty('--to');
   }
 }

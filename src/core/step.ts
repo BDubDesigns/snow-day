@@ -6,7 +6,7 @@ import { stepGps } from './gps';
 import { stepIce } from './ice';
 import { stepJob } from './job';
 import { stepNeighbors } from './neighbors';
-import { useHands, walk } from './player';
+import { rest, useHands, walk } from './player';
 import { stepRoute } from './route';
 import type { GameState, Input } from './state';
 import { stepPlow } from './plow';
@@ -25,7 +25,7 @@ export function tick(state: GameState, input: Input, data: GameData): void {
     stepGearSale(state, data, input);
     walk(state, data, input, dt);
     useHands(state, data, input, dt);
-  }
+  } else rest(state.player, data, dt);
   stepFuse(state, data, dt);
   stepPlow(state, data, input, dt);
   stepThrower(state, data, input, dt);
