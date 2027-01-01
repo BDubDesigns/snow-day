@@ -3,6 +3,7 @@ import { inHand } from '../src/core/belt';
 import {
   asLoaded,
   buy,
+  buyAndLoad,
   buyRide,
   type Career,
   careerJob,
@@ -27,9 +28,11 @@ import {
   loadFor,
   needsFor,
   packs,
+  repack,
   ridesOf,
   stepGarage,
   stow,
+  toStow,
   wakeUp,
 } from '../src/core/garage';
 import { buttonsFor } from '../src/core/buttons';
@@ -109,12 +112,45 @@ describe('what goes along', () => {
 
   it('makes room for something new from the store, or leaves it on the wall', () => {
     let c: Career = { ...start, money: 1000 };
-    for (const tool of ['pusher', 'brush', 'steel'] as const) c = buy(data, c, tool) as Career;
+    for (const tool of ['pusher', 'brush', 'steel'] as const)
+      c = buyAndLoad(data, c, tool) as Career;
     // The steel shovel goes in where the red one was.
     expect(c.load).toEqual(['pusher', 'brush', 'steel']);
     c = buy(data, c, 'salt') as Career;
     expect(c.load).not.toContain('salt');
     expect(c.tools).toContain('salt');
+  });
+
+  it('has the first thing they ever buy up on the wall, for them to load the once', () => {
+    const rich: Career = { ...start, money: 1000 };
+    const c = buy(data, rich, 'pusher') as Career;
+    expect(c.load).toEqual(['red']);
+    expect(toStow(data, c)).toBe('pusher');
+    // It's still to do tomorrow, and after they've closed the page.
+    expect(toStow(data, fromSave(data, toSave(sleep(data, c))) as Career)).toBe('pusher');
+    const next = stow(data, c, 'pusher') as Career;
+    const done = repack(c, next.load);
+    expect(done.load).toEqual(['red', 'pusher']);
+    expect(done).not.toHaveProperty('toLoad');
+    // Taken out again it's only a tool on the wall, and nothing they buy after that waits.
+    expect(toStow(data, repack(done, ['red']))).toBeUndefined();
+    expect((buy(data, done, 'brush') as Career).load).toContain('brush');
+  });
+
+  it('never leaves anybody stuck without that, nor sends an old save back for it', () => {
+    const c = buy(data, { ...start, money: 1000, everybody: 0, day: 3 }, 'pusher') as Career;
+    const walk = offers(data, c).find((o) => o.neighbor.needs === 'pusher') as Offer;
+    // Whoever needs it has them load it, and then that's done as well.
+    expect(leftHome(data, c, walk)).toEqual(['pusher']);
+    expect(repack(c, loadFor(data, c, walk))).toMatchObject({ load: ['red', 'pusher'] });
+    expect(toStow(data, repack(c, loadFor(data, c, walk)))).toBeUndefined();
+    // With no room for it there's nothing to send them for.
+    expect(toStow(data, { ...c, tools: all, load: ['red', 'brush', 'salt'] })).toBeUndefined();
+    const old = JSON.parse(toSave(c)) as Record<string, unknown>;
+    delete old['toLoad'];
+    expect(toStow(data, fromSave(data, JSON.stringify(old)) as Career)).toBeUndefined();
+    for (const toLoad of ['red', 'brush', 7, null])
+      expect(fromSave(data, JSON.stringify({ ...old, toLoad }))).not.toHaveProperty('toLoad');
   });
 
   it('is kept from day to day, and an old save is packed for them', () => {

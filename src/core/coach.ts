@@ -40,6 +40,9 @@ export interface Now {
   sees: WareId | null;
   /** The job needs something that's still on the wall, and one press would load it. */
   packs: boolean;
+  /** What they've just bought is on the wall for them to load, and the drawer with their tools in it is out. */
+  stows: boolean;
+  drawer: boolean;
 }
 
 interface Rule {
@@ -138,6 +141,15 @@ const RULES: Record<Step['id'], Rule> = {
   load: {
     up: ({ at, out, packs }) => at === 'garage' && out && packs,
     done: ({ packs }) => !packs,
+  },
+  open: {
+    up: ({ at, stows, drawer, packs }) => at === 'garage' && stows && !drawer && !packs,
+    done: ({ stows, drawer }) => drawer || !stows,
+  },
+  stow: {
+    up: ({ at, stows, drawer, packs }) => at === 'garage' && stows && drawer && !packs,
+    done: ({ stows }) => !stows,
+    also: ['open'],
   },
   bed: { up: ({ at, evening }) => at === 'board' && evening, done: ({ evening }) => !evening },
 };

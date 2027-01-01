@@ -164,6 +164,17 @@ export const lessons = {
   // In the order they're come across. `beside` is what the line sits next to, and lights up. In the words, `{main}` is
   // whatever works the tool in their hands, and the rest are buttons too: the HUD fills them in (view/hud.ts).
   steps: [
+    // The first thing they buy is theirs to load. Ahead of finding who called, since that can wait.
+    {
+      id: 'open',
+      beside: 'trunk',
+      say: {
+        touch: "Tap here to see what's in the car, and what isn't",
+        keys: "Press {board} to see what's in the car, and what isn't",
+        pad: "Press {board} to see what's in the car, and what isn't",
+      },
+    },
+    { id: 'stow', beside: 'row', say: 'Load it, and it rides along to every job from now on' },
     {
       id: 'calls',
       beside: 'go',
@@ -255,7 +266,7 @@ export const lessons = {
       say: 'This is the store. Get out, and walk in at the doors on the right',
     },
     { id: 'ware', beside: 'news', say: 'Walk up to the {ware}, on the board straight ahead' },
-    { id: 'buy', beside: 'buy', say: 'This is the one! It rides along in the car from now on' },
+    { id: 'buy', beside: 'buy', say: "This is the one! Once it's yours, it waits in your garage" },
     { id: 'back', beside: 'toBoard', say: "Press this when you're ready for the next job" },
     { id: 'load', beside: 'go', say: 'Load what the job needs, and then head out' },
     { id: 'bed', beside: 'bed', say: "Go to sleep, and it's a new day" },

@@ -27,7 +27,7 @@ import { type Moment, wordsAgain } from '../core/lessons';
 import { powerLeft } from '../core/player';
 import type { Mode } from '../core/recipe';
 import type { GameState, Input } from '../core/state';
-import { backOf, drives, leftHome, type Sight } from '../core/garage';
+import { backOf, drives, leftHome, type Sight, toStow } from '../core/garage';
 import { type Inside, storeAway } from '../core/storeDoor';
 import type {
   Fitted,
@@ -832,15 +832,17 @@ export class Hud {
         }
         const called = desk.offers().find((o) => o.neighbor.needs === ware.tool);
         const home = !desk.career.load.some((t) => t === ware.tool);
-        const next = home
-          ? `. Your ${backOf(data, desk.career).name.toLowerCase()} is full, so it's on the wall at home.`
-          : called
-            ? `, and word got round: ${called.neighbor.name} just called.`
-            : ware.tool === 'salt'
-              ? '. It comes along whenever a job is icy.'
-              : ware.tool === data.career.ice.needs
-                ? ". Icy jobs will call when it freezes hard. Your red one's on the wall at home."
-                : '. Try it out on the next job!';
+        const next = toStow(data, desk.career)
+          ? ". It's waiting in your garage, for you to load."
+          : home
+            ? `. Your ${backOf(data, desk.career).name.toLowerCase()} is full, so it's on the wall at home.`
+            : called
+              ? `, and word got round: ${called.neighbor.name} just called.`
+              : ware.tool === 'salt'
+                ? '. It comes along whenever a job is icy.'
+                : ware.tool === data.career.ice.needs
+                  ? ". Icy jobs will call when it freezes hard. Your red one's on the wall at home."
+                  : '. Try it out on the next job!';
         this.#bought = `The ${toolName(data, ware.tool)} is yours${next}`;
         this.#store.tell(this.#bought);
       },
@@ -2181,6 +2183,8 @@ export class Hud {
       buy: store.querySelector('.buy'),
       toBoard,
       bed: board.querySelector('.bed'),
+      trunk: garage.querySelector('.purse'),
+      row: garage.querySelector('.tools.on .due'),
     };
     const el = at[beside];
     return el && !el.closest('[hidden]') ? el : null;
@@ -2233,6 +2237,8 @@ export class Hud {
       can,
       sees: this.#inStore ? this.#store.at : null,
       packs: this.#inGarage !== null && this.#garage.loads,
+      stows: toStow(this.#data, career) !== undefined,
+      drawer: this.drawerOut,
     };
   }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buy,
+  buyAndLoad,
   type Career,
   fromSave,
   getPaid,
@@ -47,7 +47,7 @@ class Player {
     this.#look({ at: 'garage' });
     for (;;) {
       this.#look({ at: 'board' });
-      this.career = buy(data, this.career, 'pusher') ?? this.career;
+      this.career = buyAndLoad(data, this.career, 'pusher') ?? this.career;
       this.#look({ at: 'board' });
       const all = offers(data, this.career);
       const out = all.find((o) => wanted.includes(o.neighbor.id)) ?? all[0];

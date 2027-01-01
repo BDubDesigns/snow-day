@@ -1057,13 +1057,14 @@ const lessonWhen = z.enum([
 // prettier-ignore
 const stepId = z.enum([
   'calls', 'pick', 'go', 'line', 'stop', 'over', 'fill', 'throw', 'look', 'more',
-  'push', 'swap', 'ready', 'sign', 'home', 'inside', 'ware', 'buy', 'back', 'load', 'bed',
+  'push', 'swap', 'ready', 'sign', 'home', 'inside', 'ware', 'buy', 'back', 'load', 'bed', 'open', 'stow',
 ]);
 
 /** What on the screen a step can sit beside. */
 // prettier-ignore
 const besideWhat = z.enum([
   'go', 'call', 'stick', 'nav', 'grab', 'main', 'clip', 'tool', 'again', 'news', 'buy', 'toBoard', 'bed',
+  'trunk', 'row',
 ]);
 
 /** The cards about something new, and the steps. lessons.ts says what each part is for. */

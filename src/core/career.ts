@@ -13,7 +13,7 @@ import type {
   WareId,
 } from '../data';
 import { isToy } from './belt';
-import { bestShovel, drives, loadFor, packs, ridesOf, takeHome } from './garage';
+import { bestShovel, drives, loadFor, packs, repack, ridesOf, stow, takeHome } from './garage';
 import { houseOf } from './house';
 import { lessonIds, longSince } from './lessons';
 import { Rng } from './rng';
@@ -47,6 +47,8 @@ export interface Career {
   tools: readonly ToolId[];
   /** Which of those are loaded in the back of what they drive. The rest hang in the garage at home. */
   load: readonly ToolId[];
+  /** The first thing they ever bought, till they've put it in the back themselves. From then on they know how that's done. */
+  toLoad?: ToolId;
   /** They've bought the snowshoes, and never take them off. They go on their feet, so they're no tool, and never in the back. */
   snowshoes: boolean;
   /** What they've bought to drive, the newest first. */
@@ -438,7 +440,7 @@ export function takeRide(
   if (!ridesOf(data, career).includes(ride)) return null;
   const rest = unpicked(career);
   const next: Career = ride === drives(data, rest) ? rest : { ...rest, takes: ride };
-  return { ...next, load: loadFor(data, next, offer) };
+  return repack(next, loadFor(data, next, offer));
 }
 
 /**
@@ -578,9 +580,21 @@ export function buy(data: GameData, career: Career, tool: WareId): Career | null
   const paid = { ...wentTo(career, 'store'), money };
   // Those go straight on their feet.
   if (ware.tool === 'snowshoes') return { ...paid, snowshoes: true };
-  const next = { ...paid, tools: [...career.tools, ware.tool] };
-  return wordGetsRound(data, career, takeHome(data, next, ware.tool));
+  const next: Career = { ...paid, tools: [...career.tools, ware.tool] };
+  // The first of them goes up on the wall at home, for them to load. The rest do that by themselves.
+  const first = ware.tool === data.career.shop[0]?.tool;
+  const home =
+    first && typeof stow(data, next, ware.tool) !== 'string'
+      ? { ...next, toLoad: ware.tool }
+      : takeHome(data, next, ware.tool);
+  return wordGetsRound(data, career, home);
 }
+
+/** The same, and whatever that leaves them to load is in the back: for a career that's played through by itself. */
+export const buyAndLoad = (data: GameData, career: Career, tool: WareId): Career | null => {
+  const next = buy(data, career, tool);
+  return next?.toLoad ? repack(next, takeHome(data, next, next.toLoad).load) : next;
+};
 
 /** Everything in town that's for sale to drive, and isn't theirs. */
 export function ridesFor(data: GameData, { rides }: Career): VehicleId[] {
@@ -660,7 +674,7 @@ export function justBought(
   const shop = (ride?: VehicleId, last = false): void => {
     for (const { tool, needs, beaten } of data.career.shop) {
       if (wants(needs) !== ride || (beaten ?? false) !== last) continue;
-      all.push((c) => buy(data, c, tool));
+      all.push((c) => buyAndLoad(data, c, tool));
       names.push(tool);
     }
   };
@@ -732,7 +746,7 @@ export function morningOf(data: GameData, neighbor: string): Career | null {
       const ware = affordable(data, career);
       const ride = rideInReach(data, career);
       const [offer] = offers(data, career);
-      if (ware) career = buy(data, career, ware.tool) ?? career;
+      if (ware) career = buyAndLoad(data, career, ware.tool) ?? career;
       else if (ride) career = buyRide(data, career, ride) ?? career;
       else if (offer) career = getPaid(data, career, offer, 100);
       else break;
@@ -829,6 +843,8 @@ export function fromSave(
     },
   };
   Object.assign(loaded, firstDays(data, loaded, old));
+  const due = loaded.tools.find((t) => t === old['toLoad'] && !loaded.load.includes(t));
+  if (due) loaded.toLoad = due;
   const { calls, been } = old;
   const { neighbors, tools: starts } = data.career;
   // Before that was kept, they'd been wherever they'd worked, and to the store for whatever they've bought.

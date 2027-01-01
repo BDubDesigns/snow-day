@@ -11,6 +11,7 @@ import {
   type No,
   type Sight,
   stow,
+  toStow,
 } from '../../core/garage';
 import type { GameData, RideId, ToolId } from '../../data';
 import type { Desk } from '../desk';
@@ -118,7 +119,9 @@ export class GarageScreen {
   /** Slides the drawer out, or back in again. With the one tool there's nothing to pick. */
   slide(out = !this.#out): void {
     this.#out = out && this.#gear.length > 1;
-    this.#row = 0;
+    // On the one they've still to load, if there is one.
+    const due = toStow(this.#data, this.#desk.career);
+    this.#row = due ? this.#gear.indexOf(due) : 0;
     this.#drawn = '';
   }
 
@@ -183,7 +186,10 @@ export class GarageScreen {
     const { career } = this.#desk;
     const back = backOf(this.#data, career).name.toLowerCase();
     const only = this.#onlyIn;
-    if (offer && only) this.tell(`${offer.neighbor.name} needs the ${this.#called(only)}`);
+    const due = toStow(this.#data, career);
+    if (!offer && due)
+      this.tell(`Your ${toolName(this.#data, due as Named)} is here! Load it in the ${back}`);
+    else if (offer && only) this.tell(`${offer.neighbor.name} needs the ${this.#called(only)}`);
     else if (offer?.neighbor.route)
       this.tell(`${offer.neighbor.name}: nothing to load for this one`);
     else if (offer) {
@@ -241,8 +247,10 @@ export class GarageScreen {
       this.tell(why);
       return;
     }
+    const due = toStow(this.#data, this.#desk.career) === tool;
     this.#desk.load(next.load);
     this.#hooks.stowed();
+    if (due) this.tell(`In it goes! The ${toolName(this.#data, tool as Named)} comes with you now`);
   }
 
   /** Why that one can't be loaded or hung up right now, or nothing if it can. */
@@ -390,6 +398,7 @@ export class GarageScreen {
         const kbd = Object.assign(document.createElement('kbd'), { textContent: cap });
         el.append(img, name, ' ', does, kbd);
         el.classList.toggle('in', inIt);
+        el.classList.toggle('due', tool === toStow(this.#data, career));
         el.classList.toggle('picked', lit);
         // It looks switched off, and a press on it still says why.
         el.setAttribute('aria-disabled', String(this.#stuck(tool) !== ''));

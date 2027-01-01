@@ -25,7 +25,7 @@ import {
   type Worked,
 } from '../core/career';
 import { earned, isOver } from '../core/editions';
-import { drives, packs } from '../core/garage';
+import { drives, packs, repack } from '../core/garage';
 import { lessonDue, lessonIds, type Moment } from '../core/lessons';
 import { isStorm } from '../core/storm';
 import type { Edition, Fitted, GameData, Recipe, RideId, ToolId, VehicleId, Ware } from '../data';
@@ -107,7 +107,7 @@ export class Desk {
     this.catchUp();
     // Played on somewhere else, and there's a bigger or a smaller back to put it in, or it isn't all theirs.
     if (!packs(this.#data, this.#career, load)) return;
-    this.#career = { ...this.#career, load };
+    this.#career = repack(this.#career, load);
     this.#save();
     this.#log.log('career.loaded', { load: load.join(), day: this.#career.day });
   }

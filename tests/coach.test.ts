@@ -12,7 +12,15 @@ const start: Now = {
   at: 'garage',
   ...{ out: false, worked: 0, evening: false, going: false, there: false, droveM: 0 },
   ...{ onIt: false, load: false, tool: 'red', owns: 1, board: false, ready: false },
-  ...{ store: false, can: null, sees: null, packs: false, calls: true, threw: 0 },
+  ...{
+    store: false,
+    can: null,
+    sees: null,
+    packs: false,
+    ...{ stows: false, drawer: false },
+    calls: true,
+    threw: 0,
+  },
 };
 const lift: GameEvent = { type: 'lift', volume: 0.02, tool: 'red' };
 const toss: GameEvent = { type: 'toss', volume: 0.02, gentle: 0 };
@@ -42,6 +50,21 @@ class Beginner {
 }
 
 describe('the how-to steps in Career', () => {
+  it('has them open the drawer and load what they bought, and then find out who called', () => {
+    const b = new Beginner();
+    expect(b.wait(1, { stows: true })).toBe('open');
+    expect(b.wait(2, { drawer: true })).toBe('stow');
+    expect(b.wait(2, { stows: false })).toBe('calls');
+    expect(b.had).toEqual(['open', 'stow']);
+    // Or they walked up to the wall for it, and never needed the drawer.
+    const c = new Beginner();
+    expect(c.wait(1, { stows: true })).toBe('open');
+    expect(c.wait(2, { stows: false })).toBe('calls');
+    // A job that needs it has a button of its own for that.
+    const d = new Beginner();
+    expect(d.wait(1, { stows: true, out: true, packs: true })).toBe('load');
+  });
+
   it('go from the garage to the pay, each once the last is done', () => {
     const b = new Beginner();
     const well = lessons.wellS + 0.1;
