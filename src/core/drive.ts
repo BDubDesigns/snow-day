@@ -88,6 +88,13 @@ export function parkedAt(data: GameData, house: string, is: RideId = 'car', nth 
   const home = data.town.homes.find((h) => h.house === house);
   const { halfM = 0 } = data.town.streets.find((s) => s.id === home?.street) ?? {};
   const { x: first, offM, nextM } = data.drive.parked;
+  // In front of one of the landmarks it's wherever that says, and anything else is on behind it.
+  const stop = data.town.landmarks.find((m) => m.id === home?.before)?.stop;
+  if (stop) {
+    const x = stop.x + nth * nextM;
+    const [on, to] = [x, x - 1].map((at) => toTown(place, { x: at, z: stop.z })) as [Spot, Spot];
+    return standing(on, Math.atan2(to.x - on.x, -(to.z - on.z)), is);
+  }
   const x = first - nth * nextM;
   const at = toTown(place, { x, z: (home?.frontM ?? 0) - halfM + offM });
   // The house is on its right, the way people park on this side of the ocean.
@@ -402,6 +409,8 @@ function knock(state: GameState, data: GameData, m: Motor): void {
     const first = solids.keepOut(x, z, round.r);
     let kept: Spot = first;
     for (const o of state.others) kept = besideCar(o, data, kept, round.r);
+    for (const l of state.town?.leavers ?? [])
+      if (l.is !== 'gone') kept = besideBox(l.m, l.who.size, kept, round.r);
     kept = besideGear(state, data, kept, round.r);
     const to = { x: clamp(kept.x, minX, maxX), z: clamp(kept.z, minZ, maxZ) };
     const [dx, dz] = [to.x - x, to.z - z];

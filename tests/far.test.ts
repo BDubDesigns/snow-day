@@ -64,7 +64,9 @@ it('lets things rise out of the haze instead of popping up', () => {
 });
 
 it('keeps a yard the same size and shape from over the road, for a lot less', () => {
-  for (const { house } of data.town.homes) {
+  for (const { house, before } of data.town.homes) {
+    // In front of the bar there's only the road, and the town draws the rest.
+    if (before !== undefined) continue;
     const at = atHouse(data, house);
     const [near, far] = [buildYard(at), buildYard(at, true)];
     const [a, b] = [box(near.solid), box(far.solid)];

@@ -1,6 +1,6 @@
 import type { GameData } from '../data';
 import { atHouse } from './house';
-import { hedgesOf, lotAt, parkedIn, type Place, rowOf, toTown } from './town';
+import { hedgesOf, lotAt, type Place, rowOf, toTown } from './town';
 import { plant } from './woods';
 import { rails, solidBoxes } from './world';
 
@@ -29,8 +29,6 @@ const TRUNK = 0.045;
 const CAR_M = 0.12;
 /** Snow higher than this is too steep and too soft to get up on (m). */
 const CLIMBS_M = 0.95;
-/** Half as wide as a buried car and the snow packed round it (m). */
-const STUCK_M = 1.2;
 
 /**
  * Everything in the town that stops a person: the houses, their fences and trees, and what stands along the
@@ -79,8 +77,6 @@ export class Solids {
     for (const mark of town.landmarks)
       for (const { x, z, r } of mark.posts)
         this.#add({ ...toTown(lotAt(town, mark), { x, z }), r });
-    for (const at of parkedIn(town))
-      for (const x of [-1.25, 1.25]) this.#add({ ...toTown(at, { x, z: 0 }), r: STUCK_M });
     for (const { gives, ...pile } of town.closed) this.#add({ ...pile, snow: gives });
     for (const g of town.grounds) {
       const { runs, posts } = hedgesOf(town, g);

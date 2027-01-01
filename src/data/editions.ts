@@ -11,12 +11,12 @@ export const editions = {
     workshop: true,
     save: 'snow-day-career',
   },
-  // The start of Career. `ends` is the whole cut-off, and it can be any one of these:
+  // The start of Career. `ends` is where it stops, and it can be any one of these:
   //   { at: 'afford', tool: 'pusher' }   the moment they've saved up for it, or bought it
-  //   { at: 'job', neighbor: 'linden' }  once they've been paid for that neighbor's job
+  //   { at: 'job', neighbor: 'pruitt' }  once they've finished that neighbor's job and been paid for it
   //   { at: 'day', day: 2 }              when that day's over
-  // Affording the pusher takes only about six minutes, before anybody's had a push with it. So this goes on for three
-  // days, with the town hall and a long walk or two. Suggested, and the owner's to pick.
+  // It ends on Mr. Pruitt's long walk, so everybody's bought the wide pusher, had a good push with it, and seen the truck for
+  // sale on the way (Brandon's word, Jan 1). Played as it comes, that's the fourth day.
   demo: {
     title: "It's Sticking!",
     under: 'A Snow Shoveling Game',
@@ -24,7 +24,10 @@ export const editions = {
     friends: false,
     workshop: false,
     save: 'snow-day-career-demo',
-    ends: { at: 'day', day: 3 },
+    ends: { at: 'job', neighbor: 'pruitt' },
+    // For anybody who never takes that job. Without it they could play the whole career for free. Nobody gets here first
+    // who's only had a bad day or two.
+    lastDay: 7,
   },
   // Carries on from the demo's save the first time it's opened, and leaves that one as it was.
   full: {

@@ -133,6 +133,8 @@ async function oneStep(page: Page, code: string): Promise<void> {
 /**
  * From in front of the pusher on up to the rack, then along it to the left a step at a time, till they're looking at
  * something. On a slow machine a step's a long one, so they turn back once they must have gone by it.
+ * Where they're looking is read the once after every step, and never given so long to come right: a frame can take longer than
+ * that, and then it's never there in time.
  */
 async function stepAlongTo(page: Page, tool: string): Promise<void> {
   const store = page.getByRole('region', { name: 'Store' });
@@ -143,11 +145,11 @@ async function stepAlongTo(page: Page, tool: string): Promise<void> {
   let steps = 0;
   await expect(async () => {
     await oneStep(page, steps++ % 24 < 12 ? 'KeyA' : 'KeyD');
-    await expect(store).toHaveAttribute('data-at', tool, { timeout: 500 });
+    expect(await store.getAttribute('data-at')).toBe(tool);
     // They glide on a little once the key's up, which can take them past it, so it has to be there once they've stopped as well.
     await page.waitForTimeout(400);
     for (let i = 0; i < 3; i++) await nextFrame(page);
-    await expect(store).toHaveAttribute('data-at', tool, { timeout: 500 });
+    expect(await store.getAttribute('data-at')).toBe(tool);
   }).toPass({ intervals: [100] });
 }
 
@@ -407,7 +409,7 @@ test("Mr. Linden's driveway waits for the snowblower, says what that's for, and 
   await saved(page, {
     ...{ version: 1, day: 7, money: 20, tools, load: tools, rides: ['truck'], worked: [] },
     ...{ storm: 'fresh', night: 7, calls: ['linden', 'birch', 'grange'] },
-    done: ['alder', 'hall', 'juniper', 'pruitt', 'rink', 'grange', 'tamarack'],
+    done: ['alder', 'hall', 'juniper', 'pruitt', 'rink', 'grange', 'tamarack', 'mill', 'laurel'],
     ...{ everybody: 2, taught: ['few', 'gold', 'everybody', 'store', 'longWalk', 'wet', 'deep'] },
   });
   await openMain(page, '/', true);

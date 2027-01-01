@@ -5,6 +5,7 @@ import { drive } from './drive';
 import { stepGps } from './gps';
 import { stepIce } from './ice';
 import { stepJob } from './job';
+import { stepLeavers } from './leaving';
 import { stepNeighbors } from './neighbors';
 import { useHands, walk } from './player';
 import { stepRoute } from './route';
@@ -41,6 +42,7 @@ export function tick(state: GameState, input: Input, data: GameData): void {
   state.ticks++;
   stepJob(state, data, dt);
   stepNeighbors(state, data, dt);
+  stepLeavers(state, data, dt);
   stepDrift(state, data, dt);
   stepRoute(state, data, input, dt);
   stepGps(state, data, dt);

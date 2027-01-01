@@ -21,6 +21,7 @@ import {
 import { barrel, besideBrick, birdhouse, brickPorch, maple } from './brickPorch';
 import { fountain, lantern, manor, topiary } from './grandHouse';
 import { grange } from './grange';
+import { barn } from './leaving/barn';
 import { singleWide } from './singleWide';
 import type { Hoist } from './flag';
 import { trampoline } from './trampoline';
@@ -580,6 +581,8 @@ function stakes(
   legs: Omit<Box, 'h'>[],
   how: GameData['jobs'][0]['stakes'],
   rng: Rng,
+  /** Where something's about to drive, so none goes there. */
+  keep: readonly Omit<Box, 'h'>[] = [],
 ): void {
   for (const area of legs) {
     const across = area.w > area.d;
@@ -593,7 +596,7 @@ function stakes(
       // Not where the walk turns a corner.
       const on = (l: Omit<Box, 'h'>): boolean =>
         Math.abs(x - l.x) < l.w / 2 + 0.05 && Math.abs(z - l.z) < l.d / 2 + 0.05;
-      if (legs.some(on)) continue;
+      if (legs.some(on) || keep.some(on)) continue;
       const lean = new THREE.Euler(rng.range(-0.05, 0.05), rng.range(0, 6), rng.range(-0.05, 0.05));
       p.frame = new THREE.Matrix4().makeRotationFromEuler(lean).setPosition(x, 0, z);
       const h = how.highM * rng.range(0.94, 1.06);
@@ -606,7 +609,7 @@ function stakes(
 
 /** How each style of house looks from the front: its colours, its windows, and the bushes under them. */
 const FRONTS: Record<
-  Exclude<Yard['style'], 'single' | keyof typeof WHOLE>,
+  Exclude<Yard['style'], 'single' | 'inn' | keyof typeof WHOLE>,
   {
     look: HouseLook;
     windows: [x: number, y: number, w: number, h: number][];
@@ -721,6 +724,15 @@ const FRONTS: Record<
     tree: { x: -3.8, y: 1.7 },
     shrubs: [-9.2, -8.2, -7.1, -5.9, 0.6, 1.5],
   },
+  farm: {
+    look: { wall: 0xe4e2da, door: 0x6d2f2f, roof: 0x4f4a48, seed: 'farm', detail: true },
+    windows: [
+      [-3.2, 1.75, 1.7, 1.4],
+      [2.6, 1.75, 1.7, 1.4],
+    ],
+    tree: { x: 2.6, y: 1.7 },
+    shrubs: [-10.5, -9.6, -3, -2.2],
+  },
 };
 
 /** The ones built whole from the yard's own numbers, steps, porch posts and all. */
@@ -742,7 +754,8 @@ export function* buildingYard(data: GameData, far = false): Generator<void, Yard
   const { style } = data.yard;
   const isWhole = (s: Yard['style']): s is keyof typeof WHOLE => s in WHOLE;
   const whole = isWhole(style) ? WHOLE[style] : null;
-  const front = style === 'single' || isWhole(style) ? null : FRONTS[style];
+  // The town has the bar already, with everything round it (mainStreet.ts).
+  const front = style === 'single' || style === 'inn' || isWhole(style) ? null : FRONTS[style];
   const p = new Pieces(far);
   const lit = new Pieces(far);
   const glows: Glow[] = [];
@@ -869,6 +882,10 @@ export function* buildingYard(data: GameData, far = false): Generator<void, Yard
       at(place(b.x, 0, b.z), (own) => {
         woodshed(p, lit, b, own);
       });
+    else if (b.is === 'barn')
+      at(place(b.x, 0, b.z), (own) => {
+        barn(p, lit, b, own);
+      });
     else if (b.is === 'bins')
       at(place(b.x, 0, b.z), () => {
         bins(p, b);
@@ -926,14 +943,19 @@ export function* buildingYard(data: GameData, far = false): Generator<void, Yard
     });
     yield;
   }
+  // Whatever's in a barn comes straight out of it, and is a good deal wider than the two tracks its wheels go on.
+  const keep = data.yard.blocks
+    .filter((b) => b.is === 'barn')
+    .map((b) => ({ x: b.x, z: b.z + 20, w: 2.5, d: 40 }));
   for (const { area, stakes: how, name, only } of data.jobs) {
-    // Those are up already, for the whole of it.
-    if (only) continue;
+    // Those are up already, for the whole of it. And out in the road there are only cars to go by, which drive off over it all.
+    if (only || style === 'inn') continue;
     stakes(
       p,
       area === 'path' ? [data.yard.path, ...data.yard.legs] : [data.yard[area]],
       how,
       new Rng(name),
+      keep,
     );
   }
   // Shrubs under the front windows, buried to their shoulders.

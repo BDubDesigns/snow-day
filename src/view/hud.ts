@@ -17,6 +17,8 @@ import {
   weatherTold,
   type Worked,
   treat,
+  type Chapter,
+  priceOf,
 } from '../core/career';
 import { Coach, type Now, type Place } from '../core/coach';
 import { nextUp } from '../core/editions';
@@ -56,7 +58,18 @@ import type { Graphics } from './graphics';
 import type { DeviceKind } from './input/moves';
 import type { Nav, Pad, PadChanges } from './input/pad';
 import { AT, buttonName, capFor, noButton, type PadAction, yesButton } from './input/padLayout';
-import { dollars, inWords, JobBoard, NightScreen, toolName, usedUp, wareName } from './jobBoard';
+import { cardPicture } from './cardPictures';
+import { ChapterEnd } from './chapterEnd';
+import {
+  dollars,
+  inWords,
+  JobBoard,
+  NightScreen,
+  payWords,
+  toolName,
+  usedUp,
+  wareName,
+} from './jobBoard';
 import { LessonCard } from './lessonCard';
 import { LessonList } from './lessonList';
 import { MainScreen } from './mainScreen';
@@ -184,6 +197,8 @@ const FITTED: Record<Fitted, string> = { plow: 'plow', thrower: 'big blower' };
 const THANKS_S = 3;
 /** And what they'd been waiting for somebody to do, which is longer, and comes a moment after any card (s). */
 const ASKS_S = 8.5;
+/** The most one frame can take off how long words stay up (s), so a hitch on the way into a yard never eats what somebody says. */
+const HITCH_S = 0.5;
 const AGAIN_S = 0.5;
 
 const KEY_NAMES: Record<Exclude<PadAction, 'menu'>, string> = {
@@ -406,6 +421,9 @@ export class Hud {
   #awake = false;
   #yaw: number | null = null;
   #toastS = 0;
+  readonly #chapter: ChapterEnd;
+  /** What's been said already by whoever they've dug out on this job. */
+  readonly #grumbled = new Set<string>();
   /** Counts down to the finish card (s). 0 means none is due. */
   #finishIn = 0;
   /** How long the finish card has been up (s). */
@@ -443,6 +461,8 @@ export class Hud {
   #paid: Worked | null = null;
   /** That was a gold one, so it paid double. */
   #double = false;
+  /** What that was taken off the price of, and how much, if it wasn't cash. */
+  #off: { pays: number; off: VehicleId } | null = null;
   readonly #saved: Saved;
   readonly #hooks: MenuHooks;
   readonly #save: () => void;
@@ -467,6 +487,7 @@ export class Hud {
     root.innerHTML = `
       <div class="aim"><i></i></div>
       <p class="toast" role="status"></p>
+      <section class="chapter" hidden aria-live="polite"></section>
       <p class="hint" role="status"><span></span><small>Hide<kbd></kbd></small></p>
       <section class="finish" hidden aria-live="polite">
         <h2></h2>
@@ -714,6 +735,7 @@ export class Hud {
     get('.problem').addEventListener('click', () => {
       this.report();
     });
+    this.#chapter = new ChapterEnd(root.querySelector('.chapter') as HTMLElement);
     this.#nextLine = new NextLine(data);
     this.#nextHere = new NextLine(data);
     this.#settings.next(this.#nextHere.el);
@@ -800,6 +822,7 @@ export class Hud {
       take: (offer) => {
         this.#play('career');
         // Somebody who's been waiting for them gets straight to it.
+        this.#grumbled.clear();
         this.#told = offer.mission?.asks ?? weatherTold(data, desk.career);
         this.#lookS = data.career.weather.told.afterS;
         hooks.career(desk.take(offer));
@@ -1079,6 +1102,8 @@ export class Hud {
     this.#atHome = true;
     this.#put({
       title: "That's the end of the demo!",
+      // What they've been saving for all along, still out at the store with its signs up.
+      picture: cardPicture('forSale', 'fresh', 'midday'),
       says: `Thanks for shoveling. The full game picks up right here, with your tools and your ${dollars(this.#desk.career.money)}. Next up: ${this.#more()}, and Arcade.`,
       yes: app?.hasStore ? 'See the full game' : null,
       no: 'Main screen',
@@ -1692,7 +1717,8 @@ export class Hud {
 
   /** Something with a sign on it, close up: what's asked for it, and whether they can. */
   #forSale(ride: VehicleId): void {
-    this.#offer(this.#data.vehicles[ride], () => {
+    const price = priceOf(this.#data, this.#desk.career, ride);
+    this.#offer({ ...this.#data.vehicles[ride], price }, () => {
       if (!this.#desk.buyRide(ride)) return;
       this.#hooks.bought();
       this.#hooks.boughtRide(ride);
@@ -1815,7 +1841,7 @@ export class Hud {
     if (this.#ready) {
       this.#put({
         title: 'Sign for it first?',
-        says: `Everything's checked off. Sign the clipboard and ${out.neighbor.name} pays the full ${dollars(out.pays)}${less && `, less ${usedUp(costOf(this.#data, used, out.pays))}`}.`,
+        says: `Everything's checked off. Sign the clipboard and ${out.neighbor.name} ${out.off ? `takes ${payWords(this.#data, out)}` : `pays the full ${dollars(out.pays)}`}${less && `, less ${usedUp(costOf(this.#data, used, out.pays))}`}.`,
         yes: 'Sign it',
         no: 'Not yet',
         onYes: () => {
@@ -1836,7 +1862,7 @@ export class Hud {
       title: 'Quit this job?',
       says: whole
         ? `You're ${String(percent)}% of the way through. It's all or nothing, this one: ${dollars(out.pays)} once it's open, and by morning the wind will have filled it in.`
-        : `You've done ${String(percent)}% of a ${dollars(out.usual)} job.${out.pays > out.usual ? ` Finished, it's ${dollars(out.pays)}.` : ''} Leaving early pays ${String(quitPays * 100)}% of that share${less && `, less ${less}`}, so ${pay}. ${out.gold ? "It's still gold tomorrow" : `${name} won't need you again today`}.`,
+        : `You've done ${String(percent)}% of a ${dollars(out.usual)} job.${out.pays > out.usual ? ` Finished, it's ${payWords(this.#data, out)}.` : ''} Leaving early pays ${String(quitPays * 100)}% of that share${less && `, less ${less}`}, so ${pay}. ${out.gold ? "It's still gold tomorrow" : `${name} won't need you again today`}.`,
       yes: whole ? 'Quit' : `Quit for ${pay}`,
       no: route ? 'Keep going' : 'Keep shoveling',
       onYes: () => {
@@ -2539,6 +2565,7 @@ export class Hud {
   }
 
   react(events: readonly GameEvent[]): void {
+    let grumbles = false;
     for (const e of events) {
       this.#hints.react(e);
       if (this.#mode === 'career') this.#coach.react(e);
@@ -2546,6 +2573,16 @@ export class Hud {
       if (e.type === 'gotOut') this.#there = null;
       if (e.type === 'toss' || e.type === 'dump') this.#threw++;
       if (e.type === 'gotIn' || e.type === 'cleared') this.#threw = 0;
+      const { grumbles: all } = this.#desk.out?.mission ?? {};
+      const grumble =
+        e.type === 'checked' && e.line !== 'gate' && e.line !== 'road' && all?.[e.line];
+      if (grumble && !this.#grumbled.has(grumble)) {
+        // Whoever's in there has just been dug out, and only says so the once.
+        this.#grumbled.add(grumble);
+        this.#toast(`“${grumble}”`, THANKS_S);
+        this.#el.toast.classList.add('said');
+        grumbles = true;
+      }
       if (e.type === 'progress' && Math.abs(e.share - 0.5) < 0.1) this.#toast('Halfway there!');
       if (e.type === 'lift' || e.type === 'shoved') this.closeFinish();
       // Off somewhere else. The way back to the board stays on the screen.
@@ -2562,8 +2599,9 @@ export class Hud {
       }
       if (e.type === 'cleared') {
         this.#finishIn = this.#data.jobs[0].sweepS;
-        const { gold = false, mission } = this.#desk.out ?? {};
+        const { gold = false, mission, off, pays = 0 } = this.#desk.out ?? {};
         this.#double = gold;
+        this.#off = off ? { pays, off } : null;
         if (mission) {
           this.#finishIn = Math.max(this.#finishIn, THANKS_S + 1);
           this.#toast(`“${mission.thanks}”`, THANKS_S + 1);
@@ -2585,7 +2623,8 @@ export class Hud {
         this.#toast('Right in the face!');
       else if (e.type === 'carClear') this.#toast('Ready to roll!');
       else if (e.type === 'shut') this.#toast('Nearly! Now clear the car a way out');
-      else if (e.type === 'ready')
+      // The last of them has something to say about it, and the button to sign with is up anyway.
+      else if (e.type === 'ready' && !grumbles)
         this.#toast(
           this.#job?.lines.some((l) => l.id === 'gate')
             ? "It's open! Sign, and the rest comes down"
@@ -2640,6 +2679,7 @@ export class Hud {
     box.classList.toggle('paid', paid !== null);
     const who = this.#data.career.neighbors.find((n) => n.id === paid?.neighbor)?.name;
     const { career } = this.#desk;
+    const off = this.#off;
     const can = affordable(this.#data, career);
     const ride = rideInReach(this.#data, career);
     const gear = gearWanted(this.#data, career);
@@ -2655,7 +2695,9 @@ export class Hud {
             : ' saved.';
     (box.querySelector('.more') as HTMLElement).textContent =
       paid && who
-        ? `${who} paid you ${dollars(paid.paid)}${this.#double ? ', double for the first time' : ''}${usedUp(paid) && ` after ${usedUp(paid)}`}. That's ${dollars(career.money)}${enough}`
+        ? off
+          ? `${who} took ${payWords(this.#data, off)}, so it's ${dollars(priceOf(this.#data, career, off.off))} now. You have ${dollars(career.money)}${enough}`
+          : `${who} paid you ${dollars(paid.paid)}${this.#double ? ', double for the first time' : ''}${usedUp(paid) && ` after ${usedUp(paid)}`}. That's ${dollars(career.money)}${enough}`
         : '';
     const m = Math.floor(job.workedS / 60);
     const s = String(Math.floor(job.workedS % 60)).padStart(2, '0');
@@ -2694,6 +2736,11 @@ export class Hud {
     const n = Math.floor(now.saltLb / tellLb);
     if (n > Math.floor(before.saltLb / tellLb))
       this.#toast(`${String(n * tellLb)} pounds of salt so far`);
+  }
+
+  /** That's the end of a chapter, and they're driving off at the end of it. */
+  chapter(chapter: Chapter): void {
+    this.#chapter.show(chapter, this.#desk.career);
   }
 
   /** A word over the yard about whoever's in it. */
@@ -2942,7 +2989,7 @@ export class Hud {
     // There's a drive to it first, and it's for somebody who's got out to have a look at the place.
     const there = !town?.asked || (town.asked === town.house && !motor?.on);
     if (this.#lookS > 0 && there && dt > 0 && !this.#panel()) {
-      this.#lookS -= dt;
+      this.#lookS -= Math.min(dt, HITCH_S);
       if (this.#lookS <= 0) this.#lookedRound();
     }
 
@@ -2994,8 +3041,10 @@ export class Hud {
       if (cap.textContent !== press) cap.textContent = press;
       hide.hidden = !press;
     }
+    this.#chapter.update(Math.min(dt, HITCH_S));
+    this.#root.classList.toggle('ending', this.#chapter.on);
     if (this.#toastS > 0) {
-      this.#toastS -= dt;
+      this.#toastS -= Math.min(dt, HITCH_S);
       if (this.#toastS <= 0) this.#el.toast.classList.remove('on');
     }
   }

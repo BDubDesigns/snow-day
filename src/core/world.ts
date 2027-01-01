@@ -1,5 +1,6 @@
 import type { GameData } from '../data';
-import { besideCar } from './drive';
+import { besideBox, besideCar } from './drive';
+import { there as isThere } from './leaving';
 import { besideFront } from './plow';
 import { besideGear } from './gearSale';
 import type { Surface } from './events';
@@ -15,7 +16,8 @@ export function solidBoxes(
   return [
     { ...b.house, on: 'wall' },
     ...(b.porch ? [{ ...b.porch, on: 'wood' as const }] : []),
-    ...data.yard.blocks,
+    // A car that's stuck is as round as any other (leaving.ts), and it isn't always there.
+    ...data.yard.blocks.filter((k) => k.is !== 'stuck'),
     ...(b.garage ? [{ ...b.garage, on: 'wall' as const }] : []),
     ...fencesOf(data.yard).map((f) => ({ ...f, on: 'wood' as const })),
   ];
@@ -135,6 +137,7 @@ export function pushOut(
     let at = past;
     for (const m of state.motor ? [state.motor, ...state.others] : state.others)
       at = besideCar(m, data, at, r);
+    for (const l of town.leavers) if (isThere(l)) at = besideBox(l.m, l.who.size, at, r);
     at = besideGear(state, data, besideFront(state, data, at, r), r);
     const { minX, maxX, minZ, maxZ } = data.town.walk;
     return toYard(town.place, {
