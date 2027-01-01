@@ -78,9 +78,9 @@ describe('clearing steps from the top', () => {
     }
   });
 
-  it('leaves every flight clear, whatever fell, in a trip or two straight down each lane', () => {
-    // The town hall's columns are in the way of some of the lanes.
-    for (const house of flights.filter((id) => id !== 'hall'))
+  // The town hall's columns are in the way of some of the lanes.
+  for (const house of flights.filter((id) => id !== 'hall'))
+    it(`leaves them clear, whatever fell, in a trip or two straight down each lane: ${house}`, () => {
       for (const storm of ['fresh', 'powder', 'wet', 'deep'] as const) {
         const { s, here, steps, top, clear } = atSteps(house, storm);
         const { snow, player } = s.state;
@@ -101,7 +101,7 @@ describe('clearing steps from the top', () => {
         // None of it's lost. Only a throw ever loses any, as powder in the air.
         if (!s.saw('toss')) expect(snow.total(), `${house} ${storm}`).toBeCloseTo(before, 2);
       }
-  });
+    });
 
   it('never leaves a pile on the steps higher than the one it came off', () => {
     const { s, steps, top, fronts } = atSteps('steps');
