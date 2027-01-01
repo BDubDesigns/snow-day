@@ -12,7 +12,7 @@ const start: Now = {
   at: 'garage',
   ...{ out: false, worked: 0, evening: false, going: false, there: false, droveM: 0 },
   ...{ onIt: false, load: false, tool: 'red', owns: 1, board: false, ready: false },
-  ...{ store: false, can: null, sees: null, packs: false },
+  ...{ store: false, can: null, sees: null, packs: false, calls: true, threw: 0 },
 };
 const lift: GameEvent = { type: 'lift', volume: 0.02, tool: 'red' };
 const toss: GameEvent = { type: 'toss', volume: 0.02, gentle: 0 };
@@ -32,7 +32,7 @@ class Beginner {
     this.now = { ...this.now, ...change };
     let up: ReturnType<Coach['update']> = null;
     for (let t = 0; t < s; t += DT) up = this.coach.update(this.now, DT);
-    return up && `${up.step.id}${up.well ? ' done' : ''}`;
+    return up && `${up.step.id}${up.well ? ' done' : ''}${up.small ? ' small' : ''}`;
   }
 
   does(e: GameEvent): this {
@@ -80,13 +80,94 @@ describe('the how-to steps in Career', () => {
     expect(b.wait(1)).toBe('fill');
   });
 
-  it('are gone for good once hidden, and the next one comes up when it is time', () => {
+  // He put one away in the garage, and then had no idea what to do.
+  it('go small and come back, as often as they like, and are never had till they are done', () => {
+    const b = new Beginner();
+    expect(b.wait(1)).toBe('calls');
+    b.coach.shrink();
+    expect(b.wait(600)).toBe('calls small');
+    expect(b.had).toEqual([]);
+    // It's still small after a look at Settings.
+    b.coach.update(null, 5);
+    expect(b.wait(1)).toBe('calls small');
+    b.coach.shrink();
+    expect(b.wait(1)).toBe('calls');
+    b.coach.shrink();
+    // The next one's news, so it's there in full.
+    expect(b.wait(1, { at: 'board' })).toBe('pick');
+    expect(b.wait(1, { at: 'garage' })).toBe('calls small');
+  });
+
+  it('say so in full once one that was small is done', () => {
     const b = new Beginner();
     b.wait(1, { at: 'yard', out: true, onIt: true });
-    b.coach.hide();
-    expect(b.had).toEqual(['fill']);
-    expect(b.wait(5)).toBe('more');
-    expect(b.wait(1, { load: true })).toBe('throw');
+    b.coach.shrink();
+    b.does(lift);
+    expect(b.wait(0.1, { load: true })).toBe('fill done');
+    expect(b.wait(1)).toBe('throw');
+  });
+
+  it('are still there for somebody who wanders off without doing it', () => {
+    const b = new Beginner();
+    // To the board and back with nothing picked.
+    b.wait(1);
+    b.wait(1, { at: 'board' });
+    expect(b.wait(1, { at: 'garage' })).toBe('calls');
+    b.wait(1, { at: 'board' });
+    b.wait(1, { at: 'wheel', out: true });
+    expect(b.had).toEqual(expect.arrayContaining(['calls', 'pick']));
+    // The clipboard up, and down again without signing.
+    const c = new Beginner();
+    c.had.push('over', 'fill', 'throw', 'more');
+    expect(c.wait(1, { at: 'yard', out: true, onIt: true, ready: true })).toBe('ready');
+    expect(c.wait(1, { board: true })).toBe('sign');
+    expect(c.wait(1, { board: false })).toBe('ready');
+    c.wait(1, { board: true });
+    c.does({ type: 'cleared', seconds: 60 });
+    expect(c.had).toEqual(expect.arrayContaining(['ready', 'sign']));
+    // Up to the pusher in the store, and off to look at something else.
+    const d = new Beginner();
+    expect(d.wait(1, { at: 'store', can: 'pusher' })).toBe('ware');
+    expect(d.wait(1, { sees: 'pusher' })).toBe('buy');
+    expect(d.wait(1, { sees: 'brush' })).toBe('ware');
+    d.wait(1, { sees: 'pusher' });
+    d.wait(1, { sees: null, can: null, owns: 2 });
+    expect(d.had).toEqual(expect.arrayContaining(['ware', 'buy']));
+    // In the car, with nowhere to go.
+    const e = new Beginner();
+    e.had.push('go');
+    expect(e.wait(1, { at: 'wheel' })).toBe('back');
+  });
+
+  it('say how to light up what is left, after a few throws', () => {
+    const b = new Beginner();
+    b.had.push('over', 'fill', 'throw');
+    expect(b.wait(5, { at: 'yard', out: true, onIt: true, threw: 2 })).toBe('more');
+    expect(b.wait(1, { threw: 3 })).toBe('look');
+    // However long they leave it, and whatever they dig.
+    b.does(lift).does(toss);
+    expect(b.wait(600, { threw: 9 })).toBe('look');
+    // Opening it is doing it, and then there's only the rest of the walk.
+    b.does({ type: 'board', up: true });
+    b.wait(2, { board: true });
+    expect(b.had).toContain('look');
+    expect(b.wait(1, { board: false })).toBe('more');
+    // The last check beats them to it: then it's the signing that matters, and this waits for the next walk.
+    const c = new Beginner();
+    c.had.push('over', 'fill', 'throw', 'more');
+    expect(c.wait(1, { at: 'yard', out: true, onIt: true, threw: 4 })).toBe('look');
+    expect(c.wait(1, { ready: true })).toBe('ready');
+  });
+
+  it('never ask for what cannot be done', () => {
+    const b = new Beginner();
+    expect(b.wait(1, { at: 'board', calls: false })).toBeNull();
+    // A push across a front walk is a short one.
+    const c = new Beginner();
+    c.wait(1, { at: 'yard', out: true, onIt: true, tool: 'pusher' });
+    const push = { x: 0, z: 0, volume: 0.1, seconds: 1, maxKg: 9, stuckM: null, refused: false };
+    c.does({ type: 'shoved', ...push, metres: 0.9, ran: false } as unknown as GameEvent);
+    expect(c.had).toContain('push');
   });
 
   it('have nothing to say to somebody who does it unasked', () => {
@@ -162,6 +243,36 @@ describe('where a step sits on the screen', () => {
           b.y + b.h <= spot.y;
         expect(apart, JSON.stringify([at, spot, b])).toBe(true);
       }
+    }
+  });
+
+  // On his phone the camera was over a word of the one about signing, beside the clipboard.
+  it('keeps off the camera, whichever end of the phone it is at', () => {
+    const wide = 986;
+    const high = 443;
+    for (const cut of [
+      { top: 0, right: 0, bottom: 0, left: 48 },
+      { top: 0, right: 48, bottom: 0, left: 0 },
+      { top: 30, right: 44, bottom: 21, left: 44 },
+    ]) {
+      const edge = { x: cut.left + 14, y: cut.top + 12 };
+      const clip = { ...edge, y: edge.y + 60, w: 140, h: 62 };
+      const stick = { x: edge.x + 20, y: 300 - cut.bottom, w: 126, h: 126 };
+      const shovel = { x: wide - cut.right - 110, y: 320 - cut.bottom, w: 100, h: 100 };
+      const all = [clip, stick, shovel, { ...edge, w: 160, h: 48 }];
+      for (const at of all)
+        for (const size of [
+          { w: 270, h: 56 },
+          { w: 40, h: 40 },
+        ]) {
+          const others = all.filter((b) => b !== at);
+          const { x, y } = beside(at, size, { wide, high }, others, undefined, cut);
+          const where = JSON.stringify([cut, at, size, x, y]);
+          expect(x, where).toBeGreaterThanOrEqual(cut.left);
+          expect(y, where).toBeGreaterThanOrEqual(cut.top);
+          expect(x + size.w, where).toBeLessThanOrEqual(wide - cut.right);
+          expect(y + size.h, where).toBeLessThanOrEqual(high - cut.bottom);
+        }
     }
   });
 

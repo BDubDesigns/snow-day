@@ -13,7 +13,9 @@ import {
 } from '../../core/garage';
 import type { GameData, RideId, ToolId } from '../../data';
 import type { Desk } from '../desk';
+import type { DeviceKind } from '../input/moves';
 import { dollars, toolName, wareName } from '../jobBoard';
+import { toolPicture } from '../toolPictures';
 
 /** How they came to be in here: they've just got up, a job's waiting, they popped back from one, or they walked in. */
 export type Came = 'up' | 'packing' | 'job' | 'lot';
@@ -33,8 +35,8 @@ interface Hooks {
 type Named = Exclude<ToolId, 'hands'>;
 
 /**
- * The words over the garage: how full the back of the car is, a button for each of their tools, a card about whatever
- * they're looking at, and one button for whatever comes next.
+ * The words over the garage: how full the back of the car is, which opens a drawer with each of their tools in it, a card
+ * about whatever they're looking at, and one button for whatever comes next.
  */
 export class GarageScreen {
   readonly #data: GameData;
@@ -46,20 +48,30 @@ export class GarageScreen {
   #at: Sight | null = null;
   #newsS = 0;
   #drawn = '';
+  /** The drawer with their tools in it is out, and which row a controller's on. */
+  #out = false;
+  #row = 0;
 
   constructor(root: HTMLElement, data: GameData, desk: Desk, hooks: Hooks) {
     this.#data = data;
     this.#desk = desk;
     this.#root = root;
     this.#hooks = hooks;
-    root.innerHTML = `<header><button class="out"><span></span><kbd></kbd></button><div class="pegs rides" role="group" aria-label="What to take"></div><p class="purse"><b></b><small></small></p></header>
-      <p class="news" role="status"></p>
-      <div class="pegs tools" role="group"></div>
+    root.innerHTML = `<header><button class="out"><span></span><kbd></kbd></button><div class="pegs rides" role="group" aria-label="What to take"></div></header>
+      <div class="under"><button class="purse" aria-expanded="false"><b></b><small></small><kbd></kbd><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2l4 4-4 4"/></svg></button><p class="news" role="status"></p></div>
+      <div class="tools" role="group"></div>
       <article class="ware"><h3></h3><i></i><p></p><button class="buy"><span></span><kbd></kbd></button></article>
       <button class="go"><span></span><kbd></kbd></button>`;
     this.#get = (sel) => root.querySelector(sel) as HTMLElement;
     this.#get('.out').addEventListener('click', () => {
       this.leave();
+    });
+    this.#get('.purse').addEventListener('click', () => {
+      this.slide();
+    });
+    // Back to looking round, or walking off, it's in the way.
+    window.addEventListener('pointerdown', (e) => {
+      if (this.#out && !(e.target as Element | null)?.closest('.shed')) this.slide(false);
     });
     this.#get('.buy').addEventListener('click', () => {
       this.press();
@@ -92,6 +104,31 @@ export class GarageScreen {
     this.tell(`Taking the ${this.#called(is)}${why && `. ${why}`}`);
   }
 
+  /** The drawer's out. */
+  get out(): boolean {
+    return this.#out;
+  }
+
+  /** Slides the drawer out, or back in again. With the one tool there's nothing to pick. */
+  slide(out = !this.#out): void {
+    this.#out = out && this.#desk.career.tools.length > 1;
+    this.#row = 0;
+    this.#drawn = '';
+  }
+
+  /** Up or down the drawer, for a controller. */
+  step(by: number): void {
+    const last = this.#desk.career.tools.length - 1;
+    this.#row = Math.max(0, Math.min(last, this.#row + by));
+    this.#drawn = '';
+  }
+
+  /** Loads or takes out the one that's lit in the drawer, or the one with that number on it. */
+  pull(row = this.#row): void {
+    const tool = this.#desk.career.tools[row];
+    if (this.#out && tool) this.#stow(tool);
+  }
+
   /** The other one of whatever they've got to drive, by a button. */
   swap(): void {
     const [, next] = ridesOf(this.#data, this.#desk.career);
@@ -109,6 +146,11 @@ export class GarageScreen {
     return offer ? leftHome(this.#data, this.#desk.career, offer) : [];
   }
 
+  /** One press would load something that calls for. */
+  get loads(): boolean {
+    return this.#pack !== null;
+  }
+
   /** What one press would load. Null when there's nothing more that it could. */
   get #pack(): ToolId[] | null {
     const offer = this.#offer;
@@ -120,7 +162,7 @@ export class GarageScreen {
   open(came: Came): void {
     this.#came = came;
     this.#at = null;
-    this.#drawn = '';
+    this.slide(false);
     this.#root.hidden = false;
     this.#news();
   }
@@ -217,8 +259,16 @@ export class GarageScreen {
       : 'One shovel always comes along';
   }
 
-  /** One frame. `keys` is what presses and what leaves on whatever they're using, or nothing on glass. */
-  update(at: Sight | null, keys: { press: string; leave: string; swap: string }, dt: number): void {
+  /**
+   * One frame. `keys` is what does each thing on whatever they're using, or nothing on glass: presses, leaves, takes the other
+   * ride, and slides the drawer. `by` is how they pick something out of that.
+   */
+  update(
+    at: Sight | null,
+    keys: { press: string; leave: string; swap: string; slide: string },
+    by: DeviceKind | null,
+    dt: number,
+  ): void {
     const { career } = this.#desk;
     this.#newsS -= dt;
     this.#get('.news').classList.toggle('on', this.#newsS > 0);
@@ -231,6 +281,9 @@ export class GarageScreen {
       career.load,
       career.tools,
       keys,
+      by,
+      this.#out,
+      this.#row,
       this.#came,
       !!this.#offer,
     ]);
@@ -248,7 +301,8 @@ export class GarageScreen {
         : 'Go outside';
     this.#get('.out kbd').textContent = keys.leave;
     this.#rides(keys.swap);
-    this.#pegs();
+    this.#get('.purse kbd').textContent = career.tools.length > 1 ? keys.slide : '';
+    this.#drawer(by, keys.press);
     const next = this.#says();
     this.#get('.go span').textContent = next;
     this.#get('.go kbd').textContent = keys.press;
@@ -301,25 +355,47 @@ export class GarageScreen {
     );
   }
 
-  /** A button for each tool, lit while it's loaded, so nobody has to walk up to anything. */
-  #pegs(): void {
+  /** What's in there and what isn't, a row for each tool that says what a press on it does, so nobody has to walk up to anything. */
+  #drawer(by: DeviceKind | null, press: string): void {
     const { career } = this.#desk;
-    const pegs = this.#get('.tools');
-    pegs.setAttribute('aria-label', `In the ${backOf(this.#data, career).name.toLowerCase()}`);
-    pegs.hidden = career.tools.length < 2;
-    pegs.replaceChildren(
-      ...career.tools.map((tool) => {
+    const handle = this.#get('.purse') as HTMLButtonElement;
+    handle.disabled = career.tools.length < 2;
+    handle.setAttribute('aria-expanded', String(this.#out));
+    const tools = this.#get('.tools');
+    tools.setAttribute('aria-label', `In the ${backOf(this.#data, career).name.toLowerCase()}`);
+    tools.classList.toggle('on', this.#out);
+    const was = tools.scrollTop;
+    tools.replaceChildren(
+      ...career.tools.map((tool, i) => {
         const el = document.createElement('button');
-        el.textContent = wareName(this.#data, tool as Named);
-        el.setAttribute('aria-pressed', String(career.load.includes(tool)));
+        const inIt = career.load.includes(tool);
+        const lit = by === 'pad' && i === this.#row;
+        const cap = by === 'keys' ? String(i + 1) : lit ? press : '';
+        const img = Object.assign(document.createElement('img'), {
+          src: toolPicture(tool) ?? '',
+          alt: '',
+        });
+        const name = Object.assign(document.createElement('span'), {
+          textContent: wareName(this.#data, tool as Named),
+        });
+        const does = Object.assign(document.createElement('b'), {
+          textContent: inIt ? 'Take out' : 'Load',
+        });
+        const kbd = Object.assign(document.createElement('kbd'), { textContent: cap });
+        el.append(img, name, ' ', does, kbd);
+        el.classList.toggle('in', inIt);
+        el.classList.toggle('picked', lit);
         // It looks switched off, and a press on it still says why.
         el.setAttribute('aria-disabled', String(this.#stuck(tool) !== ''));
         el.addEventListener('click', () => {
-          this.#stow(tool);
+          this.pull(i);
         });
         return el;
       }),
     );
+    tools.scrollTop = was;
+    if (by === 'pad' && this.#out)
+      tools.children.item(this.#row)?.scrollIntoView({ block: 'nearest' });
   }
 
   #card(at: Sight | null, next: string, press: string): void {

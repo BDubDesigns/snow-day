@@ -7,6 +7,7 @@ import {
   justBought,
   morningOf,
   newCareer,
+  type Offer,
   offers,
   sleep,
   toSave,
@@ -94,6 +95,25 @@ describe('the cards about something new', () => {
         }
         // At the most it's one at the board and one in the yard.
         expect(Math.max(...most.values())).toBeLessThanOrEqual(2);
+      }
+  });
+
+  it('only promise both neighbors, and a gold job in the morning, when that is how it goes', () => {
+    const { few } = data.career.firstDays;
+    // Mrs. Alder's finished, or given up on, on the first day or after some slept away.
+    for (const percent of [100, 30])
+      for (const nights of [0, 1, 4]) {
+        let c = newCareer(data);
+        for (let n = 0; n < nights; n++) c = sleep(data, c);
+        c = getPaid(data, c, offers(data, c)[0] as Offer, percent);
+        expect(lessonDue(data, c, { at: 'board' })?.card.id).toBe('few');
+        for (const id of few) {
+          const offer = offers(data, c).find((o) => o.neighbor.id === id);
+          expect(offer).toBeDefined();
+          c = getPaid(data, c, offer as Offer, percent);
+        }
+        const [first, ...others] = offers(data, sleep(data, c));
+        expect([first?.gold, others.length]).toEqual([true, 0]);
       }
   });
 

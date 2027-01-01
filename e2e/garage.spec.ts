@@ -60,17 +60,28 @@ test('a job that needs something off the wall is packed for in the garage, and h
   });
   // There's no room for another till something comes out, and a shovel always comes along.
   const peg = (name: string) => garage.locator('.tools').getByRole('button', { name });
+  const drawer = garage.locator('.purse');
+  await expect(garage.locator('.tools')).toBeHidden();
+  await drawer.tap();
+  await expect(peg('Little red shovel')).toContainText('Load');
   // Both of those look switched off, and still say why. (`force`, or it'd wait for them to look switched on.)
   await expect(peg('Ice melt shaker')).toBeDisabled();
   await peg('Ice melt shaker').tap({ force: true });
   await expect(garage.locator('.news')).toContainText('The trunk is full');
   await expect(peg('Steel shovel')).toBeDisabled();
-  await expect(peg('Steel shovel')).toHaveAttribute('aria-pressed', 'true');
+  await expect(peg('Steel shovel')).toContainText('Take out');
   await peg('Steel shovel').tap({ force: true });
   await expect(garage.locator('.news')).toContainText(
     'One shovel always comes along. To swap it, grab the little red shovel',
   );
   await picture(page, 'why-not');
+  // It slides away again, by the same tab or by going back to looking round.
+  await drawer.tap();
+  await expect(garage.locator('.tools')).toBeHidden();
+  await drawer.tap();
+  await expect(garage.locator('.tools')).toBeVisible();
+  await page.touchscreen.tap(560, 200);
+  await expect(garage.locator('.tools')).toBeHidden();
   // One press does all of it.
   await garage.getByRole('button', { name: 'Load what would help' }).tap();
   await expect(garage).toHaveAttribute('data-load', /steel.*salt/);
@@ -89,6 +100,7 @@ test('a job that needs something off the wall is packed for in the garage, and h
   await page.getByRole('button', { name: 'Settings' }).tap();
   await page.getByRole('button', { name: 'Go home for a tool' }).tap();
   await expect(garage).toBeVisible();
+  await drawer.tap();
   await peg('Ice melt shaker').tap();
   await peg('Snow brush').tap();
   await expect(garage).toHaveAttribute('data-load', /brush/);
@@ -176,8 +188,20 @@ test('once there is a truck they pick what to take, and a road to plow says it h
     for (const [i, a] of tops.entries()) {
       await expect(a).toBeInViewport({ ratio: 1 });
       for (const b of tops.slice(i + 1)) await apart(a, b);
-      await apart(a, garage.locator('.tools'));
     }
+    // The drawer's out over the room, and not over anything there is to press or read.
+    await garage.locator('.purse').tap();
+    const tools = garage.locator('.tools');
+    await expect(tools.getByRole('button').first()).toBeInViewport({ ratio: 1 });
+    await expect(tools.getByRole('button', { name: 'Steel shovel' })).toContainText('Load');
+    await nextFrame(page);
+    for (const sel of ['.out', '.rides', '.purse', '.news', '.go'])
+      await apart(garage.locator(sel), tools);
+    await expect(tools).toBeInViewport({ ratio: 0.99 });
+    await picture(page, `the drawer, ${String(width)} by ${String(height)}`);
+    await logPicture(page, `drawer ${String(width)}`);
+    await garage.locator('.purse').tap();
+    await expect(tools).toBeHidden();
     await picture(page, `car or truck, ${String(width)} by ${String(height)}`);
     if (height < 380) await logPicture(page, `garage ${String(width)}`);
   }

@@ -1019,6 +1019,11 @@ export class GameView {
     this.#shadeS = 0;
   }
 
+  /** Whether the clipboard, if it's up, is down out of the way for now. */
+  lowerBoard(low: boolean): void {
+    this.#held.boardLow = low;
+  }
+
   /** Where the room for a name is on the screen, while the clipboard is up (px). */
   signAt(): Spot | null {
     const { board } = this.#held;

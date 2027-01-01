@@ -80,7 +80,8 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   the rule that a car has to be able to get out of a finished driveway, and `src/core/trail.ts` the one for a yard
   that wants a way through to somewhere (`trail` in its plan), by whichever way they like
 - `src/view/clipboard/` the clipboard: the paper, the pencil, the little one at the side of the screen, and signing
-  with a finger. `src/view/leftover.ts` is the orange light on what's still to clear
+  with a finger. `src/view/leftover.ts` is the orange light on what's still to clear. On a phone it goes down out of the way
+  while they walk with it up, and with a line to sign there's no walking till it's signed or put away
 - `src/core/recipe.ts` one go at a job, as a recipe: house, storm, ice and tools. Arcade fills it in from
   the cards, and Career from whichever neighbor they take. The yard plays the recipe and never knows
   which mode wrote it. `src/view/mainScreen.ts` picks the mode
@@ -111,8 +112,9 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   clock ever puts one away: that takes a hold of its button (`src/view/press.ts`). The HUD asks for one in the garage, at the
   board, in a yard once they've looked round, and when they're paid, so one more card is a line in the data, a rule for its
   `when` if it's a new kind of thing, and a place that asks. The `steps` say how, one at a time, beside the button they're
-  about, till they've been done or hidden. `src/core/coach.ts` has when each is up and what counts as doing it, and
-  `src/view/coachView.ts` and `src/view/beside.ts` find it a spot that covers nothing. What a career's been taught is in its
+  about, till they've been done. Put away, one's only a question mark that brings it back, with what it's about still lit.
+  `src/core/coach.ts` has when each is up and what counts as doing it, and `src/view/coachView.ts` and `src/view/beside.ts`
+  find it a spot that covers nothing and isn't under a phone's camera. What a career's been taught is in its
   save (`taught`), so a new one starts over. `src/view/lessonList.ts`, off Settings' Help page, is for reading them again
 - `src/data/opening.ts` how Career starts: the phone's alarm at six, and what's said once they're up. `src/core/alarm.ts` says
   when it buzzes, and `src/view/opening/` is the bedroom and the phone's screen. After it, and every morning, the big door
@@ -130,7 +132,7 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 - `src/data/garage.ts` home, and the garage every Career day starts in: how many tools go in the back of what they drive
   (`holds.car.room` is the one to try first; what they take is `takes` in the save, and `takeRide` in `src/core/career.ts` moves the
   tools over), which shovels lift (one of those always comes along, and never two), and where each tool hangs. `src/core/garage.ts` has
-  the rules of loading, with no drawing, `src/view/garage/` builds the room and the words over it, `src/view/homeFront.ts` is the
+  the rules of loading, with no drawing, `src/view/garage/` builds the room and the words over it, with the tools in a drawer behind the count of what's loaded, `src/view/homeFront.ts` is the
   house from outside with its big door. Seen from out there with the door up, it's the very same room: the town's drawn over it
   (`#peek` in `src/view/gameView.ts`), so there's only the one garage to change. `button` in the data is the door's own button,
   on foot or from behind the wheel, and `src/core/storeDoor.ts` moves it. `src/view/cargo.ts` says how each tool lies in the trunk or the truck bed. What's
