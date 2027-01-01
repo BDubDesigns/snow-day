@@ -10,6 +10,7 @@ import type {
   ToolId,
   VehicleId,
   Ware,
+  WareId,
 } from '../data';
 import { bestShovel, drives, loadFor, packs, ridesOf, takeHome } from './garage';
 import { houseOf } from './house';
@@ -45,6 +46,8 @@ export interface Career {
   tools: readonly ToolId[];
   /** Which of those are loaded in the back of what they drive. The rest hang in the garage at home. */
   load: readonly ToolId[];
+  /** They've bought the snowshoes, and never take them off. They go on their feet, so they're no tool, and never in the back. */
+  snowshoes: boolean;
   /** What they've bought to drive, the newest first. */
   rides: readonly VehicleId[];
   /** What they've picked to go to work in, if it isn't the first of those. */
@@ -95,6 +98,7 @@ export function newCareer(data: GameData): Career {
     money: 0,
     tools: data.career.tools,
     load: [bestShovel(data, data.career)],
+    snowshoes: false,
     rides: [],
     plow: false,
     thrower: false,
@@ -370,9 +374,9 @@ export function stillWaits(data: GameData, career: Career, { neighbor }: Offer):
   return offers(data, then).some((o) => o.neighbor.id === neighbor.id);
 }
 
-/** Whether they have something already: a tool, something to drive, or what goes on the front of that. */
-const owns = (career: Career, what: ToolId | VehicleId | Fitted): boolean =>
-  what === 'plow' || what === 'thrower'
+/** Whether they have something already: a tool, snowshoes, something to drive, or what goes on the front of that. */
+const owns = (career: Career, what: WareId | ToolId | VehicleId | Fitted): boolean =>
+  what === 'plow' || what === 'thrower' || what === 'snowshoes'
     ? career[what]
     : [...career.tools, ...career.rides].includes(what);
 
@@ -524,8 +528,8 @@ export const wellTravelled = (data: GameData, career: Career): Career => ({
 });
 
 /** What the shop still has for them: everything they don't own yet. */
-export function wares(data: GameData, { tools }: Career): Ware[] {
-  return data.career.shop.filter(({ tool }) => !tools.includes(tool));
+export function wares(data: GameData, career: Career): Ware[] {
+  return data.career.shop.filter(({ tool }) => !owns(career, tool));
 }
 
 /** What they'd have to buy before this is any use to them, if anything. */
@@ -543,11 +547,14 @@ export function affordable(data: GameData, career: Career): Ware | undefined {
 }
 
 /** Paid for, and theirs from now on. Null if they own it already, haven't the money, or it's no use to them yet. */
-export function buy(data: GameData, career: Career, tool: ToolId): Career | null {
+export function buy(data: GameData, career: Career, tool: WareId): Career | null {
   const ware = wares(data, career).find((w) => w.tool === tool);
   if (!ware || ware.price > career.money || waitsFor(ware, career)) return null;
   const money = career.money - ware.price;
-  const next = { ...wentTo(career, 'store'), money, tools: [...career.tools, ware.tool] };
+  const paid = { ...wentTo(career, 'store'), money };
+  // Those go straight on their feet.
+  if (ware.tool === 'snowshoes') return { ...paid, snowshoes: true };
+  const next = { ...paid, tools: [...career.tools, ware.tool] };
   return wordGetsRound(data, career, takeHome(data, next, ware.tool));
 }
 
@@ -619,7 +626,7 @@ export function gearCall(
  */
 export function justBought(
   data: GameData,
-  what: ToolId | VehicleId | Fitted | 'loop',
+  what: WareId | ToolId | VehicleId | Fitted | 'loop',
 ): Career | null {
   const all: ((c: Career) => Career | null)[] = [];
   const names: string[] = [];
@@ -730,10 +737,12 @@ export function fromSave(
     return null;
   }
   if (typeof old !== 'object' || old?.['version'] !== VERSION) return null;
-  // One from before there was anything to drive hasn't bought any of it, nor the plow, and hasn't been anywhere with it.
+  // One from before there was anything to drive hasn't bought any of it, nor the plow, and hasn't been anywhere with it. Nor
+  // has one from before there were snowshoes got any of those.
   const { day, money, tools, load, worked, rides = [], plow = false, thrower = false } = old;
   // It used to be a pile that a plow could break up. Without the big blower, nobody's been through the drift.
   const opened = thrower === true && old['opened'] === true;
+  const snowshoes = old['snowshoes'] === true;
   const whole = (n: unknown, least: number): n is number =>
     typeof n === 'number' && Number.isSafeInteger(n) && n >= least;
   const known: readonly string[] = [...Object.keys(data.tools.shovels), 'salt', 'hands', 'brush'];
@@ -772,6 +781,7 @@ export function fromSave(
       Array.isArray(load) && packs(data, owns, load)
         ? load
         : loadFor(data, { ...owns, load: [] }, null),
+    snowshoes,
     plow,
     thrower,
     opened,

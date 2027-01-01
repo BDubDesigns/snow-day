@@ -381,6 +381,26 @@ test('the shaker waits for the steel shovel', async ({ page }) => {
   await picture(page, 'store-shaker');
 });
 
+test('snowshoes go on their feet, and not in the trunk', async ({ page }) => {
+  await saved(page, {
+    ...{ version: 1, day: 2, money: 50, tools: ['red', 'pusher'], load: ['red', 'pusher'] },
+    worked: [],
+  });
+  await openMain(page);
+  await page.getByRole('button', { name: 'Career' }).tap();
+  await boardOf(page).getByRole('button', { name: 'Visit the store' }).tap();
+  const store = page.getByRole('region', { name: 'Store' });
+  await expect(store).toBeVisible();
+  // They hang to the left of the brush.
+  await stepAlongTo(page, 'snowshoes');
+  await picture(page, 'store-snowshoes');
+  await store.getByRole('button', { name: 'Buy it' }).tap();
+  await expect(store).toContainText("The snowshoes are yours, and they're on your feet");
+  await expect(store.locator('.purse')).toContainText('$0');
+  const text = await page.evaluate(() => localStorage.getItem('snow-day-career'));
+  expect(JSON.parse(text ?? '')).toMatchObject({ snowshoes: true, load: ['red', 'pusher'] });
+});
+
 test('the store says how much more to save', async ({ page }) => {
   await beenAround(page);
   await openMain(page);

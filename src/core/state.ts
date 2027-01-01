@@ -370,6 +370,8 @@ export interface GameState {
   player: Player;
   /** Everything they brought along. The first shovel is the one they start with. */
   tools: readonly ToolId[];
+  /** They've snowshoes on. */
+  snowshoes: boolean;
   shovels: ShovelItem[];
   /** Piles too heavy for the pusher, by number, until a shovel takes them down. */
   stuckPiles: { made: number; list: Map<number, StuckPile> };
@@ -554,6 +556,7 @@ export function newGame(
       boardDue: false,
     },
     tools,
+    snowshoes: false,
     shovels: [
       ...brought.map((id) => ({ id, x: spawn.x, z: spawn.z, y: 0, yaw, held: true })),
       ...shovelSpots.map((s) => ({

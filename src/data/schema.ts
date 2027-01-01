@@ -388,9 +388,11 @@ export const playerSchema = z.object({
   walkMps: positive,
   runMps: positive,
   accelPerS: positive,
-  /** How much slower deep snow makes you, and how far you must sink for the full slowdown. */
+  /** How much slower deep snow makes you with a blade at work, and how far you must sink for the full slowdown. */
   deepSlow: share,
   deepM: positive,
+  /** The most that any snow slows just walking. */
+  wadeMost: share,
   /** The tallest rise you can step up within `probeM`, and how much a climb slows you. */
   climbM: positive,
   probeM: positive,
@@ -951,7 +953,8 @@ export const careerSchema = z.object({
   }),
   shop: z.array(
     z.object({
-      tool: z.enum([...shovelId.options, 'salt', 'brush']),
+      /** Snowshoes are worn, so they're never in hand or in the back of anything. */
+      tool: z.enum([...shovelId.options, 'salt', 'brush', 'snowshoes']),
       says: z.string().min(1),
       price: count,
       /** It's no use to them before they own this: another tool, or something big enough to carry it. */
@@ -1094,7 +1097,12 @@ export const achievementSchema = z.object({
 
 /** Something on the store's floor: its middle, and how far it runs each way (m). */
 const solid = z.object({ x: z.number(), z: z.number(), w: positive, d: positive });
-const slot = z.object({ x: z.number(), y: positive });
+const slot = z.object({
+  x: z.number(),
+  y: positive,
+  /** Where the middle of its price tag is from there. */
+  tag: z.object({ x: z.number(), y: z.number() }).default({ x: 0.33, y: -0.3 }),
+});
 const peg = z.object({ z: z.number(), y: positive });
 
 /** The store they buy tools in. store.ts says what each one does. */
@@ -1968,6 +1976,8 @@ export const stormSchema = z.object({
   kgPerM3: positive,
   /** How heavy a pile of it gets before the wide pusher sticks (kg). */
   stickKg: positive,
+  /** How much slower it is to walk through untouched, without snowshoes, and how far a boot sinks in it then (m). */
+  wade: z.object({ slow: share, sinkM: positive }),
   /** Laid over the snow's own numbers. */
   snow: snowSchema
     .omit({ cols: true, rows: true, midZM: true, cellM: true, settle: true, churn: true })

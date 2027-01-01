@@ -285,6 +285,12 @@ export const career = {
       price: 20,
     },
     {
+      // Worn, not carried: they take up no room in the back, and there's nothing to get out or put away.
+      tool: 'snowshoes',
+      says: 'Walk at full speed through any snow, however deep or heavy. You wear them, so they take no room.',
+      price: 50,
+    },
+    {
       tool: 'steel',
       says: 'Breaks up ice in half the time. Own it and icy jobs start calling, for $10 more.',
       price: 60,

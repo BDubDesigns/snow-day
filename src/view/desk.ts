@@ -27,6 +27,7 @@ import {
 import { earned, isOver } from '../core/editions';
 import { drives, packs } from '../core/garage';
 import { lessonDue, lessonIds, type Moment } from '../core/lessons';
+import { isStorm } from '../core/storm';
 import type { Edition, Fitted, GameData, Recipe, RideId, ToolId, VehicleId, Ware } from '../data';
 import { app, storage } from './app';
 
@@ -325,14 +326,18 @@ export class Desk {
 
   /**
    * For playtests: a new career opened with ?with=pusher starts the moment that's been bought, and one
-   * opened with ?money=65 starts with that much saved. Either way they've been all over town by then.
+   * opened with ?money=65 starts with that much saved, after a night of whatever ?storm=deep asks for. Either way they've been
+   * all over town by then.
    */
   #ahead(): Career | null {
     const ask = new URLSearchParams(location.search);
     const money = Number(ask.get('money'));
     if (Number.isSafeInteger(money) && money > 0) {
-      this.#log.log('career.ahead', { money });
-      return wellTravelled(this.#data, { ...newCareer(this.#data), money });
+      const fell = ask.get('storm');
+      const start = newCareer(this.#data);
+      const storm = isStorm(this.#data, fell) ? fell : start.storm;
+      this.#log.log('career.ahead', { money, storm });
+      return wellTravelled(this.#data, { ...start, money, storm });
     }
     const tool = ask.get('with');
     if (!tool) return null;

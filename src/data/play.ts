@@ -7,8 +7,11 @@ export const player = {
   walkMps: 2.5,
   runMps: 4.1,
   accelPerS: 11,
+  // With a blade at work. Just walking, it's how heavy that night's snow is that counts (`wade` in storms.ts), and piles
+  // of it never slow them by more than `wadeMost`.
   deepSlow: 0.4,
   deepM: 0.24,
+  wadeMost: 0.6,
   climbM: 0.42,
   probeM: 0.32,
   climbSlow: 0.55,

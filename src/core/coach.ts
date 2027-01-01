@@ -1,4 +1,4 @@
-import type { GameData, Step, ToolId } from '../data';
+import type { GameData, Step, ToolId, WareId } from '../data';
 import type { GameEvent } from './events';
 
 // Which how-to step is up in Career, if any (src/data/lessons.ts has their words). One at a time, and it stays till they've
@@ -25,15 +25,15 @@ export interface Now {
   /** There's snow on the shovel, up off the ground. */
   load: boolean;
   tool: ToolId;
-  /** How many tools they own. */
+  /** How many of what the store sells, and what they started with, they own. */
   owns: number;
   /** The clipboard: whether it's up, and whether everything on it is checked. */
   board: boolean;
   ready: boolean;
   /** By the store with something in there they've the money for, and what they're looking at once they're in. */
   store: boolean;
-  can: ToolId | null;
-  sees: ToolId | null;
+  can: WareId | null;
+  sees: WareId | null;
   /** The job needs something that's still on the wall. */
   packs: boolean;
 }

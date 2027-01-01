@@ -7,9 +7,9 @@ import type { StormId } from '../src/data';
 import { data, Script } from './play';
 import { clearWalk } from './walker';
 
-const under = (id: StormId): Script => {
+const under = (id: StormId, seed = 'test'): Script => {
   const s = new Script();
-  restart(s.state, data, 'test', stormOf(data, id));
+  restart(s.state, data, seed, stormOf(data, id));
   return s;
 };
 const ids = data.storms.map((s) => s.id);
@@ -61,12 +61,22 @@ describe('storms', () => {
     expect(wet).toBeLessThan(fresh);
   });
 
-  it.each(ids)('a person can clear the walk after %s', (id) => {
-    const s = under(id);
-    const { seconds } = clearWalk(s, { turnS: 0.55, thinkS: 0.5, slopM: 0.12, early: 0.15 }, 900);
-    expect(s.sign().state.job.done).toBe(true);
-    // Powder is the quick one and deep snow the long one, and neither is a chore.
-    expect(seconds).toBeGreaterThan(id === 'deep' ? 420 : 180);
-    expect(seconds).toBeLessThan(id === 'deep' ? 720 : 480);
-  });
+  it.each(ids)(
+    'a person can clear the walk after %s',
+    (id) => {
+      // Where each scoop happens to land is worth a minute either way, so it's six people, and how long they take between them.
+      const people = ['a', 'b', 'c', 'd', 'e', 'f'];
+      let seconds = 0;
+      for (const who of people) {
+        const s = under(id, who);
+        const pace = { turnS: 0.55, thinkS: 0.5, slopM: 0.12, early: 0.15 };
+        seconds += clearWalk(s, pace, 900, who).seconds / people.length;
+        expect(s.sign().state.job.done).toBe(true);
+      }
+      // Powder is the quick one and deep snow the long one, and neither is a chore.
+      expect(seconds).toBeGreaterThan(id === 'deep' ? 420 : 180);
+      expect(seconds).toBeLessThan(id === 'deep' ? 720 : 480);
+    },
+    60_000,
+  );
 });
