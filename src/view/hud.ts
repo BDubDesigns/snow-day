@@ -197,6 +197,8 @@ const FITTED: Record<Fitted, string> = { plow: 'plow', thrower: 'big blower' };
 const THANKS_S = 3;
 /** And what they'd been waiting for somebody to do, which is longer, and comes a moment after any card (s). */
 const ASKS_S = 8.5;
+/** The most one frame can take off how long words stay up (s), so a hitch on the way into a yard never eats what somebody says. */
+const HITCH_S = 0.5;
 const AGAIN_S = 0.5;
 
 const KEY_NAMES: Record<Exclude<PadAction, 'menu'>, string> = {
@@ -2987,7 +2989,7 @@ export class Hud {
     // There's a drive to it first, and it's for somebody who's got out to have a look at the place.
     const there = !town?.asked || (town.asked === town.house && !motor?.on);
     if (this.#lookS > 0 && there && dt > 0 && !this.#panel()) {
-      this.#lookS -= dt;
+      this.#lookS -= Math.min(dt, HITCH_S);
       if (this.#lookS <= 0) this.#lookedRound();
     }
 
@@ -3039,10 +3041,10 @@ export class Hud {
       if (cap.textContent !== press) cap.textContent = press;
       hide.hidden = !press;
     }
-    this.#chapter.update(dt);
+    this.#chapter.update(Math.min(dt, HITCH_S));
     this.#root.classList.toggle('ending', this.#chapter.on);
     if (this.#toastS > 0) {
-      this.#toastS -= dt;
+      this.#toastS -= Math.min(dt, HITCH_S);
       if (this.#toastS <= 0) this.#el.toast.classList.remove('on');
     }
   }
