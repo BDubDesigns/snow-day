@@ -1003,8 +1003,12 @@
         font-size: clamp(14px, 3vh, 18px);
         line-height: 1.3;
       }
-      .ending :is(.toast, .next-up, .hint) {
+      /* All of it's out of the way while that's up. The wheel and the button under their thumbs still work. */
+      #hud.ending > :is(.toast, .next-up, .hint, .tips, .clip, .nav, .stick, .round, .pill) {
         opacity: 0;
+      }
+      #hud.ending > :is(.gear, .problem, .to-map, .pill) {
+        pointer-events: none;
       }
       .scrawl {
         position: absolute;
