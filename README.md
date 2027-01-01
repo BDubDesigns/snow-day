@@ -106,10 +106,14 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   `/?money=65` starts one with that much saved. `/?day=hall` and `/?day=doctor` open on the first morning the town hall or the
   doctor calls (any neighbor's id will do), and `/?opening` on the alarm. Those three never touch the save on the device. The sky for each
   part of the day is `hours` in `src/data/look.ts`
-- `src/data/lessons.ts` the cards that say there's something new: their words, their pictures, and how long each is up before
-  it can be put away. `src/core/lessons.ts` says when each is due (one to a job, and once in a career), and
-  `src/view/lessonCard.ts` draws them. The HUD asks for one when the board opens and once they've looked round a yard, so
-  one more card is a line in the data, a rule for its `when` if it's a new kind of thing, and a place that asks
+- `src/data/lessons.ts` how Career's taught. The `cards` say what's going on and why. `src/core/lessons.ts` says when each is
+  due (once in a career, and never two in one place without a job in between), and `src/view/lessonCard.ts` draws them. No
+  clock ever puts one away: that takes a hold of its button (`src/view/press.ts`). The HUD asks for one in the garage, at the
+  board, in a yard once they've looked round, and when they're paid, so one more card is a line in the data, a rule for its
+  `when` if it's a new kind of thing, and a place that asks. The `steps` say how, one at a time, beside the button they're
+  about, till they've been done or hidden. `src/core/coach.ts` has when each is up and what counts as doing it, and
+  `src/view/coachView.ts` and `src/view/beside.ts` find it a spot that covers nothing. What a career's been taught is in its
+  save (`taught`), so a new one starts over. `src/view/lessonList.ts`, off Settings, is for reading them again
 - `src/data/opening.ts` how Career starts: the phone's alarm at six, and what's said once they're up. `src/core/alarm.ts` says
   when it buzzes, and `src/view/opening/` is the bedroom and the phone's screen. After it, and every morning, the big door
   goes up on the sunrise (`sunrise` in those `hours`)
@@ -143,7 +147,7 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
 - `src/view/install.ts`, `public/manifest.webmanifest` and `public/sw.js` make it installable, and let
   an installed copy open with no signal. The newest build always wins when there is one
 - `src/view/quiet.ts` when hints, button labels and the progress ring show, and when they get out of
-  the way. The ring itself is drawn by `src/view/snowRing.js`, kept whole so a new version can replace it
+  the way. A hint stays till it's been done or hidden, and takes turns with the next. The ring itself is drawn by `src/view/snowRing.js`, kept whole so a new version can replace it
 - `public/icon.svg` is the icon. `tools/icon.mjs` draws the PNG sizes from it
 - `src/view/cards/` the pictures on Career's job cards, taken from the game. `npm run cards` retakes them
   all (`tools/cards/`), so run it after changing a house, the snow or the light. `npm run cards -- drive` does one house

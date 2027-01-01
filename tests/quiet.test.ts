@@ -53,16 +53,36 @@ describe('hints', () => {
     return { hints, seen, wait, saves: () => saves };
   };
 
-  it('waits for the player to be there, then leaves by itself and never comes back', () => {
+  it('stays till it is done or hidden, and never comes back after that', () => {
     const { hints, seen, wait, saves } = start();
     expect(wait(60, false)).toBe(say('fill'));
-    expect(wait(t.hintS - 0.5)).toBe(say('fill'));
+    expect(wait(300)).toBe(say('fill'));
+    expect(seen).toEqual([]);
+    hints.dismiss();
     expect(wait(1)).toBeNull();
     expect(seen).toEqual(['fill']);
     expect(saves()).toBe(1);
-    hints.react(land);
-    expect(wait(0.1)).toBe(say('stakes'));
     expect(start(seen).wait(1)).toBeNull();
+  });
+
+  it('takes turns when there is more than one, and none of them is lost', () => {
+    const { hints, seen, wait } = start();
+    wait(0.5);
+    hints.react(land);
+    expect(wait(t.hintS - 1)).toBe(say('fill'));
+    expect(wait(1)).toBe(say('stakes'));
+    expect(wait(t.hintS)).toBe(say('fill'));
+    expect(seen).toEqual([]);
+  });
+
+  it('leaves out what Career is teaching some other way', () => {
+    const { hints, wait } = start();
+    hints.taught = ['fill', 'throw'];
+    expect(wait(1)).toBeNull();
+    hints.react(lift);
+    expect(wait(1)).toBeNull();
+    hints.react(toss);
+    expect(wait(1)).toBe(say('dump'));
   });
 
   it('leaves when they do it, or wave it away', () => {
@@ -93,8 +113,7 @@ describe('hints', () => {
     hints.dismiss();
     expect(wait(1, true, true)).toBeNull();
     wait(0.1);
-    expect(wait(0.1, true, true)).toBe(KEPT);
-    expect(wait(t.hintS + 1, true, true)).toBeNull();
+    expect(wait(120, true, true)).toBe(KEPT);
   });
 });
 

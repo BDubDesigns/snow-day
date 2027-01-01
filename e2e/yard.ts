@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
+import { lessons } from '../src/data/lessons';
 import { routes } from '../src/data/routes';
 import { town } from '../src/data/town';
 
@@ -9,15 +10,26 @@ export const everywhere = [
   ...routes.map((r) => r.id),
 ];
 
-/** Before the page opens: a career that hasn't begun, for somebody who's driven all over town already. */
-export async function beenAround(page: Page): Promise<void> {
+/** Every card and step that Career has to teach, for somebody who's had them all. */
+const everyLesson = [...lessons.cards, ...lessons.steps].map((l): string => l.id);
+
+/**
+ * Before the page opens: a career that hasn't begun, for somebody who's driven all over town already, and knows how it goes,
+ * but for whatever's `fresh`.
+ */
+export async function beenAround(
+  page: Page,
+  been = everywhere,
+  fresh: readonly string[] = [],
+): Promise<void> {
+  const taught = everyLesson.filter((id) => !fresh.includes(id));
   await page.addInitScript(
     (text) => {
       if (!localStorage.getItem('snow-day-career')) localStorage.setItem('snow-day-career', text);
     },
     JSON.stringify({
       ...{ version: 1, day: 1, money: 0, worked: [] },
-      ...{ tools: ['red'], been: everywhere },
+      ...{ tools: ['red'], been, everybody: null, taught },
     }),
   );
 }
@@ -36,11 +48,27 @@ export async function skipDrive(page: Page): Promise<void> {
 /** The card about something new in Career, whichever it is. */
 export const newsOf = (page: Page): Locator => page.getByRole('region', { name: 'Something new' });
 
+/** A finger on something, down until whatever's so. */
+export async function holdDown(page: Page, on: Locator, till: () => Promise<void>): Promise<void> {
+  const box = await on.boundingBox();
+  if (!box) throw new Error('Nothing there to hold');
+  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const finger = await page.context().newCDPSession(page);
+  await finger.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+  await till();
+  await finger.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+
+/** Puts one of those away, once it can be: that takes a hold. */
+export async function putAway(page: Page, button = lessons.ok): Promise<void> {
+  const press = newsOf(page).getByRole('button', { name: button });
+  await expect(press).toBeEnabled();
+  await holdDown(page, press, () => expect(newsOf(page)).toBeHidden());
+}
+
 /** Reads and puts away any of those that comes up, whenever it does, for a test that's about something else. */
 export async function readCards(page: Page): Promise<void> {
-  await page.addLocatorHandler(newsOf(page), async (card) => {
-    await card.getByRole('button', { name: 'Got it' }).tap();
-  });
+  await page.addLocatorHandler(newsOf(page), () => putAway(page));
 }
 
 /** Opens the page as a fresh player, and waits for the main screen. */

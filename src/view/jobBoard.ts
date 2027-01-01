@@ -69,7 +69,7 @@ export const usedUp = ({ melt, gas }: Pick<Worked, 'melt' | 'gas'>): string =>
 const plain = (s: string): string => s.replace(/[&<>"]/g, (c) => `&#${String(c.charCodeAt(0))};`);
 
 /** A neighbor's name in the middle of a sentence. */
-const inWords = (name: string): string =>
+export const inWords = (name: string): string =>
   name === 'Town hall' ? 'the town hall' : name.replace(/^The /, 'the ');
 
 /** Between jobs in Career: how the day's going, who's waiting, and bed. */

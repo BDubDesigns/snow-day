@@ -45,6 +45,8 @@ test('Career starts with only the red shovel, and Settings leads back to the mai
 test('Arcade asks what fell, can be backed out of, and remembers it was played last', async ({
   page,
 }) => {
+  // They've had the lessons, and haven't been anywhere yet, so there's nothing to ask about the way there.
+  await beenAround(page, []);
   await openMain(page);
   const main = page.getByRole('region', { name: 'Main screen' });
   const storms = page.getByRole('region', { name: 'Pick your storm' });
@@ -108,6 +110,7 @@ async function holdPad(page: Page): Promise<(button: number) => Promise<void>> {
 
 test('a controller works the main screen', async ({ page }) => {
   const tap = await holdPad(page);
+  await beenAround(page, []);
   await openMain(page);
   const main = page.getByRole('region', { name: 'Main screen' });
   const arcade = main.getByRole('button', { name: 'Arcade' });

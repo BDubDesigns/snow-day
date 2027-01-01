@@ -1,36 +1,88 @@
 import type { GameDataInput } from './schema';
 
-// The cards that bring Career's new things in, one at a time. Each stays up long enough to be read before it can be put
-// away, and only ever comes up once in a career. What makes one due is `when`, and that's looked up in
-// src/core/lessons.ts, so a new card is a line here, and one there if it's for something none of these are about.
-// Only for what's really new: a card is a wait, and there's never more than one between two jobs.
+// How Career's taught, from the first morning on. There are two kinds of thing here, and neither ever goes away by itself.
+//
+// `cards` say what's going on and why. One takes up the screen till they've put it away, and that takes a hold of its
+// button, begun after it's been up long enough to read, so a stray tap can't. Each comes up once in a career. What makes one
+// due is `when`, and that's looked up in src/core/lessons.ts.
+//
+// `steps` say how. One's a line beside the thing it's about, with the button for whatever they're using, and it stays till
+// they've done it, or they hide it. What each waits for, and what counts as doing it, is in src/core/coach.ts.
 export const lessons = {
-  /** How long it's up before it can be put away (s). */
+  /** How long a card's up before it can be put away (s), and how long its button has to be held then (s). */
   waitS: 3,
-  ok: 'Got it',
-  // `at` is where they are when it comes up: at the board, or in the yard they've just got to, once they've had a moment to
-  // look round (career.ts, `told`). When two are due, the one that's first here goes up. `shows` is what's in the picture:
-  // some yards off the job cards, in whatever fell last night or the snow it names, or a tool.
+  holdS: 0.6,
+  ok: 'Hold to close',
+  /** For somebody who's played before: on the first card of all. */
+  skip: 'Hold to skip the lessons',
+  /** How long they've got to look round the garage before the first one (s). */
+  lookS: 3.2,
+  /** A step they've just done says so for this long (s). */
+  wellS: 0.8,
+  // `at` is where they are when it comes up: in the garage, at the board, in the yard they've just got to, once they've had a
+  // moment to look round (career.ts, `told`), or just paid. When two are due, the one that's first here goes up, and there's
+  // never a second one in the same place before they've been out on a job. `shows` is what's in the picture: some yards off
+  // the job cards, in whatever fell last night or the snow it names, or a tool.
   cards: [
     {
+      id: 'start',
+      name: 'Why you shovel',
+      at: ['garage', 'board'],
+      when: 'firstMorning',
+      title: 'It snowed all night',
+      says: "Your neighbors can't get out their doors, and they'll pay you to dig them out. Save up, buy better tools, and take on bigger jobs.",
+      shows: [{ yard: 'single' }],
+      skips: true,
+    },
+    {
+      id: 'walk',
+      name: 'What a job is',
+      at: ['yard'],
+      when: 'firstWalk',
+      title: "This is {who}'s walk",
+      says: "Clear all the snow between the orange stakes, down to the concrete. Throw it on the lawn, and it's done when the clipboard says so.",
+      shows: [{ yard: 'single' }],
+    },
+    {
+      id: 'paid',
+      name: 'Getting paid',
+      at: ['paid'],
+      when: 'firstPay',
+      title: '{who} paid you {pay}!',
+      says: "That's yours to spend. Better tools get you through more snow, and the first one worth saving for is the {tool}, for {price}.",
+      shows: [{ tool: 'pusher' }],
+    },
+    {
+      id: 'evening',
+      name: 'The end of a day',
+      at: ['board'],
+      when: 'dayDone',
+      title: "That's a full day",
+      says: "Go to bed, and it snows again tonight. Every walk fills back in, so there's fresh work in the morning, and your money's safe.",
+      shows: [{ yard: 'ring' }],
+    },
+    {
       id: 'few',
-      at: 'board',
+      name: 'Three jobs a day',
+      at: ['board'],
       when: 'fewCall',
       title: 'Two more neighbors called',
-      says: "You've got time for three jobs a day. Pick whichever one you like next.",
+      says: "There's time for three jobs a day: morning, midday and afternoon. Take either of these next, and the other one can wait.",
       shows: [{ yard: 'short' }, { yard: 'brick' }],
     },
     {
       id: 'gold',
-      at: 'board',
+      name: 'Gold jobs',
+      at: ['board'],
       when: 'goldDue',
       title: 'The town hall needs you',
-      says: 'Gold jobs pay double the first time you finish them. This one has to be done by {by}, so do it first.',
+      says: "Gold jobs pay double the first time you finish them. This one's due by {by}, so make it today's first job, or it's back tomorrow.",
       shows: [{ yard: 'hall' }],
     },
     {
       id: 'everybody',
-      at: 'board',
+      name: 'Picking your jobs',
+      at: ['board'],
       when: 'everybodyCalls',
       title: "Now everybody's calling",
       says: "There's more work than you have time for, so take the jobs you like best. A new lot of neighbors calls every morning.",
@@ -38,7 +90,8 @@ export const lessons = {
     },
     {
       id: 'doctor',
-      at: 'board',
+      name: 'Urgent jobs',
+      at: ['board'],
       when: 'urgent',
       title: "{who} can't wait",
       says: "Urgent jobs pay extra, but they're gone if you're late. This one is due by {by}.",
@@ -46,15 +99,26 @@ export const lessons = {
     },
     {
       id: 'store',
-      at: 'board',
+      name: 'Buying the pusher',
+      at: ['board'],
       when: 'firstTool',
       title: 'You can afford the {tool}!',
-      says: "It makes short work of a long walk, and it's {price} at the store. Press {store} when you want it.",
+      says: "It shoves a whole wide strip at once, so a long walk goes much quicker than scoop by scoop. It's {price}: press {store} to get one.",
       shows: [{ tool: 'pusher' }],
     },
     {
+      id: 'trunk',
+      name: 'What fits in the trunk',
+      at: ['garage'],
+      when: 'fullTrunk',
+      title: 'The trunk only holds three',
+      says: "You've got more tools than that now, so load what the job needs and leave the rest on the wall. The job's card says what to bring.",
+      shows: [{ tool: 'steel' }, { tool: 'pusher' }],
+    },
+    {
       id: 'longWalk',
-      at: 'yard',
+      name: 'Using the pusher',
+      at: ['yard'],
       when: 'longWalk',
       title: 'This is what the pusher is for',
       says: 'Shove a strip right off the edge, then start the next one beside it. If a pile gets stuck, take it down with your red shovel.',
@@ -62,7 +126,8 @@ export const lessons = {
     },
     {
       id: 'driveway',
-      at: 'yard',
+      name: 'Using the snowblower',
+      at: ['yard'],
       when: 'driveway',
       title: 'Time for the snowblower',
       says: 'Walk it down the driveway, and swing the chute so the snow lands on the lawn. The gas comes off your pay, so save it for the big jobs.',
@@ -70,7 +135,8 @@ export const lessons = {
     },
     {
       id: 'wet',
-      at: 'yard',
+      name: 'Wet snow',
+      at: ['yard'],
       when: 'storm',
       storm: 'wet',
       title: 'Wet snow is heavy',
@@ -79,12 +145,97 @@ export const lessons = {
     },
     {
       id: 'deep',
-      at: 'yard',
+      name: 'Deep snow',
+      at: ['yard'],
       when: 'storm',
       storm: 'deep',
       title: 'This is the deep stuff',
       says: 'Take it down in layers, the top off first and then the rest. It takes longer, so everybody pays a lot more.',
       shows: [{ yard: 'brick', storm: 'deep' }],
     },
+  ],
+  // In the order they're come across. `beside` is what the line sits next to, and lights up. In the words, `{main}` is
+  // whatever works the tool in their hands, and the rest are buttons too: the HUD fills them in (view/hud.ts).
+  steps: [
+    {
+      id: 'calls',
+      beside: 'go',
+      say: "This is home, and your shovel's in the car. Find out who called",
+    },
+    {
+      id: 'pick',
+      beside: 'call',
+      say: "Take the job. The number's what it pays, and gold pays double the first time",
+    },
+    {
+      id: 'go',
+      beside: 'stick',
+      say: {
+        touch: 'Left thumb drives: up to go, sideways to steer, down to brake',
+        keys: '{gas} goes, {brake} brakes, {turnLeft} and {turnRight} steer',
+        pad: '{gas} goes, {brake} brakes, and the left stick steers',
+      },
+    },
+    { id: 'line', beside: 'nav', say: 'Follow the green line to {who}' },
+    {
+      id: 'stop',
+      beside: 'grab',
+      say: {
+        touch: "You're here! Stop, and tap {grab}",
+        keys: "You're here! Stop, and press {grab} to get out",
+        pad: "You're here! Stop, and press {grab} to get out",
+      },
+    },
+    {
+      id: 'over',
+      beside: 'stick',
+      say: {
+        touch: 'Left thumb walks, right thumb looks. Go up to the orange stakes',
+        keys: '{walk} walks, and the mouse looks. Go up to the orange stakes',
+        pad: 'Left stick walks, right stick looks. Go up to the orange stakes',
+      },
+    },
+    { id: 'fill', beside: 'main', say: 'Look down at the snow, and hold {main} to fill up' },
+    {
+      id: 'throw',
+      beside: 'main',
+      say: {
+        touch: 'Keep holding, slide to aim at the lawn, and let go to throw',
+        keys: 'Keep holding, look at the lawn, and let go to throw',
+        pad: 'Keep holding, look at the lawn, and let go to throw',
+      },
+    },
+    { id: 'more', beside: 'clip', say: "That's it! Keep going, and it adds up here" },
+    { id: 'push', beside: 'main', say: 'Hold {main}, walk it along, and let go off the edge' },
+    { id: 'swap', beside: 'tool', say: 'Press {tool} to swap to your shovel for the edges' },
+    {
+      id: 'ready',
+      beside: 'clip',
+      say: {
+        touch: 'All checked! Tap the clipboard to sign it',
+        keys: 'All checked! Press {board} to bring up the clipboard',
+        pad: 'All checked! Press {board} to bring up the clipboard',
+      },
+    },
+    {
+      id: 'sign',
+      beside: 'main',
+      say: {
+        touch: 'Hold {main}, or write on the line, to get paid',
+        keys: 'Hold {main} to sign, and get paid',
+        pad: 'Hold {main} to sign, and get paid',
+      },
+    },
+    { id: 'home', beside: 'again', say: 'Go home to pick your next job' },
+    {
+      id: 'inside',
+      beside: 'grab',
+      say: 'This is the store. Get out, and walk in at the doors on the right',
+    },
+    { id: 'ware', beside: 'news', say: 'Walk up to the {ware}, on the board straight ahead' },
+    { id: 'buy', beside: 'buy', say: 'This is the one! It rides along in the car from now on' },
+    { id: 'back', beside: 'toBoard', say: "Press this when you're ready for the next job" },
+    { id: 'load', beside: 'go', say: 'Load what the job needs, and then head out' },
+    { id: 'bed', beside: 'bed', say: "Go to sleep, and it's a new day" },
   ],
 } satisfies GameDataInput['lessons'];

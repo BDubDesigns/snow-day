@@ -449,6 +449,12 @@ export class Pad implements Device {
     return was;
   }
 
+  /** Whether a menu's yes or no is down right now, for something that has to be held. */
+  get nodding(): boolean {
+    const { brand } = this;
+    return [yesButton(brand), noButton(brand)].some((b) => (this.#all[b] ?? 0) > 0.5);
+  }
+
   /** The menu steps made since last asked. */
   navs(): Nav[] {
     const out = this.#navs;
