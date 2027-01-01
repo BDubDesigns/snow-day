@@ -813,9 +813,12 @@ function start(): void {
         if (homebody.out) hud.leaveGarage(true);
         else hud.tidying(homebody.at, pressed, dt);
       }
-    } else if (!shopper && (!controls.paused || company.together))
+    } else if (!shopper && (!controls.paused || company.together)) {
+      // Like everything else in the store, they're theirs already in Arcade, for a friend as well.
+      state.snowshoes = mode === 'arcade' || desk.career.snowshoes;
       // With somebody else in it the yard goes on behind a menu, and they only stand there.
       step(state, input, dt, here);
+    }
     // The view turns as smoothly as the screen does, however often the rules tick.
     if (state.motor?.on && !controls.paused) state.player.yaw = input.yaw;
     const still = controls.paused || shopper !== null || homebody !== null;

@@ -643,7 +643,6 @@ export function* buildRoom({ store }: GameData): Generator<undefined, Room> {
       });
     }
     yield;
-    snowshoes(solid, b.x - 1.3, 1.02, face + 0.05);
     // Jugs and bags of ice melt along the deck, at the ends where nothing hangs.
     const deck = new THREE.Matrix4().makeTranslation(0, 0.14, face);
     for (const [off, z] of [
@@ -1145,32 +1144,4 @@ export function* buildRoom({ store }: GameData): Generator<undefined, Room> {
       });
     });
   }
-}
-
-/** A pair of snowshoes: a bent wood frame, two bars, and lacing. */
-function snowshoes(solid: Pieces, x: number, y: number, z: number): void {
-  for (const a of [-1, 1]) {
-    const m = new THREE.Matrix4().makeRotationZ(a * 0.24);
-    solid.frame = m.setPosition(x + a * 0.13, y, z + (a + 1) * 0.012);
-    solid.add(new THREE.TorusGeometry(0.17, 0.011, 8, 32), {
-      colour: 0xa67c48,
-      pattern: WOOD_Y,
-      scale: [0.72, 1.75, 1],
-    });
-    solid.box(0.022, 0.36, 0.018, { colour: 0xa67c48, pattern: WOOD_Y, at: [0, -0.44, 0] });
-    for (const up of [-0.1, 0.12])
-      solid.box(0.225, 0.02, 0.014, { colour: 0xa67c48, pattern: WOOD_X, at: [0, up, 0] });
-    for (let i = -6; i <= 6; i++)
-      for (const lean of [-0.7, 0.7]) {
-        const up = i * 0.042;
-        const half = 0.12 * Math.sqrt(Math.max(0, 1 - (up / 0.29) ** 2));
-        if (half > 0.03)
-          solid.box((half * 2) / Math.cos(lean) - 0.03, 0.004, 0.004, {
-            colour: 0xd8c8a2,
-            at: [0, up, 0],
-            turn: [0, 0, lean],
-          });
-      }
-  }
-  solid.frame = new THREE.Matrix4();
 }

@@ -2,7 +2,8 @@ import type { GameDataInput } from './schema';
 
 // What fell overnight. Each storm says only what it changes: `snow` and `look` lay over the numbers in
 // snow.ts and look.ts, and everything under `dig`, `toss` and `air` multiplies the tool's own numbers.
-// The first one is what a new player gets.
+// The first one is what a new player gets. `wade` is how much slower walking is through it without snowshoes: it's told
+// for a night of it as it fell, and a pile or a drift that they sink further into slows them more.
 export const storms = [
   {
     id: 'fresh',
@@ -11,6 +12,7 @@ export const storms = [
     snowName: 'fresh snow',
     kgPerM3: 130,
     stickKg: 57,
+    wade: { slow: 0.15, sinkM: 0.067 },
     snow: {},
     dig: {
       push: 1,
@@ -36,6 +38,7 @@ export const storms = [
     snowName: 'powder',
     kgPerM3: 60,
     stickKg: 104,
+    wade: { slow: 0.05, sinkM: 0.077 },
     // Too dry to stick: it won't hold a wall, and a pile runs out wide and low.
     snow: {
       depthM: 0.13,
@@ -84,6 +87,7 @@ export const storms = [
     snowName: 'deep snow',
     kgPerM3: 120,
     stickKg: 97,
+    wade: { slow: 0.48, sinkM: 0.15 },
     snow: { depthM: 0.34, varyM: 0.04, drift: { extraM: 0.3, reachM: 0.8 } },
     dig: {
       push: 0.95,
@@ -116,6 +120,7 @@ export const storms = [
     snowName: 'wet, heavy snow',
     kgPerM3: 380,
     stickKg: 92,
+    wade: { slow: 0.32, sinkM: 0.066 },
     // It sticks to itself: cuts stand up straight, and what's thrown lands in lumps that stay put.
     snow: {
       depthM: 0.12,

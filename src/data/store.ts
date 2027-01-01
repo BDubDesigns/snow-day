@@ -43,12 +43,14 @@ export const store = {
   // The board the tools hang on, square on to the doors and a little to the left of them, so the way down past
   // the tills is clear: how far back it is. Its front faces the doors.
   rack: { z: 0.75 },
-  // Where tools hang, in the order the shop lists them, the first one nearest straight ahead. `y` is the peg.
+  // Where tools hang, in the order the shop lists them, the first one nearest straight ahead. `y` is the peg. A
+  // price tag goes beside whatever it's for, or under it where there's no room.
   slots: [
     { x: 4.5, y: 1.98 },
     { x: 3.45, y: 1.62 },
-    { x: 2.75, y: 1.8 },
-    { x: 2.13, y: 1.86 },
+    { x: 3.08, y: 1.6, tag: { x: 0, y: -0.97 } },
+    { x: 2.4, y: 1.8 },
+    { x: 2, y: 1.86, tag: { x: 0, y: -0.45 } },
   ],
   // Too big to hang. It's in the front window, on the way round the coffee bar.
   floor: { blower: { x: 1.62, z: 6, yawDeg: 90 } },

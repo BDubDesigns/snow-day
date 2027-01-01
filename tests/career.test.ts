@@ -502,6 +502,7 @@ describe('the shop', () => {
     });
     expect(wares(data, c as Career).map((w) => w.tool)).toEqual([
       'brush',
+      'snowshoes',
       'steel',
       'blower',
       'salt',
@@ -523,7 +524,7 @@ describe('the shop', () => {
 
   it("sells nothing they can't pay for, or that it hasn't got", () => {
     expect(buy(data, { ...start, money: ware.price - 1 }, 'pusher')).toBeNull();
-    expect(buy(data, { ...start, money: 500 }, 'hands')).toBeNull();
+    expect(buy(data, { ...start, money: 500 }, 'red')).toBeNull();
   });
 
   it('is for good: the next job starts with it in hand, and so does tomorrow', () => {
@@ -586,7 +587,12 @@ describe('ice', () => {
     const poor: Career = { ...start, money: priceOf('salt') };
     expect(affordable(data, poor)).toBeUndefined();
     expect(
-      affordable(data, { ...steel, money: priceOf('salt'), tools: [...steel.tools, 'brush'] }),
+      affordable(data, {
+        ...steel,
+        money: priceOf('salt'),
+        tools: [...steel.tools, 'brush'],
+        snowshoes: true,
+      }),
     ).toMatchObject({ tool: 'salt' });
   });
 
