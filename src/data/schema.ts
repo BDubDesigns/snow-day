@@ -658,6 +658,39 @@ export const toolsSchema = z.object({
     asideM: positive,
     aheadM: positive,
   }),
+  /**
+   * Pushing snow down a flight of steps, one at a time: how far off a step can be (m), and how far to either side they can
+   * aim along it. A strip up to `trimM` wide by a rail or the end of it goes too. A step is worth a push while more than
+   * `worth` of it has over `leaveM` of snow, though under `crumbs` of it can wait till the ones below are done. `mostDrag`
+   * is the most the pile within `feelM` ahead slows it, and it goes over in lumps of `tellM3`. They stay at least `walkM`
+   * behind the blade.
+   */
+  steps: z.object({
+    reachM: positive,
+    asideM: positive,
+    trimM: positive,
+    leaveM: positive,
+    worth: share,
+    crumbs: share,
+    feelM: positive,
+    mostDrag: share,
+    tellM3: positive,
+    walkM: positive,
+    /**
+     * Where it comes to rest: up to `leanM` ahead of the blade, `bunchM` deep while it's on the step, and `crestM` below
+     * it. Away from the step it can stand `risesPerM` higher, and it goes no further than `farM`. A ridge up to `ridgeM`
+     * beside the blade and `ridgeHighM` deep, left by the push before, comes along.
+     */
+    pile: z.object({
+      leanM: positive,
+      crestM: positive,
+      bunchM: positive,
+      risesPerM: positive,
+      ridgeM: positive,
+      ridgeHighM: positive,
+      farM: positive,
+    }),
+  }),
   /** A pile the pusher is stuck in: the share of its weight left when it will push again, and how near
    * a blade has to be, over how much of its width, to be up against it. What's within `frontM` ahead can be let
    * go by itself, once it's cut off from the rest by snow under `apartM` deeper than what fell (m) and

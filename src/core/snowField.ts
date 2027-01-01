@@ -35,6 +35,9 @@ const TUMBLE_M = 2.5;
 /** A pile this many times as high as a blade can push one is jammed, and nothing more goes on it. */
 const JAMMED = 1.5;
 
+/** What goes off a step comes down in bits no deeper than this, square by square (m). */
+const PART_M = 0.08;
+
 /** Snow looser than this has been dug, pushed or thrown there, and didn't just fall or drift. */
 const DUG = 0.1;
 
@@ -974,6 +977,146 @@ export class SnowField {
     // yard needs to hear about.
     if (went > 0 && this.heard) note(this.heard, this.#patch(at.x, at.z, TUMBLE_M + w), 1);
     return moved * this.cell * this.cell;
+  }
+
+  /**
+   * A blade pushes everything just behind its edge on along one step. Some of it bunches up ahead of the blade there, and the rest goes off the
+   * front, `aheadM` ahead, and comes down on the steps below, or out on the ground past them. Right under a step it lies no higher than
+   * that step, so it never slides back up onto one that's clear. Further out it can stand `risesPerM` higher, up to `crestM` deep.
+   * Returns how much moved, and how much of that went over the front (m³).
+   */
+  pushOff(
+    at: { x: number; z: number },
+    yaw: number,
+    w: number,
+    thick: number,
+    step: { y: number; aheadM: number },
+    pile: GameData['tools']['steps']['pile'],
+    next: () => number,
+  ): { moved: number; over: number } {
+    const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
+    const spot = (side: number, ahead: number): { x: number; z: number } => ({
+      x: at.x + cos * side + sin * ahead,
+      z: at.z + sin * side - cos * ahead,
+    });
+    const load: [number, number, number][] = [];
+    this.#ahead(at, yaw, w + pile.ridgeM * 2, -thick, 0, (k, side) => {
+      // Only what's on that step: the one behind it is higher, and off the end of it there's the lawn.
+      if (Math.abs((this.ground[k] as number) - step.y) > STEP_UP_M) return;
+      const has = this.amount[k] as number;
+      // The low ridge a push leaves beside it goes along with the next one, and never has to be gone back for.
+      if (
+        Math.abs(side) > w / 2 &&
+        ((this.churn[k] as number) <= DUG || this.depth(k) > pile.ridgeHighM)
+      )
+        return;
+      this.#hold(k, BEHIND);
+      if (has > 0) load.push([k, Math.max(-w / 2, Math.min(w / 2, side)), has]);
+    });
+    this.#ahead(at, yaw, w, 0, this.cell * 1.5, (k) => {
+      this.#hold(k, IN_FRONT);
+    });
+    if (!load.length) return { moved: 0, over: 0 };
+    for (const [k] of load) this.amount[k] = 0;
+    // Dry snow runs out flatter, so it can't be heaped up as steeply.
+    const rises = pile.risesPerM * Math.min(1, this.#snow.slopeLoose / 0.78);
+    let [moved, over, furthest] = [0, 0, 0];
+    for (const [k, side, has] of load) {
+      const [wet, broken, packed, lumpy] = [this.wet, this.broken, this.pack, this.#lumpy].map(
+        (of) => of[k] as number,
+      ) as [number, number, number, number];
+      this.pack[k] = 0;
+      // A tall heap goes over a bit at a time, so it runs out below and doesn't land as a tower.
+      const parts = Math.ceil(has / PART_M);
+      const each = has / parts;
+      for (let n = 0; n < parts; n++) {
+        const ahead = this.#restsAt(
+          spot(side, 0),
+          { x: sin, z: -cos },
+          this.cell + pile.leanM * next(),
+          {
+            ...step,
+            ...pile,
+            risesPerM: rises,
+            ragged: 0.8 + 0.4 * next(),
+            more: each / 2,
+          },
+        );
+        // Into one square, and not shared out with the ones beside it, which can be a step lower.
+        const at1 = spot(side, ahead);
+        const n1 = this.#at(at1.x, at1.z);
+        const to =
+          n1 < 0 ? at1 : { x: this.xOf(n1 % this.cols), z: this.zOf(Math.floor(n1 / this.cols)) };
+        const churn = this.#snow.churn.byAdd;
+        if (!this.#drop(to.x, to.z, each, churn, wet, broken, packed * 0.5, lumpy)) {
+          this.amount[k] = (this.amount[k] as number) + each;
+          this.pack[k] = packed;
+          continue;
+        }
+        moved += each;
+        if (ahead > step.aheadM) over += each;
+        furthest = Math.max(furthest, ahead);
+      }
+    }
+    const by = w / 2 + this.cell * 2;
+    const tip = spot(0, furthest);
+    this.#touch(
+      join(this.#patch(at.x, at.z, Math.max(by, thick)), this.#patch(tip.x, tip.z, by)),
+      true,
+    );
+    const area = this.cell * this.cell;
+    return { moved: moved * area, over: over * area };
+  }
+
+  /** How far ahead of a blade some more snow comes to rest, on its way off a step and down the ones below (pushOff). */
+  #restsAt(
+    edge: { x: number; z: number },
+    dir: { x: number; z: number },
+    from: number,
+    how: GameData['tools']['steps']['pile'] & {
+      y: number;
+      aheadM: number;
+      ragged: number;
+      more: number;
+    },
+  ): number {
+    const { cell } = this;
+    const { y, aheadM, bunchM, crestM, risesPerM, farM, ragged, more } = how;
+    // The front of the last step it has gone over, how high that one is, and how high it is where it has got to.
+    let [lip, high, ground] = [aheadM, y, y];
+    let ahead = from;
+    for (; ahead < aheadM + farM; ahead += cell) {
+      const k = this.#at(edge.x + dir.x * ahead, edge.z + dir.z * ahead);
+      if (k < 0) break;
+      const deep = this.depth(k) + more;
+      if (ahead < aheadM + cell * 1.2) {
+        if (ahead < aheadM - cell && deep < bunchM * ragged) break;
+        continue;
+      }
+      const now = this.ground[k] as number;
+      if (now < ground - STEP_UP_M) [lip, high, ground] = [ahead - cell / 2, ground, now];
+      const under = high - now - cell / 2 + (ahead - lip) * risesPerM * ragged;
+      if (deep < Math.min(crestM * ragged, under)) break;
+    }
+    return ahead;
+  }
+
+  /**
+   * A scoop that's reached the back of a step takes along the low ridges beside it, `back` behind its edge, so there's no
+   * going back for them. Returns how much that was (m³).
+   */
+  scraps(at: { x: number; z: number }, yaw: number, w: number, back: number, y: number): number {
+    const { ridgeM, ridgeHighM } = this.#data.tools.steps.pile;
+    let sum = 0;
+    const p = this.#ahead(at, yaw, w + ridgeM * 2, -back, this.cell * 1.5, (k) => {
+      if (Math.abs((this.ground[k] as number) - y) > STEP_UP_M || (this.churn[k] as number) <= DUG)
+        return;
+      if (this.depth(k) > ridgeHighM) return;
+      sum += this.amount[k] as number;
+      this.amount[k] = 0;
+    });
+    if (sum > 0) this.#touch(p, true);
+    return sum * this.cell * this.cell;
   }
 
   /**

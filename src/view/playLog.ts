@@ -189,6 +189,9 @@ export class PlayLog {
         this.#count.throws++;
         log.log('snow.throw', { litres: litres(e.volume), gentle: tenth(e.gentle) });
         break;
+      case 'dropped':
+        log.log('steps.push', { tool: e.tool, litres: litres(e.volume) });
+        break;
       case 'dump':
         this.#count.throws++;
         log.log('snow.dump', {

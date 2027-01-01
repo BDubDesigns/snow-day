@@ -39,6 +39,11 @@ const GRIP_M = 0.03;
 const HALF_VIEW = (29 * Math.PI) / 180;
 /** How far below the bottom of the picture a shoulder stays, so the end of its sleeve never shows. */
 const OUT_OF_SIGHT_M = 0.1;
+/** The furthest they bow their head to see a step right below them, and how far up into view the blade comes then (radians). */
+const NOD = 0.42;
+const SEE_BLADE = 0.16;
+/** The steepest a blade gets stood up to go in close under a step (degrees). */
+const STOOD = 42;
 /** How far forward they'll bend over the shovel to see straight down past it. */
 const BEND_M = 0.27;
 
@@ -155,6 +160,8 @@ export class Held {
   #time = 0;
   #stoop = 0;
   #pitch = 0;
+  /** How far they've bowed their head to see the step they're clearing (radians, and never up). */
+  #nod = 0;
   /** Half of how tall the view is (radians). */
   #halfView = 0.52;
   /** How far past reach the work is, for someone looking down at it. They bend over it to make that up. */
@@ -326,6 +333,7 @@ export class Held {
     this.#since += dt;
     this.#surroundings(state);
     this.#body(state, dt);
+    this.#pitch += this.#nod;
 
     const bob = new THREE.Vector3(
       Math.sin(this.#bob * 0.5) * amp,
@@ -380,7 +388,9 @@ export class Held {
     let stoop = 0;
     if (kind === 'dig') {
       const bend = Math.min(BEND_M, Math.max(0.07, this.#strain));
-      Object.assign(to, { y: -0.1, z: -bend, pitch: -0.02, roll: 0.012 });
+      // Standing over a step they stay back from it, so the step isn't under their chin.
+      if (p.scoop.drop) Object.assign(to, { y: -0.03, z: 0.06, roll: 0.008 });
+      else Object.assign(to, { y: -0.1, z: -bend, pitch: -0.02, roll: 0.012 });
       stoop = 1;
       const { work } = p.scoop;
       const popped = Math.exp(-9 * work.sinceS);
@@ -462,9 +472,22 @@ export class Held {
       rate = 20;
     }
     const k = 1 - Math.exp(-rate * dt);
+    this.lean.pitch -= this.#nod;
     for (const key of ['x', 'y', 'z', 'pitch', 'roll'] as const) {
       this.lean[key] += (to[key] - this.lean[key]) * k;
     }
+    // On steps the work's right down by their boots, so they bow their head as far as it takes to see the blade. It stays
+    // down between one step and the next.
+    const { drop, onward } = p.scoop;
+    let nod = kind === 'none' && typeof onward === 'number' ? this.#nod : 0;
+    if (kind === 'dig' && drop) {
+      const below = eyeOf(state, this.#data).y - p.digAt.y;
+      const down = -Math.atan2(below, Math.max(0.3, p.scoop.reach)) + this.#halfView - SEE_BLADE;
+      nod = Math.max(-NOD, Math.min(0, down - p.pitch));
+    }
+    this.#nod += (nod - this.#nod) * (1 - Math.exp(-(nod < this.#nod ? 9 : 5) * dt));
+    if (nod === 0 && this.#nod > -1e-4) this.#nod = 0;
+    this.lean.pitch += this.#nod;
     this.#stoop += (stoop - this.#stoop) * (1 - Math.exp(-10 * dt));
   }
 
@@ -1047,6 +1070,14 @@ export class Held {
     if (kind === 'dig') {
       const steep = 25;
       const flat = 7;
+      // Close in under the step above, it stands up on its edge, and a little off the step, so the back of it's clear of
+      // that one. Any steeper and the grip would be up in their face.
+      const { drop } = p.scoop;
+      const out = drop ? drop.backM + drop.wentM : 0;
+      const under = drop?.riseM ? smooth((blade.bladeL * 1.15 - out) / 0.1) : 0;
+      const clear = (drop?.riseM ?? 0) + 0.05;
+      const stood = Math.min(STOOD, (Math.atan2(clear, out) * 180) / Math.PI) * under;
+      const off = Math.max(0, clear - out * Math.tan((STOOD * Math.PI) / 180)) * under;
       if (s < blade.plungeS) {
         // Up a touch, then down and in, picking up speed.
         const t = clamp01(s / blade.plungeS);
@@ -1054,7 +1085,12 @@ export class Held {
         const low = Math.max(-eye.y, edge.y - blade.biteM);
         if (s <= dt || this.#heading === null) this.#heading = low;
         this.#heading += (low - this.#heading) * (1 - Math.exp(-14 * dt));
-        const goal = shovelPose([edge.x, this.#heading, edge.z], steep, 5, 0);
+        const goal = shovelPose(
+          [edge.x, this.#heading + off, edge.z],
+          Math.max(steep, stood),
+          5,
+          0,
+        );
         to = blend(from, goal, t * t * (1.6 - 0.6 * t));
         to.p.y += Math.sin(Math.PI * clamp01(t * 1.25)) * 0.05;
         this.#landed = null;
@@ -1079,15 +1115,15 @@ export class Held {
         this.#onIce += (ice - this.#onIce) * (1 - Math.exp(-30 * dt));
         const rock = work.on ? Math.sin(Math.PI * work.wiggle) * (0.55 + 0.45 * work.loose) : 0;
         const pop = Math.exp(-10 * work.sinceS);
-        const under = work.on ? 0.03 + 0.1 * work.loose : 0;
+        const along = work.on ? 0.03 + 0.1 * work.loose : 0;
         const lifts = this.#data.ice.pry.liftM * (work.on ? work.loose : 0);
         to = shovelPose(
           [
             edge.x + rock * 0.018,
-            edge.y + 0.006 + this.#onIce + lifts * 0.8 + 0.06 * pop + judder * 0.0025,
-            edge.z - under,
+            edge.y + 0.006 + off + this.#onIce + lifts * 0.8 + 0.06 * pop + judder * 0.0025,
+            edge.z - along,
           ],
-          mix(steep, flat, run) - 7 * (work.on ? work.loose : 0) - 9 * pop,
+          Math.max(mix(steep, flat, run), stood) - 7 * (work.on ? work.loose : 0) - 9 * pop,
           5 + judder * 0.5 + rock * 6.5,
           judder * 0.7 + rock * 4,
         );

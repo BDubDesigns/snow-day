@@ -184,7 +184,7 @@ export const career = {
       comes: { notAfter: ['deep'] },
     },
     {
-      // Five steps as wide as a road, and nothing but a shovel's any use on them.
+      // Five steps as wide as a road, and nothing but a shovel gets all of it off them.
       id: 'grange',
       name: 'The Grange',
       says: 'Big front steps, and a dance tonight',
