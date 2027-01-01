@@ -238,9 +238,9 @@ export class GarageScreen {
       if (this.#picks) this.#hooks.calls();
       else this.#next();
     } else if (at === null || at === 'back') {
-      if (this.#offer) this.#next();
+      if (this.#offer || (!at && this.#came === 'lot')) this.#next();
       else if (at) this.slide();
-      else if (this.#came !== 'lot') this.tell('Who called is on the board by the kitchen door');
+      else this.tell('Who called is on the board by the kitchen door');
     } else if (this.#desk.career.tools.includes(at)) this.#stow(at);
     else this.tell("That one's still at the store");
   }

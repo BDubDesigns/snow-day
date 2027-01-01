@@ -212,7 +212,9 @@ export class CoachView {
   #put(inYard: boolean): void {
     const all = this.#root.getBoundingClientRect();
     const size = this.#boxOf(this.el, all);
-    const at = this.#lit ? this.#boxOf(this.#lit, all) : { x: 0, y: all.height, w: 0, h: 0 };
+    // A button on a panel has words of its own round it, so these go beside the whole panel.
+    const by = this.#lit?.closest('.ware') ?? this.#lit;
+    const at = by ? this.#boxOf(by, all) : { x: 0, y: all.height, w: 0, h: 0 };
     const leave = this.#toLeave(all);
     const view = {
       x: VIEW.x * all.width,
