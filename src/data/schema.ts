@@ -82,7 +82,7 @@ const stepsSchema = spot.extend({
   treadM: positive,
   topM: positive,
   /** Which sides have a handrail. */
-  rails: z.enum(['west', 'both']).default('west'),
+  rails: z.enum(['none', 'west', 'both']).default('west'),
 });
 
 export const yardSchema = z.object({
@@ -110,7 +110,8 @@ export const yardSchema = z.object({
   spawn: spot.extend({ yawDeg: z.number(), pitchDeg: z.number() }),
   boxes: z.object({
     house: boxSchema,
-    porch: boxSchema.optional(),
+    /** One that's `open` has steps up to it and boards to walk on, with a railing along its front either side of them. */
+    porch: boxSchema.extend({ open: z.boolean().optional() }).optional(),
     /** A small lot may have no garage, and be open to the street. */
     garage: boxSchema.optional(),
     car: boxSchema,
@@ -1057,13 +1058,15 @@ const lessonWhen = z.enum([
 // prettier-ignore
 const stepId = z.enum([
   'calls', 'pick', 'go', 'line', 'stop', 'over', 'fill', 'throw', 'look', 'more',
-  'push', 'swap', 'ready', 'sign', 'home', 'inside', 'ware', 'buy', 'back', 'load', 'bed',
+  'push', 'swap', 'ready', 'sign', 'home', 'inside', 'ware', 'buy', 'back', 'load', 'bed', 'open', 'stow',
+  'park', 'ride',
 ]);
 
 /** What on the screen a step can sit beside. */
 // prettier-ignore
 const besideWhat = z.enum([
   'go', 'call', 'stick', 'nav', 'grab', 'main', 'clip', 'tool', 'again', 'news', 'buy', 'toBoard', 'bed',
+  'trunk', 'row', 'board', 'doors', 'ride',
 ]);
 
 /** The cards about something new, and the steps. lessons.ts says what each part is for. */
@@ -1072,6 +1075,7 @@ export const lessonsSchema = z.object({
   holdS: positive,
   ok: line,
   skip: line,
+  sure: z.object({ title: line, says: line, keep: line, skip: line }),
   lookS: positive,
   wellS: positive,
   cards: z
@@ -1108,6 +1112,8 @@ export const lessonsSchema = z.object({
         say: z.union([line, z.object({ touch: line, keys: line, pad: line })]),
         /** Said instead while there's a flight of steps below them to push clear. */
         onSteps: line.optional(),
+        /** Said instead once they've found what it has them look for, and there's a button for it. */
+        found: line.optional(),
       }),
     )
     .min(1),
@@ -1641,6 +1647,7 @@ const gpsSchema = z.object({
     colour,
     strong: share,
     glow: share,
+    own: z.object({ colour, leftM: positive, dashM: positive, glow: share }),
   }),
   small: z.object({ acrossM: positive, downShare: share, hz: positive }),
   shows: z

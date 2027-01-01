@@ -118,6 +118,18 @@ export function stow<C extends Loads>(data: GameData, career: C, tool: ToolId): 
   return { ...career, load: inOrder(career, [...rest, tool]) };
 }
 
+/** With this in the back from now on. What they'd been sent to load is done with, once it's in. */
+export function repack(career: Career, load: readonly ToolId[]): Career {
+  const { toLoad, ...rest } = career;
+  return { ...rest, load, ...(toLoad && !load.includes(toLoad) && { toLoad }) };
+}
+
+/** What they've still to load for the first time, as long as there's room for it. */
+export const toStow = (data: GameData, career: Career): ToolId | undefined =>
+  career.toLoad && typeof stow(data, career, career.toLoad) !== 'string'
+    ? career.toLoad
+    : undefined;
+
 /** Something new from the store goes straight in the back, if there's room for it. If not it goes on the wall at home. */
 export function takeHome<C extends Loads>(data: GameData, career: C, tool: ToolId): C {
   const next = stow(data, career, tool);

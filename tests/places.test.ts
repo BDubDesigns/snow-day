@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parkedAt } from '../src/core/drive';
 import { atHouse } from '../src/core/house';
-import { goalsIn, goTo, reached, stopAt } from '../src/core/places';
+import { goalsIn, goTo, reached, stopAt, whoseIs } from '../src/core/places';
 import { letOut, townOf } from '../src/core/roam';
 import { SnowField } from '../src/core/snowField';
 import { newGame } from '../src/core/state';
@@ -21,6 +21,14 @@ describe('the map', () => {
       expect(Math.min(x - minX, z - minZ)).toBeGreaterThan(0);
       expect(Math.max(x - minX, z - minZ)).toBeLessThan(sideM);
     }
+  });
+
+  it('calls each house by who lives there, whatever else is done from out front of it', () => {
+    const whose = Object.fromEntries(goals.map((g) => [g.id, whoseIs(data, g.id)]));
+    expect(whose).toMatchObject({
+      ...{ single: "Mrs. Alder's", short: "The Birches'", drive: "Mr. Linden's" },
+      ...{ hall: 'Town hall', grange: 'The Grange', store: null, home: null },
+    });
   });
 
   it('stops the car clear of everything, and knows it has got there', () => {

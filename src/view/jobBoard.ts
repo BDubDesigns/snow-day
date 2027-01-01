@@ -16,7 +16,7 @@ import {
   treat,
 } from '../core/career';
 import { faceOf } from '../core/buttons';
-import { drives, extrasFor, leavesAny, leftHome, needsFor } from '../core/garage';
+import { drives, extrasFor, leavesAny, leftHome, needsFor, toStow } from '../core/garage';
 import { isToy } from '../core/belt';
 import type { GameData, Hour, WareId } from '../data';
 import { cardPicture, pictureOf } from './cardPictures';
@@ -85,8 +85,10 @@ export class JobBoard {
   readonly #data: GameData;
   readonly #root: HTMLElement;
   readonly #hooks: { take: (offer: Offer) => void; bed: () => void; over: () => void };
-  /** What to go and buy, over the neighbors. It isn't a job, and it's not one of the day's. */
+  /** What to go and buy, and then to load, over the neighbors. It isn't a job, and it's not one of the day's. */
   readonly #quest: HTMLButtonElement;
+  /** They've bought it, so what's next is loading it. */
+  #stows = false;
   #calls: HTMLButtonElement[] = [];
 
   constructor(
@@ -115,7 +117,9 @@ export class JobBoard {
     on('.over', hooks.over);
     on('.shed', hooks.home);
     on('.door', hooks.store);
-    on('.quest', hooks.store);
+    on('.quest', () => {
+      (this.#stows ? hooks.home : hooks.store)();
+    });
     this.#quest = root.querySelector('.quest') as HTMLButtonElement;
     on('.bed', hooks.bed);
   }
@@ -154,10 +158,18 @@ export class JobBoard {
     );
     const calls = this.#root.querySelector('.calls') as HTMLElement;
     calls.innerHTML = '';
-    const quest = questOn(this.#data, career);
+    const buys = questOn(this.#data, career);
+    // That waits for a gold job too, so there's only ever the one.
+    const stows = waiting.some((o) => o.gold) ? undefined : toStow(this.#data, career);
+    this.#stows = stows !== undefined;
+    const quest = buys?.tool ?? (stows as WareId | undefined);
     this.#quest.hidden = !quest;
-    if (quest)
-      this.#quest.innerHTML = `<img src="${toolPicture(quest.tool) ?? ''}" alt=""><b>Get the ${plain(toolName(this.#data, quest.tool))}</b><small>It's ${dollars(quest.price)}, and not one of today's jobs</small>${this.#caps(1)}`;
+    if (quest) {
+      const says = buys
+        ? `It's ${dollars(buys.price)}, and not one of today's jobs`
+        : "It's in the garage, and not in the car yet";
+      this.#quest.innerHTML = `<img src="${toolPicture(quest) ?? ''}" alt=""><b>${buys ? 'Get' : 'Load'} the ${plain(toolName(this.#data, quest))}</b><small>${says}</small>${this.#caps(1)}`;
+    }
     const jobs = waiting.map((offer, i) => {
       const { neighbor, pays, car, icy, gold, urgent } = offer;
       const bring = this.#bring(desk, offer);
@@ -268,6 +280,9 @@ export class JobBoard {
     }
     if (!leavesAny(this.#data, career)) return '';
     const left = leftHome(this.#data, career, offer);
+    // The one they've still to load says so over the board, and only matters here to who it's for.
+    const due = toStow(this.#data, career);
+    if (due && !left.includes(due)) return '';
     const needs = needsFor(this.#data, career, offer).map(
       (t) => plain(faceOf(t, this.#data).label) + (left.includes(t) ? ' (at home)' : ''),
     );

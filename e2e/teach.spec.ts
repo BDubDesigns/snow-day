@@ -3,12 +3,14 @@ import {
   beenAround,
   everywhere,
   getUp,
+  holdDown,
   logPicture,
   newsOf,
   nextFrame,
   openMain,
   putAway,
   scoopAndThrow,
+  seeCalls,
   takeFirstJob,
   turnTo,
 } from './yard';
@@ -39,6 +41,22 @@ function wrongWith(press: readonly string[]): string[] {
       .map((el) => `covers ${other}: ${el.textContent.trim()}`),
   );
   return out ? ['off the screen', ...covers] : covers;
+}
+
+/** A right thumb on the garage, sliding till they've turned to something. */
+async function turnUntil(page: Page, at: string): Promise<void> {
+  const garage = page.getByRole('region', { name: 'Garage' });
+  const thumb = await page.context().newCDPSession(page);
+  let x = 480;
+  const touchPoints = (): { x: number; y: number }[] => [{ x, y: 150 }];
+  await thumb.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: touchPoints() });
+  await expect(async () => {
+    x += 12;
+    await thumb.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: touchPoints() });
+    await nextFrame(page);
+    await expect(garage).toHaveAttribute('data-at', at, { timeout: 200 });
+  }).toPass({ intervals: [50] });
+  await thumb.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 }
 
 /** On any phone the step's all on the screen, and covers nothing that can be pressed. */
@@ -77,21 +95,23 @@ test('a new Career says what is going on, and then how to do each thing, till it
   }
   await putAway(page);
   const step = page.locator('.coach');
-  await expect(step).toContainText('Find out who called');
+  await expect(step).toContainText('who called?');
   await looksRight(page, 'garage step', ['.shed button', '.shed .news']);
   // Out of the way, it's a question mark, and what it's about is still lit. A tap on that brings the words back.
   await step.getByRole('button', { name: 'Hide this tip' }).tap();
-  await expect(step).not.toContainText('Find out who called', { useInnerText: true });
-  await expect(page.locator('.shed .look-here')).toBeVisible();
+  await expect(step).not.toContainText('who called?', { useInnerText: true });
   await looksRight(page, 'garage step small', ['.shed button', '.shed .news']);
   const back = step.getByRole('button', { name: 'Show this tip' });
   await back.tap();
-  await expect(step).toContainText('Find out who called', { useInnerText: true });
+  await expect(step).toContainText('who called?', { useInnerText: true });
+  // Once they're looking at the board it's about the button for that. Small, that's still lit.
+  await turnUntil(page, 'calls');
+  await expect(step).toContainText('There it is!', { useInnerText: true });
+  await looksRight(page, 'found the board', ['.shed button', '.shed .news', '.shed .ware']);
   await step.getByRole('button', { name: 'Hide this tip' }).tap();
-  await page
-    .getByRole('region', { name: 'Garage' })
-    .getByRole('button', { name: 'See who called' })
-    .tap();
+  const see = page.locator('.shed .look-here');
+  await expect(see).toContainText('See who called');
+  await see.tap();
   // The next one's there in full.
   await expect(step).toContainText('Take the job', { useInnerText: true });
   await looksRight(page, 'board step', ['.board button', '.board .purse']);
@@ -182,13 +202,26 @@ test('somebody who has played before can skip the lot from the first card', asyn
     .getByRole('button', { name: 'Shut it off' })
     .tap();
   await expect(newsOf(page)).toContainText('It snowed all night', { timeout: 60_000 });
-  await putAway(page, 'Hold to skip the lessons');
+  // It asks first. Keeping them is one tap, and there's the card again.
+  const news = newsOf(page);
+  const skip = news.getByRole('button', { name: 'Hold to skip the lessons' });
+  const asked = (): Promise<void> => expect(news).toContainText('First time playing?');
+  await expect(skip).toBeEnabled();
+  await holdDown(page, skip, asked);
+  for (const [width, height] of SIZES) {
+    await page.setViewportSize({ width, height });
+    const box = await news.locator('article').boundingBox();
+    expect.soft((box?.y ?? -1) + (box?.height ?? 0), String(width)).toBeLessThanOrEqual(height);
+    expect.soft(box?.y ?? -1, String(width)).toBeGreaterThanOrEqual(0);
+    await logPicture(page, `sure ${String(width)}`);
+  }
+  await news.getByRole('button', { name: 'Keep the lessons' }).tap();
+  await expect(news).toContainText('It snowed all night');
+  await holdDown(page, skip, asked);
+  await putAway(page, 'Hold to skip them all');
   const step = page.locator('.coach');
   await expect(step).toBeHidden();
-  await page
-    .getByRole('region', { name: 'Garage' })
-    .getByRole('button', { name: 'See who called' })
-    .tap();
+  await seeCalls(page);
   await expect(page.getByRole('region', { name: 'Job board' })).toBeVisible();
   await expect(step).toBeHidden();
 });

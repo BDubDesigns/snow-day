@@ -34,6 +34,10 @@ export const gps = {
     colour: 0x0c9a2c,
     strong: 0.95,
     glow: 0.05,
+    // Somewhere they've picked off the map themselves has a line of its own, and never hides the one above. It's this far to the
+    // left of where that goes (m), so the two lie side by side on the same road, and it's in dashes this long (m), for anybody
+    // who can't tell the colours apart.
+    own: { colour: 0xff8800, leftM: 1.35, dashM: 3.2, glow: 0.07 },
   },
   // The small map shows this much of the town across (m), with the car this far down it (a share), and is drawn this often
   // a second.

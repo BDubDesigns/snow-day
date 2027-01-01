@@ -3,7 +3,7 @@ import type { GameData } from '../data';
 import type { Box, Storm } from '../data/schema';
 import { Blocks } from './blocks';
 import { CarShape } from './carShape';
-import { Bumps, fallenDepth, fencesOf, ragged, roadside, stepAt } from './ground';
+import { Bumps, decksOf, fallenDepth, fencesOf, ragged, roadside, stepAt } from './ground';
 import { houseIn } from './house';
 import { placeOf, toTown } from './town';
 import { Rng } from './rng';
@@ -318,12 +318,14 @@ export class SnowField {
     this.#inPile = new Uint8Array(cols * rows);
     this.#pressed = new Uint8Array(cols * rows);
     this.#lumpy = new Float32Array(cols * rows);
-    const { steps, decks, trampoline } = data.yard;
+    const { steps, trampoline } = data.yard;
+    const decks = decksOf(data.yard);
     this.mat = trampoline !== undefined;
     this.stepped = steps !== undefined || decks.length > 0 || trampoline !== undefined;
     this.#grip = new Float32Array(cols * rows);
     const { house, porch, garage } = data.yard.boxes;
-    this.#thick = [house, porch, garage, ...data.yard.blocks].filter((b) => b !== undefined);
+    const shut = porch?.open ? undefined : porch;
+    this.#thick = [house, shut, garage, ...data.yard.blocks].filter((b) => b !== undefined);
     this.walls = [...this.#thick, ...this.#rows(), ...this.#rounds()];
     if (later === 'all') return;
     atOnce(this.#parts());
@@ -350,7 +352,8 @@ export class SnowField {
 
   /** Sets out the steps and any raised floors, and carries on under the porch they lead to. */
   *#build(): Generator<void> {
-    const { steps, boxes, decks, trampoline: mat } = this.#data.yard;
+    const { steps, boxes, trampoline: mat } = this.#data.yard;
+    const decks = decksOf(this.#data.yard);
     if (!this.stepped) return;
     const { porch } = boxes;
     for (let j = 0; j < this.rows; j++) {
@@ -359,7 +362,12 @@ export class SnowField {
         const x = this.xOf(i);
         const z = this.zOf(j);
         let high = steps ? stepAt(steps, x, z, this.cell) : 0;
-        if (steps && porch && distToBox({ ...porch, w: steps.w - this.cell * 2 }, x, z) < 1e-6)
+        if (
+          steps &&
+          porch &&
+          !porch.open &&
+          distToBox({ ...porch, w: steps.w - this.cell * 2 }, x, z) < 1e-6
+        )
           high = porch.h;
         for (const deck of decks) if (this.#onDeck(deck, x, z)) high = Math.max(high, deck.h);
         if (mat && Math.hypot(x - mat.x, z - mat.z) < mat.r) high = mat.h;
@@ -509,8 +517,10 @@ export class SnowField {
     const halfX = this.xOf(this.cols - 1);
     const place = placeOf(this.#data, houseIn(this.#data).id);
     const { house, porch, garage } = yard.boxes;
-    const { plowBank, sidewalk, apron, blocks, decks, trampoline } = yard;
-    const solids = [house, porch, garage, ...blocks].filter((b) => b !== undefined);
+    const { plowBank, sidewalk, apron, blocks, trampoline } = yard;
+    const decks = decksOf(yard);
+    const shut = porch?.open ? undefined : porch;
+    const solids = [house, shut, garage, ...blocks].filter((b) => b !== undefined);
     const car = new CarShape(this.#data);
     const { under } = this.#data.car;
     const walls = [...solids, ...fencesOf(yard)];

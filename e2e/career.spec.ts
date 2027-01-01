@@ -12,6 +12,7 @@ import {
   scoopAndThrow,
   skipDrive,
   takeFirstJob,
+  seeCalls,
 } from './yard';
 
 const picture = async (page: Page, name: string): Promise<void> => {
@@ -89,7 +90,7 @@ test('evening leads to bed, and the next morning brings every job back', async (
   await expect(garage).toContainText('Good morning!');
   await expect(board).toBeHidden();
   await picture(page, 'waking-up');
-  await garage.getByRole('button', { name: 'See who called' }).tap();
+  await seeCalls(page);
   await expect(board.getByRole('heading')).toHaveText('Day 2');
   // Every yard's snowed under again, and one of them has to be done this morning.
   await expect(board.locator('.call')).toHaveCount(5);
@@ -109,44 +110,52 @@ async function walkUpTo(page: Page, tool: string): Promise<void> {
 }
 
 /**
- * A key down for a tenth of a second, and at least one whole frame, and then up till that's been drawn too. It's all done in
- * the page. From out here each press and letting go waits its turn behind a frame, and when those take a second, a step is
- * none at all or so many that it goes right by what hangs there.
- */
-async function oneStep(page: Page, code: string): Promise<void> {
-  await page.evaluate(async (code) => {
-    const frame = (): Promise<number> => new Promise((drawn) => requestAnimationFrame(drawn));
-    const press = (type: 'keydown' | 'keyup'): boolean =>
-      window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true }));
-    const from = performance.now();
-    press('keydown');
-    do await frame();
-    while (performance.now() - from < 100);
-    press('keyup');
-    await frame();
-    await frame();
-  }, code);
-}
-
-/**
- * From in front of the pusher on up to the rack, then along it to the left a step at a time, till they're looking at
- * something. On a slow machine a step's a long one, so they turn back once they must have gone by it.
+ * From in front of the pusher on up to the rack, then along it to the left till they're looking at something, and stood
+ * still. It's all done in the page, a frame at a time: from out here each press and each look waits its turn behind a
+ * frame, and when those take a second they'd be right by what hangs there before anybody knew.
  */
 async function stepAlongTo(page: Page, tool: string): Promise<void> {
-  const store = page.getByRole('region', { name: 'Store' });
-  await page.keyboard.down('KeyW');
-  await page.waitForTimeout(1500);
-  for (let i = 0; i < 12; i++) await nextFrame(page);
-  await page.keyboard.up('KeyW');
-  let steps = 0;
-  await expect(async () => {
-    await oneStep(page, steps++ % 24 < 12 ? 'KeyA' : 'KeyD');
-    await expect(store).toHaveAttribute('data-at', tool, { timeout: 500 });
-    // They glide on a little once the key's up, which can take them past it, so it has to be there once they've stopped as well.
-    await page.waitForTimeout(400);
-    for (let i = 0; i < 3; i++) await nextFrame(page);
-    await expect(store).toHaveAttribute('data-at', tool, { timeout: 500 });
-  }).toPass({ intervals: [100] });
+  const went = await page.evaluate(async (tool) => {
+    const store = document.querySelector<HTMLElement>('section[aria-label="Store"]');
+    const key = (type: 'keydown' | 'keyup', code: string): boolean =>
+      window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true }));
+    const from = performance.now();
+    let frames = 0;
+    const frame = async (n = 1): Promise<void> => {
+      for (let i = 0; i < n; i++) {
+        await new Promise((drawn) => requestAnimationFrame(drawn));
+        frames++;
+      }
+    };
+    const there = (): boolean => store?.dataset['at'] === tool;
+    /** Holds a key till they're looking at it, or for as long as it could take to go from one end to the other. */
+    const along = async (code: string, mostS: number): Promise<void> => {
+      const began = performance.now();
+      const was = frames;
+      key('keydown', code);
+      do await frame();
+      while (!there() && (performance.now() - began < mostS * 1000 || frames - was < mostS * 12));
+      key('keyup', code);
+      // They glide on a little.
+      const up = performance.now();
+      do await frame();
+      while (performance.now() - up < 600 || frames - was < 8);
+    };
+    key('keydown', 'KeyW');
+    do await frame();
+    while (performance.now() - from < 1500 || frames < 25);
+    key('keyup', 'KeyW');
+    const seen: string[] = [];
+    for (let i = 0; i < 12 && !there(); i++) {
+      await along(i % 2 ? 'KeyD' : 'KeyA', 3);
+      seen.push(store?.dataset['at'] || 'nothing');
+    }
+    const s = (performance.now() - from) / 1000;
+    return `${seen.join(', ')}: ${String(frames)} frames in ${s.toFixed(1)} s`;
+  }, tool);
+  // How fast the frames came is the first thing to know if this ever fails.
+  console.log(`Along the rack to ${tool}: ${went}`);
+  await expect(page.getByRole('region', { name: 'Store' })).toHaveAttribute('data-at', tool);
 }
 
 test('two jobs buy the wide pusher, and it is still theirs after closing the page', async ({
@@ -194,10 +203,23 @@ test('two jobs buy the wide pusher, and it is still theirs after closing the pag
   // The long walk that wants it calls in the morning. There's time for one more walk today.
   await expect(board.locator('.call')).toHaveCount(2);
   await expect(board.locator('.purse')).toContainText('$0');
-  await expect(quest).toBeHidden();
+  // It's at home now, and the next thing to do is to put it in the car.
+  await expect(board.locator('.quest')).toContainText('Load the wide pusher');
   await picture(page, 'bought');
   await page.reload();
   await page.getByRole('button', { name: 'Career' }).tap();
+  await logPicture(page, 'load quest');
+  await board.getByRole('button', { name: 'Load the wide pusher' }).tap();
+  const garage = page.getByRole('region', { name: 'Garage' });
+  await expect(garage.locator('.news')).toContainText('Load it in the trunk');
+  await expect(garage).toHaveAttribute('data-load', 'red');
+  await garage.locator('.purse').tap();
+  await logPicture(page, 'load it');
+  await garage.locator('.tools').getByRole('button', { name: 'Wide pusher' }).tap();
+  await expect(garage.locator('.news')).toContainText('In it goes!');
+  await expect(garage).toHaveAttribute('data-load', 'red pusher');
+  await seeCalls(page);
+  await expect(board.locator('.quest')).toBeHidden();
   await takeFirstJob(page);
   await expect(page.locator('body')).toHaveAttribute('data-main', 'Push');
   await expect(page.locator('#hud .tool')).toContainText('Shovel');
@@ -519,7 +541,7 @@ test('sleeping through a day and starting over are both asked about first', asyn
   await ask.getByRole('button', { name: 'Start over' }).tap();
   // Right back to the alarm, and no answering it by accident on the way.
   await page.getByRole('button', { name: 'Shut it off' }).tap();
-  await page.getByRole('button', { name: 'See who called' }).tap();
+  await seeCalls(page);
   await expect(board.getByRole('heading')).toHaveText('Day 1');
   await expect(board.locator('.purse')).toContainText('$0');
   await expect(board.locator('.call')).toHaveCount(1);

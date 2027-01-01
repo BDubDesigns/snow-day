@@ -161,7 +161,7 @@ test('a controller goes through the pages, and one of its buttons can be changed
   await tap(5);
   await expect(now).toHaveAttribute('data-page', 'controls');
   const job = (name: string) => settings.locator('.job').filter({ hasText: name });
-  await expect(job('Clipboard')).toContainText('Minus');
+  await expect(job('Clipboard')).toContainText('Up');
   await picture(page, 'controls with a controller, phone');
 
   const board = job('Clipboard');
@@ -171,21 +171,21 @@ test('a controller goes through the pages, and one of its buttons can be changed
   await tap(3);
   const told = settings.locator('.told');
   await expect(told).toContainText('X is already');
-  await expect(board).toContainText('Minus');
+  await expect(board).toContainText('Up');
   // Both answers are inside their box.
   expect(await told.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
   await picture(page, 'that button is taken, phone');
   // A does it.
   await tap(1);
   await expect(board).toContainText('X');
-  await expect(job('Last tool')).toContainText('Minus');
+  await expect(job('Last tool')).toContainText('Up');
   const pads = await page.evaluate(
     () => (JSON.parse(localStorage.getItem('snow-day-settings') ?? '{}') as { pads: object }).pads,
   );
-  expect(pads).toMatchObject({ 'Pro Controller': { board: [3], swap: [8] } });
+  expect(pads).toMatchObject({ 'Pro Controller': { board: [3], swap: [12] } });
   await settings.getByRole('button', { name: 'Back to normal' }).tap();
   await settings.getByRole('button', { name: 'Put them back' }).tap();
-  await expect(board).toContainText('Minus');
+  await expect(board).toContainText('Up');
   await tap(0);
   await expect(settings).toBeHidden();
 });

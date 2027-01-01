@@ -5,7 +5,8 @@ import type { GameEvent } from './events';
 // done it. They can make it small, and it's still what there is to do. No drawing in here: the HUD says how things stand, and shows what it's told (view/hud.ts).
 
 /** Where they are, as far as that goes. `yard` is the job's own, and `town` is anywhere with no job on. */
-export type Place = 'garage' | 'board' | 'wheel' | 'yard' | 'paid' | 'store' | 'town';
+/** `away` is on foot, and too far from wherever they're going to walk it. */
+export type Place = 'garage' | 'board' | 'wheel' | 'yard' | 'paid' | 'store' | 'town' | 'away';
 
 /** How things stand for them this frame. */
 export interface Now {
@@ -19,6 +20,8 @@ export interface Now {
   calls: boolean;
   /** There's a line to follow to wherever the GPS is taking them, and whether that's where they've just pulled up. */
   going: boolean;
+  /** They're off to somewhere they picked themselves. */
+  strays: boolean;
   there: boolean;
   /** How far they've driven since they got in (m). */
   droveM: number;
@@ -40,6 +43,9 @@ export interface Now {
   sees: WareId | null;
   /** The job needs something that's still on the wall, and one press would load it. */
   packs: boolean;
+  /** What they've just bought is on the wall for them to load, and the drawer with their tools in it is out. */
+  stows: boolean;
+  drawer: boolean;
 }
 
 interface Rule {
@@ -67,7 +73,10 @@ const digs = ({ at, tool, ready }: Now): boolean =>
 
 const RULES: Record<Step['id'], Rule> = {
   // Back in the garage with nothing picked, they still need to find the board.
-  calls: { up: ({ at, out }) => at === 'garage' && !out, done: ({ out }) => out },
+  calls: {
+    up: ({ at, out, evening }) => at === 'garage' && !out && !evening,
+    done: ({ out }) => out,
+  },
   pick: {
     up: ({ at, out, evening, calls }) => at === 'board' && !out && !evening && calls,
     done: ({ out }) => out,
@@ -117,10 +126,17 @@ const RULES: Record<Step['id'], Rule> = {
     did: (e) => e.type === 'cleared',
   },
   home: { up: ({ at }) => at === 'paid', done: ({ at }) => at !== 'paid' },
-  inside: {
+  ride: { up: ({ at }) => at === 'away' },
+  park: {
     up: ({ at, there, store, out, can }) =>
-      ((at === 'wheel' && there) || at === 'town') && store && !out && can !== null,
+      at === 'wheel' && there && store && !out && can !== null,
+    done: ({ at }) => at !== 'wheel',
+  },
+  inside: {
+    up: ({ at, store, out, can }) => at === 'town' && store && !out && can !== null,
     done: ({ at }) => at === 'store',
+    // Somebody who's been in there knows how to get to places.
+    also: ['park', 'ride'],
   },
   ware: {
     up: ({ at, can, sees }) => at === 'store' && can !== null && sees !== can,
@@ -132,14 +148,27 @@ const RULES: Record<Step['id'], Rule> = {
   },
   back: {
     // Or sitting in the car with nowhere to go.
-    up: ({ at, out, going }) => at === 'town' || (at === 'wheel' && !out && !going),
+    up: ({ at, out, going, strays }) =>
+      at === 'town' || (at === 'wheel' && !out && !going && !strays),
     done: ({ at }) => at === 'board',
   },
   load: {
     up: ({ at, out, packs }) => at === 'garage' && out && packs,
     done: ({ packs }) => !packs,
   },
-  bed: { up: ({ at, evening }) => at === 'board' && evening, done: ({ evening }) => !evening },
+  open: {
+    up: ({ at, stows, drawer, packs }) => at === 'garage' && stows && !drawer && !packs,
+    done: ({ stows, drawer }) => drawer || !stows,
+  },
+  stow: {
+    up: ({ at, stows, drawer, packs }) => at === 'garage' && stows && drawer && !packs,
+    done: ({ stows }) => !stows,
+    also: ['open'],
+  },
+  bed: {
+    up: ({ at, evening }) => (at === 'board' || at === 'garage') && evening,
+    done: ({ evening }) => !evening,
+  },
 };
 
 /** Hands out the steps, one at a time. */

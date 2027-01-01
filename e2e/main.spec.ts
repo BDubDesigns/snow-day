@@ -1,13 +1,5 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import {
-  apart,
-  beenAround,
-  getUp,
-  logPicture,
-  openMain,
-  scoopAndThrow,
-  takeFirstJob,
-} from './yard';
+import { beenAround, getUp, logPicture, openMain, scoopAndThrow, takeFirstJob } from './yard';
 
 const picture = async (page: Page, name: string): Promise<void> => {
   await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
@@ -57,8 +49,8 @@ test('Arcade asks what fell, can be backed out of, and remembers it was played l
   await expect(main).toBeVisible();
   await expect(storms).toBeHidden();
 
-  // The same with a keyboard: 2 is Career, Space shuts its alarm off, and E is who called. 1's the first job on that, R goes
-  // back to it, and Escape leaves it.
+  // The same with a keyboard: 2 is Career, Space shuts its alarm off, and Escape's the button for the board. 1's the first
+  // job on that, R goes back to it, and Escape leaves it.
   const board = page.getByRole('region', { name: 'Job board' });
   const alarm = page.getByRole('region', { name: 'Alarm' });
   await page.keyboard.press('2');
@@ -67,9 +59,8 @@ test('Arcade asks what fell, can be backed out of, and remembers it was played l
   await expect(page.locator('body')).not.toHaveAttribute('data-tour');
   await page.keyboard.press('Space');
   await expect(page.getByRole('region', { name: 'Garage' })).toBeVisible();
-  await page.keyboard.down('e');
+  await page.keyboard.press('Escape');
   await expect(board).toBeVisible();
-  await page.keyboard.up('e');
   await page.keyboard.press('1');
   await expect(board).toBeHidden();
   await page.keyboard.press('r');
@@ -125,8 +116,8 @@ test('a controller works the main screen', async ({ page }) => {
   const garage = page.getByRole('region', { name: 'Garage' });
   await expect(page.getByRole('region', { name: 'Alarm' }).locator('kbd')).toHaveText('A');
   await tap(1);
-  await expect(garage.locator('.go kbd')).toHaveText('A');
-  await tap(1);
+  await expect(garage.locator('.out')).toHaveText('Job boardB');
+  await tap(0);
   // The first neighbor is ready to take.
   const board = page.getByRole('region', { name: 'Job board' });
   await expect(board.locator('.call')).toHaveClass(/picked/);
@@ -137,7 +128,38 @@ test('a controller works the main screen', async ({ page }) => {
   await expect(page.getByRole('region', { name: 'Settings' })).toBeVisible();
 });
 
-test('with a controller, the map is beside the clipboard and not on top of it', async ({
+test('with a controller, the list of what is in the trunk stays put while they go down it', async ({
+  page,
+}) => {
+  const tap = await holdPad(page);
+  await page.setViewportSize({ width: 986, height: 443 });
+  await page.goto('/?home&with=salt');
+  const garage = page.getByRole('region', { name: 'Garage' });
+  await expect(garage).toBeVisible();
+  // The first press only says that there's a controller, and then it's drawn and not written out.
+  await tap(13);
+  await expect(garage.locator('.purse kbd')).toHaveText('X');
+  await tap(3);
+  const rows = garage.locator('.tools.on button');
+  await expect(rows.first()).toHaveClass(/picked/);
+  const names = (): Promise<number[][]> =>
+    rows.locator('span').evaluateAll((all) =>
+      all.map((el) => {
+        const { left, top, width, height } = el.getBoundingClientRect();
+        return [left, top, width, height].map(Math.round);
+      }),
+    );
+  await page.waitForTimeout(400);
+  const was = await names();
+  // Every name fits on the one line.
+  expect(Math.max(...was.map(([, , , h]) => h ?? 0))).toBeLessThan(26);
+  await picture(page, 'the trunk with a controller');
+  await tap(13);
+  await expect(rows.nth(1)).toHaveClass(/picked/);
+  expect(await names()).toEqual(was);
+});
+
+test('with a controller, minus brings up the map, and nothing on the screen is there to touch', async ({
   page,
 }) => {
   const tap = await holdPad(page);
@@ -151,10 +173,14 @@ test('with a controller, the map is beside the clipboard and not on top of it', 
   await tap(1);
   await expect(storms).toBeHidden();
   await expect(page.getByRole('button', { name: 'Settings' })).toBeHidden();
-  const map = page.getByRole('button', { name: 'Map', exact: true });
-  await expect(map).toBeVisible();
-  await apart(map, page.locator('.clip'));
+  await expect(page.locator('.clip')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Map', exact: true })).toBeHidden();
   await picture(page, 'with a controller');
+  const map = page.getByRole('region', { name: 'Map' });
+  await tap(8);
+  await expect(map).toBeVisible();
+  await tap(8);
+  await expect(map).toBeHidden();
 });
 
 test('up and down go between the rows on the setup screen, and left and right along one', async ({

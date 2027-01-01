@@ -31,7 +31,9 @@ export class Driving {
   #around: THREE.Texture | null = null;
   readonly #ruts: Ruts;
   /** The way to wherever they're off to. */
+  /** The way to the job, and to wherever they've picked themselves. */
   readonly #dye: Dye;
+  readonly #own: Dye;
   readonly #data: GameData;
   /** 0 is their own eyes, and 1 is all the way out behind the car. */
   #out = 0;
@@ -46,7 +48,8 @@ export class Driving {
     this.#ruts = new Ruts(kit.noise);
     this.#backM = data.drive.camera.backM;
     this.#dye = new Dye(data, kit.noise);
-    this.group.add(this.#ruts.mesh, this.#dye.mesh);
+    this.#own = new Dye(data, kit.noise, true);
+    this.group.add(this.#ruts.mesh, this.#dye.mesh, this.#own.mesh);
   }
 
   /** Takes on a new light. `look` has the sun where it is over the town. */
@@ -133,8 +136,12 @@ export class Driving {
     if (!state.town) return;
     const { place } = state.town;
     this.#ruts.settle(lies);
-    const { gps } = state.town;
-    this.#dye.lay(m.on && gps.onRoad && gps.to !== null ? gps : null, m, lies);
+    const { gps, own } = state.town;
+    for (const [dye, to] of [
+      [this.#dye, gps],
+      [this.#own, own],
+    ] as const)
+      dye.lay(m.on && to.onRoad && to.to !== null ? to : null, m, lies);
     if (!m.on) return;
     const speed = Math.hypot(m.vx, m.vz);
     const { goes, w } = rideOf(this.#data, m.is);

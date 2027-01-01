@@ -13,6 +13,20 @@ const STICK = 126;
 /** How often it looks again at where everything is (s). */
 const AGAIN_S = 0.3;
 
+/** Somewhere out in the world on the screen (px): how far across, and its top and bottom. `off` is which side it's off past. */
+export interface Out {
+  x: number;
+  top: number;
+  bottom: number;
+  off: -1 | 0 | 1;
+}
+
+/** Something in the world sits this far from its words, and they stay this far down from the top of the screen (px). */
+const ROOM = 12;
+const TOP = 58;
+/** How far down the edge of the screen they go for something that's off past it, the best first. */
+const EDGES = [0.5, 0.4, 0.62, 0.3, 0.75];
+
 /** Some words, and a button here and there between them. */
 export type Words = readonly (string | { cap: string } | { name: string })[];
 
@@ -29,6 +43,9 @@ export class CoachView {
   #lit: HTMLElement | null = null;
   #drawn = '';
   #againS = 0;
+  /** What the words keep clear of while they're going along with something. */
+  #leaves: Box[] = [];
+  #edges: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
 
   constructor(root: HTMLElement, shrink: () => void) {
     this.#root = root;
@@ -61,6 +78,8 @@ export class CoachView {
       key: string;
       words: () => Words;
       by: HTMLElement | null;
+      /** Where that is, for something out in the world. The words go along with it as they look round. */
+      out: Out | null;
       well: boolean;
       small: boolean;
     } | null,
@@ -104,6 +123,10 @@ export class CoachView {
     }
     this.el.classList.toggle('well', up.well);
     this.#againS -= dt;
+    if (up.out && !by && !small) {
+      this.#follow(up.out);
+      return;
+    }
     // The stick goes wherever their thumb does. The words stay where they were.
     if (this.#againS > 0 || by?.matches('.stick.on')) return;
     this.#againS = AGAIN_S;
@@ -122,25 +145,77 @@ export class CoachView {
     };
   }
 
-  #put(inYard: boolean): void {
-    const all = this.#root.getBoundingClientRect();
-    const boxOf = (el: Element): Box => {
-      const r = el.getBoundingClientRect();
-      const more = el.classList.contains('stick') ? STICK : 0;
-      return {
-        x: r.left - all.left - more / 2,
-        y: r.top - all.top - more / 2,
-        w: r.width + more,
-        h: r.height + more,
-      };
+  /** Over something in the world, or under it where it's too high up for that, or at the edge of the screen it's off past. */
+  #follow({ x, top, bottom, off }: Out): void {
+    const { clientWidth: wide, clientHeight: high } = this.#root;
+    const { offsetWidth: w, offsetHeight: h } = this.el;
+    // Where everything else is only changes now and then.
+    if (this.#againS <= 0) {
+      this.#againS = AGAIN_S;
+      this.#edges = this.#cut();
+      this.#leaves = this.#toLeave(this.#root.getBoundingClientRect());
+    }
+    const cut = this.#edges;
+    const [left, right] = [cut.left + ROOM, wide - cut.right - ROOM - w];
+    const clamp = (v: number, lo: number, hi: number): number =>
+      Math.round(Math.max(lo, Math.min(Math.max(lo, hi), v)));
+    const low = cut.top + TOP;
+    const floor = high - cut.bottom - ROOM - h;
+    const clear = (at: { x: number; y: number }): boolean =>
+      this.#leaves.every(
+        (b) => at.x >= b.x + b.w || b.x >= at.x + w || at.y >= b.y + b.h || b.y >= at.y + h,
+      );
+    const spots = off
+      ? EDGES.map((y) => ({
+          x: off < 0 ? left : right,
+          y: clamp(high * y - h / 2, low, floor),
+          over: false,
+        }))
+      : [true, false]
+          .map((over) => ({
+            x: clamp(x - w / 2, left, right),
+            y: over ? top - ROOM - h : bottom + ROOM,
+            over,
+          }))
+          .filter(({ y }) => y >= low && y <= floor);
+    const at = spots.find(clear) ??
+      spots[0] ?? { x: clamp(x - w / 2, left, right), y: low, over: false };
+    const { over } = at;
+    this.el.style.transform = `translate(${String(at.x)}px, ${String(at.y)}px)`;
+    // `side` is where the words are from it, so the arrow goes the other way.
+    this.el.dataset['side'] = off ? (off < 0 ? 'right' : 'left') : over ? 'above' : 'below';
+    // It's still over that when the words can't go any further across.
+    const mid = off ? 50 : Math.max(8, Math.min(92, ((x - at.x) / Math.max(1, w)) * 100));
+    this.el.style.setProperty('--to', `${mid.toFixed(1)}%`);
+  }
+
+  #boxOf(el: Element, all: DOMRect): Box {
+    const r = el.getBoundingClientRect();
+    const more = el.classList.contains('stick') ? STICK : 0;
+    return {
+      x: r.left - all.left - more / 2,
+      y: r.top - all.top - more / 2,
+      w: r.width + more,
+      h: r.height + more,
     };
-    const size = boxOf(this.el);
-    const at = this.#lit ? boxOf(this.#lit) : { x: 0, y: all.height, w: 0, h: 0 };
-    const leave = [...this.#root.querySelectorAll<HTMLElement>(LEAVE)]
+  }
+
+  /** Everything there is right now for it to keep clear of. */
+  #toLeave(all: DOMRect): Box[] {
+    return [...this.#root.querySelectorAll<HTMLElement>(LEAVE)]
       .filter((el) => el !== this.#lit && !this.el.contains(el) && !el.contains(this.#lit))
       .filter((el) => getComputedStyle(el).visibility !== 'hidden')
-      .map(boxOf)
+      .map((el) => this.#boxOf(el, all))
       .filter((b) => b.w > 0 && b.h > 0);
+  }
+
+  #put(inYard: boolean): void {
+    const all = this.#root.getBoundingClientRect();
+    const size = this.#boxOf(this.el, all);
+    // A button on a panel has words of its own round it, so these go beside the whole panel.
+    const by = this.#lit?.closest('.ware') ?? this.#lit;
+    const at = by ? this.#boxOf(by, all) : { x: 0, y: all.height, w: 0, h: 0 };
+    const leave = this.#toLeave(all);
     const view = {
       x: VIEW.x * all.width,
       y: VIEW.y * all.height,
@@ -156,6 +231,8 @@ export class CoachView {
       this.#cut(),
     );
     this.el.style.transform = `translate(${String(Math.round(x))}px, ${String(Math.round(y))}px)`;
-    this.el.dataset['side'] = side ?? '';
+    // With nothing to sit beside there's nothing to point at.
+    this.el.dataset['side'] = this.#lit ? (side ?? '') : '';
+    this.el.style.removeProperty('--to');
   }
 }

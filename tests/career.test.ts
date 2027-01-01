@@ -3,6 +3,7 @@ import { belt, inHand } from '../src/core/belt';
 import {
   affordable,
   buy,
+  buyAndLoad,
   buyGear,
   buyRide,
   type Career,
@@ -35,6 +36,7 @@ import {
   wares,
   weatherTold,
 } from '../src/core/career';
+import { walkLegs } from '../src/core/ground';
 import { atHouse, jobIndex } from '../src/core/house';
 import { shareToSay } from '../src/core/job';
 import { newGame } from '../src/core/state';
@@ -485,7 +487,7 @@ describe('the shop', () => {
 
   it('brings in the long walk from the second day, once the pusher is theirs, and not before', () => {
     for (const c of daysOf(start, 9)) expect(who(c)).not.toContain('pruitt');
-    const c = buy(data, twoJobs, 'pusher') as Career;
+    const c = buyAndLoad(data, twoJobs, 'pusher') as Career;
     expect(who(c)).not.toContain('pruitt');
     const two = { ...sleep(data, c), everybody: 0 };
     const pruitt = from(two, 'pruitt') as Offer;
@@ -509,7 +511,7 @@ describe('the shop', () => {
   it('can start a playtest right there', () => {
     // The next morning, that is, with somebody who wants it on the board.
     const c = justBought(data, 'pusher') as Career;
-    const slept = sleep(data, buy(data, twoJobs, 'pusher') as Career);
+    const slept = sleep(data, buyAndLoad(data, twoJobs, 'pusher') as Career);
     expect(c).toEqual({ ...slept, everybody: 0, taught: c.taught });
     expect(who(c)).toContain('pruitt');
     expect(justBought(data, 'hands')).toBeNull();
@@ -522,7 +524,9 @@ describe('the shop', () => {
       ...rich,
       money: 500 - ware.price,
       tools: ['red', 'pusher'],
-      load: ['red', 'pusher'],
+      // That's for them to load.
+      load: ['red'],
+      toLoad: 'pusher',
       // They were standing in it, so they know the way.
       been: [...rich.been, 'store'],
     });
@@ -554,7 +558,7 @@ describe('the shop', () => {
   });
 
   it('is for good: the next job starts with it in hand, and so does tomorrow', () => {
-    const c = buy(data, twoJobs, 'pusher') as Career;
+    const c = buyAndLoad(data, twoJobs, 'pusher') as Career;
     for (const day of [c, sleep(data, c), fromSave(data, toSave(sleep(data, c))) as Career]) {
       const { state } = work(careerJob(data, day, next(day).neighbor));
       expect(inHand(state)).toBe('pusher');
@@ -566,7 +570,7 @@ describe('the shop', () => {
     const steps = neighbors.find((n) => n.house === 'steps') as Offer['neighbor'];
     const alone = work(careerJob(data, twoJobs, steps));
     const red = clearLegs(alone);
-    const c = buy(data, twoJobs, 'pusher') as Career;
+    const c = buyAndLoad(data, twoJobs, 'pusher') as Career;
     const both = work(careerJob(data, c, steps));
     const pushed = pushLegs(both);
     expect(alone.sign().state.job.done && both.sign().state.job.done).toBe(true);
@@ -742,7 +746,7 @@ describe('the snowblower', () => {
     );
     expect(ice.length).toBeGreaterThan(100);
     for (const x of ice) expect(Math.abs(x - path.x)).toBeLessThan(path.w / 2 + 0.05);
-    state.snow.wipe(path);
+    for (const leg of walkLegs(atHouse(data, 'drive').yard)) state.snow.wipe(leg);
     tick(state, state.last, atHouse(data, 'drive'));
     for (let i = 0; i < 10; i++) tick(state, state.last, atHouse(data, 'drive'));
     expect(state.job.ready).toBe(true);

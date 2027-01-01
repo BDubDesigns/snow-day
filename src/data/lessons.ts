@@ -15,6 +15,13 @@ export const lessons = {
   ok: 'Hold to close',
   /** For somebody who's played before: on the first card of all. */
   skip: 'Hold to skip the lessons',
+  /** And what that asks first. Keeping them is a press, and takes them back to the card. Skipping them is one more hold. */
+  sure: {
+    title: 'First time playing?',
+    says: 'The lessons are short, and skipping them also turns off the steps that show you what to press. You can bring them back in Settings.',
+    keep: 'Keep the lessons',
+    skip: 'Hold to skip them all',
+  },
   /** How long they've got to look round the garage before the first one (s). */
   lookS: 3.2,
   /** A step they've just done says so for this long (s). */
@@ -157,10 +164,26 @@ export const lessons = {
   // In the order they're come across. `beside` is what the line sits next to, and lights up. In the words, `{main}` is
   // whatever works the tool in their hands, and the rest are buttons too: the HUD fills them in (view/hud.ts).
   steps: [
+    // The first thing they buy is theirs to load. Ahead of finding who called, since that can wait.
+    {
+      id: 'open',
+      beside: 'trunk',
+      say: {
+        touch: "Tap here to see what's in the car, and what isn't",
+        keys: "Press {board} to see what's in the car, and what isn't",
+        pad: "Press {tool} to see what's in the car, and what isn't",
+      },
+    },
+    { id: 'stow', beside: 'row', say: 'Load it, and it rides along to every job from now on' },
     {
       id: 'calls',
-      beside: 'go',
-      say: "This is home, and your shovel's in the car. Find out who called",
+      beside: 'board',
+      say: {
+        touch: 'Look round with your right thumb, to the board: who called?',
+        keys: 'Look round with the mouse, to the board: who called?',
+        pad: 'Look round with the right stick, to the board: who called?',
+      },
+      found: 'There it is! Have a look at who called',
     },
     {
       id: 'pick',
@@ -184,6 +207,16 @@ export const lessons = {
         touch: "You're here! Stop, and tap {grab}",
         keys: "You're here! Stop, and press {grab} to get out",
         pad: "You're here! Stop, and press {grab} to get out",
+      },
+    },
+    // On foot, and a drive from wherever they're going. It's the same for a job and for the store.
+    {
+      id: 'ride',
+      beside: 'ride',
+      say: {
+        touch: "It's a drive from here. Go up to the {ride} and get in",
+        keys: "It's a drive from here. Go up to the {ride}, and press {grab} to get in",
+        pad: "It's a drive from here. Go up to the {ride}, and press {grab} to get in",
       },
     },
     {
@@ -243,13 +276,26 @@ export const lessons = {
     },
     { id: 'home', beside: 'again', say: 'Go home to pick your next job' },
     {
-      id: 'inside',
+      id: 'park',
       beside: 'grab',
-      say: 'This is the store. Get out, and walk in at the doors on the right',
+      say: {
+        touch: 'This is the store. Stop, and tap {grab}',
+        keys: 'This is the store. Stop, and press {grab} to get out',
+        pad: 'This is the store. Stop, and press {grab} to get out',
+      },
     },
+    { id: 'inside', beside: 'doors', say: 'This is the store. Walk in at the glowing doors' },
     { id: 'ware', beside: 'news', say: 'Walk up to the {ware}, on the board straight ahead' },
-    { id: 'buy', beside: 'buy', say: 'This is the one! It rides along in the car from now on' },
-    { id: 'back', beside: 'toBoard', say: "Press this when you're ready for the next job" },
+    { id: 'buy', beside: 'buy', say: "This is the one! Once it's yours, it waits in your garage" },
+    {
+      id: 'back',
+      beside: 'toBoard',
+      say: {
+        touch: "Tap this when you're ready for the next job",
+        keys: "Press {quit} to go home when you're ready for the next job",
+        pad: "Press {menu} and go home when you're ready for the next job",
+      },
+    },
     { id: 'load', beside: 'go', say: 'Load what the job needs, and then head out' },
     { id: 'bed', beside: 'bed', say: "Go to sleep, and it's a new day" },
   ],

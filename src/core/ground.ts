@@ -135,6 +135,27 @@ export function walkLegs(yard: Yard): Yard['legs'] {
   return [path, ...legs, ...flight];
 }
 
+/** The raised floors they can walk on, a porch with steps up to it included. There's a roof over every one. */
+export function decksOf({ decks, boxes: { porch } }: Yard): Box[] {
+  return porch?.open ? [...decks, porch] : decks;
+}
+
+/** How far a porch's railing stands in from its edges, and its first post from the side of the steps (m). */
+export const RAIL_IN_M = 0.12;
+
+/** The railing along the front of an open porch, one piece either side of the steps, from post to post. */
+export function porchRails({ boxes: { porch }, steps }: Yard): Box[] {
+  if (!porch?.open || !steps) return [];
+  const z = porch.z + porch.d / 2 - RAIL_IN_M;
+  return [-1, 1].map((s) => {
+    const [from, to] = [
+      steps.x + s * (steps.w / 2 + RAIL_IN_M),
+      porch.x + s * (porch.w / 2 - RAIL_IN_M),
+    ];
+    return { x: (from + to) / 2, z, w: Math.abs(to - from), d: 0.1, h: porch.h + 0.9 };
+  });
+}
+
 /** How far a flight of steps runs, landing and all (m). */
 export const deepOf = (s: Steps): number => s.treadM * (s.rises - 1) + s.topM;
 

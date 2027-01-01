@@ -1,5 +1,5 @@
 import type { Pad } from '../input/pad';
-import { buttonName, jobOf, type PadAction, rebind } from '../input/padLayout';
+import { buttonName, capsHtml, jobOf, type PadAction, rebind } from '../input/padLayout';
 import { button, find, sheet, write } from './rows';
 
 /** These have to be held in. The rest are a press. */
@@ -72,10 +72,16 @@ export class PadButtons {
       if (!row) continue;
       const waits = this.#waiting === id;
       row.classList.toggle('waits', waits);
-      const names = buttons.map((b) => buttonName(brand, b)).join(' or ') || 'None';
-      const holds =
-        HELD.includes(id) && buttons.length ? `Hold ${names.replace(/ press/g, ' in')}` : names;
-      write(find(row, 'b'), waits ? 'Press one\u2026' : holds);
+      const caps = capsHtml(
+        buttons.map((b) =>
+          buttonName(brand, b).replace(/ press$/, HELD.includes(id) ? ' in' : ' press'),
+        ),
+        true,
+      );
+      const holds = HELD.includes(id) && caps ? `Hold ${caps}` : caps || 'None';
+      const b = find(row, 'b');
+      if (waits) write(b, 'Press one\u2026');
+      else b.innerHTML = holds;
       write(find(row, 'small'), waits ? 'Cancel' : 'Change');
     }
     this.#reset.hidden = !this.#pad.changed;
