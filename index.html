@@ -1185,7 +1185,7 @@
       }
       /* The board has the gold place for it, and with these up there's nothing to be getting on with. */
       .next-up[hidden],
-      #hud:has(> :is(.home, .board, .night, .alarm, .lesson, .storms, .ask):not([hidden]))
+      #hud:has(> :is(.home, .board, .night, .alarm, .tv, .lesson, .storms, .ask):not([hidden]))
         > .next-up {
         display: none;
       }
@@ -1943,6 +1943,7 @@
             .board,
             .night,
             .alarm,
+            .tv,
             .ask,
             .lesson,
             .lessons,
@@ -2812,6 +2813,57 @@
         }
         to {
           transform: translateY(var(--shut));
+        }
+      }
+      /* On the couch: what he's saying goes under the picture, and there's a way to turn him off. */
+      .tv {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: end center;
+        padding: 0 max(16px, env(safe-area-inset-right)) max(4vh, env(safe-area-inset-bottom));
+        animation: dawn-in 0.9s ease-out both;
+      }
+      .tv .says {
+        grid-area: 1 / 1;
+        max-width: min(62%, 640px);
+        margin: 0;
+        padding: 7px 16px 9px;
+        color: #fff;
+        font-size: clamp(15px, 4.4vh, 22px);
+        font-weight: 600;
+        line-height: 1.3;
+        text-align: center;
+        text-wrap: balance;
+        background: rgb(8 14 28 / 78%);
+        border-radius: 12px;
+      }
+      .tv .says:empty {
+        display: none;
+      }
+      .tv .tv-off {
+        grid-area: 1 / 1;
+        justify-self: end;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 44px;
+        padding: 6px 16px 8px;
+        color: var(--ink);
+        font-size: 16px;
+        font-weight: 600;
+        background: linear-gradient(var(--snow-top), var(--snow-low));
+        border-radius: 13px 16px 12px 17px / 15px 12px 16px 12px;
+      }
+      .tv kbd:empty {
+        display: none;
+      }
+      .rising .tv > * {
+        visibility: hidden;
+      }
+      @keyframes dawn-in {
+        from {
+          opacity: 0;
         }
       }
       /* Dark while they get up, and then it lifts off the garage. */

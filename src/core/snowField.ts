@@ -585,6 +585,7 @@ export class SnowField {
     }
     yield;
     this.#freeze(job);
+    this.#glaze(job);
     this.#sliding.clear();
     this.#slid.fill(0);
     this.meets = this.plowed = false;
@@ -612,9 +613,27 @@ export class SnowField {
     if (icy === this.icy && (!icy || job === this.#frozeFor)) return;
     this.icy = icy;
     this.#freeze(job);
+    this.#glaze(job);
     this.#changed.mark({ i0: 0, i1: this.cols - 1, j0: 0, j1: this.rows - 1 });
   }
   #frozeFor = 0;
+
+  /** Where the whole walk's run with water and then frozen, there's only a dusting lying on that, in patches. */
+  #glaze(job: number): void {
+    const { iceAt } = this.#data.jobs[job] ?? this.#data.jobs[0];
+    if (!this.icy || iceAt?.dustM === undefined) return;
+    const { dustM } = iceAt;
+    const { path } = this.#data.yard;
+    this.#within({ ...path, w: path.w + 1, d: path.d + 1 }, (k) => {
+      const [x, z] = [this.xOf(k % this.cols), this.zOf(Math.floor(k / this.cols))];
+      const on = 1 - smooth(distToBox(path, x, z) / SWEPT_EDGE_M);
+      const dust = dustM * Math.max(0, this.#bumps.at(x * 2.3, z * 2.3));
+      const was = this.amount[k] as number;
+      if (on <= 0 || was <= dust) return;
+      this.amount[k] = was + (dust - was) * on;
+      this.#fell[k] = this.amount[k];
+    });
+  }
 
   /** Lays the ice down, or takes it all away. */
   #freeze(job: number): void {
@@ -662,7 +681,8 @@ export class SnowField {
       const rough = this.#bumps.at(x * 1.7 + 9, z * 1.7) * patch.ragged;
       const on = smooth((1 - out + rough * 0.5) * 4);
       // It froze on the concrete, or the asphalt. On the lawn it would have soaked away.
-      const onWalk = Math.abs(x - path.x) < path.w / 2 + 0.01;
+      const onWalk =
+        Math.abs(x - path.x) < path.w / 2 + 0.01 && Math.abs(z - path.z) < path.d / 2 + 0.01;
       this.ice[k] = on > 0.12 && onWalk ? patch.thickM * (0.45 + 0.55 * on) : 0;
       // None further than two squares of the grid away can be the nearest.
       const a = Math.round((x - patch.x) / plateM + (across - 1) / 2);

@@ -173,7 +173,9 @@ export class JobBoard {
     calls.innerHTML = '';
     const quest = this.#drawGold(goldCard(this.#data, career, goldSpot(this.#data, career)));
     const jobs = waiting.map((offer, i) => {
-      const { neighbor, says, pays, car, icy, gold, urgent } = offer;
+      const { neighbor, says, pays, car, gold, urgent, mission } = offer;
+      // The one that's all about the ice has said so.
+      const icy = offer.icy && !mission?.freeze;
       const bring = this.#bring(desk, offer);
       const el = document.createElement('button');
       el.className = `call${gold ? ' gold' : urgent ? ' urgent' : ''}`;

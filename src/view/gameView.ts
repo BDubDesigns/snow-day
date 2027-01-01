@@ -50,6 +50,8 @@ import { lumpyBall } from './snowmanView';
 import { type AtHome, GarageView } from './garage/garageView';
 import { Bedside } from './opening/bedside';
 import type { Alarm } from '../core/alarm';
+import type { Tv } from '../core/tv';
+import { LivingRoom } from './news/livingRoom';
 import type { Uses } from './store/readying';
 import { FarShade } from '../quality/farShade';
 import { Finish } from '../quality/finish';
@@ -1891,6 +1893,32 @@ export class GameView {
     this.#finish.end(cam, true);
   }
 
+  /** Has them on the couch with the weather on, or up and about with null. */
+  watch(tv: Tv | null): void {
+    this.#tv = tv;
+    if (tv) this.#lounge ??= new LivingRoom(this.#data, this.#noise);
+    else {
+      this.#lounge?.dispose();
+      this.#lounge = null;
+    }
+  }
+  #tv: Tv | null = null;
+  #lounge: LivingRoom | null = null;
+
+  /** One frame of that, and there's nothing else to see here either. */
+  #onCouch(lounge: LivingRoom, tv: Tv, draw: boolean): void {
+    const cam = this.#camera;
+    if (cam.fov !== lounge.fov) {
+      cam.fov = lounge.fov;
+      cam.updateProjectionMatrix();
+    }
+    lounge.update(tv, cam, draw ? this.#renderer : null);
+    if (!draw) return;
+    this.#finish.begin();
+    this.#renderer.render(lounge.scene, cam);
+    this.#finish.end(cam, true);
+  }
+
   #draw(state: GameState, dt: number, draw: boolean): void {
     if (this.#vista) {
       this.#lookOver(this.#vista, state, this.#vista.still ? 0 : dt, draw);
@@ -1898,6 +1926,10 @@ export class GameView {
     }
     if (this.#bedside && this.#alarm) {
       this.#inBed(this.#bedside, this.#alarm, draw);
+      return;
+    }
+    if (this.#lounge && this.#tv) {
+      this.#onCouch(this.#lounge, this.#tv, draw);
       return;
     }
     if (this.#inside) {

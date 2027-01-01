@@ -449,6 +449,22 @@ export class Sound {
     }
   }
 
+  /** The morning show coming on: four notes out of a small speaker across the room, over a bit of wind. */
+  sting(): void {
+    [523, 659, 784, 1047].forEach((hz, i) => {
+      const long = i === 3 ? 1.1 : 0.34;
+      this.#tone(hz, hz * 0.998, 0.035, long, 'triangle', 0.35 + i * 0.16);
+      this.#tone(hz / 2, hz / 2, 0.022, long, 'sine', 0.35 + i * 0.16);
+    });
+    this.#puff(480, 0.8, 0.02, 1.2, 2.4, 0.3, 760);
+  }
+
+  /** The button on the remote, and the set going off. */
+  click(): void {
+    this.#puff(2600, 2.4, 0.07, 0.002, 0.03);
+    this.#tone(190, 70, 0.05, 0.16, 'sine', 0.03);
+  }
+
   /** A thumb on the phone, and it's quiet. */
   hush(): void {
     this.#buzzing?.gain.cancelScheduledValues(0);

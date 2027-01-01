@@ -78,6 +78,12 @@ export const houses = [
     },
     // A small puddle, to suit a small walk.
     iceAt: { x: -1.4, z: 5.6, w: 1.3, d: 1.3 },
+    // After the first hard freeze it's the whole walk, end to end.
+    errand: {
+      name: 'A walk of solid ice',
+      only: ['path'],
+      iceAt: { x: -1.4, z: 4.725, w: 4, d: 14, dustM: 0.02 },
+    },
   },
   {
     id: 'side',

@@ -63,9 +63,9 @@ class Player {
 }
 
 describe('the cards about something new', () => {
-  it('come one at a time over the first six days, each on the day it belongs to', () => {
+  it('come one at a time over the first eight days, each on the day it belongs to', () => {
     const p = new Player();
-    for (let d = 1; d <= 6; d++) p.day(100, ['pruitt', 'rowan']);
+    for (let d = 1; d <= 8; d++) p.day(100, ['pruitt', 'rowan']);
     expect(p.had.map(({ id, day, jobs }) => `${String(day)}.${String(jobs)} ${id}`)).toEqual([
       '1.0 start',
       '1.0 walk',
@@ -78,7 +78,7 @@ describe('the cards about something new', () => {
       '3.0 wet',
       '4.0 doctor',
       '4.0 longWalk',
-      '6.0 deep',
+      '8.0 deep',
     ]);
   });
 

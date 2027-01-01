@@ -150,7 +150,7 @@ describe('what goes along', () => {
   it('knows what a job needs from what would only help, and all of that is worth packing', () => {
     let both = 0;
     // With a snowblower at home too, there are cars to clear.
-    const done = ['alder', 'hall', 'linden'];
+    const done = ['alder', 'hall', 'rink', 'linden'];
     const c0 = morning(owner, { tools: [...all, 'blower'], rides: ['truck'], done });
     for (let c = c0, day = 0; day < 7; day++, c = sleep(data, c))
       for (const o of offers(data, c)) {
@@ -170,7 +170,7 @@ describe('what goes along', () => {
   });
 
   it('is what they have on the job, with no salt when there is no ice', () => {
-    const icy: Career = { ...owner, load: ['steel', 'salt'] };
+    const icy: Career = { ...owner, done: [...owner.done, 'rink'], load: ['steel', 'salt'] };
     const [offer] = offers(data, icy) as [Offer];
     expect(offer.icy).toBe(true);
     expect(careerJob(data, icy, offer.neighbor).tools).toEqual(['salt', 'steel']);

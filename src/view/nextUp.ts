@@ -1,7 +1,7 @@
 import { goldSpot, wants, type Career, type Offer } from '../core/career';
 import type { GameData } from '../data';
 import { goalAt, goalName, tillThen } from './goldCard';
-import { dollars, goldJobOf, inWords } from './jobBoard';
+import { dollars, goldJobOf, inWords, wareName } from './jobBoard';
 
 /** What's next and what that waits on, in a few words each. It's the gold place on the board (goldCard.ts), said anywhere else. */
 export interface NextUp {
@@ -21,7 +21,15 @@ export function nextUp(data: GameData, career: Career, out: Offer | null): NextU
     case 'ready':
       return {
         title: goldJobOf(spot.offer.neighbor.name),
-        says: `It's on the job board${due(spot.offer)}`,
+        says: `It's on the job board${due(spot.offer)}${withoutMelt(data, career, spot.offer)}`,
+      };
+    case 'news':
+      return {
+        title: 'Watch the morning weather',
+        says:
+          out || spot.today.is !== 'bed'
+            ? `There's talk of a freeze. ${out ? 'Finish up here first' : tillThen(data, spot.today)}`
+            : 'Go to sleep, and it\u2019ll be on TV',
       };
     case 'tomorrow':
       return {
@@ -44,15 +52,24 @@ export function nextUp(data: GameData, career: Career, out: Offer | null): NextU
               for: wants(data, career, spot.ware.tool),
             };
       const { price, for: who } = goal;
+      const freezes = who?.mission?.freeze?.buy === goal.what;
       const costs = `${dollars(price)}, ${career.money < price ? `you have ${dollars(career.money)}` : goalAt(data, goal.what)}`;
       return {
         title: `Get the ${goalName(data, goal.what)}`,
-        says: `${costs}${who ? `. Then ${inWords(goldJobOf(who.name))}` : ''}`,
+        says: `${costs}${freezes ? '. It freezes tonight' : who ? `. Then ${inWords(goldJobOf(who.name))}` : ''}`,
       };
     }
     case 'done':
       return { title: "Every gold job's done", says: 'Take whatever jobs you like' };
   }
+}
+
+/** For solid ice, with nothing to melt it: it can be chopped, but there's an easier way. */
+function withoutMelt(data: GameData, { tools }: Career, { mission }: Offer): string {
+  const ware = data.career.shop.find((w) => w.tool === mission?.freeze?.buy);
+  return ware && !tools.some((t) => t === ware.tool)
+    ? `. ${wareName(data, ware.tool)}, ${dollars(ware.price)}, makes it easy`
+    : '';
 }
 
 /** The line itself: small, and only ever redrawn when it says something else. One goes up over the yard and one in Settings. */
