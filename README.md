@@ -181,6 +181,14 @@ The game keeps a log on the player's own device: which controls, each scoop and 
 the walk is every 10 seconds, how long it took, how each drive went (speeds, road and snow, slides), the
 frame rate, and the browser and screen size. It only leaves by itself as part of a report from a preview (below). `src/view/playLog.ts` writes the lines, and `src/data/logs.ts` has its numbers.
 
+Two kinds of line are for when it doesn't run smoothly:
+
+- **`perf.hitch`** is one frame that came badly late, with what the frame before it did: how long the page worked
+  (`pageMs`), how much of that was getting yards ready, which one and its longest step, what was new to the graphics chip,
+  and which houses were close. A late one with a small `pageMs` was the graphics chip, or the device itself
+- **`sound.gap`** is sound that was lost: how much (`lostMs`), over how long, and how far ahead it's made. `sound.state` says when
+  the device stops the sound and starts it again, as it can for a phone call
+
 Settings has two buttons for it:
 
 - **Send it** posts the log to this site's `/api/logs` and shows a four-letter code to quote. The

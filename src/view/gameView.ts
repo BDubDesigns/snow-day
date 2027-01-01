@@ -52,6 +52,10 @@ import type { Alarm } from '../core/alarm';
 import type { Uses } from './store/readying';
 import { FarShade } from '../quality/farShade';
 import { Finish } from '../quality/finish';
+import { Sender } from '../quality/sender';
+import { PatchShade } from '../quality/patchShade';
+import type { Went } from './hitchLog';
+import { leaveStill } from '../quality/still';
 import { FINELY, snowDetail } from './snowDetail';
 import { StoreView } from './store/storeView';
 import { THICK } from './storeFront';
@@ -62,6 +66,8 @@ import { townFrame, TownView } from './townView';
 import { Tracks } from './tracks';
 import type { Vista } from './vista';
 import { type Kit, type Lies, YardView } from './yardView';
+
+leaveStill();
 
 const MAX_BALLS = 24;
 const MAX_CLUMPS = 160;
@@ -104,6 +110,13 @@ const MELT_HZ = 6;
 const DRIVE_SHADE_M = 6;
 /** The shadows cover this much ground either side of them (m), and move along in steps, so they don't shimmer. */
 const SHADE = { x: 16.5, z: 13.5, insideM: 9, stepM: 2 };
+
+/** What draws something, as three.js has it. */
+interface Asked {
+  isReady: () => boolean;
+  getUniforms: () => unknown;
+  getAttributes: () => unknown;
+}
 
 interface Flat {
   x: number;
@@ -166,6 +179,8 @@ export class GameView {
   #spotOn = 0;
   readonly #lit: Lit;
   #shadowDue = true;
+  /** Where nothing but snow has moved, so that only the shadows there are due. */
+  readonly #patches: PatchShade;
   /** How long since the shadows were last drawn (s). */
   #shadeS = Infinity;
   /** How long since anything was dug, pushed or thrown (s). */
@@ -208,7 +223,6 @@ export class GameView {
   readonly #hills: Hills;
   readonly #gear: readonly [glove: THREE.MeshStandardMaterial, cloth: THREE.MeshStandardMaterial];
   readonly #dome: Sky;
-  #env: THREE.WebGLRenderTarget | null = null;
   #storm: Storm | null = null;
   /** How it looks under that, with the sun where it is over the town. */
   #look: Look;
@@ -289,6 +303,7 @@ export class GameView {
     sun.shadow.bias = -0.0006;
     sun.shadow.normalBias = 0.035;
     this.#sun = sun;
+    this.#patches = new PatchShade(sun);
     this.#sky = new THREE.HemisphereLight(
       look.ambient.sky,
       look.ambient.ground,
@@ -318,6 +333,7 @@ export class GameView {
     const kit: Kit = {
       renderer: r,
       mirror: new Mirror(r, noise),
+      sender: new Sender(r),
       noise,
       clods: this.#clods,
       gear,
@@ -508,8 +524,33 @@ export class GameView {
       drawn.ready = true;
     });
     while (!drawn.ready) yield 'wait';
+    yield* this.#ask();
     this.#compiled.add(yard.id);
   }
+
+  readonly #asked = new WeakSet();
+
+  /**
+   * three.js asks each thing that draws what it wants to know the first time it's used, and has to stop and wait for the
+   * graphics chip's answer. So that's asked now, one at a time.
+   */
+  *#ask(): Generator<undefined> {
+    for (const p of [...(this.#renderer.info.programs ?? [])] as unknown as Asked[]) {
+      if (this.#asked.has(p) || !p.isReady()) continue;
+      this.#asked.add(p);
+      p.getUniforms();
+      p.getAttributes();
+      yield;
+    }
+  }
+
+  /** Sends over all that stands in the town, a little at a time. */
+  *raiseTown(): Generator<'wait' | undefined> {
+    yield* this.#kit.sender.send(this.#town.group);
+    yield* this.#ask();
+    this.townReady = true;
+  }
+  townReady = false;
 
   /**
    * Makes ready whatever draws all this, and the shadows it throws, seen or not. Left till it's first wanted, each
@@ -536,7 +577,7 @@ export class GameView {
   }
 
   /** The same, for what's been laid on it since. From then on it's there to be seen. */
-  *spread(data: GameData, lies: Lies): Generator<void> {
+  *spread(data: GameData, lies: Lies): Generator {
     const yard = this.#yardOf(data);
     const { packSquash } = snowUnder(this.#data, lies.snow.storm);
     yield* yard.laying(lies, this.#look, packSquash);
@@ -684,6 +725,24 @@ export class GameView {
   *raiseStore(): Generator<'wait' | undefined> {
     const store = this.#storeView();
     while (!store.ready) yield store.step();
+    yield* this.#ask();
+  }
+
+  /** What the graphics chip's holding, and which yards are close, for the log. */
+  get holds(): Pick<Went, 'has' | 'reflecting' | 'close'> {
+    const { programs, memory } = this.#renderer.info;
+    return {
+      has: {
+        programs: programs?.length ?? 0,
+        shapes: memory.geometries,
+        pictures: memory.textures,
+      },
+      reflecting: this.#kit.mirror.taker.busy,
+      close: [...this.#yards.values()]
+        .filter((y) => y.shown.props)
+        .map((y) => y.id)
+        .join(' '),
+    };
   }
 
   get storeReady(): boolean {
@@ -694,6 +753,7 @@ export class GameView {
   *raiseHome(): Generator<'wait' | undefined> {
     const garage = this.#garageView();
     while (!garage.ready) yield garage.step();
+    yield* this.#ask();
   }
 
   get homeReady(): boolean {
@@ -818,7 +878,10 @@ export class GameView {
     this.#time += dt;
     this.#placeShovels(state);
     this.#placeBodies(state);
-    if (this.#at.update(state, this.#company, dt)) this.#shadowDue = true;
+    const shifted = this.#at.update(state, this.#company, dt, (where) => {
+      this.#patches.part(where);
+    });
+    if (shifted) this.#shadowDue = true;
     this.#sight(cam.position, v.near);
     this.#shade(here(v.shade), SHADE.stepM);
     this.#over.position.set(cam.position.x, 0, cam.position.z);
@@ -1008,12 +1071,13 @@ export class GameView {
   #castShadows(dt: number, mostHz = this.#tier.shadowHz): void {
     this.#shadeS += dt;
     const { shadow } = this.#sun;
-    const moved = this.#shadowDue;
+    const moved = this.#shadowDue || this.#patches.due;
     // The far ones are drawn along with whatever else is, or by themselves if they've gone too far for the old ones.
     if (!this.#inside && this.#farShade.follow(this.#camera.position, this.#sun, moved, dt))
       this.#renderer.shadowMap.needsUpdate = true;
     // A frame that comes out a little short of the time still counts. Stills are always drawn as they are.
-    if (!(this.#shadowDue || this.#rideDue) || (dt && this.#shadeS < 1 / mostHz - dt * 0.4)) return;
+    if (!(moved || this.#rideDue) || (dt && this.#shadeS < 1 / mostHz - dt * 0.4)) return;
+    this.#patches.ready(this.#shadowDue || this.#rideDue);
     this.#renderer.shadowMap.needsUpdate = shadow.needsUpdate = true;
     this.#shadowDue = this.#rideDue = false;
     this.#shadeS = 0;
@@ -1075,10 +1139,10 @@ export class GameView {
     const { r, g, b } = this.#fog.color;
     this.#hills.dress(this.#fog, new THREE.Color(r / usual.r, g / usual.g, b / usual.b));
     dressSky(this.#dome, look);
-    // Close-up things reflect the sky: a tiny picture of it, taken once.
-    this.#env?.dispose();
-    this.#env = this.#kit.mirror.sky(look);
-    for (const m of this.#gear) m.envMap = this.#env.texture;
+    // Close-up things reflect the sky: a tiny picture of it.
+    this.#kit.mirror.sky(this, look, (sky) => {
+      for (const m of this.#gear) m.envMap = sky;
+    });
     this.#driving?.setLook(look);
     const snow = snowUnder(this.#data, storm);
     this.#ground.setLook(look, snow);
@@ -1655,6 +1719,9 @@ export class GameView {
     // The last one had more in it than there usually is, so that's out of the way first.
     if (timing && vista) this.#wait();
     const since = performance.now();
+    // Stills are always drawn as they are, and one that's timed is for what there always is.
+    if (!dt) this.#kit.mirror.finish();
+    else if (!timing) this.#kit.mirror.work();
     this.#changeOver(dt);
     this.#sharpen();
     // At its busiest the shadows are drawn again every frame.
@@ -1753,8 +1820,13 @@ export class GameView {
     this.#loose.update(state, went, pusher.bladeW, this.#chunky, dt);
     this.#thrown.update(state, pusher.bladeW, dt);
     // Wheels press down snow the whole way, and nobody at that speed sees its shadows wait a moment.
-    if (at.update(state, this.#company, dt) && (!drives || this.#frame % 20 === 0))
-      this.#shadowDue = true;
+    const pressed: THREE.Box3[] = [];
+    const moved = at.update(state, this.#company, dt, (where) => pressed.push(where));
+    if (drives) this.#shadowDue ||= (moved || pressed.length > 0) && this.#frame % 20 === 0;
+    else {
+      this.#shadowDue ||= moved;
+      for (const where of pressed) this.#patches.part(where);
+    }
     this.#sight(cam.position);
     // Shadows are the dearest thing to draw, so at speed they come along in longer steps.
     const { rideShade } = this.#tier;
@@ -2073,6 +2145,7 @@ export class GameView {
     const mine = [this.#held.group, this.#flakes, ...thrown];
     for (const m of mine) m.visible = false;
     this.#farShade.follow(cam.position, this.#sun, true, Infinity);
+    this.#patches.ready(true);
     this.#renderer.shadowMap.needsUpdate = this.#sun.shadow.needsUpdate = true;
     this.#peeks = this.#peek(state, cam);
     this.#paint(cam);
