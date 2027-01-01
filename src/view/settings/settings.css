@@ -7,11 +7,12 @@
   --edge: 48px;
   inset: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
     max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
-  display: flex;
-  flex-direction: column;
+  /* The arrow back has the corner to itself, clear of the pages' edges. */
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / 48px minmax(0, 1fr);
   gap: 8px;
   width: auto;
-  max-width: 1060px;
+  max-width: 1116px;
   height: auto;
   max-height: 620px;
   padding: 0;
@@ -47,7 +48,7 @@
 
 .settings .deck {
   position: relative;
-  flex: 1;
+  grid-column: 2;
   min-height: 0;
   overflow: hidden;
   /* So nothing can scroll it sideways, a controller's pick included. */
@@ -477,9 +478,46 @@
   margin: 0;
 }
 
-/* The ways out of it, there whatever page they're on. */
+/* Back to where they were: small, and up in the corner. */
+.settings .out {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  align-self: start;
+  width: 48px;
+  min-height: 48px;
+  padding: 0;
+  border-radius: 24px;
+  background: linear-gradient(#fff, #e6eefa);
+  color: var(--ink);
+  box-shadow: 0 4px 14px rgb(23 51 92 / 34%);
+}
+.settings .out svg {
+  width: 26px;
+  height: 26px;
+}
+.settings .out kbd {
+  min-width: 26px;
+  margin: 0 0 7px;
+  padding: 0 4px;
+}
+/* A thumb that lands just past it still gets it. */
+.settings .out::before {
+  content: '';
+  position: absolute;
+  inset: -12px 0 auto -12px;
+  width: 64px;
+  height: 72px;
+}
+
+/* On the main screen there's nowhere else, so the pages go right down to the bottom. */
+.menu.settings:has(> .ways[hidden]) {
+  row-gap: 0;
+}
+/* Everywhere else there is to go, there whatever page they're on. */
 .settings .ways {
-  flex: none;
+  grid-column: 2;
   margin: 0;
 }
 .settings .ways button {
@@ -490,15 +528,12 @@
   font-size: 16px;
   line-height: 1.1;
 }
-.settings .ways .back {
-  flex: 1.35;
-  background: var(--ink);
-}
 
 /* Not much wider than it's tall: a small phone, or a narrow window. */
 @media (max-width: 760px) {
   .menu.settings {
     --edge: 44px;
+    column-gap: 6px;
   }
   .settings .in {
     padding: 12px 14px 12px 18px;
