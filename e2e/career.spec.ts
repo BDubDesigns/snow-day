@@ -204,27 +204,39 @@ test('two jobs buy the wide pusher, and it is still theirs after closing the pag
   await picture(page, 'third-job');
 });
 
-test('buying the pusher fits over a full board on any phone, and never reads as a job', async ({
+test('the gold place is never empty, and fits over a full board on any phone without reading as a job', async ({
   page,
 }) => {
-  const five = ['birch', 'hawthorn', 'juniper', 'grange', 'pruitt'];
-  for (const calls of [five, five.slice(0, 2)]) {
+  const five = ['birch', 'hawthorn', 'juniper', 'halloran', 'alder'];
+  for (const [calls, money, says] of [
+    [five, 60, 'Get the wide pusher'],
+    [five.slice(0, 2), 60, 'Get the wide pusher'],
+    [five, 20, 'Saving for the wide pusher'],
+    [five.slice(0, 2), 20, 'Saving for the wide pusher'],
+  ] as const) {
     await page.addInitScript(
       (text) => {
         localStorage.setItem('snow-day-career', text);
       },
       JSON.stringify({
-        ...{ version: 1, day: 3, money: 60, tools: ['red'], load: ['red'], worked: [], calls },
-        ...{ done: ['alder', 'hall'], everybody: 2, storm: 'fresh', night: 3, been: everywhere },
+        ...{ version: 1, day: 4, money, tools: ['red'], load: ['red'], worked: [], calls },
+        ...{ done: ['alder', 'hall', 'juniper'], everybody: 2, storm: 'fresh', night: 4 },
+        been: everywhere,
         taught: everyLesson,
       }),
     );
     await openMain(page);
     await page.getByRole('button', { name: 'Career' }).tap();
     const board = boardOf(page);
-    const quest = board.locator('.quest');
-    await expect(quest).toContainText('Get the wide pusher');
+    const quest = board.locator('.quest:not([hidden])');
+    await expect(quest).toHaveCount(1);
+    await expect(quest).toContainText(says);
+    await expect(quest).toContainText(money < 45 ? '$20 of $45' : "It's $45");
     await expect(quest).not.toContainText('ouble');
+    // There's nothing to press till they can pay for it.
+    await expect(board.getByRole('button', { name: 'the wide pusher' })).toHaveCount(
+      money < 45 ? 0 : 1,
+    );
     await expect(board.locator('.gold')).toHaveCount(0);
     for (const [width, height] of [
       [986, 443],
@@ -233,10 +245,10 @@ test('buying the pusher fits over a full board on any phone, and never reads as 
       [667, 375],
     ] as const) {
       await page.setViewportSize({ width, height });
-      const size = `${String(calls.length)} callers, ${String(width)} by ${String(height)}`;
+      const size = `${says}, ${String(calls.length)} callers, ${String(width)} by ${String(height)}`;
       await logPicture(page, `quest ${size}`);
       const boxes = await board
-        .locator('.call, .quest, footer button:not([hidden])')
+        .locator('.call, .quest:not([hidden]), footer button:not([hidden])')
         .evaluateAll((all) =>
           all.map((el) => {
             const { top, bottom, left, right } = el.getBoundingClientRect();
@@ -390,7 +402,8 @@ test("Mr. Linden's driveway waits for the snowblower, says what that's for, and 
   const tools = ['red', 'pusher', 'brush', 'blower'];
   await saved(page, {
     ...{ version: 1, day: 7, money: 20, tools, load: tools, rides: ['truck'], worked: [] },
-    ...{ storm: 'fresh', night: 7, done: ['alder', 'hall'], calls: ['linden', 'birch', 'grange'] },
+    ...{ storm: 'fresh', night: 7, calls: ['linden', 'birch', 'grange'] },
+    done: ['alder', 'hall', 'juniper', 'pruitt', 'grange', 'tamarack'],
     ...{ everybody: 2, taught: ['few', 'gold', 'everybody', 'store', 'longWalk', 'wet', 'deep'] },
   });
   await openMain(page, '/', true);
@@ -427,7 +440,7 @@ test('an icy job pays more, and what they shake out comes off it', async ({ page
   await expect(board.locator('.news')).toContainText('it froze hard underneath');
   const first = board.locator('.call').first();
   await expect(first).toContainText('Icy');
-  await expect(first).toContainText('$30');
+  await expect(first).toContainText('$45');
   await picture(page, 'icy-morning');
   // The trunk was full when they bought it, so it's still on the wall.
   await expect(first).toContainText('Bring: Steel');
@@ -524,3 +537,26 @@ test('sleeping through a day and starting over are both asked about first', asyn
   await expect(board.locator('.purse')).toContainText('$0');
   await expect(board.locator('.call')).toHaveCount(1);
 });
+
+// Two of the gold jobs in the middle of chapter one. One's only part of its yard.
+for (const [id, name, line, asks, done] of [
+  ['juniper', 'Miss Juniper', 'Path to hens', 'my hens are buried', 2],
+  ['grange', 'The Grange', 'Walkway', 'Dance tonight', 4],
+] as const)
+  test(`the gold job for ${name} says what it is for, and is only that`, async ({ page }) => {
+    await saved(page, {
+      ...{ version: 1, day: 5, money: 5, tools: ['red'], load: ['red'], worked: [] },
+      ...{ storm: 'fresh', night: 4, calls: [id, 'birch', 'alder'], everybody: 2 },
+      ...{ done: ['alder', 'hall', 'juniper', 'pruitt'].slice(0, done), taught: everyLesson },
+    });
+    await openMain(page);
+    await page.getByRole('button', { name: 'Career' }).tap();
+    const first = boardOf(page).locator('.call').first();
+    await expect(first).toContainText(name);
+    await expect(first).toContainText('Pays double');
+    await takeFirstJob(page);
+    await expect(page.locator('.toast.on')).toContainText(asks);
+    await expect(page.locator('.clip')).toContainText(line);
+    await expect(page.locator('.clip li')).toHaveCount(1);
+    await picture(page, `gold-${id}`);
+  });

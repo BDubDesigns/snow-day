@@ -121,7 +121,8 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   `/?with=pusher`, `/?with=brush`, `/?with=snowshoes`, `/?with=steel`, `/?with=salt`, `/?with=truck`, `/?with=blower`, `/?with=plow`,
   `/?with=thrower` or `/?with=loop` (once the drift's gone) with no save starts a career right there, for playtests, and
   `/?money=65` starts one with that much saved (`&storm=deep` picks what fell). `/?day=hall` and `/?day=doctor` open on the first morning the town hall or the
-  doctor calls (any neighbor's id will do), and `/?opening` on the alarm. Those three never touch the save on the device. The sky for each
+  doctor calls (any neighbor's id will do), `/?day=hens`, `/?day=shop`, `/?day=dance` and `/?day=firewood` on the morning of that
+  mission (`mission.id`), and `/?opening` on the alarm. None of those touch the save on the device. The sky for each
   part of the day is `hours` in `src/data/look.ts`
 - `src/data/lessons.ts` how Career's taught. The `cards` say what's going on and why. `src/core/lessons.ts` says when each is
   due (once in a career, and never two in one place without a job in between), and `src/view/lessonCard.ts` draws them. No

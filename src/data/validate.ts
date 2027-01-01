@@ -283,10 +283,35 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
   const named = (id: string): boolean => career.neighbors.some((n) => n.id === id);
   missions.list.forEach((id, i) => {
     if (!named(id)) issue(['career', 'missions', 'list', i], 'There is no neighbor with this id');
-    // Everybody after one of these waits for it, so only the last can be one they need something for.
-    if (i < missions.list.length - 1 && career.neighbors.some((n) => n.id === id && n.needs))
+    // Everybody after one of these waits for it. They can be sent to the shop for something they've the money for in a day or
+    // two, but what's no use without something else first is a long way off, so that can only be the last.
+    const needs = career.neighbors.find((n) => n.id === id)?.needs;
+    const far = career.shop.some((w) => w.tool === needs && w.needs);
+    if (
+      i < missions.list.length - 1 &&
+      needs &&
+      (far || !career.shop.some((w) => w.tool === needs))
+    )
       issue(['career', 'missions', 'list', i], 'This waits for a tool, and the rest wait for it');
   });
+  career.neighbors.forEach(({ id, house, route, mission }, i) => {
+    const at = ['career', 'neighbors', i, 'mission'];
+    if (mission && !missions.list.includes(id)) issue(at, 'This is no mission');
+    if (mission && career.neighbors.findIndex((n) => n.mission?.id === mission.id) !== i)
+      issue([...at, 'id'], 'Two missions share this id');
+    if (mission && route) issue(at, 'Nothing changes at a road');
+    const errand = data.houses.find((h) => h.id === house)?.errand;
+    if (!mission && errand && missions.list.includes(id))
+      issue(at, 'Nobody says what the one thing that cannot wait is');
+    // The snow it's about has to be able to fall while it's the one they're up to.
+    const { storm, done } = weather.waits;
+    if (mission?.snow && !weather.deck.includes(mission.snow))
+      issue([...at, 'snow'], 'This never falls again');
+    if (mission?.snow === storm && missions.list.indexOf(id) <= missions.list.indexOf(done))
+      issue([...at, 'snow'], 'This waits for the snow, and the snow waits for it');
+  });
+  if (!missions.list.includes(weather.waits.done))
+    issue(['career', 'weather', 'waits', 'done'], 'This is no mission, so it might never be done');
   urgent.who.forEach((id, i) => {
     if (!named(id)) issue(['career', 'urgent', 'who', i], 'There is no neighbor with this id');
     if (missions.list.includes(id))
@@ -295,7 +320,7 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
   const { firstDays } = career;
   if (!missions.list.includes(firstDays.opens))
     issue(['career', 'firstDays', 'opens'], 'This is no mission, so it might never call');
-  for (const part of ['few', 'after', 'longWalks'] as const)
+  for (const part of ['few', 'longWalks'] as const)
     firstDays[part].forEach((id, i) => {
       const n = career.neighbors.find((other) => other.id === id);
       const at = ['career', 'firstDays', part, i];

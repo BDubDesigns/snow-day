@@ -191,6 +191,8 @@ export const houses = [
       snowman: { x: -2.8, z: 4.6, yawDeg: -20 },
     },
     iceAt: { x: -7.6, z: 5.2, w: 1.2, d: 1.6 },
+    // The first time, with the hens buried. Nobody's going out by the front door till they've been seen to.
+    errand: { name: 'The buried hens', only: ['trail'] },
   },
   {
     id: 'drive',
@@ -403,6 +405,8 @@ export const houses = [
       snowman: { x: -6.6, z: 5.1, yawDeg: 18 },
     },
     iceAt: { x: -2.4, z: 5.2, w: 1.2, d: 1.6 },
+    // The first time, with the stove out. All of this yard after a deep night is about twenty minutes, and this is a third of it.
+    errand: { name: 'Out of firewood', only: ['shed'] },
   },
   {
     id: 'brick',

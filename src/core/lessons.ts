@@ -87,7 +87,9 @@ const RULES: Record<LessonWhen, Rule> = {
   },
   goldDue: {
     due: (data, career) => {
-      const offer = offers(data, career).find((o) => o.gold && o.by);
+      // It's all about the one that opens the board.
+      const { opens } = data.career.firstDays;
+      const offer = offers(data, career).find((o) => o.gold && o.by && o.neighbor.id === opens);
       return offer ? { who: offer.neighbor.name, by: offer.by } : null;
     },
     past: ({ career: { missions, neighbors } }, { done }) =>

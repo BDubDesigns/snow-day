@@ -1,0 +1,107 @@
+import type { Career, Goal, GoldSpot } from '../core/career';
+import { isToy } from '../core/belt';
+import type { GameData, Neighbor, VehicleId, WareId } from '../data';
+import { cardPicture, pictureOf } from './cardPictures';
+import { dollars, toolName } from './jobBoard';
+import { toolPicture } from './toolPictures';
+
+/** What the gold place on the board says while there's no gold job in it. */
+export interface GoldCard {
+  title: string;
+  says: string;
+  /** What's in its picture. One of a yard fills the frame, and one of a tool stands in it. */
+  picture: string | undefined;
+  of: 'yard' | 'tool';
+  /** How much of it they've saved (0 to 1), for something they can't pay for yet. */
+  saved?: number;
+  /** Where pressing it takes them: into the store, or off to wherever on the map it stands. Without one it's only to be read. */
+  go?: { in: 'store' } | { to: string };
+}
+
+const isVehicle = (data: GameData, what: Goal['what']): what is VehicleId => what in data.vehicles;
+
+/** What something they're saving for is called, in the middle of a sentence. */
+function goalName(data: GameData, what: Goal['what']): string {
+  if (isVehicle(data, what)) return data.vehicles[what].name.toLowerCase();
+  if (what === 'plow' || what === 'thrower') return data[what].sale.name.toLowerCase();
+  return toolName(data, what);
+}
+
+/** What the money's for, to go after how much it is: whose gold job needs it, or what it'll do once those are all done. */
+function why(data: GameData, { what, for: who }: Goal): string {
+  if (who?.needs === what) return `for ${who.name}'s gold job`;
+  if (who) return `to carry a ${toolName(data, who.needs as WareId)} to ${who.name}'s`;
+  if (what === 'plow') return 'to plow a whole road with';
+  return what === 'thrower' ? 'for what no plow gets through' : 'to carry every tool you have';
+}
+
+const yardOf = (data: GameData, { storm }: Career, n: Neighbor): string | undefined =>
+  cardPicture(pictureOf(n), storm, data.career.parts[0] ?? 'morning');
+
+/** What goes in the gold place. Null when that's the gold job itself, which has a card of its own. */
+export function goldCard(data: GameData, career: Career, spot: GoldSpot): GoldCard | null {
+  switch (spot.is) {
+    case 'ready':
+      return null;
+    case 'buy': {
+      const { tool, price } = spot.ware;
+      return {
+        title: `Get the ${toolName(data, tool)}`,
+        says: `It's ${dollars(price)}, and not one of today's jobs`,
+        ...{ picture: toolPicture(tool), of: 'tool', go: { in: 'store' } },
+      };
+    }
+    case 'tomorrow': {
+      const { neighbor } = spot;
+      // Somebody they've been to already today, or missed.
+      const again = career.calls.includes(neighbor.id);
+      return {
+        title: `${neighbor.name} ${again ? 'is back' : 'calls'} tomorrow`,
+        says: "That's the next gold job, and it pays double",
+        ...{ picture: yardOf(data, career, neighbor), of: 'yard' },
+      };
+    }
+    case 'save': {
+      const { what, price } = spot.goal;
+      const name = goalName(data, what);
+      const reason = why(data, spot.goal);
+      const drives = isVehicle(data, what) || what === 'plow' || what === 'thrower';
+      const picture = drives
+        ? cardPicture(what === 'thrower' ? 'drift' : 'sides', career.storm, 'midday')
+        : isToy(what)
+          ? undefined
+          : toolPicture(what);
+      const card = { picture, of: drives ? 'yard' : 'tool' } as const;
+      if (career.money < price)
+        return {
+          ...card,
+          title: `Saving for the ${name}`,
+          says: `${dollars(career.money)} of ${dollars(price)}, ${reason}`,
+          saved: career.money / price,
+        };
+      const at = isVehicle(data, what)
+        ? data.vehicles[what].stands.at
+        : what === 'plow' || what === 'thrower'
+          ? data[what].sale.stands.at
+          : null;
+      return {
+        ...card,
+        title: `Get the ${name}`,
+        says: `It's ${dollars(price)}, ${reason}`,
+        go: at === null ? { in: 'store' } : { to: at },
+      };
+    }
+    case 'snow':
+      return {
+        title: `${spot.neighbor.name} calls after the next big snow`,
+        says: "That's the next gold job, and it pays double",
+        ...{ picture: yardOf(data, { ...career, storm: spot.storm }, spot.neighbor), of: 'yard' },
+      };
+    case 'done':
+      return {
+        title: "That's every gold job in town",
+        says: 'Everybody you helped still calls, so take the jobs you like',
+        ...{ picture: cardPicture('manor', career.storm, 'midday'), of: 'yard' },
+      };
+  }
+}

@@ -181,6 +181,9 @@ const FITTED: Record<Fitted, string> = { plow: 'plow', thrower: 'big blower' };
 
 /** How long somebody's thanks stays up, before that card (s). */
 const THANKS_S = 3;
+/** And what they'd been waiting for somebody to do, which is longer, and comes a moment after any card (s). */
+const ASKS_S = 8.5;
+const AGAIN_S = 0.5;
 
 const KEY_NAMES: Record<Exclude<PadAction, 'menu'>, string> = {
   shovel: 'the left button',
@@ -781,7 +784,8 @@ export class Hud {
     this.#board = new JobBoard(this.#el.board, data, {
       take: (offer) => {
         this.#play('career');
-        this.#told = weatherTold(data, desk.career);
+        // Somebody who's been waiting for them gets straight to it.
+        this.#told = offer.mission?.asks ?? weatherTold(data, desk.career);
         this.#lookS = data.career.weather.told.afterS;
         hooks.career(desk.take(offer));
         // Whatever it needs that's hanging on the wall is worth going out to the garage for.
@@ -804,6 +808,11 @@ export class Hud {
         // Nobody walks into a store they've never been to.
         this.#play('career');
         hooks.headFor('store');
+        hooks.garage('off');
+      },
+      drive: (to) => {
+        this.#play('career');
+        hooks.headFor(to);
         hooks.garage('off');
       },
       bed: () => {
@@ -1448,9 +1457,15 @@ export class Hud {
   #lookedRound(): void {
     const { out } = this.#desk;
     const about = out && this.#mode === 'career' ? this.#teach({ at: 'yard', out }) : null;
+    // What they're there for still wants saying, once they've put the card away.
+    if (about !== null && out?.mission) {
+      this.#lookS = AGAIN_S;
+      return;
+    }
     // One about the snow has said it already.
     if (this.#told && about !== 'storm') {
-      this.#toast(`“${this.#told}”`, this.#data.career.weather.told.forS);
+      const { forS } = this.#data.career.weather.told;
+      this.#toast(`“${this.#told}”`, out?.mission ? ASKS_S : forS);
       this.#el.toast.classList.add('said');
     }
     this.#told = null;
@@ -2461,7 +2476,13 @@ export class Hud {
       }
       if (e.type === 'cleared') {
         this.#finishIn = this.#data.jobs[0].sweepS;
-        this.#double = this.#desk.out?.gold === true;
+        const { gold = false, mission } = this.#desk.out ?? {};
+        this.#double = gold;
+        if (mission) {
+          this.#finishIn = Math.max(this.#finishIn, THANKS_S + 1);
+          this.#toast(`“${mission.thanks}”`, THANKS_S + 1);
+          this.#el.toast.classList.add('said');
+        }
         this.#paid = this.#mode === 'career' ? this.#desk.paid(100, this.#job ?? NOTHING) : null;
       }
       // They get to say so before the card about the job comes up.

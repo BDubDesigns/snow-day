@@ -181,7 +181,7 @@ describe('what goes along', () => {
     const blows = morning(trucker, {
       tools: [...all, 'blower'],
       load: ['steel', 'brush', 'blower'],
-      done: ['alder', 'hall'],
+      done: data.career.missions.list.slice(0, -1),
     });
     const linden = from(blows, 'linden');
     expect(linden.car).toBe(true);
@@ -289,7 +289,8 @@ describe('the car and the truck', () => {
     // All of it goes in the truck, but only ever the one shovel that lifts.
     expect([...back.load].sort()).toEqual(all.filter((t) => t !== 'red').sort());
     // With a job on, what that needs goes in the trunk first.
-    const long = offers(data, { ...packed, calls: ['pruitt'] }).find(
+    const { list } = data.career.missions;
+    const long = offers(data, { ...packed, calls: ['pruitt'], done: list }).find(
       (o) => o.neighbor.id === 'pruitt',
     );
     if (!long) throw new Error('Nobody wants a long walk cleared');

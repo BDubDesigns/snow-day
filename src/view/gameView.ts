@@ -37,6 +37,7 @@ import { clodBlock, noiseTexture } from './noise';
 import { Clods } from './clods';
 import { FriendView } from './coop/friendView';
 import { NeighborView } from './people/neighborView';
+import { HelpedView } from './helped/helpedView';
 import { Thrown } from './thrown';
 import { type Burst, fallingSnow, NO_ROOF, Particles } from './particles';
 import { PlowSpray } from './plowSpray';
@@ -95,6 +96,9 @@ type Visit =
 
 /** A yard this near (m from the edge of its ground) is drawn close up, and nearer still so is snow they've dug. */
 const CLOSE_M = 10;
+
+/** How long a stove smokes thickly after it's lit (s). */
+const LIT_S = 60;
 const FINE_M = 4;
 /** From this far off its own snow is there, in big squares, in place of the town's (m). */
 const LAID_M = 45;
@@ -158,6 +162,8 @@ export class GameView {
   #friend: FriendView | null = null;
   /** Whoever's out on their porch. */
   readonly #neighbors: NeighborView[];
+  /** What's different in town for what they've done in it. */
+  readonly #helped: HelpedView;
   /** They've been got ready to draw, so the first sight of them holds nothing up. */
   #met = false;
   readonly #particles: Particles;
@@ -179,6 +185,8 @@ export class GameView {
   #upright = false;
   #breath = 2;
   #smoke = 0;
+  /** Where a stove's only just been lit, and how much longer that has to get going (s). */
+  #stove = { house: '', s: 0 };
   #spotOn = 0;
   readonly #lit: Lit;
   #shadowDue = true;
@@ -333,6 +341,8 @@ export class GameView {
     this.#over.add(this.#hills.mesh, this.#dome);
     scene.add(this.#town.group, this.#over);
     this.#town.group.add(this.#ground.group, this.#tracks.mesh);
+    this.#helped = new HelpedView(data, prop);
+    this.#town.group.add(this.#helped.group);
     this.#neighbors = state.neighbors.map((n, i) => {
       const view = new NeighborView(data, n, data.people.onPorch[i] as Porch, gear);
       this.#town.group.add(view.group);
@@ -1193,6 +1203,31 @@ export class GameView {
 
   get pixelRatio(): number {
     return this.#ratio;
+  }
+
+  /** Everybody whose gold job's done, by house, for what's changed there. Null when nothing has: in Arcade. */
+  helped(houses: readonly string[] | null): void {
+    if (this.#helped.set(houses)) this.#shadowDue = true;
+  }
+
+  /** One more, while they're standing there. */
+  help(house: string): void {
+    const cold = this.#helped.cold(house);
+    if (this.#helped.help(house)) this.#shadowDue = true;
+    if (cold) this.#stove = { house, s: LIT_S };
+  }
+
+  /** Whether there's a dance on, and how loud that is from here (0 to 1). */
+  set dancing(on: boolean) {
+    this.#helped.dancing = on;
+  }
+  get music(): number {
+    return this.#helped.music;
+  }
+
+  /** How many hens have had something to say, once. */
+  clucked(): number {
+    return this.#helped.clucked();
   }
 
   /** How fast they've just run something over that's only for looks, once, or null (m/s). It wants a sound. */
@@ -2342,6 +2377,7 @@ export class GameView {
       });
       if (moved && this.#at.id === n.house) this.#shadowDue = true;
     });
+    this.#helped.update(state, dt);
     if (this.#met) return;
     this.#met = true;
     for (const { group } of this.#neighbors)
@@ -2370,20 +2406,25 @@ export class GameView {
   }
 
   /** Smoke from that house's chimney. */
-  #smokes(dt: number, { chimney, place }: YardView): void {
+  #smokes(dt: number, { chimney, place, id }: YardView): void {
+    if (this.#helped.cold(id)) return;
+    this.#stove.s -= dt;
     this.#smoke -= dt;
     if (this.#smoke >= 0) return;
-    this.#smoke = 0.42;
+    // There's a good deal more of it while the wood's catching, so nobody misses it.
+    const thick = this.#stove.s > 0 && this.#stove.house === id;
+    this.#smoke = thick ? 0.2 : 0.42;
     const wind = (this.#at.wind.headingDeg * Math.PI) / 180;
     this.#particles.burst({
       at: { ...toYard(this.#at.place, toTown(place, chimney)), y: chimney.y },
       n: 1,
-      dir: { x: Math.cos(wind) * 0.9, y: 2.6, z: Math.sin(wind) * 0.9 },
+      dir: { x: Math.cos(wind) * 0.9, y: thick ? 1.3 : 2.6, z: Math.sin(wind) * 0.9 },
       spread: 0.15,
       size: 0.75,
-      life: 4.2,
+      life: thick ? 5 : 4.2,
       mist: 1,
-      alpha: 0.34,
+      alpha: thick ? 0.6 : 0.34,
+      ...(thick && { rises: 1.1, fluffy: true }),
     });
   }
 }

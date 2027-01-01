@@ -54,6 +54,8 @@ export interface Burst {
   alpha?: number;
   /** A ragged cloud, that can be drawn bigger than the rest. */
   fluffy?: boolean;
+  /** Warm, so it goes on up at this speed (m/s) and blows about as it goes, where anything else soon hangs still. */
+  rises?: number;
 }
 
 /** Crumbs and powder: everything the snow throws off. A fixed pool, so it never costs more than this. */
@@ -107,6 +109,7 @@ export class Particles {
   burst(b: Burst): void {
     const r = (): number => Math.random() * 2 - 1;
     const mist = b.mist ?? 0;
+    const drag = b.rises === undefined ? 0.6 + mist * 3.4 : 0.45;
     for (let i = 0; i < b.n; i++) {
       if (this.#live.length >= this.#max) this.#live.shift();
       const life = b.life * (0.6 + Math.random() * 0.8);
@@ -123,8 +126,8 @@ export class Particles {
         grow: mist * 2.4,
         alpha: b.alpha ?? 1,
         mist,
-        fall: 9.8 * (1 - mist * 0.94),
-        drag: 0.6 + mist * 3.4,
+        fall: b.rises === undefined ? 9.8 * (1 - mist * 0.94) : -b.rises * drag,
+        drag,
         ragged: b.fluffy ? 0.05 + Math.random() : 0,
       });
     }

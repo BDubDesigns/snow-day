@@ -2,6 +2,7 @@ import type { Motor } from '../core/drive';
 import type { GameEvent } from '../core/events';
 import type { Plow } from '../core/plow';
 import type { Goes, Storm } from '../data';
+import { Dance } from './dance';
 import { type Pitch, pitchOf, Voice } from './voice';
 
 interface Engine {
@@ -390,6 +391,30 @@ export class Sound {
       this.#puff(1500 + (i % 3) * 260, 2.2, 0.03, 0.004, 0.05, 0.1 + i * 0.19);
     this.#puff(160, 1.1, open ? 0.1 : 0.2, 0.006, 0.16, 1.84, 90);
   }
+
+  /** A hen or two with something to say: a few short notes, and a longer one that goes up. */
+  cluck(hens: number): void {
+    for (let n = 0; n < Math.min(3, hens); n++) {
+      const at = n * 0.23 + Math.random() * 0.1;
+      const high = 520 + Math.random() * 160;
+      for (let i = 0; i < 3; i++) this.#squawk(high, high * 0.72, 0.03, 0.075, at + i * 0.15);
+      this.#squawk(high * 0.95, high * 1.5, 0.04, 0.2, at + 0.47);
+    }
+  }
+
+  #squawk(from: number, to: number, vol: number, long: number, at: number): void {
+    this.#tone(from, to, vol, long, 'sawtooth', at);
+    this.#puff(from * 2.6, 5, vol * 0.9, 0.006, long * 0.8, at, to * 2.6);
+  }
+
+  /** The band at the Grange, heard through its walls: how loud that is from here (0 to 1). */
+  dance(near: number): void {
+    const [ctx, out] = [this.#ctx, this.#out];
+    if (!ctx || !out) return;
+    if (near > 0 && !this.muted) this.#band ??= new Dance(ctx, out);
+    this.#band?.play(this.muted ? 0 : near);
+  }
+  #band: Dance | null = null;
 
   /** A phone going off on a wooden table: the motor in it, the table under it, and a jar of change that joins in. */
   buzz(forS: number): void {
