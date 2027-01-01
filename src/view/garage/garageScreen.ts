@@ -233,7 +233,7 @@ export class GarageScreen {
   /** The one button: whatever they're looking at. With a job on, it's what comes next for that from anywhere else. */
   press(): void {
     const at = this.#at;
-    if (this.#done && (at === null || at === 'calls')) this.#hooks.bed();
+    if (this.#done && (at === null || at === 'calls')) this.#next();
     else if (at === 'calls') {
       if (this.#picks) this.#hooks.calls();
       else this.#next();
@@ -260,10 +260,11 @@ export class GarageScreen {
     return !this.#offer || this.#came === 'up' || this.#came === 'packing';
   }
 
-  /** What comes next for the job they've taken. */
+  /** What comes next for the job they've taken, or bed. */
   #next(): void {
     const pack = this.#pack;
-    if (this.#onlyIn) this.#take(this.#onlyIn);
+    if (this.#done) this.#hooks.bed();
+    else if (this.#onlyIn) this.#take(this.#onlyIn);
     else if (pack) {
       this.#desk.load(pack);
       this.#hooks.stowed();

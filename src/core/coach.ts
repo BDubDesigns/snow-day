@@ -73,7 +73,10 @@ const digs = ({ at, tool, ready }: Now): boolean =>
 
 const RULES: Record<Step['id'], Rule> = {
   // Back in the garage with nothing picked, they still need to find the board.
-  calls: { up: ({ at, out }) => at === 'garage' && !out, done: ({ out }) => out },
+  calls: {
+    up: ({ at, out, evening }) => at === 'garage' && !out && !evening,
+    done: ({ out }) => out,
+  },
   pick: {
     up: ({ at, out, evening, calls }) => at === 'board' && !out && !evening && calls,
     done: ({ out }) => out,

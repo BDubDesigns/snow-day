@@ -58,6 +58,15 @@ class Beginner {
 }
 
 describe('the how-to steps in Career', () => {
+  it('sends them to bed from the garage too, and not to see who called once nobody has', () => {
+    const b = new Beginner();
+    expect(b.wait(1, { at: 'garage', evening: true })).toBe('bed');
+    expect(b.wait(1, { at: 'board' })).toBe('bed');
+    b.wait(2, { at: 'garage', evening: false });
+    expect(b.had).toContain('bed');
+    expect(b.wait(2)).toBe('calls');
+  });
+
   it('never mentions loading to somebody who did that before it could', () => {
     // The pusher went in before they were ever told to, or it's an older save with it in there already.
     const b = new Beginner();
