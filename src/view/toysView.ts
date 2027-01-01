@@ -10,6 +10,8 @@ type Lies = (x: number, z: number) => number;
 
 /** As many of them in the air, or lying there fizzing, as ever get drawn. */
 const MOST = 12;
+/** Room all round one for its shadow, fuse and all (m). */
+const LONG_M = 0.1;
 /** How fast scraps of paper come down (m/s), and how often one that's lying there looks whether the snow under it has gone. */
 const FLUTTER_MPS = 1.1;
 const LOOKS = 12;
@@ -33,6 +35,8 @@ export class ToysView {
   readonly #scraps: Scrap[] = [];
   #many: Tier['toys'];
   #frame = 0;
+  /** Where their shadows were last drawn from. */
+  #shaded = new THREE.Box3();
   /** How hard the last bang shook whoever's looking, and how bright it lit everything, dying away (0 to 1). */
   #jolt = 0;
   #flash = 0;
@@ -165,21 +169,27 @@ export class ToysView {
     });
   }
 
-  /** `lies` is how high the snow is at a spot. */
-  update(bodies: readonly Body[], lies: Lies, dt: number): void {
+  /** `lies` is how high the snow is at a spot. `shade` hears where a cracker's moved, since its shadow goes with it. */
+  update(
+    bodies: readonly Body[],
+    lies: Lies,
+    dt: number,
+    shade: (where: THREE.Box3) => void,
+  ): void {
     this.#time += dt;
     this.#frame++;
     this.#jolt = Math.max(0, this.#jolt - dt * 2.6);
     this.#flash = Math.max(0, this.#flash - dt * 9);
-    this.#place(bodies, dt);
+    this.#place(bodies, dt, shade);
     this.#flutter(lies, dt);
     this.#sparks.update(dt);
     this.#smoke.update(dt);
   }
 
-  #place(bodies: readonly Body[], dt: number): void {
+  #place(bodies: readonly Body[], dt: number, shade: (where: THREE.Box3) => void): void {
     const [m, q, e] = [new THREE.Matrix4(), new THREE.Quaternion(), new THREE.Euler()];
     const one = new THREE.Vector3(1, 1, 1);
+    const [was, now] = [this.#shaded, new THREE.Box3()];
     let n = 0;
     for (const b of bodies) {
       if (!b.toy || n >= MOST) continue;
@@ -188,10 +198,16 @@ export class ToysView {
       q.setFromEuler(e.set(b.resting ? 0.3 : spin * 0.4, b.id * 2.1, -spin));
       m.compose(new THREE.Vector3(b.x, b.y, b.z), q, one);
       this.#crackers.setMatrixAt(n++, m);
+      now.expandByPoint(new THREE.Vector3(b.x, b.y, b.z));
       if (dt > 0) this.fizz(FUSE_TIP.clone().applyMatrix4(m), dt);
     }
     if (n || this.#crackers.count) this.#crackers.instanceMatrix.needsUpdate = true;
     this.#crackers.count = n;
+    if (n) now.expandByScalar(LONG_M);
+    if (now.equals(was)) return;
+    // Where it was and where it is, so it never leaves its shadow behind.
+    for (const box of [was, now]) if (!box.isEmpty()) shade(box);
+    this.#shaded = now;
   }
 
   #flutter(lies: Lies, dt: number): void {

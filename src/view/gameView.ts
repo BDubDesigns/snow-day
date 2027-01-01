@@ -1094,6 +1094,11 @@ export class GameView {
     this.#shadeS = 0;
   }
 
+  /** Whether the clipboard, if it's up, is down out of the way for now. */
+  lowerBoard(low: boolean): void {
+    this.#held.boardLow = low;
+  }
+
   /** Where the room for a name is on the screen, while the clipboard is up (px). */
   signAt(): Spot | null {
     const { board } = this.#held;
@@ -2262,7 +2267,14 @@ export class GameView {
       if (flame && dt > 0) this.#toys.flame(flame, dt);
     }
     if (state.ticks === 0) this.#toys.clear();
-    this.#toys.update(state.bodies, (x, z) => state.snow.heightAt(x, z), dt);
+    this.#toys.update(
+      state.bodies,
+      (x, z) => state.snow.heightAt(x, z),
+      dt,
+      (where) => {
+        this.#patches.part(where);
+      },
+    );
   }
 
   #placeBodies(state: GameState): void {
