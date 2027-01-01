@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { friendStart } from '../src/coop/beside';
 import { type Pipe, type Plan, Together, type Why } from '../src/coop/together';
 import { atHouse } from '../src/core/house';
 import { Rng } from '../src/core/rng';
@@ -290,6 +291,30 @@ describe('two players in one yard', () => {
     });
     two.rest();
   };
+
+  it('starts a friend where there is snow in reach, whichever yard it is', () => {
+    /** The most they get on the shovel from where they start, without taking a step. */
+    const scoops = (house: string, friend: boolean): number => {
+      const side = new Side(!friend);
+      side.lay({ house, storm: 'fresh', icy: false });
+      const { state } = side;
+      if (friend) {
+        const { x, z } = state.player;
+        const at = friendStart(state, side.data);
+        expect(Math.hypot(at.x - x, at.z - z), house).toBeLessThan(2);
+        side.put(at.x, at.z);
+      }
+      let most = 0;
+      side.input.main = true;
+      for (let i = 0; i < 2 / DT; i++) {
+        tick(state, side.input, side.data);
+        most = Math.max(most, state.player.load);
+      }
+      return most;
+    };
+    for (const { id } of data.houses)
+      expect(scoops(id, true), id).toBeGreaterThan(scoops(id, false) / 2);
+  });
 
   it('lets a friend go and come back, to the yard as it is by then', () => {
     const two = new Two(new Line());

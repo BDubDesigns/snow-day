@@ -39,6 +39,7 @@ import { Pace } from './quality/pace';
 import { where } from './report/where';
 import { app, storage } from './view/app';
 import { Controls } from './view/controls';
+import { friendStart } from './coop/beside';
 import { Company } from './view/coop/company';
 import { Desk } from './view/desk';
 import { ACTIONS } from './view/input/padLayout';
@@ -240,7 +241,7 @@ function start(): void {
       }
       play('arcade', arcadeJob(data, plan, [], plan.toys === true || toysOut()), true);
       const { player: p, snow } = state;
-      p.x += data.coop.friend.besideM;
+      Object.assign(p, friendStart(state, here));
       p.y = snow.heightAt(p.x, p.z, true);
       hud.visit();
       return { state, data: here };

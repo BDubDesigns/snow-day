@@ -22,7 +22,8 @@ env:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Room for a slow machine here too: it takes 5 to 11, nearly all of it the rules' own tests.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
