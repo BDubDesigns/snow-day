@@ -382,7 +382,7 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
     if (needs && (needs === tool || !(needs in data.vehicles || gets.includes(needs)))) {
       issue(['career', 'shop', i, 'needs'], 'This waits for something the shop never sells');
     }
-    if (career.tools.includes(tool)) {
+    if (career.tools.some((t) => t === tool)) {
       issue(['career', 'shop', i, 'tool'], 'The shop sells something they start with');
     }
     if (career.shop.findIndex((w) => w.tool === tool) !== i) {
@@ -451,7 +451,7 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
     if (z < garage.wall.from || z > garage.wall.to || y > garage.wall.high)
       issue(['garage', 'slots', id], 'This peg is off the board');
   for (const { tool } of career.shop)
-    if (!(tool in garage.slots || tool in store.floor))
+    if (tool !== 'snowshoes' && !(tool in garage.slots || tool in store.floor))
       issue(['garage', 'slots'], `There's no peg for ${tool}`);
   if (garage.start.z >= garage.room.d / 2 - garage.door.leaveM)
     issue(['garage', 'start'], 'They would wake up and go straight out');

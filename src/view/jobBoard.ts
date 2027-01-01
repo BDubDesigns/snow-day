@@ -47,7 +47,9 @@ export const wareName = (data: GameData, id: WareId): string =>
     ? data.tools.brush.name
     : id === 'salt'
       ? data.ice.salt.name
-      : data.tools.shovels[id].name;
+      : id === 'snowshoes'
+        ? 'Snowshoes'
+        : data.tools.shovels[id].name;
 
 /** The same in the middle of a sentence. */
 /** What the board's button for the store says. */

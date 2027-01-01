@@ -808,8 +808,13 @@ export class Hud {
       buy: (ware) => {
         if (!desk.buy(ware)) return;
         hooks.bought();
+        if (ware.tool === 'snowshoes') {
+          this.#bought = `The ${toolName(data, ware.tool)} are yours, and they're on your feet. They take no room in the ${backOf(data, desk.career).name.toLowerCase()}.`;
+          this.#store.tell(this.#bought);
+          return;
+        }
         const called = desk.offers().find((o) => o.neighbor.needs === ware.tool);
-        const home = !desk.career.load.includes(ware.tool);
+        const home = !desk.career.load.some((t) => t === ware.tool);
         const next = home
           ? `. Your ${backOf(data, desk.career).name.toLowerCase()} is full, so it's on the wall at home.`
           : called
@@ -2114,7 +2119,7 @@ export class Hud {
       turnRight: () => cap('D'),
       walk: () => cap('W A S D'),
       who: () => inWords(neighbor?.name ?? goal),
-      ware: () => (now.can ? toolName(this.#data, now.can as WareId) : ''),
+      ware: () => (now.can ? toolName(this.#data, now.can) : ''),
     };
     return text.split(/(\{\w+\})/).map((part) => fill[part.slice(1, -1)]?.() ?? part);
   }
@@ -2179,7 +2184,7 @@ export class Hud {
       ),
       load: p.load > 0 && p.act.kind !== 'dig',
       tool: inHand(state),
-      owns: career.tools.length,
+      owns: career.tools.length + Number(career.snowshoes),
       board: p.board,
       ready: this.#ready,
       store: storeAway(state, this.#data, 'store') < NEAR_STORE_M,

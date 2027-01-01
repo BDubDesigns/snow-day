@@ -1,21 +1,23 @@
 import * as THREE from 'three';
-import type { GameData, ToolId } from '../../data';
+import type { GameData, WareId } from '../../data';
 import { blowerGeometry } from './blower';
 import { brushGeometry } from './brush';
 import { saltGeometry } from './salt';
 import { shovelGeometry } from './shovel';
+import { snowshoesGeometry } from './snowshoes';
 
 /**
  * A tool turned to hang from the top of its handle, showing its front to the room, clean and dry. The snowblower stands on
  * its wheels, with its mouth to the room.
  */
 export function hanging(
-  id: Exclude<ToolId, 'hands'>,
+  id: WareId,
   data: GameData,
   made?: THREE.BufferGeometry,
 ): THREE.BufferGeometry {
   if (id === 'blower') return clean(standing(data));
   if (id === 'salt') return clean(saltGeometry());
+  if (id === 'snowshoes') return clean(snowshoesGeometry());
   const g = made?.clone() ?? (id === 'brush' ? brushGeometry(data) : shovelGeometry(id, data));
   // Both are built lying along +z with the handle rising, so find which way that handle runs.
   const p = g.getAttribute('position');

@@ -36,6 +36,21 @@ export function begin(p: Player, kind: ActKind): void {
   p.act = { kind, s: 0, done: false };
 }
 
+/**
+ * How much of their speed the snow round their feet takes: more the deeper they're in it, and more the heavier it is.
+ * Snowshoes keep them on top of it. Digging, or shoving the pusher on, it's only ever how deep it is, whatever's on their
+ * feet, so every tool feels the same with them and without. Backing off with the pusher is just walking.
+ */
+function wading(state: GameState, data: GameData, { moveZ }: Input): number {
+  const { act, sunkM } = state.player;
+  const { deepSlow, deepM, wadeMost } = data.player;
+  if (act.kind === 'dig' || (moveZ > 0 && (act.kind === 'shove' || act.kind === 'heave')))
+    return deepSlow * clamp(sunkM / deepM, 0, 1);
+  if (state.snowshoes) return 0;
+  const { slow, sinkM } = state.snow.storm.wade;
+  return Math.min(wadeMost, (slow * sunkM) / sinkM);
+}
+
 /** Walking: slower in deep snow and uphill, and every step packs the snow into a trail. */
 export function walk(state: GameState, data: GameData, input: Input, dt: number): void {
   const p = state.player;
@@ -59,7 +74,7 @@ export function walk(state: GameState, data: GameData, input: Input, dt: number)
     wz = mx * sin - mz * cos;
   }
   let speed = (running ? d.runMps : d.walkMps) * push;
-  speed *= 1 - d.deepSlow * clamp(p.sunkM / d.deepM, 0, 1);
+  speed *= 1 - wading(state, data, input);
   if (p.act.kind === 'dig') {
     const blade = bladeOf(state, data);
     speed *= blade.digWalk * (1 - p.load / blade.liftM3 / 3);

@@ -108,7 +108,7 @@ const RULES: Record<LessonWhen, Rule> = {
       const next = affordable(data, career);
       return next && next === data.career.shop[0] ? { tool: next.tool } : null;
     },
-    past: (data, { tools }) => data.career.shop.slice(0, 1).some((w) => tools.includes(w.tool)),
+    past: (data, { tools }) => tools.some((t) => t === data.career.shop[0]?.tool),
   },
   // What the pusher's for, on the first long walk they've got it with them for.
   longWalk: {
