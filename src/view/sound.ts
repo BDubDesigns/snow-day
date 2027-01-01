@@ -40,7 +40,7 @@ export class Sound {
   /** How loud the bristles are, and how long until they go quiet (s). */
   #sweeping = { loud: 0, s: 0 };
   /** A fuse, burning. */
-  #fuse: { gain: GainNode; band: BiquadFilterNode } | null = null;
+  #fuse: Voice | null = null;
   /** The same for the other player's blade or brush, a way off. */
   #theirs: Voice | null = null;
   #theirWork = { loud: 0, s: 0 };
@@ -472,8 +472,8 @@ export class Sound {
     const [ctx, f] = [this.#ctx, this.#fuse];
     if (!ctx || !f) return;
     const loud = this.muted || m > 25 ? 0 : 0.085 / (1 + (m / 2.2) ** 2);
-    f.band.frequency.setTargetAtTime(5600 + Math.random() * 1900, ctx.currentTime, 0.01);
-    f.gain.gain.setTargetAtTime(loud * (0.5 + Math.random() * 0.8), ctx.currentTime, 0.012);
+    f.hz(5600 + Math.random() * 1900, ctx.currentTime, 0.01);
+    f.loud(loud * (0.5 + Math.random() * 0.8), ctx.currentTime, 0.012);
   }
 
   /** A bang this far off (m). Snow on the ground soaks it up, so what comes back off the houses is only the low end of it. */

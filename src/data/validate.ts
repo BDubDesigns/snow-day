@@ -454,10 +454,7 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
     if (z < garage.wall.from || z > garage.wall.to || y > garage.wall.high)
       issue(['garage', 'slots', id], 'This peg is off the board');
   for (const { tool } of career.shop)
-    if (
-      tool !== 'snowshoes' &&
-      !(tool in garage.slots || tool in store.floor || tool in data.toys)
-    )
+    if (tool !== 'snowshoes' && !(tool in garage.slots || tool in store.floor || tool in data.toys))
       issue(['garage', 'slots'], `There's no peg for ${tool}`);
   if (garage.start.z >= garage.room.d / 2 - garage.door.leaveM)
     issue(['garage', 'start'], 'They would wake up and go straight out');

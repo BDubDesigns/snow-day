@@ -1,4 +1,4 @@
-import type { WareId } from '../data';
+import type { ToolId, WareId } from '../data';
 
 const PICTURES = import.meta.glob<string>('./toolPictures/*.webp', {
   eager: true,
@@ -7,5 +7,5 @@ const PICTURES = import.meta.glob<string>('./toolPictures/*.webp', {
 });
 
 /** A tool by itself, taken from the game (tools/wheel). `npm run wheel` retakes them. */
-export const toolPicture = (tool: WareId): string | undefined =>
+export const toolPicture = (tool: ToolId | WareId): string | undefined =>
   PICTURES[`./toolPictures/${tool}.webp`];
