@@ -9,6 +9,7 @@ import type { Motor } from './drive';
 import type { Plow } from './plow';
 import type { GearStand } from './gearSale';
 import type { Around } from './roam';
+import type { Purse } from './purse';
 import type { RouteJob } from './route';
 import type { StuckPile } from './stuckPiles';
 import type { Thrower } from './thrower';
@@ -393,6 +394,8 @@ export interface GameState {
   tools: readonly ToolId[];
   /** They've snowshoes on. */
   snowshoes: boolean;
+  /** What they can spend while they work, and what's in their pockets. Null where nothing costs (purse.ts). */
+  purse: Purse | null;
   shovels: ShovelItem[];
   /** Piles too heavy for the pusher, by number, until a shovel takes them down. */
   stuckPiles: { made: number; list: Map<number, StuckPile> };
@@ -583,6 +586,7 @@ export function newGame(
     },
     tools,
     snowshoes: false,
+    purse: null,
     shovels: [
       ...brought.map((id) => ({ id, x: spawn.x, z: spawn.z, y: 0, yaw, held: true })),
       ...shovelSpots.map((s) => ({
@@ -626,7 +630,7 @@ export function restart(
 ): void {
   state.snow.fall(storm, icy, job);
   state.car.fall(storm);
-  const { town, motor, plow, thrower, sale, others } = state;
+  const { town, motor, plow, thrower, sale, others, purse } = state;
   Object.assign(state, newGame(data, seed, state.snow, state.car, tools, job), {
     town,
     motor,
@@ -634,5 +638,6 @@ export function restart(
     thrower,
     sale,
     others,
+    purse,
   });
 }

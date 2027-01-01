@@ -8,7 +8,6 @@ import {
   buyRide,
   type Career,
   careerJob,
-  costOf,
   fromSave,
   gearCall,
   gearFor,
@@ -546,6 +545,8 @@ describe('the shop', () => {
       'steel',
       'blower',
       'salt',
+      // There's no end to those.
+      'firecracker',
     ]);
     expect(buy(data, c as Career, 'pusher')).toBeNull();
     expect(rich.tools).toEqual(['red']);
@@ -654,23 +655,14 @@ describe('ice', () => {
     expect(inHand(work(careerJob(data, both, job.neighbor)).state)).toBe('steel');
   });
 
-  it('charges for what they shake out by the pound, rounded up to a dollar', () => {
-    const melt = (saltLb: number): number => costOf(data, { saltLb, blownS: 0 }, 40).melt;
-    expect([0, 0.1, 1.3].map(melt)).toEqual([0, 1, 3]);
+  it('never comes off the pay: that is all theirs, and what it cost them is only written down', () => {
     const offer = next(both);
-    const c = getPaid(data, both, offer, 100, { saltLb: 1.3, blownS: 0 });
-    expect(c.money).toBe(both.money + offer.pays - 3);
-    expect(c.worked.at(-1)).toMatchObject({ paid: offer.pays - 3, melt: 3 });
+    const c = getPaid(data, both, offer, 100, { spent: { melt: 3, firecracker: 2 } });
+    expect(c.money).toBe(both.money + offer.pays);
+    expect(c.worked.at(-1)).toMatchObject({ paid: offer.pays, spent: { melt: 3, firecracker: 2 } });
+    // The dollars count against the day. What they paid for firecrackers was paid at the store.
+    expect(madeToday(c) - madeToday(both)).toBe(offer.pays - 3);
     expect(fromSave(data, toSave(c))).toEqual(c);
-  });
-
-  it("can take all of a job's pay, and never a dollar they already had", () => {
-    const offer = next(both);
-    for (const percent of [100, 40]) {
-      const c = getPaid(data, both, offer, percent, { saltLb: 500, blownS: 0 });
-      expect(c.money).toBe(both.money);
-      expect(c.worked.at(-1)).toMatchObject({ paid: 0, melt: payFor(data, offer, percent) });
-    }
   });
 
   it('is really there in every yard that calls', () => {
@@ -736,16 +728,15 @@ describe('the snowblower', () => {
     expect(first('birch')).toBe('pusher');
   });
 
-  it('costs gas for as long as it works, out of the pay and never out of what they had', () => {
-    const offer = from(owner, 'linden') as Offer;
-    const c = getPaid(data, owner, offer, 100, { saltLb: 0, blownS: 121 });
-    // Rounded up to a dollar, like the ice melt.
-    const gas = data.career.gasPerMin * 2 + 1;
-    expect(c.worked.at(-1)).toMatchObject({ paid: offer.pays - gas, gas });
+  it('comes with a full tank, so the last of their money can go on it', () => {
+    const price = data.career.shop.find((w) => w.tool === 'blower')?.price ?? 0;
+    const c = buy(data, { ...before, money: price }, 'blower') as Career;
+    expect(c).toMatchObject({ money: 0, credit: { melt: 0, gas: data.career.firstTank } });
     expect(fromSave(data, toSave(c))).toEqual(c);
-    const all = getPaid(data, owner, offer, 100, { saltLb: 500, blownS: 9000 });
-    expect(all.money).toBe(owner.money);
-    // The clock on that runs only while it's eating snow.
+  });
+
+  it('has its own clock, which runs only while it works', () => {
+    const offer = from(owner, 'linden') as Offer;
     const s = work(careerJob(data, owner, offer.neighbor));
     s.run(1);
     expect(s.state.job.blownS).toBe(0);
@@ -1036,9 +1027,34 @@ describe('the save', () => {
       with_({ worked: [{ ...job, percent: 130 }] }),
       with_({ worked: [{ ...job, paid: -1 }] }),
       with_({ worked: [job, job] }),
-      with_({ worked: [{ ...job, melt: -2 }] }),
     ];
     for (const text of bad) expect(fromSave(data, text), text).toBeNull();
+  });
+
+  it('only loses what is garbled about their pockets', () => {
+    const with_ = (change: object): Career =>
+      fromSave(
+        data,
+        JSON.stringify({ ...(JSON.parse(toSave(mid)) as object), ...change }),
+      ) as Career;
+    const none = { credit: { melt: 0, gas: 0 }, stash: {}, feats: [] };
+    expect(mid).toMatchObject(none);
+    expect(with_({ credit: 'lots', stash: [3], feats: 1 })).toEqual(mid);
+    expect(with_({ credit: { gas: -4, melt: null }, stash: { firecracker: 1.5 } })).toEqual(mid);
+    expect(with_({ credit: { gas: 4.25 }, stash: { firecracker: 7, rocket: 2 } })).toMatchObject({
+      credit: { melt: 0, gas: 4.25 },
+      stash: { firecracker: 7 },
+    });
+  });
+
+  it('carries on from when ice melt and gas came off the pay, and a toy was bought like a tool', () => {
+    const [job] = mid.worked;
+    const old = { ...mid, credit: undefined, stash: undefined, feats: undefined };
+    const text = JSON.stringify({
+      ...{ version: 1, ...old, tools: [...mid.tools, 'firecracker'] },
+      worked: [{ ...job, melt: 4, gas: 2 }],
+    });
+    expect(fromSave(data, text)).toEqual(mid);
   });
 });
 

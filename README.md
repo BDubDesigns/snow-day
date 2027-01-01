@@ -86,8 +86,10 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   the snow sets, and throws what it eats left, right or straight on, no further than a fence. Arcade only so far.
   `src/view/gear/blower.ts` is the machine and `src/view/blowerPlume.ts` the snow coming out of it
 - `src/data/toys.ts` and `src/core/toys.ts` what's only for fun, which is firecrackers so far: hold to light one, let go to
-  throw it, and it blows a hole in the snow. It all comes down again in a ring round the hole, on a walk that's just been
-  cleared as soon as anywhere, and that's what keeps a shovel the better way to do a job. A friend's bang is only for show on
+  throw it, and it blows a hole in the snow. Most of it comes down again in a ring round the hole, on a walk that's just been
+  cleared as soon as anywhere, and each one's a dollar, which is what keeps a shovel the better way to do a job. They do get
+  all the way there, though: `tests/bangs.ts` is somebody who clears a walk with nothing else, and doing that in Career is a
+  hidden achievement (`feats` in the save, `only` in `src/data/editions.ts`). A friend's bang is only for show on
   the other phone: the snow it moved comes over like any other digging does. `src/view/toysView.ts` draws the bang, and how
   many sparks and how much smoke there are goes by the graphics level. `/?firecrackers` starts in Arcade with one in hand,
   and `&house=grange` picks the yard. Another toy is its numbers in `toys.ts`, its line in the `shop`, a place on the
@@ -117,13 +119,15 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   own rules (the day, pay, sleeping, the save's shape), with no drawing. `src/view/desk.ts` keeps it on the
   device, apart from Settings, and `src/view/jobBoard.ts` draws the board and the night. The shop is `shop` in the same
   data: one more thing to buy is one more line. A neighbor with `needs` only calls once that's been bought, and
-  something in the shop with `needs` can't be bought before it. One with `beaten` is a toy: it's on the shelf once
-  they've beaten Career (`beaten` in `src/core/career.ts`, every gold job done for now, and the one place to change when it
-  gets an ending), and that's when Arcade has it too, unless **Unlock everything** is on in Settings. A mission with `freeze` is on TV
+  something in the shop with `needs` can't be bought before it. One with `each` is a toy: they buy as many as they like
+  (`stockUp` in `src/core/career.ts`), one goes with every throw, and Arcade has it too once they've ever bought one, or with
+  **Unlock everything** on in Settings. The store only stands in for who'll really sell those: one of the mill guys, at night. A mission with `freeze` is on TV
   the morning before: they sleep, it's on, and that night it freezes, whether or not they've bought what it says to `buy`. What he
   says is `src/data/news.ts`, `src/core/tv.ts` runs it, and `src/view/news/` draws him and the room. `ice` there says whose
-  mission the icy jobs start after, how often they come, what they add and what ice melt costs a pound, which comes off the job's pay and never out of savings, the same as `gasPerMin` for
-  the snowblower. Opening
+  mission the icy jobs start after, how often they come, what they add and how much ice melt a dollar buys, and `gasPerMin` is the same for the snowblower, which comes with `firstTank` dollars of
+  it. `src/core/purse.ts` takes that out of their savings a dollar at a time as it's used, and stops the tool when there's
+  none left. `src/view/costTag.ts` shows it going. What a job has used up is given back if the page is closed half way
+  through it, along with the snow. Opening
   `/?with=pusher`, `/?with=brush`, `/?with=snowshoes`, `/?with=steel`, `/?with=salt`, `/?with=truck`, `/?with=blower`, `/?with=plow`,
   `/?with=thrower` or `/?with=loop` (once the drift's gone) with no save starts a career right there, for playtests, and
   `/?money=65` starts one with that much saved (`&storm=deep` picks what fell). `/?day=hall` and `/?day=doctor` open on the first morning the town hall or the

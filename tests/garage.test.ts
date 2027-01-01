@@ -217,7 +217,7 @@ describe('what goes along', () => {
   });
 
   it('can always be packed for whoever calls, with one press', () => {
-    for (const tool of data.career.shop.map((w) => w.tool)) {
+    for (const { tool } of data.career.shop.filter((w) => !w.each)) {
       let c = justBought(data, tool) as Career;
       for (let day = 0; day < 7; day++, c = sleep(data, c))
         for (const o of offers(data, c)) {

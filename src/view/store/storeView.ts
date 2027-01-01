@@ -144,7 +144,7 @@ export class StoreView {
 
     // Tools hang by their handles, face out, the same models they'll carry.
     const gear = gearMaterial(noise);
-    for (const { tool: id, price } of career.shop) {
+    for (const { tool: id, price, each } of career.shop) {
       const at = slotOf(this.#data, id);
       const tool = new THREE.Mesh(hanging(id, this.#data, this.#with.shovel(id)), gear);
       tool.castShadow = true;
@@ -157,7 +157,7 @@ export class StoreView {
       if (floor) home.set(floor.x, 0, floor.z);
       tool.position.copy(home);
       scene.add(tool);
-      const card = tag(wareName(this.#data, id), dollars(price));
+      const card = tag(wareName(this.#data, id), `${dollars(price)}${each ? ' each' : ''}`);
       if (card) {
         // On the floor it's propped up in front, facing whoever comes round to look.
         if (floor) card.position.set(floor.x, 0.5, floor.z - 0.37);

@@ -20,23 +20,45 @@ import {
   stillWaits,
   takeRide,
   toSave,
-  type Used,
+  type Spent,
   watched,
   wellTravelled,
   wentTo,
   type Worked,
 } from '../core/career';
 import { earned, isOver } from '../core/editions';
+import type { Purse } from '../core/purse';
 import { drives, packs, repack } from '../core/garage';
 import { lessonDue, lessonIds, type Moment } from '../core/lessons';
 import { isStorm } from '../core/storm';
-import type { Edition, Fitted, GameData, Recipe, RideId, ToolId, VehicleId, Ware } from '../data';
+import { toyIds } from '../core/belt';
+import type {
+  Achievement,
+  Edition,
+  Fitted,
+  Fuel,
+  GameData,
+  Recipe,
+  RideId,
+  ToolId,
+  ToyId,
+  VehicleId,
+  Ware,
+} from '../data';
 import { app, storage } from './app';
+
+/** What the job they're on has used up so far. Till it's paid it isn't kept, and nor is that (`#save`). */
+interface Tab {
+  money: number;
+  credit: { melt: number; gas: number };
+  spent: Partial<Record<keyof Spent, number>>;
+}
+const noTab = (): Tab => ({ money: 0, credit: { melt: 0, gas: 0 }, spent: {} });
 
 /**
  * Career as it stands on this device: which day it is, the job they're out on, and what's saved. It
  * saves at every step between jobs. A job they're in the middle of isn't in it, so closing the page
- * then leaves that neighbor still waiting.
+ * then leaves that neighbor still waiting, and whatever they'd used up there is back with them too.
  */
 export class Desk {
   readonly #data: GameData;
@@ -159,36 +181,118 @@ export class Desk {
       return;
     }
     if (text === null || text === this.#text) return;
-    this.#career = this.#load(this.#edition.save) ?? this.#career;
+    const theirs = this.#load(this.#edition.save);
+    if (theirs) this.#career = this.#back(theirs, -1);
     this.#starts++;
   }
 
+  /** What they have to spend while they work (core/purse.ts). */
+  get purse(): Purse {
+    const { money, credit, stash } = this.#career;
+    return { money, credit, stash };
+  }
+
+  /** What the job they're on has cost so far. */
+  get spent(): Spent {
+    return this.#tab.spent;
+  }
+  #tab = noTab();
+
+  /** They've been working, and this is what's left. */
+  used({ money, credit, stash }: Purse): void {
+    const was = this.#career;
+    if (money === was.money && credit === was.credit && stash === was.stash) return;
+    this.#career = { ...was, money, credit, stash };
+    if (!this.#out) {
+      // Just messing about. A fraction of a dollar isn't worth writing down.
+      if (money !== was.money || stash !== was.stash) this.#save();
+      return;
+    }
+    const tab = this.#tab;
+    tab.money += was.money - money;
+    for (const what of ['melt', 'gas'] as const)
+      tab.credit[what] += was.credit[what] - credit[what];
+    for (const toy of toyIds) this.#adds(toy, (was.stash[toy] ?? 0) - (stash[toy] ?? 0));
+  }
+
+  /** Another dollar of something, or another toy, for the job they're on. */
+  #adds(what: keyof Spent, n: number): void {
+    const { spent } = this.#tab;
+    if (n) spent[what] = (spent[what] ?? 0) + n;
+  }
+
+  /** A dollar's gone on this. */
+  spend(what: Fuel): void {
+    if (this.#out) this.#adds(what, 1);
+  }
+
+  /** The same career with what's on the tab put back, or (-1) taken off again. */
+  #back(career: Career, way: 1 | -1): Career {
+    const { money, credit, spent } = this.#tab;
+    const some = (n: number): number => Math.max(0, n);
+    const stash = { ...career.stash };
+    for (const toy of toyIds)
+      if (spent[toy]) stash[toy] = some((stash[toy] ?? 0) + way * spent[toy]);
+    return {
+      ...career,
+      money: some(career.money + way * money),
+      credit: {
+        melt: some(career.credit.melt + way * credit.melt),
+        gas: some(career.credit.gas + way * credit.gas),
+      },
+      stash,
+    };
+  }
+
   take(offer: Offer): Recipe {
+    this.#settle();
     this.#out = offer;
     return this.job(offer);
   }
 
-  /** Back without having done anything there, so they're still waiting. */
+  /** Back without having done anything there, so they're still waiting. What they used up is gone all the same. */
   drop(): void {
     this.#out = null;
+    this.#settle();
   }
 
-  /** Done there, or as good as: paid for whatever share of it (whole percent), less what they used up. */
-  paid(percent: number, used: Used): Worked | null {
+  /** Whatever's on the tab is gone for good. */
+  #settle(): void {
+    const { spent } = this.#tab;
+    this.#tab = noTab();
+    if (Object.keys(spent).length) this.#save();
+  }
+
+  /**
+   * Done there, or as good as: paid for whatever share of it (whole percent). `only` is the one toy they did it all with,
+   * if they did.
+   */
+  paid(percent: number, only: ToyId | null = null): Worked | null {
     const offer = this.out;
     if (!offer) return null;
-    this.#out = null;
     this.catchUp();
+    const { spent } = this.#tab;
+    this.#out = null;
+    this.#settle();
     // Paid for already, or that day's over, somewhere else.
     if (!stillWaits(this.#data, this.#career, offer)) return null;
     const hour = hourOf(this.#data, this.#career);
-    this.#career = getPaid(this.#data, this.#career, offer, percent, used);
+    const had = earned(this.#data, this.#career);
+    this.#career = getPaid(this.#data, this.#career, offer, percent, { spent, only });
+    this.#found = earned(this.#data, this.#career).filter((a) => a.hidden && !had.includes(a));
+    for (const { id } of this.#found) this.#log.log('career.found', { id });
     this.#save();
     const { day, money, worked } = this.#career;
     const last = worked.at(-1) as Worked;
     this.#log.log('career.paid', { ...last, of: offer.pays, day, hour, money });
     return last;
   }
+
+  /** The secret achievements that the last job they were paid for earned them. */
+  get found(): readonly Achievement[] {
+    return this.#found;
+  }
+  #found: Achievement[] = [];
 
   /** Buys something from the shop, if they can. */
   buy({ tool, price }: Ware): boolean {
@@ -292,6 +396,7 @@ export class Desk {
   #toldAt: string[] = [];
 
   sleep(): void {
+    this.#settle();
     const { day, money, worked } = this.#career;
     this.#log.log('career.sleep', { day, jobs: worked.length, money });
     this.#out = null;
@@ -316,6 +421,7 @@ export class Desk {
     const { day, money } = this.#career;
     this.#log.log('career.startOver', { day, money });
     this.#out = null;
+    this.#tab = noTab();
     this.#career = newCareer(this.#data);
     this.#starts++;
     this.#toldAt = [];
@@ -389,7 +495,7 @@ export class Desk {
     if (!this.#keeps) return;
     for (const { id } of earned(this.#data, this.#career)) app?.earn(id);
     try {
-      const text = toSave(this.#career);
+      const text = toSave(this.#back(this.#career, 1));
       storage.setItem(this.#edition.save, text);
       this.#text = text;
     } catch {

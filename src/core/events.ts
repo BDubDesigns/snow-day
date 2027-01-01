@@ -1,4 +1,4 @@
-import type { Fitted, LineId, RideId, ShovelId, ToyId, VehicleId } from '../data';
+import type { Fitted, Fuel, LineId, RideId, ShovelId, ToyId, VehicleId } from '../data';
 import type { ToolId } from './belt';
 import type { Face } from './carSnow';
 import type { Why } from './neighbors';
@@ -113,6 +113,11 @@ export type GameEvent =
   /** A shovel run into ice with no hole to get in by. */
   | ({ type: 'clunk' } & At)
   /** Salt going down, the shares of it that landed on ice and on snow, and how the ice is coming along. */
+  /** Another dollar went on something while it's used, and how many are left. Or there wasn't one. */
+  | { type: 'spent'; what: Fuel; left: number }
+  | { type: 'broke'; what: Fuel }
+  /** They reached for one, and that was the last of them. */
+  | { type: 'noneLeft'; toy: ToyId }
   | ({ type: 'salt'; share: number; onSnow: number; pounds: number } & At)
   | ({ type: 'soak'; volume: number } & At)
   | { type: 'iceSeen' }

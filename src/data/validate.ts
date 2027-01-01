@@ -420,12 +420,12 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
     issue(['career', 'ice', 'after'], 'This is no mission, so it might never freeze');
   }
   // Whatever they have to own first has to be there to buy, or be theirs already, or they'd wait for ever.
-  career.shop.forEach(({ tool, needs, beaten }, i) => {
+  career.shop.forEach(({ tool, needs, each }, i) => {
     if (needs && (needs === tool || !(needs in data.vehicles || gets.includes(needs)))) {
       issue(['career', 'shop', i, 'needs'], 'This waits for something the shop never sells');
     }
-    if (tool in data.toys !== (beaten === true)) {
-      issue(['career', 'shop', i, 'beaten'], 'Toys wait till the end, and nothing else does');
+    if (tool in data.toys !== (each === true)) {
+      issue(['career', 'shop', i, 'each'], 'Toys are sold by the one, and nothing else is');
     }
     if (career.tools.some((t) => t === tool)) {
       issue(['career', 'shop', i, 'tool'], 'The shop sells something they start with');

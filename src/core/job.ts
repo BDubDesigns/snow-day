@@ -1,6 +1,6 @@
-import type { Box, GameData, LineId, ToolId } from '../data';
+import type { Box, GameData, LineId, ToolId, ToyId } from '../data';
 import { stepAt, walkLegs } from './ground';
-import type { GameState } from './state';
+import type { ActKind, GameState } from './state';
 import { wayThrough } from './trail';
 import { roadEdge, wayOut } from './wayOut';
 
@@ -51,6 +51,9 @@ export interface Job {
   saltLb: number;
   /** How long the snowblower's been working (s), which is what burns its gas. */
   blownS: number;
+  /** One of the toys has moved some of its snow, and whether anything else of theirs has been put to it. */
+  toyed: ToyId | null;
+  tooled: boolean;
   /** What the other player lifted, when two shared the yard (m³). */
   helpedM3: number;
   /** How far the wind has got with the last scraps (s), once it's done. */
@@ -108,6 +111,8 @@ export function blankJob(name: string, lines: Line[]): Job {
     liftedM3: 0,
     saltLb: 0,
     blownS: 0,
+    toyed: null,
+    tooled: false,
     helpedM3: 0,
     sweptS: 0,
     off: false,
@@ -246,12 +251,22 @@ export function signedToo(state: GameState): void {
   sign(state, 1);
 }
 
+/** Everything they can do to the snow with their hands, or what's in them, but for lighting something and throwing it. */
+const WORK: readonly ActKind[] = [
+  ...(['dig', 'gather', 'shove', 'heave', 'sweep', 'blow', 'chop', 'salt'] as const),
+];
+
+/** What a whole job was done with, if that was one of the toys and nothing else. */
+export const onlyWith = ({ toyed, tooled, helpedM3 }: Job): ToyId | null =>
+  tooled || helpedM3 > 0 ? null : toyed;
+
 /** One tick: measure what's clear, mark the clipboard, and once it's signed let the wind take what's left. */
 export function stepJob(state: GameState, data: GameData, dt: number): void {
   const { job, snow } = state;
   if (job.off) return;
   const j = jobData(state, data);
   const areas = jobAreas(state, data);
+  if (!job.done && WORK.includes(state.player.act.kind)) job.tooled = true;
   if (job.started && !job.ready && !job.done) job.workedS += dt;
   if (job.done) job.sinceS += dt;
   if (job.done && job.sweptS < j.sweepS) {

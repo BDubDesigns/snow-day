@@ -8,6 +8,7 @@ import { dumps, shovelInReach } from './player';
 import { isPushed } from './aim';
 import { jobOn } from './job';
 import { burning } from './toys';
+import { canBurn, leftOf } from './purse';
 import type { GameState } from './state';
 import { stepBelow } from './treads';
 
@@ -122,7 +123,10 @@ export function buttonsFor(
   const next = to === inHand(state) ? null : faceOf(to, data);
   if (p.brush || p.salting)
     return {
-      main: faceOf(p.brush ? 'brush' : 'salt', data),
+      main: {
+        ...faceOf(p.brush ? 'brush' : 'salt', data),
+        ...(p.salting && !canBurn(state, 'melt') && { label: 'No money' }),
+      },
       second: null,
       grab: garage || near || door || selling ? grab : null,
       source: null,
@@ -134,7 +138,14 @@ export function buttonsFor(
     return {
       main: lit
         ? { icon: 'throw', label: 'Let go' }
-        : { icon: p.toy, label: burning(state) ? 'Wait for it' : 'Light it' },
+        : {
+            icon: p.toy,
+            label: burning(state)
+              ? 'Wait for it'
+              : leftOf(state, p.toy) > 0
+                ? 'Light it'
+                : 'None left',
+          },
       second: p.act.kind === 'wind' ? { icon: 'cancel', label: 'Put it out' } : null,
       grab: garage || near || door || selling ? grab : null,
       source: null,
@@ -145,8 +156,10 @@ export function buttonsFor(
   if (p.shovel && data.tools.shovels[p.shovel].blow) {
     const { way, blocked } = p.blow;
     const no = p.act.kind === 'blow' && p.act.done ? blocked : null;
+    const dry = !canBurn(state, 'gas');
+    const label = no === 'step' ? 'No steps' : no ? 'Too tight' : dry ? 'No money' : 'Blow';
     return {
-      main: { icon: 'blow', label: no === 'step' ? 'No steps' : no ? 'Too tight' : 'Blow' },
+      main: { icon: 'blow', label },
       second: null,
       grab,
       source: null,

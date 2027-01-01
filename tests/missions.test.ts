@@ -319,7 +319,7 @@ describe('the gold place on the board', () => {
       { done: ['alder', 'hall'] },
       { done: ['alder', 'hall', 'linden'] },
       { done: ['alder', 'hall', 'linden'], tools: ['red', 'pusher', 'blower'], rides: ['truck'] },
-      { done: ['alder', 'hall', 'linden'], tools: ['red', 'pusher', 'firecracker'] },
+      { done: ['alder', 'hall', 'linden'], tools: ['red', 'pusher'], stash: { firecracker: 3 } },
       { done: [], tools: ['red', 'steel'] },
     ];
     for (const old of olds)
@@ -774,7 +774,7 @@ describe('a walk of solid ice', () => {
     expect(s.sign().state.job.done).toBe(true);
     expect(s.state.elapsedS - from).toBeLessThan(150);
     const { pays } = neighbors.find((n) => n.id === 'rink') ?? { pays: 0 };
-    expect(job.saltLb * game.career.ice.meltPerLb).toBeLessThan((pays * missions.pays) / 3);
+    expect(job.saltLb / game.career.ice.lbPerDollar).toBeLessThan((pays * missions.pays) / 3);
   }, 30000);
 });
 

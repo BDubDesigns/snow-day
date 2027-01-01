@@ -1,10 +1,12 @@
-import { waitsFor, wares } from '../../core/career';
+import { isToy } from '../../core/belt';
+import { toOwn, waitsFor, wares } from '../../core/career';
 import type { GameData, WareId, Ware } from '../../data';
 import type { Desk } from '../desk';
 import { dollars, toolName, wareName } from '../jobBoard';
 
 interface Hooks {
-  buy: (ware: Ware) => void;
+  /** `more`: it's one after another of the same, with the button held. */
+  buy: (ware: Ware, more: boolean) => void;
   leave: () => void;
 }
 
@@ -28,6 +30,10 @@ export class StoreScreen {
   /** How long till they can buy something else. */
   #waitS = 0;
   #drawn = '';
+  /** A finger or the mouse is down on the button, how long any of it has been held, and whether that bought any. */
+  #down = false;
+  #heldS = 0;
+  #ran = false;
 
   constructor(root: HTMLElement, data: GameData, desk: Desk, hooks: Hooks) {
     this.#data = data;
@@ -39,8 +45,19 @@ export class StoreScreen {
       <p class="news" role="status"></p>`;
     this.#get = (sel) => root.querySelector(sel) as HTMLElement;
     this.#get('.out').addEventListener('click', hooks.leave);
-    this.#get('.buy').addEventListener('click', () => {
-      this.buy();
+    const buy = this.#get('.buy');
+    buy.addEventListener('pointerdown', () => {
+      this.#down = true;
+      this.#ran = false;
+    });
+    for (const type of ['pointerup', 'pointercancel'] as const)
+      window.addEventListener(type, () => {
+        this.#down = false;
+      });
+    buy.addEventListener('click', () => {
+      // Letting go after a long press isn't one more of them.
+      if (this.#ran) this.#ran = false;
+      else this.buy();
     });
   }
 
@@ -56,7 +73,7 @@ export class StoreScreen {
 
   get #wares(): Ware[] {
     if (!this.#looking) return wares(this.#data, this.#desk.career);
-    return this.#data.career.shop.filter((w) => !w.beaten || this.#toys);
+    return this.#data.career.shop.filter((w) => !w.each || this.#toys);
   }
 
   /** `looking`: they've come in out of Arcade, where there's nothing to save up for. `more`: there's something for sale out front as well. `toys`: those are theirs in Arcade by now. */
@@ -70,7 +87,7 @@ export class StoreScreen {
     this.tell(
       looking
         ? 'Have a look round. In Arcade, all of it is yours already'
-        : this.left.length
+        : toOwn(this.#data, this.#desk.career).length
           ? more
             ? "Walk up to a tool for a closer look. There's a truck for sale out front, too"
             : this.left.includes('blower')
@@ -92,8 +109,27 @@ export class StoreScreen {
     const { career } = this.#desk;
     if (this.#looking || !this.#ware || this.#waitS > 0 || waitsFor(this.#ware, career)) return;
     if (this.#ware.price > career.money) return;
-    this.#waitS = this.#data.store.againS;
-    this.#hooks.buy(this.#ware);
+    // Of some things they'll want a pocketful.
+    this.#waitS = this.#ware.each ? 0 : this.#data.store.againS;
+    this.#hooks.buy(this.#ware, false);
+  }
+
+  /** Held down, they go on buying what there's no end of, one after another. */
+  #more(held: boolean, dt: number): void {
+    const ware = this.#ware;
+    const { afterS, everyS } = this.#data.store.more;
+    if (!(held || this.#down) || !ware?.each || this.#looking) {
+      this.#heldS = 0;
+      return;
+    }
+    const before = this.#heldS;
+    this.#heldS += dt;
+    const due = (s: number): number => Math.max(0, Math.floor((s - afterS) / everyS));
+    for (let n = due(this.#heldS) - due(before); n > 0; n--) {
+      if (ware.price > this.#desk.career.money) return;
+      this.#ran = this.#down;
+      this.#hooks.buy(ware, true);
+    }
   }
 
   /** Puts a line up, bottom left, for a little while. */
@@ -103,19 +139,30 @@ export class StoreScreen {
   }
 
   /** One frame. `keys` is what buys and what leaves on whatever they're using, or nothing on glass. */
-  update(at: WareId | null, keys: { buy: string; leave: string }, dt: number): void {
-    const { money } = this.#desk.career;
+  update(at: WareId | null, keys: { buy: string; leave: string }, held: boolean, dt: number): void {
     this.#newsS -= dt;
     this.#waitS -= dt;
     this.#get('.news').classList.toggle('on', this.#newsS > 0);
     const ware = this.#wares.find((w) => w.tool === at) ?? null;
+    if (ware !== this.#ware) this.#heldS = 0;
     this.#ware = ware;
+    this.#more(held, dt);
+    const { money, stash } = this.#desk.career;
+    const has = ware && isToy(ware.tool) ? (stash[ware.tool] ?? 0) : 0;
     // Test hook: what they're looking at.
     this.#root.dataset['at'] = ware?.tool ?? '';
     this.#get('.ware').classList.toggle('on', ware !== null);
     // The words stay put while the card fades.
     const waits = this.#waitS > 0;
-    const key = JSON.stringify([ware?.tool, money, keys, this.#looking, this.left.length, waits]);
+    const key = JSON.stringify([
+      ware?.tool,
+      money,
+      keys,
+      this.#looking,
+      this.left.length,
+      waits,
+      has,
+    ]);
     if (key === this.#drawn) return;
     this.#drawn = key;
     this.#get('.purse b').textContent = dollars(money);
@@ -131,7 +178,7 @@ export class StoreScreen {
     buy.disabled = this.#looking || waits || short > 0 || first !== undefined;
     buy.classList.toggle('short', short > 0 || first !== undefined);
     this.#get('.ware h3').textContent = wareName(this.#data, ware.tool);
-    this.#get('.ware i').textContent = dollars(ware.price);
+    this.#get('.ware i').textContent = `${dollars(ware.price)}${ware.each ? ' each' : ''}`;
     this.#get('.ware p').textContent = ware.says;
     this.#get('.buy span').textContent = this.#looking
       ? 'Yours in Arcade'
@@ -139,6 +186,8 @@ export class StoreScreen {
         ? `Get the ${first in this.#data.vehicles ? first : toolName(this.#data, first as WareId)} first`
         : short > 0
           ? `${dollars(short)} more to go`
-          : 'Buy it';
+          : ware.each
+            ? `Buy one. You have ${String(has)}`
+            : 'Buy it';
   }
 }

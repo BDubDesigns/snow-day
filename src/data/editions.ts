@@ -39,12 +39,20 @@ export const editions = {
 } satisfies GameDataInput['editions'];
 
 // Steam's achievements. Each is about the career as it stands, so one that was missed (in the demo, or with Steam
-// closed) comes with the next thing they do. The ids go into Steamworks as they are here. Suggested, not decided.
+// closed) comes with the next thing they do. The ids go into Steamworks as they are here, and a `hidden` one gets its box
+// ticked for that there. The game says so itself when they earn one of those, since nobody knew to look for it. Suggested, not decided.
 export const achievements = [
   { id: 'FIRST_JOB', name: 'Open for business', says: 'Finish your first job', has: { jobs: 1 } },
   { id: 'FULL_DAY', name: 'Rosy cheeks', says: 'Finish three jobs in a day', has: { jobs: 3 } },
   { id: 'PUSHER', name: 'Now we are moving', says: 'Buy the wide pusher', has: { own: 'pusher' } },
   { id: 'BRUSH', name: 'Not a scratch', says: 'Buy the snow brush', has: { own: 'brush' } },
   { id: 'TRUCK', name: 'It runs', says: 'Buy the truck', has: { own: 'truck' } },
+  {
+    id: 'FIRECRACKERS_ONLY',
+    name: 'Controlled demolition',
+    says: 'Finish a whole job with nothing but firecrackers',
+    has: { only: 'firecracker' },
+    hidden: true,
+  },
   { id: 'WEEK', name: 'Snowed in', says: 'Wake up to your seventh day of snow', has: { day: 7 } },
 ] satisfies GameDataInput['achievements'];

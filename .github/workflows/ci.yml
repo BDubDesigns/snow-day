@@ -58,7 +58,7 @@ jobs:
   e2e:
     name: e2e ${{ matrix.part }}/16
     runs-on: ubuntu-latest
-    # Room for a slow machine: the longest part takes about 14, and some machines take nearly twice as long as others.
+    # Room for a slow machine: the longest part takes about 18, and some machines take half as long again as others.
     timeout-minutes: 30
     strategy:
       # Let every part finish, so one run shows everything that's wrong.

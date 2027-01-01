@@ -941,21 +941,31 @@ export class SnowField {
 
   /**
    * Blows a hole in the snow: a bowl `r` across from the middle, with a ragged edge, and no more than `deep` down. `turn`
-   * is which way round its lobes lie. Ice stays stuck where it is. Returns the snow that was in it (m³).
+   * is which way round its lobes lie. It dusts off what's round that as well: the top `m` of it, out to `by` times as
+   * far. Ice stays stuck where it is. Returns the snow that was in all of it (m³).
    */
-  blast(x: number, z: number, r: number, deep: number, turn: number): number {
+  blast(
+    x: number,
+    z: number,
+    r: number,
+    deep: number,
+    turn: number,
+    dusts = { by: 1, m: 0 },
+  ): number {
     const { packSquash, churn } = this.#snow;
     let [sum, wet, broken, packed] = [0, 0, 0, 0];
-    this.#round(x, z, r * 1.25, (k) => {
+    const most = r * 1.25 * dusts.by;
+    this.#round(x, z, most, (k) => {
       const dx = this.xOf(k % this.cols) - x;
       const dz = this.zOf(Math.floor(k / this.cols)) - z;
       const way = Math.atan2(dz, dx) + turn;
       const edge = r * (1 + 0.1 * Math.sin(way * 3) + 0.07 * Math.sin(way * 7 + turn * 5));
       const out = Math.sqrt(dx * dx + dz * dz) / edge;
       const has = this.amount[k] as number;
-      if (out >= 1 || has <= 0) return;
+      if (out >= dusts.by || has <= 0) return;
       // Steep at the rim and flat in the middle.
-      const down = deep * smooth((1 - out) * 1.7);
+      const hole = out < 1 ? deep * smooth((1 - out) * 1.7) : 0;
+      const down = Math.max(hole, dusts.m * smooth((dusts.by - out) * 4));
       const takes = Math.min(has, down / (1 - packSquash * (this.pack[k] as number)));
       this.amount[k] = has - takes;
       this.churn[k] = Math.max(this.churn[k] as number, churn.byCut);
@@ -966,7 +976,7 @@ export class SnowField {
     });
     if (sum <= 0) return 0;
     this.took = { wet: wet / sum, broken: broken / sum, side: 0, firm: 0, packed: packed / sum };
-    this.#touch(this.#patch(x, z, r * 1.25), true);
+    this.#touch(this.#patch(x, z, most), true);
     return sum * this.cell * this.cell;
   }
 

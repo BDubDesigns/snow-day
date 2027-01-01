@@ -41,11 +41,15 @@ export const career = {
   urgent: { who: ['rowan'], pays: 1.5, first: 4, everyDays: [2, 5], by: ['midday', 'morning'] },
   // Ice under the snow. There's none till the first freeze, which is a gold job of its own (`after`, and its `freeze`).
   // From then on every so many days it freezes hard, and everybody's job has some and pays this much more.
-  // Ice melt is charged by the pound (dollars), out of what the job pays and never out of what they've saved.
-  ice: { after: 'rink', everyDays: 3, pays: 10, meltPerLb: 2 },
-  // Gas for the snowblower is charged the same way, by how long it's been eating snow (dollars a minute). Mr. Linden's
+  // A dollar buys this much ice melt (lb), and it goes as it's shaken out (core/purse.ts). Brandon, Jan 1: a dollar for
+  // every half pound, so nobody's ever charged for two at once.
+  ice: { after: 'rink', everyDays: 3, pays: 10, lbPerDollar: 0.5 },
+  // Gas for the snowblower is charged the same way, for as long as it's running (dollars a minute). Mr. Linden's
   // driveway burns about $13 of it and the Sorrels' about $20, so those still pay well. The littlest walk pays more by hand.
+  // It comes with this much in the tank (dollars), so nobody who's spent their last on it gets to their first driveway
+  // and can't start it.
   gasPerMin: 5,
+  firstTank: 15,
   // The usual pay for a walk, by about how long it takes with the red shovel. On the first morning there's only the first
   // of the missions, and what the first two jobs come to is enough for the first upgrade. Anybody who `needs` a tool waits to call until it's theirs, and then they're ahead of the rest. The
   // `steady` ones call every day they can, and everybody else takes turns.
@@ -353,22 +357,23 @@ export const career = {
     {
       // A PLACEHOLDER price, till Brandon's played it. It won't go in a car, so it waits for the truck.
       tool: 'blower',
-      says: "Eats deep snow and throws it clear. It can't climb steps, and gas comes off the pay.",
+      says: "Eats deep snow and throws it clear. It can't climb steps. The first tank's free, then every minute it runs costs $5, so the more you use, the more you pay.",
       price: 300,
       needs: 'truck',
     },
     {
       tool: 'salt',
-      says: 'Melts ice while you shovel. What you shake out comes off the pay, $2 a pound.',
+      says: 'Melts ice while you shovel. Every half pound you shake out costs $1, so the more you use, the more you pay.',
       price: 15,
     },
     {
-      // Only for the fun of it, so nobody's offered any till they've done every gold job there is. The price is a
-      // PLACEHOLDER: dear, for something that's no help at all. Bought once, they never run out.
+      // A STAND-IN for who really sells them (Brandon, Jan 1): one of the mill guys, out of his trunk in the Plowed Inn's
+      // lot, only at night, from the night after they've been dug out. Till that job's there, the store has them from the
+      // first day. Whoever it is, they're bought with `stockUp` (core/career.ts), so this line's all there is to move.
       tool: 'firecracker',
-      says: 'Light one, throw it, stand back. Blows a hole in the snow and a mess everywhere else.',
-      price: 250,
-      beaten: true,
+      says: 'Light one, throw it, stand back. Blows a hole in the snow and a mess everywhere else. Hold the button to buy a bunch.',
+      price: 1,
+      each: true,
     },
   ],
 } satisfies GameDataInput['career'];
