@@ -37,6 +37,8 @@ const BALL_R = 0.046;
 const GRIP_M = 0.03;
 /** Half the view on a phone held sideways (radians), which the carried poses are set for. */
 const HALF_VIEW = (29 * Math.PI) / 180;
+/** Further than this in one go, and a blade has slipped round something (m). */
+const SLIPPED_M = 0.07;
 /** How far below the bottom of the picture a shoulder stays, so the end of its sleeve never shows. */
 const OUT_OF_SIGHT_M = 0.1;
 /** How far forward they'll bend over the shovel to see straight down past it. */
@@ -151,6 +153,9 @@ export class Held {
   #slip = 0.4;
   /** How high the ice under the blade holds it (m). */
   #onIce = 0;
+  /** Where the rules had the blade a moment ago, and how far what's drawn still has to go to get there. */
+  #wasAt: THREE.Vector3 | null = null;
+  readonly #behind = new THREE.Vector3();
   #bob = 0;
   #time = 0;
   #stoop = 0;
@@ -1041,6 +1046,13 @@ export class Held {
     // Where the rules say the blade's front edge is.
     const edge = new THREE.Vector3(p.digAt.x - eye.x, p.digAt.y - eye.y, p.digAt.z - eye.z);
     edge.applyAxisAngle(new THREE.Vector3(0, 1, 0), p.yaw);
+    // Slipping round a tree or the end of a hedge, it's past it all at once. The arms take a moment over that.
+    const was = s > dt && (kind === 'dig' || kind === 'shove') ? this.#wasAt : null;
+    this.#wasAt = edge.clone();
+    const slipped = was ? was.sub(edge).setY(0) : null;
+    if (!slipped) this.#behind.set(0, 0, 0);
+    else if (slipped.length() > SLIPPED_M) this.#behind.add(slipped);
+    edge.add(this.#behind.multiplyScalar(Math.exp(-11 * dt)));
 
     let to: Pose;
     let slip = 0.36;

@@ -11,7 +11,15 @@ import {
   wayTo,
 } from './aim';
 import { belt, inHand, lastTool, nextTool, type ToolId } from './belt';
-import { blowerOf, blowOn, startBlow, steerBlower, takeHold, walkBehind } from './blower';
+import {
+  blowerOf,
+  blowOn,
+  bringAlong,
+  startBlow,
+  steerBlower,
+  takeHold,
+  walkBehind,
+} from './blower';
 import { sweep } from './brush';
 import { canChop, chop, edgeAhead, iceSpot, pry, ride, spread, stopPrying, takeOn } from './ice';
 import { jobOn, sign } from './job';
@@ -19,6 +27,7 @@ import { aloft, besideMat, matAt, stepHop, stepUp } from './hop';
 import { heave, inTheWay, shove, startShove } from './pusher';
 import { heaviness, spawnBody } from './bodies';
 import { noWork, type ActKind, type GameState, type Input, type Player } from './state';
+import { slideAlong } from './walls';
 import { openWay, pushOut } from './world';
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
@@ -90,7 +99,8 @@ export function walk(state: GameState, data: GameData, input: Input, dt: number)
   p.vx += (wx * speed - p.vx) * ease;
   p.vz += (wz * speed - p.vz) * ease;
   const out = pushOut(state, data, p.x + p.vx * dt, p.z + p.vz * dt, d.radiusM);
-  const next = besideMat(state, data, out);
+  const beside = besideMat(state, data, out);
+  const next = blower ? bringAlong(state, data, beside) : beside;
   const moved = Math.hypot(next.x - p.x, next.z - p.z);
   p.x = next.x;
   p.z = next.z;
@@ -243,9 +253,10 @@ function handful(state: GameState, data: GameData): { x: number; z: number } | n
   const need = 0.05;
   const ahead = lookDir(p.yaw, 0);
   const first = { x: p.x + ahead.x * t.nearM, z: p.z + ahead.z * t.nearM };
-  // Never from under the car.
+  // Never from under the car, or the far side of a hedge.
   const { shape } = state.car;
-  const open = (x: number, z: number): boolean => shape.outside(x - shape.x, z - shape.z) > 0.16;
+  const open = (x: number, z: number): boolean =>
+    shape.outside(x - shape.x, z - shape.z) > 0.16 && state.snow.sees(p.x, p.z, x, z);
   if (open(first.x, first.z) && state.snow.depthAt(first.x, first.z) > need) return first;
   let best: { x: number; z: number } | null = null;
   let most = need;
@@ -335,7 +346,7 @@ function startScoop(state: GameState, data: GameData): void {
     under: null,
     work: noWork(),
   };
-  // Facing the car, it goes in short of it, with a little room left to push.
+  // Facing the car or a wall, it goes in short of it, with a little room left to push.
   {
     const least = p.shovel ? SHORT_M : 0.45;
     const full = p.scoop.reach;
@@ -368,8 +379,7 @@ function startScoop(state: GameState, data: GameData): void {
   }
   begin(p, 'dig');
   if (p.shovel) state.job.started = true;
-  const x = p.x + Math.sin(p.yaw) * p.scoop.reach;
-  const z = p.z - Math.cos(p.yaw) * p.scoop.reach;
+  const { x, z } = fitBlade(state, data, spotAhead(p, p.scoop.reach), p.yaw);
   p.digAt = { x, y: state.snow.heightAt(x, z), z };
 }
 
@@ -388,21 +398,23 @@ const spotAhead = (p: Player, reach: number): { x: number; z: number } => ({
 });
 
 /**
- * Where a blade ends up if it's pushed to a spot by the car: it slides along a tyre or a bumper, and
- * never through one. `back` is how much of its way forward it lost.
+ * Where a blade ends up if it's pushed to a spot by the car or a wall: it slides along a tyre, a bumper or
+ * the side of a hedge, and never through one. `back` is how much of its way forward it lost, and `shut` is
+ * when there's no room for it there at all.
  */
 export function fitBlade(
   state: GameState,
   data: GameData,
   at: { x: number; z: number },
   yaw: number,
-): { x: number; z: number; back: number } {
+): { x: number; z: number; back: number; shut: boolean } {
   const { shape } = state.car;
   const { bladeW, bladeL } = bladeOf(state, data);
   const sin = Math.sin(yaw);
   const cos = Math.cos(yaw);
-  let x = at.x - shape.x;
-  let z = at.z - shape.z;
+  const clear = slideAlong(state.snow.walls, { ...at, yaw, w: bladeW, l: bladeL });
+  let x = clear.x - shape.x;
+  let z = clear.z - shape.z;
   if (shape.outsideLow(x, z) < bladeW + bladeL) {
     for (let turn = 0; turn < 6; turn++) {
       let deep = 0;
@@ -422,7 +434,9 @@ export function fitBlade(
     }
   }
   const fit = { x: x + shape.x, z: z + shape.z };
-  return { ...fit, back: Math.max(0, -((fit.x - at.x) * sin - (fit.z - at.z) * cos)) };
+  const { x: px, z: pz } = state.player;
+  const shut = clear.stuck || !state.snow.sees(px, pz, fit.x, fit.z);
+  return { ...fit, shut, back: Math.max(0, -((fit.x - at.x) * sin - (fit.z - at.z) * cos)) };
 }
 
 /** Points round a blade's rim: across (-1 to 1), and back from its front edge (0 to 1). */
@@ -458,7 +472,8 @@ function rollOff(
     const x = at.x + Math.cos(yaw) * side;
     const z = at.z + Math.sin(yaw) * side;
     // Beside a wall, or ground that's already clear, it stays on the blade: no fresh mess to chase.
-    if (state.snow.blocked(x, z) || state.snow.depthAt(x, z) < BARE_M) kept += volume / 2;
+    const shut = state.snow.blocked(x, z) || !state.snow.sees(at.x, at.z, x, z);
+    if (shut || state.snow.depthAt(x, z) < BARE_M) kept += volume / 2;
     else state.snow.add(x, z, spread, volume / 2);
   }
   return kept;
@@ -483,6 +498,14 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
     x: p.x + Math.sin(p.yaw) * reach,
     z: p.z - Math.cos(p.yaw) * reach,
   });
+  /** The same, in line with a blade that a wall has pushed over to one side. */
+  const along = (reach: number): { x: number; z: number } => {
+    const [way, on] = [spot(s.reach), spot(reach)];
+    const fit = fitBlade(state, data, way, p.yaw);
+    const over = { x: fit.x - way.x, z: fit.z - way.z };
+    if (Math.hypot(over.x, over.z) < 1e-6) return on;
+    return { x: on.x + over.x, z: on.z + over.z };
+  };
   // Snow bunched up in front of it doesn't lift the blade: it goes by the ground past that.
   const goal = (at: { x: number; z: number }): number => {
     const past = { x: at.x + Math.sin(p.yaw) * 0.3, z: at.z - Math.cos(p.yaw) * 0.3 };
@@ -496,8 +519,8 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
       const far = (s.under.x - p.x) * Math.sin(p.yaw) - (s.under.z - p.z) * Math.cos(p.yaw);
       s.reach = Math.max(SHORT_M * 0.7, far);
     }
-    const at = spot(s.reach);
-    p.digAt = { ...at, y: snow.heightAt(at.x, at.z) };
+    const { x, z } = fitBlade(state, data, spot(s.reach), p.yaw);
+    p.digAt = { x, y: snow.heightAt(x, z), z };
     return;
   }
   const from = { x: p.digAt.x, z: p.digAt.z };
@@ -512,8 +535,8 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
       const parts = 8;
       for (let i = 0; i < parts; i++) {
         const near = i / parts;
-        const a = spot(s.reach - entryM * near);
-        const b = spot(s.reach - (entryM * (i + 1)) / parts);
+        const a = along(s.reach - entryM * near);
+        const b = along(s.reach - (entryM * (i + 1)) / parts);
         const low = p.digAt.y + blade.biteM * near;
         const took = snow.shave(a, b, p.yaw, blade.bladeW * (1 - 0.6 * near), low, 1);
         takeOn(state, data, took, snow.took);
@@ -605,7 +628,7 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
   // It keeps its level, and follows the snow only gently, so a mound ahead fills it faster.
   const ahead = spot(s.reach + way * 0.06);
   const y = clamp(goal(ahead), p.digAt.y - tl.followDown * moved, p.digAt.y + tl.followUp * moved);
-  const wall = stopped || riser || snow.blocked(to.x, to.z);
+  const wall = stopped || riser || fit.shut || snow.blocked(to.x, to.z);
   const thin = snow.depthAt(ahead.x, ahead.z) < 0.06;
   // With a step just ahead, there's no room in front for a pile.
   const close =
@@ -665,7 +688,7 @@ function scoop(state: GameState, data: GameData, held: boolean, dt: number): voi
     const pile = tl.bunchM * Math.min(1, s.pushed / tl.slideOnM);
     const more = snow.shave(
       p.digAt,
-      spot(s.reach + pile),
+      along(s.reach + pile),
       p.yaw,
       blade.bladeW,
       p.digAt.y,
