@@ -1850,7 +1850,7 @@ export class Hud {
       title: `${name}, ${dollars(price)} each`,
       says: `${most ? (again ? 'Any more?' : "You didn't get these from me.") : "No money, no bang. I'm here every night."} You have ${dollars(money)}${has ? `, and ${some(this.#data, toy, has)}` : ''}.`,
       yes: most ? `Buy ${String(most)}` : null,
-      no: again ? 'That will do' : 'Not tonight',
+      no: again ? 'I\u2019m good' : 'Not tonight',
       onYes: () => {
         buy(most);
       },

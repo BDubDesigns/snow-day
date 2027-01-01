@@ -65,8 +65,7 @@ describe('the trunk', () => {
     Object.assign(state.player, toYard(town.place, at), { y: 0 });
     return s;
   };
-  const asked = (s: Script): number =>
-    s.state.events.filter((e) => e.type === 'trunk' && e.sells === toy).length;
+  const asked = (s: Script): number => s.state.events.filter((e) => e.type === 'trunk').length;
 
   it('can be asked about once for each press, standing behind it', () => {
     const far = nearIt(5);
