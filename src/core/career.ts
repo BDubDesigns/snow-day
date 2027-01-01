@@ -879,6 +879,12 @@ export function lastStretch(data: GameData, ride: string): Career | null {
   return { ...done, money: Math.max(done.money, priceOf(data, done, chapter.ride)) };
 }
 
+/** For playtests: the same day with every job in it done, so it's dark out. */
+export function eveningOf(data: GameData, career: Career): Career {
+  const [offer] = offers(data, career);
+  return offer ? eveningOf(data, getPaid(data, career, offer, 100)) : career;
+}
+
 /** They have, so that's behind them for good. */
 export const turnPage = (career: Career): Career => ({ ...career, ended: career.ended + 1 });
 

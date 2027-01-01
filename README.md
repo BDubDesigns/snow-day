@@ -132,7 +132,7 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   `/?with=thrower` or `/?with=loop` (once the drift's gone) with no save starts a career right there, for playtests, and
   `/?money=65` starts one with that much saved (`&storm=deep` picks what fell). `/?day=hall` and `/?day=doctor` open on the first morning the town hall or the
   doctor calls (any neighbor's id will do), `/?day=hens`, `/?day=shop`, `/?day=dance`, `/?day=firewood`, `/?day=ice`, `/?day=inn` and `/?day=sale` on
-  the morning of that mission (`mission.id`), `/?day=truck` with all of chapter one done but buying the truck and driving off, `/?day=freeze` on the morning the first freeze is on TV, and `/?opening` on the alarm. None of those touch the save on the device. The sky for each
+  the morning of that mission (`mission.id`), `/?day=truck` with all of chapter one done but buying the truck and driving off, `/?day=crackers` on that evening, with firecrackers for sale in the Plowed Inn's lot, `/?day=freeze` on the morning the first freeze is on TV, and `/?opening` on the alarm. None of those touch the save on the device. The sky for each
   part of the day is `hours` in `src/data/look.ts`
 - `chapters` in `src/data/career.ts` where each part of the story ends: with that gold job and all before it done, the first time
   they drive off in `ride`, whenever they bought it (`endingIn` in `src/core/career.ts`). `src/view/chapterEnd.ts` says so over

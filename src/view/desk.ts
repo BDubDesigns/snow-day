@@ -8,6 +8,7 @@ import {
   type Chapter,
   careerJob,
   endingIn,
+  eveningOf,
   fromSave,
   getPaid,
   hourOf,
@@ -504,7 +505,8 @@ export class Desk {
    * For showing somebody something: a career that a link starts and nothing keeps, over whatever they've saved. ?opening
    * is the very start, and ?day=hall and ?day=doctor the mornings those are gold, and can't wait. So are ?day=hens, shop, dance,
    * firewood, ice, inn and sale, for the missions that call themselves that (career.ts), and ?day=freeze the morning that one's
-   * on TV. ?day=truck is the last stretch of chapter one: all that's left is to buy it and drive off.
+   * on TV. ?day=truck is the last stretch of chapter one: all that's left is to buy it and drive off. ?day=crackers
+   * is that evening, with somebody selling firecrackers in the Plowed Inn's lot.
    */
   #aside(): Career | null {
     const ask = new URLSearchParams(location.search);
@@ -519,10 +521,10 @@ export class Desk {
       told !== undefined
         ? morningOf(this.#data, told, true)
         : id === undefined
-          ? lastStretch(this.#data, day)
+          ? lastStretch(this.#data, day === 'crackers' ? 'truck' : day)
           : morningOf(this.#data, id);
     if (career) this.#log.log('career.aside', { day: career.day, for: day });
-    return career;
+    return career && day === 'crackers' ? eveningOf(this.#data, career) : career;
   }
 
   #save(): void {
