@@ -2,7 +2,7 @@ import type { GameData } from '../data';
 import { atHouse } from './house';
 import { hedgesOf, lotAt, parkedIn, type Place, rowOf, toTown } from './town';
 import { plant } from './woods';
-import { rails, solidBoxes } from './world';
+import { outOn, railings, solidBoxes } from './world';
 
 interface Box {
   x: number;
@@ -54,11 +54,12 @@ export class Solids {
       const at = atHouse(data, home.house);
       const { yard, snowman } = at;
       const place = lotAt(town, home);
-      for (const b of [...solidBoxes(at), ...rails(at)]) put(place, b, home.house);
+      for (const b of [...solidBoxes(at), ...railings(at)]) put(place, b, home.house);
       const { car } = yard.boxes;
       if (!yard.noCar)
         put(place, { ...car, w: car.w + CAR_M * 2, d: car.d + CAR_M * 2 }, home.house);
-      for (const { x, z, r } of [...yard.posts, { ...yard.snowman, r: snowman.base.r * 0.85 }])
+      const man = { ...yard.snowman, r: snowman.base.r * 0.85 };
+      for (const { x, z, r } of [...yard.posts, man, ...outOn(at)])
         this.#add({ ...toTown(place, { x, z }), r, of: home.house });
       if (yard.trampoline) {
         const { x, z, r } = yard.trampoline;

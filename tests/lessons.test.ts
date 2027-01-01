@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buy,
+  buyAndLoad,
   type Career,
   fromSave,
   getPaid,
@@ -47,7 +47,7 @@ class Player {
     this.#look({ at: 'garage' });
     for (;;) {
       this.#look({ at: 'board' });
-      this.career = buy(data, this.career, 'pusher') ?? this.career;
+      this.career = buyAndLoad(data, this.career, 'pusher') ?? this.career;
       this.#look({ at: 'board' });
       const all = offers(data, this.career);
       const out = all.find((o) => wanted.includes(o.neighbor.id)) ?? all[0];
@@ -186,6 +186,10 @@ describe('the cards about something new', () => {
           'tool' in s ? toolPicture(s.tool) : cardPicture(s.yard, s.storm ?? 'fresh', 'midday'),
         ).toBeTruthy();
     }
+    // What skipping them asks is on the same card.
+    const { sure } = data.lessons;
+    expect(sure.title.length).toBeLessThanOrEqual(34);
+    expect(sure.says.length).toBeLessThanOrEqual(150);
     expect(data.lessons.waitS).toBeGreaterThanOrEqual(2);
     expect(data.lessons.waitS).toBeLessThanOrEqual(4);
   });

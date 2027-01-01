@@ -10,6 +10,7 @@ import { type Motor, rideOf } from '../core/drive';
 import { newPlow, type Plow } from '../core/plow';
 import type { Shopper } from '../core/store';
 import { type Inside, insideOf, storeIn } from '../core/storeDoor';
+import type { Out } from './coachView';
 import { inHand } from '../core/belt';
 import { houseIn } from '../core/house';
 import type { Crossed } from '../core/roam';
@@ -92,6 +93,9 @@ export function fovFor(width: number, height: number, data: GameData): number {
 /** Who's in the store, and what it still has for them. Or who's in their own garage, and what's where in there. */
 type Visit =
   { in: 'store'; shopper: Shopper; left: readonly WareId[] } | { in: 'home'; home: AtHome };
+
+/** What a step can be about that's out in the world: the board in the garage, the store's doors, or what they drive. */
+export type Seeks = 'board' | 'doors' | 'ride';
 
 /** A yard this near (m from the edge of its ground) is drawn close up, and nearer still so is snow they've dug. */
 const CLOSE_M = 10;
@@ -1116,6 +1120,50 @@ export class GameView {
     };
   }
 
+  /** What a step's about that's out in the world and not on the screen. What's to be found by looking for it lights up. */
+  seek(what: Seeks | null, dt: number): void {
+    this.#seeks = what;
+    this.#town.storeGlow(what === 'doors', dt);
+    this.#garage?.glow(what === 'board', dt);
+  }
+  #seeks: Seeks | null = null;
+
+  /** Where that is on the screen (px), and which side it's off to if it isn't. */
+  seekAt({ town, motor }: GameState): Out | null {
+    const cam = this.#camera;
+    const { garage, store } = this.#data;
+    const spot = ((): { x: number; z: number; low: number; high: number } | null => {
+      if (this.#seeks === 'board') {
+        const { x, y, h } = garage.calls;
+        return this.#inside?.in === 'home'
+          ? { x, z: -garage.room.d / 2, low: y - h / 2, high: y + h / 2 + 0.17 }
+          : null;
+      }
+      if (!town || this.#inside) return null;
+      if (this.#seeks === 'ride')
+        return motor ? { ...toYard(town.place, motor), low: 0.3, high: 1.6 } : null;
+      const shop = this.#seeks === 'doors' ? storeIn(this.#data) : null;
+      if (!shop) return null;
+      const at = toTown(shop.place, { x: store.way.x, z: shop.frontM });
+      return { ...toYard(town.place, at), low: 0.9, high: store.way.h + 0.25 };
+    })();
+    if (!spot) return null;
+    const { w, h } = this.#size;
+    const half = Math.tan((cam.fov * Math.PI) / 360) * cam.aspect;
+    const [low, high] = [spot.low, spot.high].map((y) =>
+      new THREE.Vector3(spot.x, y, spot.z).applyMatrix4(cam.matrixWorldInverse),
+    ) as [THREE.Vector3, THREE.Vector3];
+    if (high.z > -0.4 || Math.abs(high.x / high.z) > half * 0.96)
+      return { x: 0, top: 0, bottom: 0, off: high.x < 0 ? -1 : 1 };
+    for (const v of [low, high]) v.applyMatrix4(cam.projectionMatrix);
+    return {
+      x: ((high.x + 1) / 2) * w,
+      top: ((1 - high.y) / 2) * h,
+      bottom: ((1 - low.y) / 2) * h,
+      off: 0,
+    };
+  }
+
   /** What they've drawn on it with a finger, or null for none. */
   scrawl(strokes: readonly Stroke[] | null): void {
     this.#held.board.scrawl = strokes;
@@ -2033,13 +2081,13 @@ export class GameView {
   }
 
   /**
-   * Every tool of theirs, and what's loaded in the back of what they drive. Null for Arcade, where nobody has to think
+   * Every tool of theirs, what's loaded in the back of what they drive, and who's called. Null for Arcade, where nobody has to think
    * about it.
    */
-  carry(theirs: Pick<AtHome, 'tools' | 'load'> | null): void {
+  carry(theirs: Pick<AtHome, 'tools' | 'load' | 'notes'> | null): void {
     this.#theirs = theirs;
   }
-  #theirs: Pick<AtHome, 'tools' | 'load'> | null = null;
+  #theirs: Pick<AtHome, 'tools' | 'load' | 'notes'> | null = null;
 
   #drivingView(): Driving {
     if (this.#driving) return this.#driving;

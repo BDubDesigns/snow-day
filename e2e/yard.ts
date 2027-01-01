@@ -34,9 +34,9 @@ export async function beenAround(
   );
 }
 
-/** One of the places on the map, by its name. */
+/** One of the places on the map, by its name, or by what kind of a house it is under whose. */
 export const placeOn = (map: Locator, name: string): Locator =>
-  map.getByRole('button', { name: new RegExp(`^\\d+\\s*${name}`) });
+  map.getByRole('button', { name: new RegExp(`^\\d+\\s*(The |M|Dr).*${name}|^\\d+\\s*${name}`) });
 
 /** The map's up with a job they've just taken on it, and they skip the drive there. */
 export async function skipDrive(page: Page): Promise<void> {
@@ -129,7 +129,12 @@ export async function getUp(page: Page): Promise<void> {
     .tap();
   const garage = page.getByRole('region', { name: 'Garage' });
   await expect(garage).toContainText('a plastic red shovel and a dream');
-  await garage.getByRole('button', { name: 'See who called' }).tap();
+  await seeCalls(page);
+}
+
+/** Over to the calls from the garage, by the button for that, wherever they're looking. */
+export async function seeCalls(page: Page): Promise<void> {
+  await page.getByRole('region', { name: 'Garage' }).locator('.out').tap();
 }
 
 /** Into Career's yard, by the first neighbor on the board. It's somewhere they've been, so they can skip the drive. */

@@ -54,7 +54,7 @@ export const garage = {
   /** Where the snowblower goes, once there is one: a spot marked out on the floor. */
   parks: { x: -2.25, z: -2.55, w: 0.95, d: 1.5 },
   /** The board that says who's called, on the wall by the kitchen door. */
-  calls: { x: 0.35, y: 1.62, w: 0.98, h: 0.7 },
+  calls: { x: 0.3, y: 1.6, w: 1.14, h: 0.8 },
   // What they're looking at: near enough, and near enough to the middle of the view.
   look: { reachM: 3.4, withinDeg: 17, outM: 0.12, easeS: 0.12 },
   /** How long a tool's in the air between its peg and the back of the car, and how far apart several of them go (s). */

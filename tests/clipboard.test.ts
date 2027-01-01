@@ -3,6 +3,7 @@ import { belt, inHand } from '../src/core/belt';
 import { buttonsFor } from '../src/core/buttons';
 import { CarSnow } from '../src/core/carSnow';
 import { type Career, careerJob, justBought, offers } from '../src/core/career';
+import { walkLegs } from '../src/core/ground';
 import { atHouse } from '../src/core/house';
 import { type Line, leftAreas } from '../src/core/job';
 import { distToBox, SnowField } from '../src/core/snowField';
@@ -36,8 +37,9 @@ const line = (s: Script, id = 'path'): Line => {
 const clearTo = (s: Script, share: number): Script => {
   const { path } = s.data.yard;
   const { snow } = s.state;
-  snow.wipe({ ...path, w: path.w + 0.5 });
-  const d = path.d * (1 - share);
+  const legs = walkLegs(s.data.yard);
+  for (const leg of legs) snow.wipe({ ...leg, w: leg.w + 0.5, d: leg.d + 0.3 });
+  const d = ((1 - share) * legs.reduce((sum, l) => sum + l.w * l.d, 0)) / path.w;
   const z = path.z - path.d / 2 + d / 2;
   snow.amount.forEach((_, k) => {
     const [x, at] = [snow.xOf(k % snow.cols), snow.zOf(Math.floor(k / snow.cols))];
@@ -57,10 +59,10 @@ describe('the checks on the clipboard', () => {
     expect(part).toBeGreaterThan(10);
     expect(part).toBeLessThan(60);
     // It mustn't read as 95 with no check beside it.
-    clearTo(s, 0.95);
+    clearTo(s, 0.953);
     expect(line(s).checked).toBe(false);
     expect(noteFor(line(s))).toBe('94%');
-    clearTo(s, 0.97);
+    clearTo(s, 0.98);
     expect(noteFor(line(s))).toBe('');
     // Once it's lost, it's back to saying.
     clearTo(s, 0.9);
@@ -82,7 +84,7 @@ describe('the checks on the clipboard', () => {
     const s = at('short');
     clearTo(s, 0.94);
     expect(line(s).checked).toBe(false);
-    clearTo(s, 0.96);
+    clearTo(s, 0.955);
     expect(line(s)).toMatchObject({ checked: true, before: true });
     expect(s.saw('checked')).toBe(1);
     clearTo(s, 0.94);
@@ -94,7 +96,7 @@ describe('the checks on the clipboard', () => {
     expect(s.saw('erased')).toBe(1);
     clearTo(s, 0.94);
     expect(line(s).checked).toBe(false);
-    clearTo(s, 0.96);
+    clearTo(s, 0.955);
     expect(line(s).checked).toBe(true);
     expect(s.saw('checked')).toBe(2);
   });
@@ -292,7 +294,7 @@ describe("the car's way out", () => {
     // No gap between the two for a last ridge of snow to hide in.
     const drive = leftAreas(at('drive').state, atHouse(data, 'drive'))[0];
     expect((lane?.z ?? 0) - (lane?.d ?? 0) / 2).toBeCloseTo((drive?.z ?? 0) + (drive?.d ?? 0) / 2);
-    expect(leftAreas(at('short').state, data)).toHaveLength(1);
+    expect(leftAreas(at('short').state, data)).toHaveLength(walkLegs(data.yard).length);
   });
 
   it('gets opened even by somebody who shoves the lot out onto the road first', () => {

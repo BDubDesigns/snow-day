@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { Rng } from '../../core/rng';
 import type { GameData } from '../../data';
 import { Pieces } from '../propKit';
 import type { Hanging } from '../store/signs';
@@ -48,7 +47,6 @@ export function* buildGarage({ garage }: GameData): Generator<undefined, Room> {
   const bright = new Pieces();
   const parts: THREE.BufferGeometry[] = [];
   const signs: Hanging[] = [];
-  const rng = new Rng('garage');
   const done = (): void => {
     parts.push(p.geometry());
     p = new Pieces();
@@ -536,32 +534,7 @@ export function* buildGarage({ garage }: GameData): Generator<undefined, Room> {
       box([0.035, h + 0.07, 0.035], [x + s * (w / 2 + 0.01), y, -Z + 0.018], OAK, WOOD_Y);
       box([w + 0.05, 0.035, 0.035], [x, y + s * (h / 2 + 0.01), -Z + 0.018], OAK, WOOD_X);
     }
-    // A slip for everybody who's ever called, more or less straight.
-    const slips = 7;
-    for (let i = 0; i < slips; i++) {
-      const [a, b] = [(i % 4) * 0.23 - 0.35, i < 4 ? 0.16 : -0.17];
-      const turn = rng.range(-0.09, 0.09);
-      const at: At = [x + a + (i < 4 ? 0 : 0.1), y + b, -Z + 0.026 + i * 0.0006];
-      const colour = [0xf6efc9, 0xf4f2ea, 0xf3d9d2, 0xdfe9ef][i % 4] as number;
-      box([0.19, 0.24, 0.002], at, colour, LABEL, [0, 0, turn]);
-      for (let l = 0; l < 4; l++)
-        box(
-          [0.12 - (l % 2) * 0.03, 0.006, 0.001],
-          [at[0], at[1] + 0.05 - l * 0.035, at[2] + 0.0018],
-          0x5d6a78,
-          LABEL,
-          [0, 0, turn],
-        );
-      p.ball(
-        0.011,
-        {
-          colour: [RED, 0x2f6da3, 0xd9a92c][i % 3] as number,
-          pattern: PAINT,
-          at: [at[0], at[1] + 0.1, at[2] + 0.008],
-        },
-        8,
-      );
-    }
+    // What's pinned to it is whoever called today (callsBoard.ts).
     signs.push({
       w: 0.92,
       h: 0.12,

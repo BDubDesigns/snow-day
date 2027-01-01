@@ -27,6 +27,17 @@ export function goalsIn(data: GameData): Goal[] {
   ];
 }
 
+/**
+ * What a house goes by to somebody who works there: whose it is. Somewhere that's nobody's home goes by its own name. Null for
+ * one that nobody ever calls from. It's whoever lives there, and not a road that's started on from out front.
+ */
+export function whoseIs({ career }: GameData, house: string): string | null {
+  const { name } = career.neighbors.find((n) => n.house === house && !n.route) ?? {};
+  if (name === undefined) return null;
+  if (/^(Mr|Mrs|Ms|Miss|Dr)\b/.test(name)) return `${name}'s`;
+  return /^The .*s$/.test(name) ? `${name}'` : name;
+}
+
 /** Where the car ends up in front of one of them, or whatever else they're driving. */
 export function stopAt(data: GameData, id: string, is: RideId = 'car'): Motor {
   const mark = data.town.landmarks.find((m) => m.id === id);

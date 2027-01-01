@@ -4,13 +4,14 @@
  */
 export class Press {
   readonly #el: HTMLButtonElement;
-  readonly #holdS: number;
+  /** How long it has to be held (s). With none at all, it does it as soon as it's pressed. */
+  holdS: number;
   readonly #does: () => void;
   #due: ReturnType<typeof setTimeout> | null = null;
 
   constructor(el: HTMLButtonElement, holdS: number, does: () => void) {
     this.#el = el;
-    this.#holdS = holdS;
+    this.holdS = holdS;
     this.#does = does;
     el.classList.add('hold');
     el.addEventListener('pointerdown', (e) => {
@@ -33,10 +34,14 @@ export class Press {
 
   down(): void {
     if (this.#due !== null || this.#el.disabled) return;
+    if (!this.holdS) {
+      this.#done();
+      return;
+    }
     this.#el.classList.add('held');
     this.#due = setTimeout(() => {
       this.#done();
-    }, this.#holdS * 1000);
+    }, this.holdS * 1000);
   }
 
   up(): void {

@@ -203,8 +203,19 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
       if ([yard.path, ...yard.legs, yard.driveway, ...yard.blocks].some(near))
         issue([...at, 'trampoline'], 'It stands on the walk, or in something');
     }
-    if (yard.steps && yard.steps.riseM >= data.player.climbM) {
+    const { steps } = yard;
+    if (steps && steps.riseM >= data.player.climbM) {
       issue([...at, 'steps', 'riseM'], 'The steps are too tall to climb');
+    }
+    const { porch } = yard.boxes;
+    if (porch?.open) {
+      const back = steps && steps.z - steps.treadM * (steps.rises - 1) - steps.topM;
+      if (!steps || back === undefined)
+        issue([...at, 'boxes', 'porch'], 'There are no steps up to it');
+      else if (Math.abs(back - porch.z - porch.d / 2) > 0.01 || Math.abs(steps.x - porch.x) > 0.01)
+        issue([...at, 'steps'], "They don't come up to the middle of the porch");
+      else if (porch.h - steps.rises * steps.riseM >= data.player.climbM)
+        issue([...at, 'boxes', 'porch'], 'The last step up to it is too tall to climb');
     }
   };
   check(data.yard, ['yard']);

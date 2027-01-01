@@ -533,6 +533,12 @@
         box-shadow: inset 0 0 0 1px rgb(23 51 92 / 55%);
       }
 
+      /* A button in the middle of what it says. */
+      .hint > span kbd {
+        margin: 0 2px;
+        box-shadow: inset 0 0 0 1.5px currentcolor;
+      }
+
       /* On glass the hint sits clear of the walking thumb and a tap sends it away;
          the key is just a cross, with a finger-sized target around it. */
       .touch .hint {
@@ -1123,6 +1129,12 @@
       .nav p[hidden] {
         display: none;
       }
+      /* Which of the two lines that's about, when it's the one to somewhere they've picked. */
+      .nav.own p {
+        box-shadow:
+          inset 0 -3px 0 #ff8800,
+          0 1px 4px rgb(23 51 92 / 30%);
+      }
       .to-gps {
         position: static;
         width: 44px;
@@ -1304,9 +1316,21 @@
         stroke-linecap: round;
         stroke-linejoin: round;
       }
+      .above polyline {
+        stroke: var(--job);
+      }
+      /* Where they've picked to go themselves. On the same road as the job's, it shows down both sides of that. */
+      .above polyline.own {
+        stroke: var(--own);
+        stroke-width: 9px;
+      }
       .above .edge {
         stroke: #fff;
         stroke-width: 8px;
+      }
+      .above .own.edge {
+        stroke: #fff;
+        stroke-width: 13px;
       }
       .above i,
       .goals i {
@@ -1335,9 +1359,16 @@
       .goals button.known i {
         background: var(--ink);
       }
-      /* Where they're off to. */
-      .above i.to {
-        background: var(--red);
+      /* Where the job is, and wherever they're off to themselves: that one's square. */
+      .above i.job,
+      .goals button.job i {
+        background: var(--job);
+        z-index: 1;
+      }
+      .above i.own,
+      .goals button.own i {
+        background: #c94f00;
+        border-radius: 3px;
         z-index: 1;
       }
       .above em {
@@ -1352,6 +1383,22 @@
           0 0 3px #fff,
           0 0 3px #fff,
           0 0 5px #fff;
+      }
+      /* Who's waiting, right under that. */
+      .above .waits {
+        z-index: 2;
+        padding: 2px 7px 3px;
+        translate: -50% 11px;
+        border-radius: 8px 9px 7px 10px;
+        background: #08701f;
+        color: #fff;
+        font-size: 12px;
+        line-height: 1.1;
+        text-shadow: none;
+        box-shadow: 0 0 0 1.5px #fff;
+      }
+      .above .waits.over {
+        translate: -50% calc(-100% - 11px);
       }
       /* Them, pointing the way they're facing. */
       .above b {
@@ -1388,9 +1435,23 @@
         font-size: 15px;
         text-align: left;
       }
+      .goals li span {
+        line-height: 1.1;
+      }
+      /* What kind of a house it is, under whose. */
+      .goals li small {
+        display: block;
+        font-size: 0.76em;
+        font-weight: 500;
+        opacity: 0.8;
+      }
       .goals li button:not(.known) {
         background: none;
         opacity: 0.75;
+      }
+      .goals li button.job {
+        opacity: 1;
+        box-shadow: inset 0 0 0 2px var(--job);
       }
       .goals li button:disabled {
         opacity: 0.4;
@@ -1455,6 +1516,10 @@
           padding-right: 4px;
           font-size: 14px;
         }
+        .goals li button:has(small) {
+          gap: 6px;
+          font-size: 12.8px;
+        }
       }
       /* And closer together on a small one. */
       @media (max-height: 400px) {
@@ -1467,6 +1532,10 @@
         }
         .goals li button {
           min-height: 27px;
+          padding-block: 1px;
+        }
+        .goals li span {
+          line-height: 1;
         }
       }
       @media (max-width: 620px) {
@@ -2210,8 +2279,13 @@
         pointer-events: none;
       }
       .keys :is(.call, .quest) kbd.number,
-      .pad :is(.call, .quest).picked kbd.yes:not(:empty) {
+      .pad .call.picked kbd.yes:not(:empty),
+      .pad .quest kbd.yes:not(:empty) {
         display: inline-block;
+      }
+      /* That one has words beside it, so its room's kept for it and they stay put. */
+      .pad .quest:not(.picked) kbd.yes {
+        visibility: hidden;
       }
       .call b {
         margin: 6px 0 0 8px;
@@ -2509,7 +2583,7 @@
         top: calc(max(14px, env(safe-area-inset-top)) + 106px);
         display: grid;
         gap: 6px;
-        width: min(316px, 50%);
+        width: min(364px, 56%);
         max-height: calc(
           100% - 120px - max(14px, env(safe-area-inset-top)) - env(safe-area-inset-bottom)
         );
@@ -2553,8 +2627,11 @@
         height: 38px;
         object-fit: contain;
       }
+      /* As wide for "Load" as it is for "Take out", so nothing moves when one turns into the other. */
       .shed .tools b {
+        min-width: 58px;
         padding: 5px 11px 6px;
+        text-align: center;
         font-weight: 600;
         white-space: nowrap;
         color: #fff;
@@ -2578,6 +2655,9 @@
       .shed .tools kbd {
         margin: 0;
       }
+      .pad .shed .tools :not(.picked) > kbd {
+        visibility: hidden;
+      }
       .shed .pegs[hidden] {
         display: none;
       }
@@ -2585,6 +2665,9 @@
         min-height: 40px;
         padding: 0 13px;
         font-size: 14px;
+      }
+      .shed .pegs [aria-pressed='true'] kbd {
+        visibility: hidden;
       }
       #hud .shed .pegs [aria-pressed='true'] {
         background: var(--ink);
@@ -2605,6 +2688,10 @@
       }
       .shed .go.on {
         visibility: visible;
+      }
+      /* Something they're looking at that there's nothing to do about. */
+      .shed .ware:not(.does) .buy {
+        display: none;
       }
       .call .bring {
         margin-top: 2px;
@@ -3207,7 +3294,7 @@
       }
       .coach[data-side='above']::after,
       .coach[data-side='below']::after {
-        left: calc(50% - 8px);
+        left: calc(var(--to, 50%) - 8px);
         width: 16px;
         height: 9px;
       }

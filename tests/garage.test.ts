@@ -3,6 +3,7 @@ import { inHand } from '../src/core/belt';
 import {
   asLoaded,
   buy,
+  buyAndLoad,
   buyRide,
   type Career,
   careerJob,
@@ -11,6 +12,7 @@ import {
   newCareer,
   type Offer,
   offers,
+  questOn,
   rideFor,
   sleep,
   takeRide,
@@ -27,9 +29,11 @@ import {
   loadFor,
   needsFor,
   packs,
+  repack,
   ridesOf,
   stepGarage,
   stow,
+  toStow,
   wakeUp,
 } from '../src/core/garage';
 import { buttonsFor } from '../src/core/buttons';
@@ -44,6 +48,7 @@ import { tick } from '../src/core/step';
 import { comeOut, isUp, rollHome, shutDoor, type StoreDoor } from '../src/core/storeDoor';
 import { lotAt, toTown, toYard } from '../src/core/town';
 import type { GameData, ToolId } from '../src/data';
+import { greet } from '../src/view/garage/greet';
 import { game as data, morning } from './play';
 
 const start = newCareer(data);
@@ -109,12 +114,89 @@ describe('what goes along', () => {
 
   it('makes room for something new from the store, or leaves it on the wall', () => {
     let c: Career = { ...start, money: 1000 };
-    for (const tool of ['pusher', 'brush', 'steel'] as const) c = buy(data, c, tool) as Career;
+    for (const tool of ['pusher', 'brush', 'steel'] as const)
+      c = buyAndLoad(data, c, tool) as Career;
     // The steel shovel goes in where the red one was.
     expect(c.load).toEqual(['pusher', 'brush', 'steel']);
     c = buy(data, c, 'salt') as Career;
     expect(c.load).not.toContain('salt');
     expect(c.tools).toContain('salt');
+  });
+
+  it('has the first thing they ever buy up on the wall, for them to load the once', () => {
+    const rich: Career = { ...start, money: 1000 };
+    const c = buy(data, rich, 'pusher') as Career;
+    expect(c.load).toEqual(['red']);
+    expect(toStow(data, c)).toBe('pusher');
+    // It's still to do tomorrow, and after they've closed the page.
+    expect(toStow(data, fromSave(data, toSave(sleep(data, c))) as Career)).toBe('pusher');
+    const next = stow(data, c, 'pusher') as Career;
+    const done = repack(c, next.load);
+    expect(done.load).toEqual(['red', 'pusher']);
+    expect(done).not.toHaveProperty('toLoad');
+    // Taken out again it's only a tool on the wall, and nothing they buy after that waits.
+    expect(toStow(data, repack(done, ['red']))).toBeUndefined();
+    expect((buy(data, done, 'brush') as Career).load).toContain('brush');
+  });
+
+  it('never leaves anybody stuck without that, nor sends an old save back for it', () => {
+    const c = buy(data, { ...start, money: 1000, everybody: 0, day: 3 }, 'pusher') as Career;
+    const walk = offers(data, c).find((o) => o.neighbor.needs === 'pusher') as Offer;
+    // Whoever needs it has them load it, and then that's done as well.
+    expect(leftHome(data, c, walk)).toEqual(['pusher']);
+    expect(repack(c, loadFor(data, c, walk))).toMatchObject({ load: ['red', 'pusher'] });
+    expect(toStow(data, repack(c, loadFor(data, c, walk)))).toBeUndefined();
+    // With no room for it there's nothing to send them for.
+    expect(toStow(data, { ...c, tools: all, load: ['red', 'brush', 'salt'] })).toBeUndefined();
+    const old = JSON.parse(toSave(c)) as Record<string, unknown>;
+    delete old['toLoad'];
+    expect(toStow(data, fromSave(data, JSON.stringify(old)) as Career)).toBeUndefined();
+    for (const toLoad of ['red', 'brush', 7, null])
+      expect(fromSave(data, JSON.stringify({ ...old, toLoad }))).not.toHaveProperty('toLoad');
+  });
+
+  it('has nothing left to ask for, whichever way round they bought and loaded the pusher', () => {
+    const open = (c: Career): Career => fromSave(data, toSave(c)) as Career;
+    const asks = (c: Career): unknown[] => [questOn(data, c)?.tool, toStow(data, c)];
+    const rich: Career = { ...start, money: 1000, worked: start.worked };
+    // Bought before a word's been said about it: on the first morning, with nobody shoveled for yet.
+    const early = buy(data, rich, 'pusher') as Career;
+    expect(asks(early)).toEqual([undefined, 'pusher']);
+    // Loaded there and then, before the board's ever shown it. So it never does, that day or any other.
+    let c = repack(early, ['red', 'pusher']);
+    for (let day = 0; day < 6; day++) {
+      expect(asks(c), `day ${String(day)}`).toEqual([undefined, undefined]);
+      expect(buy(data, c, 'pusher')).toBeNull();
+      c = open(sleep(data, day % 2 ? repack(c, ['red']) : c));
+    }
+    // Left on the wall for days it's still only the one thing to do, and it's in nobody's way: the same people call.
+    let late = early;
+    for (let day = 0; day < 4; day++) {
+      late = open(sleep(data, late));
+      expect(asks(late), `day ${String(day)}`).toEqual([undefined, 'pusher']);
+      expect(offers(data, late).length).toBeGreaterThan(0);
+    }
+    expect(asks(repack(late, ['red', 'pusher']))).toEqual([undefined, undefined]);
+    // Something else first, and then the pusher: that's still the one they load for themselves.
+    const other = buy(data, rich, 'brush') as Career;
+    const both = buy(data, other, 'pusher') as Career;
+    expect([other, both].map((k) => toStow(data, k))).toEqual([undefined, 'pusher']);
+    expect(asks(repack(both, ['red', 'pusher']))).toEqual([undefined, undefined]);
+    // With the trunk full by then it's up on the wall like anything else, and nothing asks for what can't be done.
+    const full = buy(
+      data,
+      { ...other, tools: ['red', 'brush', 'salt'], load: ['red', 'brush', 'salt'] },
+      'pusher',
+    );
+    expect(asks(full as Career)).toEqual([undefined, undefined]);
+    // Saves from before there was any loading to do: it's theirs, and in the back or up on the wall.
+    for (const load of [['red'], ['red', 'pusher'], undefined]) {
+      const old = JSON.parse(toSave(early)) as Record<string, unknown>;
+      delete old['toLoad'];
+      const back = fromSave(data, JSON.stringify({ ...old, load })) as Career;
+      expect(asks(back)).toEqual([undefined, undefined]);
+      expect(back.tools).toContain('pusher');
+    }
   });
 
   it('is kept from day to day, and an old save is packed for them', () => {
@@ -528,5 +610,37 @@ describe('the garage', () => {
     }
     expect(body.out).toBe(true);
     expect(s).toBeGreaterThan(data.garage.way.slideS * data.garage.way.passAt);
+  });
+});
+
+describe('what the garage says to somebody with no job on', () => {
+  const one = { ...start, load: ['red' as const] };
+  const more = { ...owner };
+  const done = (c: Career, jobs: number): Career => ({
+    ...c,
+    worked: Array.from({ length: jobs }, () => ({ neighbor: 'nobody', percent: 100, paid: 20 })),
+  });
+
+  it('is good morning in the morning, and never after that', () => {
+    for (const c of [one, more]) {
+      expect(greet(data, c, 2)).toMatch(/^Good morning! /);
+      for (let jobs = 1; jobs <= data.career.parts.length; jobs++)
+        for (const waiting of [0, 1, 4])
+          expect(
+            greet(data, done(c, jobs), waiting),
+            `${String(jobs)} ${String(waiting)}`,
+          ).not.toMatch(/morning/i);
+    }
+    expect(greet(data, done(one, 1), 2)).toBe('Your shovel is loaded');
+    expect(greet(data, done(more, 1), 2)).toBe("What's in the trunk comes with you");
+  });
+
+  it('is that the day is done once nobody is left, and the button there is bed', () => {
+    for (const jobs of [1, data.career.parts.length]) {
+      expect(greet(data, done(one, jobs), 0)).toBe('Done for the day. Time for bed');
+      expect(greet(data, done(more, jobs), 0)).toBe(
+        'Done for the day. Load up for tomorrow, or go to bed',
+      );
+    }
   });
 });

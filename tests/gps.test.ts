@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { stopAt } from '../src/core/places';
-import { canDrive, headFor, pathFor, pullUp, wayBetween } from '../src/core/gps';
+import { canDrive, headFor, pathFor, pullUp, stillDue, stopBy, wayBetween } from '../src/core/gps';
 import { Trip } from './trip';
 import { data } from './play';
 import type { GameState } from '../src/core/state';
@@ -136,5 +136,45 @@ describe('the GPS', () => {
       (wayBetween(data.town, a, b, (s) => (s.id === 'back' ? slow : 1)) ?? []).map((o) => o.at);
     expect(via(1).length).toBeGreaterThan(1);
     expect(via(40)).not.toEqual(via(1));
+  });
+
+  it('keeps the way to the job while they go by somewhere they picked, and only that one ends there', () => {
+    const trip = off('hall');
+    stopBy(trip.state, 'single');
+    const { town } = trip.state;
+    if (!town) throw new Error('No town');
+    trip.go(0.3, {});
+    expect(town.gps.path.length).toBeGreaterThan(10);
+    expect(town.own.path.length).toBeGreaterThan(10);
+    const stop = stopAt(data, 'single');
+    Object.assign(trip.car, { ...stop, on: true });
+    trip.go(1, {});
+    expect(trip.state.events.filter((e) => e.type === 'arrived')).toEqual([
+      { type: 'arrived', at: 'single' },
+    ]);
+    expect(town.own.to).toBeNull();
+    expect(town.gps.to).toBe('hall');
+    // And from there the job's is worked out again.
+    expect(town.gps.leftM).toBeGreaterThan(20);
+    stopBy(trip.state, 'store');
+    stopBy(trip.state, null);
+    expect(town.gps.to).toBe('hall');
+  });
+
+  it('puts the way back up when they drive off from a job they never finished', () => {
+    const trip = off('hall');
+    const at = (id: string): void => {
+      Object.assign(trip.car, { ...stopAt(data, id), on: true });
+      trip.go(1, {});
+      stillDue(trip.state, data, 'hall');
+    };
+    at('hall');
+    expect(gps(trip.state).to).toBeNull();
+    at('home');
+    expect(gps(trip.state).to).toBe('hall');
+    // With no job out there's nothing to put back.
+    headFor(trip.state, null);
+    stillDue(trip.state, data, null);
+    expect(gps(trip.state).to).toBeNull();
   });
 });

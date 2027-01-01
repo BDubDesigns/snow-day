@@ -5,10 +5,11 @@ export const people = {
   onPorch: [
     {
       house: 'short',
-      // Just to one side of the front door, where the railing stops. The porch says how high.
-      x: -2.62,
-      z: -5.32,
-      faceDeg: -4,
+      // Off to one side of the door, behind the railing and in front of the window, framed by the posts. The way up
+      // the steps and along to the door stays clear. The porch says how high.
+      x: -1.42,
+      z: -5.42,
+      faceDeg: -10,
       says: 'Looks great, thank you!',
       // Bundled right up, with the scarf over the nose and goggles on. Nobody's modelled on anybody.
       wears: {

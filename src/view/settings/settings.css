@@ -529,6 +529,23 @@
   line-height: 1.1;
 }
 
+/* With no job on, home and the rest of those go first, over the pages. */
+.menu.settings.lead {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.settings.lead .ways,
+.settings.lead > .out {
+  grid-row: 1;
+}
+.settings.lead .deck {
+  grid-row: 2;
+}
+.settings.lead .ways .fresh {
+  order: -1;
+  background: var(--ink);
+  color: #fff;
+}
+
 /* Not much wider than it's tall: a small phone, or a narrow window. */
 @media (max-width: 760px) {
   .menu.settings {

@@ -76,6 +76,9 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   on the blade. Held, it goes on down. The heap at the foot is an ordinary one, to scoop up and throw. From below, or along a
   step, a shovel scoops the same as anywhere. Its numbers are `tools.steps` in `src/data/play.ts`. `/?steps` starts at the top
   of the porch steps, and `/?steps=grange` at the top of any other yard's
+- A porch in a yard's plan (`boxes.porch` in `src/data/yard.ts` and `houses.ts`) that's `open` can be walked on. It needs
+  `steps` up to the middle of its front, and gets a railing either side of them (`porchRails` in `src/core/ground.ts`). Nothing
+  falls on it, and whoever's out on it (`src/data/people.ts`) stands in nobody's way
 - `src/core/pusher.ts` the wide pusher, which turns to either side so the snow rolls off it there (`snowField.ts` packs what it pushes; `src/view/clods.ts` is the loose lumps on the
   pile and `src/view/ride.ts` keeps how far each bit of it has been pushed, so its clods stay put in it), `src/core/stuckPiles.ts` the piles it got stuck in,
   `src/core/ice.ts` chopping, prying and salting
@@ -125,12 +128,14 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   part of the day is `hours` in `src/data/look.ts`
 - `src/data/lessons.ts` how Career's taught. The `cards` say what's going on and why. `src/core/lessons.ts` says when each is
   due (once in a career, and never two in one place without a job in between), and `src/view/lessonCard.ts` draws them. No
-  clock ever puts one away: that takes a hold of its button (`src/view/press.ts`). The HUD asks for one in the garage, at the
+  clock ever puts one away: that takes a hold of its button (`src/view/press.ts`). Skipping them all from the first card asks
+  once, in `sure`. The HUD asks for one in the garage, at the
   board, in a yard once they've looked round, and when they're paid, so one more card is a line in the data, a rule for its
   `when` if it's a new kind of thing, and a place that asks. The `steps` say how, one at a time, beside the button they're
   about, till they've been done. Put away, one's only a question mark that brings it back, with what it's about still lit.
   `src/core/coach.ts` has when each is up and what counts as doing it, and `src/view/coachView.ts` and `src/view/beside.ts`
-  find it a spot that covers nothing and isn't under a phone's camera. What a career's been taught is in its
+  find it a spot that covers nothing and isn't under a phone's camera. One about something out in the world (`board`, `doors`
+  or `ride`) goes by where that is on the screen (`seekAt` in `src/view/gameView.ts`), and `src/view/beacon.ts` lights it up. What a career's been taught is in its
   save (`taught`), so a new one starts over. `src/view/lessonList.ts`, off Settings' Help page, is for reading them again
 - `src/data/opening.ts` how Career starts: the phone's alarm at six, and what's said once they're up. `src/core/alarm.ts` says
   when it buzzes, and `src/view/opening/` is the bedroom and the phone's screen. After it, and every morning, the big door

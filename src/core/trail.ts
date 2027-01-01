@@ -1,5 +1,5 @@
 import type { Box, GameData, Yard } from '../data';
-import { walkLegs } from './ground';
+import { decksOf, walkLegs } from './ground';
 import { distToBox, type SnowField } from './snowField';
 import { solidBoxes } from './world';
 
@@ -43,7 +43,8 @@ function groundOf(data: GameData, to: { x: number; z: number }): Ground {
   const rows = Math.floor((walk.maxZ - walk.minZ) / STEP_M) + 1;
   const kind = new Uint8Array(cols * rows).fill(1);
   const solids = solidBoxes(data);
-  const legs = walkLegs(yard);
+  // There's no snow on a porch, so it's as good as the walk.
+  const legs = [...walkLegs(yard), ...decksOf(yard)];
   for (let k = 0; k < kind.length; k++) {
     const x = walk.minX + (k % cols) * STEP_M;
     const z = walk.minZ + Math.floor(k / cols) * STEP_M;

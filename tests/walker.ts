@@ -1,5 +1,5 @@
 import { Rng } from '../src/core/rng';
-import { walkLegs } from '../src/core/ground';
+import { deepOf, walkLegs } from '../src/core/ground';
 import { openWay } from '../src/core/world';
 import { data, type Script } from './play';
 
@@ -77,7 +77,9 @@ export function clearWalk(
         let sum = 0;
         for (let u = -2; u <= 2; u++) {
           for (let v = 0; v < 4; v++) {
-            const h = state.snow.heightAt(x + (u / 5) * blade.bladeW, z - v * 0.12);
+            // What's on the steps is for later, from up at the top of them.
+            if (z - v * 0.12 < path.z - path.d / 2) continue;
+            const h = state.snow.depthAt(x + (u / 5) * blade.bladeW, z - v * 0.12);
             if (h > under * 0.8) sum += Math.min(h, 0.15) + 0.02;
           }
         }
@@ -91,8 +93,31 @@ export function clearWalk(
     }
     return best;
   };
+  const { steps } = s.data.yard;
+  let trips = 0;
+  /** Up onto the porch, and the steps pushed down from there, a shovel's width at a time. */
+  const pushDown = (): void => {
+    if (!steps) return;
+    const back = steps.z - deepOf(steps);
+    const { bladeW } = data.tools.shovels[p.shovel ?? 'red'];
+    const lanes = Math.ceil(steps.w / (bladeW * 0.9));
+    for (let lane = 0; lane < lanes; lane++) {
+      const x = steps.x + (steps.w / 2 - bladeW / 2) * ((2 * lane) / (lanes - 1) - 1);
+      walkTo(steps.x, steps.z + 0.5);
+      walkTo(x, back - 0.3);
+      turnTo(Math.PI, -0.8, pace.turnS);
+      for (let i = 0; i < 24 && p.z < steps.z + 0.1; i++) s.run(0.5, { main: true, moveZ: 1 });
+      s.run(0.4, { main: false, moveZ: 0 });
+    }
+  };
+  // From the top down: the steps first, so the heap at the foot of them goes along with the walk.
+  pushDown();
   while (!job.ready && state.elapsedS < maxS) {
     const at = next();
+    if (!at && steps && trips++ < 3) {
+      pushDown();
+      continue;
+    }
     if (!at) break;
     s.run(pace.thinkS);
     const down = -0.86;
@@ -307,7 +332,7 @@ export function pushWalk(
       const score = dirty(z) - 0.12 * Math.abs(z - p.z);
       if (dirty(z) > 0.005 && (!best.score || score > best.score)) best = { z, score };
     }
-    if (!best.score) break;
+    if (!best.score && !shovel) break;
     if (shovel && dirty(best.z) < 0.5) {
       take(shovel);
       scoops += clearWalk(s, { turnS: 0.55, thinkS: 0.5, slopM: 0.12, dump }, maxS).scoops;
@@ -743,12 +768,14 @@ export function saltWalk(s: Script, maxS = 1500): { seconds: number; pounds: num
   const { state } = s;
   const { job, player: p, snow } = state;
   const { path } = s.data.yard;
+  const { steps } = s.data.yard;
+  const onSteps = steps ? deepOf(steps) : 0;
   while (!p.salting) s.tap('tool').run(0.1);
   const from = state.elapsedS;
   while (!job.ready && state.elapsedS - from < maxS) {
     let best = { x: path.x, z: path.z, score: -Infinity };
-    for (let z = path.z - path.d / 2 + 0.2; z < path.z + path.d / 2; z += 0.2)
-      for (const x of [-0.4, 0, 0.4]) {
+    for (let z = path.z - path.d / 2 - onSteps + 0.2; z < path.z + path.d / 2; z += 0.2)
+      for (const x of z < path.z - path.d / 2 ? [-0.6, -0.3, 0, 0.3, 0.6] : [-0.4, 0, 0.4]) {
         let lies = 0;
         for (const [u, v] of [
           [0, 0],

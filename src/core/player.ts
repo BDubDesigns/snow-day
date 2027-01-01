@@ -159,13 +159,16 @@ export function walk(state: GameState, data: GameData, input: Input, dt: number)
   if (running && moved > 0) {
     p.stamina = Math.max(0, p.stamina - s.runPerS * dt);
     p.restS = 0;
-  } else {
-    p.restS += dt;
-    if (p.restS > s.regenDelayS && p.act.kind !== 'wind') {
-      p.stamina = Math.min(1, p.stamina + s.regenPerS * dt);
-    }
-  }
+  } else rest(p, data, dt);
   if (blower) steerBlower(state, data, input, dt);
+}
+
+/** Gets their breath back: whenever they aren't running, and sitting in the car or indoors as well. */
+export function rest(p: Player, { player }: GameData, dt: number): void {
+  const { regenDelayS, regenPerS } = player.stamina;
+  p.restS += dt;
+  if (p.restS > regenDelayS && p.act.kind !== 'wind')
+    p.stamina = Math.min(1, p.stamina + regenPerS * dt);
 }
 
 /** The strongest throw the stamina left can pay for. */

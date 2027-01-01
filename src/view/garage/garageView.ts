@@ -7,8 +7,11 @@ import { gearMaterial } from '../gear/material';
 import { RollDoor, upTo } from '../homeFront';
 import { dollars, wareName } from '../jobBoard';
 import { Readying, type Uses } from '../store/readying';
+import { Beacon } from '../beacon';
 import { hang, tag } from '../store/signs';
 import { type Daylight, roomMaterial } from '../store/surface';
+import { CallsBoard } from './callsBoard';
+import type { Note } from './notes';
 import { buildGarage, LIGHTS } from './room';
 
 /** Everything there is to show of the garage besides the room itself. */
@@ -17,6 +20,8 @@ export interface AtHome {
   /** Every tool of theirs, and which of them are in the back of the car. */
   tools: readonly ToolId[];
   load: readonly ToolId[];
+  /** Who's called today, and hasn't been seen to. */
+  notes: readonly Note[];
   /** What's backed up to the door. */
   is: RideId;
   /** What the job they're off to calls for, that isn't in there yet. It's out from the wall a little. */
@@ -28,7 +33,7 @@ export interface AtHome {
 }
 
 /** As much of it as shows from out in the street. */
-export type FromStreet = Pick<AtHome, 'tools' | 'load' | 'open'>;
+export type FromStreet = Pick<AtHome, 'tools' | 'load' | 'notes' | 'open'>;
 
 interface Hung {
   id: Packed;
@@ -58,6 +63,8 @@ export class GarageView {
   readonly #sight = new THREE.Frustum();
   readonly #day: Daylight;
   readonly #door: RollDoor;
+  readonly #calls: CallsBoard;
+  readonly #beacon: Beacon;
   readonly #paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 });
   /** Tubes and bulbs. */
   readonly #shine = new THREE.MeshBasicMaterial({ vertexColors: true });
@@ -94,6 +101,10 @@ export class GarageView {
     this.#door = new RollDoor(data.garage, this.#paint, this.#shine);
     this.#door.group.position.x = opening.x;
     this.#door.slide(1);
+    this.#calls = new CallsBoard(data);
+    const { calls } = data.garage;
+    this.#beacon = new Beacon(calls.w + 0.08, calls.h + 0.08);
+    this.#beacon.mesh.position.set(calls.x, calls.y, -room.d / 2 + 0.045);
     this.#steps = this.#making();
   }
 
@@ -131,6 +142,7 @@ export class GarageView {
     scene.add(new THREE.Mesh(built.bright, this.#shine));
     const signs = hang(built.signs);
     if (signs) scene.add(signs);
+    scene.add(this.#calls.mesh, this.#beacon.mesh);
     yield;
     // Its parts go in on their own, since everything in here is got ready a piece at a time.
     const { group } = this.#door;
@@ -216,9 +228,14 @@ export class GarageView {
     const still = { out: 0, gone: 0, waitS: 0, put: false };
     this.#hung.push({ id: 'blower', tool: machine, tag: card, home, ...still });
     yield;
-    const shiny = [walls, gear, this.#paint];
+    const shiny = [walls, gear, this.#paint, this.#calls.mesh.material];
     for (const m of shiny) this.#shiny.push([m, m.envMapIntensity]);
     yield* this.#readying.mirror(shiny, [0, 1.5, 0]);
+  }
+
+  /** A light round the board with the calls on it, for somebody who's looking for that. */
+  glow(on: boolean, dt: number): void {
+    this.#beacon.light(on, dt);
   }
 
   /** How far up the lights are. */
@@ -265,7 +282,8 @@ export class GarageView {
    * As it is for somebody out in the street looking in, with nothing on its way anywhere. The door they see is the town's
    * own. True if its shadows have to be drawn again.
    */
-  fromStreet({ tools, load, open }: FromStreet): boolean {
+  fromStreet({ tools, load, notes, open }: FromStreet): boolean {
+    this.#calls.put(notes);
     for (const m of this.#panels) m.visible = false;
     this.#light(1);
     this.#roll(open);
@@ -286,7 +304,7 @@ export class GarageView {
 
   /** Puts the eyes where theirs are, and every tool where it is by now. True if shadows moved. */
   update(
-    { homebody: s, tools, load, is, wanted, open, lit }: AtHome,
+    { homebody: s, tools, load, notes, is, wanted, open, lit }: AtHome,
     dt: number,
     cam: THREE.PerspectiveCamera,
   ): boolean {
@@ -295,6 +313,7 @@ export class GarageView {
     for (const m of this.#panels) m.visible = true;
     this.#light(lit);
     this.#roll(open);
+    this.#calls.put(notes);
     const speed = Math.hypot(s.vx, s.vz);
     const bob = Math.sin(this.#time * 10.5) * Math.min(1, speed / 4) * 0.012;
     cam.position.set(s.x, player.eyeM + s.up + (s.up > 0 ? 0 : bob), s.z);
