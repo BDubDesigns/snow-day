@@ -47,7 +47,36 @@ export class Press {
   }
 
   #done(): void {
+    const held = this.#due !== null;
     this.up();
-    if (!this.#el.disabled) this.#does();
+    if (this.#el.disabled) return;
+    if (held) this.#letGoOf();
+    this.#does();
+  }
+
+  /**
+   * They're still holding it, and by the time they let go it's gone. A browser can take that for a tap on whatever was behind
+   * it, so that's stopped. The next time a finger goes down it means it.
+   */
+  #letGoOf(): void {
+    const over = new AbortController();
+    const { signal } = over;
+    window.addEventListener(
+      'click',
+      (e) => {
+        // A key's, or a controller's.
+        if (e.detail === 0) return;
+        e.stopPropagation();
+        e.preventDefault();
+      },
+      { capture: true, signal },
+    );
+    window.addEventListener(
+      'pointerdown',
+      () => {
+        over.abort();
+      },
+      { capture: true, signal },
+    );
   }
 }

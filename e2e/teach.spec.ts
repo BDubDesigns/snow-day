@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { apart, logPicture, newsOf, nextFrame, openMain, putAway } from './yard';
+import { logPicture, newsOf, nextFrame, openMain, putAway } from './yard';
 
 const picture = async (page: Page, name: string): Promise<void> => {
   await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
@@ -11,24 +11,33 @@ const SIZES = [
   [568, 320],
 ] as const;
 
+/** In the page: what's wrong with where the step is, if anything. */
+function wrongWith(press: readonly string[]): string[] {
+  const step = document.querySelector('.coach')?.getBoundingClientRect();
+  if (!step?.width) return ['no step'];
+  const out = step.left < 0 || step.top < 0 || step.right > innerWidth || step.bottom > innerHeight;
+  const covers = press.flatMap((other) =>
+    [...document.querySelectorAll(`#hud ${other}`)]
+      .filter((el) => getComputedStyle(el).visibility !== 'hidden')
+      .filter((el) => {
+        const b = el.getBoundingClientRect();
+        const across = Math.min(step.right, b.right) - Math.max(step.left, b.left);
+        const down = Math.min(step.bottom, b.bottom) - Math.max(step.top, b.top);
+        return b.width > 0 && across > 0 && down > 0;
+      })
+      .map((el) => `covers ${other}: ${el.textContent.trim()}`),
+  );
+  return out ? ['off the screen', ...covers] : covers;
+}
+
 /** On any phone the step's all on the screen, and covers nothing that can be pressed. */
 async function looksRight(page: Page, name: string, press: readonly string[]): Promise<void> {
-  const step = page.locator('.coach');
   for (const [width, height] of SIZES) {
     await page.setViewportSize({ width, height });
     const size = `${name} ${String(width)}`;
-    // It looks again at where everything is a few times a second.
-    await expect(async () => {
-      const box = await step.boundingBox();
-      if (!box) throw new Error('No step');
-      expect(box.x, size).toBeGreaterThanOrEqual(0);
-      expect(box.y, size).toBeGreaterThanOrEqual(0);
-      expect(box.x + box.width, size).toBeLessThanOrEqual(width);
-      expect(box.y + box.height, size).toBeLessThanOrEqual(height);
-      for (const other of press)
-        for (const one of await page.locator(`#hud ${other}`).all())
-          if (await one.isVisible()) await apart(step, one);
-    }).toPass({ timeout: 15_000 });
+    // It looks again at where everything is a few times a second. All measured in one go, since a slow machine takes its time
+    // over each thing it's asked.
+    await expect.poll(() => page.evaluate(wrongWith, press), { message: size }).toEqual([]);
     await picture(page, size);
     await logPicture(page, size);
   }

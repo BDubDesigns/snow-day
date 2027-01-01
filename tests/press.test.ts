@@ -34,12 +34,14 @@ describe('putting a card away', () => {
   let press: Press;
   beforeEach(() => {
     vi.useFakeTimers();
+    vi.stubGlobal('window', new EventTarget());
     button = new Button();
     closed = 0;
     press = new Press(button as unknown as HTMLButtonElement, holdS, () => closed++);
   });
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 
   it('never happens by itself', () => {
@@ -56,6 +58,21 @@ describe('putting a card away', () => {
   it('takes one good hold', () => {
     button.tap(holdS * 1000 + 20);
     expect(closed).toBe(1);
+  });
+
+  it("doesn't press whatever was behind it when they let go", () => {
+    /** Whether a click gets as far as what it's on. */
+    const gets = (detail: number): boolean =>
+      window.dispatchEvent(Object.assign(new Event('click', { cancelable: true }), { detail }));
+    button.fire('pointerdown');
+    vi.advanceTimersByTime(holdS * 1000 + 20);
+    expect(closed).toBe(1);
+    expect(gets(1)).toBe(false);
+    // A key's or a controller's press is its own.
+    expect(gets(0)).toBe(true);
+    // The next finger down means it.
+    window.dispatchEvent(new Event('pointerdown'));
+    expect(gets(1)).toBe(true);
   });
 
   it("isn't done by a finger that was down since before it could be", () => {
