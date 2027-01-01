@@ -8,7 +8,7 @@ import { houseIn } from './house';
 import { placeOf, toTown } from './town';
 import { Rng } from './rng';
 import { snowUnder, stormOf } from './storm';
-import { between, nearWall, type Wall } from './walls';
+import { between, grazes, nearWall, type Wall } from './walls';
 
 /** A block of grid squares, inclusive: what has changed or may still slide. */
 export interface Patch {
@@ -155,6 +155,9 @@ export interface Crumble {
   dir: { x: number; z: number };
   volume: number;
 }
+
+/** A patch with no end to it. */
+const ALL: Patch = { i0: -Infinity, i1: Infinity, j0: -Infinity, j1: Infinity };
 
 /**
  * The yard's snow: an amount for every grid square, sitting on the ground. Digging takes some,
@@ -446,7 +449,7 @@ export class SnowField {
 
   /** Whether snow at one spot can be got at from another, with nothing that stands in the yard between the two. */
   sees(x0: number, z0: number, x1: number, z1: number): boolean {
-    return !between(this.#thick, { x: x0, z: z0 }, { x: x1, z: z1 }) && this.#clear(x0, z0, x1, z1);
+    return !between(this.#thick, x0, z0, x1, z1) && this.#clear(x0, z0, x1, z1);
   }
 
   /** Whether a patch reaches anything thin enough for snow to skip through. */
@@ -813,7 +816,6 @@ export class SnowField {
     const walled = this.#byWall(p);
     const take = (k: number, i: number, j: number): number => {
       if (this.solid[k]) return 0;
-      if (walled && !this.sees(blade.x, blade.z, this.xOf(i), this.zOf(j))) return 0;
       const dx = this.xOf(i) - blade.x;
       const dz = this.zOf(j) - blade.z;
       const side = Math.abs(dx * cos - dz * sin);
@@ -822,6 +824,7 @@ export class SnowField {
         smooth((blade.w / 2 + edge - side) / (2 * edge)) *
         smooth((blade.l / 2 + edge - along) / (2 * edge));
       if (cover <= 0) return 0;
+      if (walled && !this.sees(blade.x, blade.z, this.xOf(i), this.zOf(j))) return 0;
       return Math.min(
         this.amount[k] as number,
         (depth * cover) / (1 - squash * (this.pack[k] as number)),
@@ -934,6 +937,60 @@ export class SnowField {
     });
   }
 
+  /** The squares a strip lies over, with one to spare all round, and none past a patch. */
+  #over(
+    at: { x: number; z: number },
+    sin: number,
+    cos: number,
+    half: number,
+    from: number,
+    to: number,
+    { i0, i1, j0, j1 }: Patch,
+  ): Patch {
+    const [mid, long] = [(from + to) / 2, (to - from) / 2];
+    const [w, d] = [
+      Math.abs(cos) * half + Math.abs(sin) * long,
+      Math.abs(sin) * half + Math.abs(cos) * long,
+    ];
+    const ci = (at.x + sin * mid) / this.cell + (this.cols - 1) / 2;
+    const cj = (at.z - cos * mid - this.midZ) / this.cell + (this.rows - 1) / 2;
+    return {
+      i0: Math.max(i0, Math.floor(ci - w / this.cell) - 1),
+      i1: Math.min(i1, Math.ceil(ci + w / this.cell) + 1),
+      j0: Math.max(j0, Math.floor(cj - d / this.cell) - 1),
+      j1: Math.min(j1, Math.ceil(cj + d / this.cell) + 1),
+    };
+  }
+
+  /**
+   * What could be in the way anywhere in a strip: the houses and hedges near enough, or null for none, and whether
+   * there's a fence, a tree or the snowman. Mostly it's neither, even right along a wall, and then nothing needs checking.
+   */
+  #inWay(
+    at: { x: number; z: number },
+    sin: number,
+    cos: number,
+    half: number,
+    from: number,
+    to: number,
+    p: Patch,
+  ): [thick: readonly Wall[] | null, thin: boolean] {
+    if (!this.#byWall(p)) return [null, false];
+    const [mid, long] = [(from + to) / 2, (to - from) / 2];
+    const [x, z] = [at.x + sin * mid, at.z - cos * mid];
+    const [w, d] = [
+      Math.abs(cos) * half + Math.abs(sin) * long,
+      Math.abs(sin) * half + Math.abs(cos) * long,
+    ];
+    const thick = this.#thick.filter((wall) => grazes(wall, x, z, w, d));
+    const q = this.#over(at, sin, cos, half, from, to, ALL);
+    let thin = false;
+    for (let j = Math.max(0, q.j0); j <= Math.min(this.rows - 1, q.j1) && !thin; j++)
+      for (let i = Math.max(0, q.i0); i <= Math.min(this.cols - 1, q.i1) && !thin; i++)
+        thin = this.solid[j * this.cols + i] === BURIED;
+    return [thick.length ? thick : null, thin];
+  }
+
   /**
    * Goes over the squares ahead of a blade's edge (or behind it, below 0), as wide as the blade. Nothing on the far side
    * of a wall counts, or of a hedge or a fence.
@@ -949,20 +1006,28 @@ export class SnowField {
     const sin = Math.sin(yaw);
     const cos = Math.cos(yaw);
     const p = this.#patch(at.x, at.z, Math.hypot(w / 2, Math.max(-from, to)) + this.cell);
-    const walled = this.#byWall(p);
-    for (let j = p.j0; j <= p.j1; j++) {
-      for (let i = p.i0; i <= p.i1; i++) {
+    // It's a long, thin strip, and they ask about dozens of them a tick, so only the squares it lies over are looked at.
+    const [near, far] = [Math.min(from, 0), Math.max(to, 0)];
+    const { i0, i1, j0, j1 } = this.#over(at, sin, cos, w / 2, from, to, p);
+    const [thick, thin] = this.#inWay(at, sin, cos, w / 2, near, far, p);
+    const open = (x0: number, z0: number, x1: number, z1: number): boolean =>
+      !(thick && between(thick, x0, z0, x1, z1)) && (!thin || this.#clear(x0, z0, x1, z1));
+    const walled = thick !== null || thin;
+    for (let j = j0; j <= j1; j++) {
+      const z = this.zOf(j);
+      const dz = z - at.z;
+      for (let i = i0; i <= i1; i++) {
         const k = j * this.cols + i;
         if (this.solid[k]) continue;
-        const dx = this.xOf(i) - at.x;
-        const dz = this.zOf(j) - at.z;
+        const x = this.xOf(i);
+        const dx = x - at.x;
         const side = dx * cos + dz * sin;
         const ahead = dx * sin - dz * cos;
         if (Math.abs(side) > w / 2 || ahead <= from || ahead > to) continue;
         if (walled) {
           // Out along the blade, and then straight on from there.
-          const [x, z] = [at.x + cos * side, at.z + sin * side];
-          if (!this.sees(at.x, at.z, x, z) || !this.sees(x, z, this.xOf(i), this.zOf(j))) continue;
+          const [bx, bz] = [at.x + cos * side, at.z + sin * side];
+          if (!open(at.x, at.z, bx, bz) || !open(bx, bz, x, z)) continue;
         }
         each(k, side, ahead);
       }
