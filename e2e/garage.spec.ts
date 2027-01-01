@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 import { garage as home } from '../src/data/garage';
 import { controls } from '../src/data/look';
 import { apart, everywhere, logPicture, nextFrame, openMain, skipDrive } from './yard';
@@ -156,11 +156,8 @@ test('a morning at home: up to the tools, out by the big door, and back in again
   expect(errors).toEqual([]);
 });
 
-test('once there is a truck they pick what to take, and a road to plow says it has to be that', async ({
-  page,
-}) => {
-  const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(error.message));
+/** Into the garage with the truck and the car to pick from, the truck to begin with. */
+async function withBoth(page: Page): Promise<(name: string) => Locator> {
   await page.addInitScript(
     (text) => {
       if (!localStorage.getItem('snow-day-career')) localStorage.setItem('snow-day-career', text);
@@ -172,11 +169,19 @@ test('once there is a truck they pick what to take, and a road to plow says it h
   );
   await openMain(page);
   await page.getByRole('button', { name: 'Career' }).tap();
-  const [garage, board] = [garageOf(page), boardOf(page)];
-  await board.getByRole('button', { name: 'Garage' }).tap();
+  const garage = garageOf(page);
+  await boardOf(page).getByRole('button', { name: 'Garage' }).tap();
   const take = (name: string) => garage.locator('.rides').getByRole('button', { name });
   await expect(take('Truck')).toHaveAttribute('aria-pressed', 'true');
   await expect(garage.locator('.purse')).toContainText('4 of 8');
+  return take;
+}
+
+test('the drawer with their tools in it is off everything else on a small phone', async ({
+  page,
+}) => {
+  await withBoth(page);
+  const garage = garageOf(page);
   // It's all there on a small phone, with nothing on top of anything else.
   for (const [width, height] of [
     [844, 390],
@@ -199,13 +204,20 @@ test('once there is a truck they pick what to take, and a road to plow says it h
     for (const sel of ['.out', '.rides', '.purse', '.news', '.go'])
       await apart(garage.locator(sel), tools);
     await expect(tools).toBeInViewport({ ratio: 0.99 });
-    await picture(page, `the drawer, ${String(width)} by ${String(height)}`);
     await logPicture(page, `drawer ${String(width)}`);
     await garage.locator('.purse').tap();
     await expect(tools).toBeHidden();
-    await picture(page, `car or truck, ${String(width)} by ${String(height)}`);
-    if (height < 380) await logPicture(page, `garage ${String(width)}`);
+    await logPicture(page, `garage ${String(width)}`);
   }
+});
+
+test('once there is a truck they pick what to take, and a road to plow says it has to be that', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const take = await withBoth(page);
+  const [garage, board] = [garageOf(page), boardOf(page)];
   await take('Car').tap();
   await expect(take('Car')).toHaveAttribute('aria-pressed', 'true');
   await expect(garage.locator('.purse')).toContainText('3 of 3');
