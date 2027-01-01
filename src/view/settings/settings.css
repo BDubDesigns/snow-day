@@ -9,7 +9,7 @@
     max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
   /* The arrow back has the corner to itself, clear of the pages' edges. */
   display: grid;
-  grid-template: minmax(0, 1fr) auto / 48px minmax(0, 1fr);
+  grid-template: minmax(0, 1fr) / 48px minmax(0, 1fr);
   gap: 8px;
   width: auto;
   max-width: 1116px;
@@ -40,6 +40,7 @@
     .tune-sign,
     .coop-sign,
     .nav,
+    .next-up,
     .to-board,
     .tune-news
   ) {
@@ -514,6 +515,19 @@
 /* On the main screen there's nowhere else, so the pages go right down to the bottom. */
 .menu.settings:has(> .ways[hidden]) {
   row-gap: 0;
+}
+/* What's next in Career, on one line under the pages. */
+#hud#hud .settings .next-up {
+  position: static;
+  grid-column: 2;
+  display: flex;
+  justify-self: center;
+  align-items: baseline;
+  max-width: 100%;
+  visibility: visible;
+}
+#hud#hud .settings .next-up[hidden] {
+  display: none;
 }
 /* Everywhere else there is to go, there whatever page they're on. */
 .settings .ways {

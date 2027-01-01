@@ -224,7 +224,8 @@ test('a full job board and every yard there is still fit on a small phone', asyn
       opened: true,
       worked: [],
       // One of them's gold, and due by nine.
-      ...{ done: ['alder'], storm: 'wet', night: 11 },
+      ...{ storm: 'wet', night: 11 },
+      done: ['alder', 'juniper', 'pruitt', 'grange', 'tamarack', 'linden'],
       calls: ['hall', 'birch', 'hawthorn', 'pruitt', 'loop', 'manor'],
     }),
   );

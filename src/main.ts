@@ -14,7 +14,8 @@ import { newThrower } from './core/thrower';
 import { ask, cross, crossing, letOut, refit, townOf } from './core/roam';
 import { newRoute, type RouteJob, startOut } from './core/route';
 import { inHand } from './core/belt';
-import { beaten, gearFor } from './core/career';
+import { beaten, type Career, gearFor, helped, hourOf } from './core/career';
+import type { GameEvent } from './core/events';
 import { newGame, restart, type GameState } from './core/state';
 import { SnowField } from './core/snowField';
 import { walkedIn, walkedOut, walkIn, walkOut } from './core/threshold';
@@ -214,6 +215,7 @@ function start(): void {
       who: state.route?.route.name ?? who ?? houseOf(data, whose).name,
       what: `Overnight: ${state.snow.storm.name.toLowerCase()}`,
       bill: hud.bill,
+      next: () => hud.nextUp,
     });
   };
   /** Whoever's shoveling with them, if anybody. Nothing's connected to until they ask for it. */
@@ -432,6 +434,39 @@ function start(): void {
     controls.face(state.player.yaw, state.player.pitch);
     // In a career they keep the clipboard they came with.
     if (mode === 'arcade' && !state.route) heading();
+  };
+
+  /** Somebody whose gold job's as good as done, and which morning that is. Once it's been paid for, the career knows. */
+  let justHelped: { house: string; morning: string } | null = null;
+  /** The career the town was last brought up to date for, and who they'd helped in it. */
+  let townFor: { career: Career; houses: readonly string[] } | null = null;
+  /**
+   * What their gold jobs have done for the town. For the one thing somebody couldn't wait for that's as soon as it's all
+   * checked off, and for the rest it's once it's signed for.
+   */
+  const changeTown = (events: readonly GameEvent[]): void => {
+    if (mode !== 'career') {
+      view.helped(null);
+      return;
+    }
+    const { out, career, morning } = desk;
+    const house = out?.mission && out.neighbor.house;
+    if (house !== undefined) {
+      const errand = houseOf(data, house).errand !== undefined;
+      if (events.some((e) => e.type === 'cleared' || (errand && e.type === 'ready'))) {
+        justHelped = { house, morning };
+        view.help(house);
+      }
+    }
+    if (townFor?.career !== career) townFor = { career, houses: helped(data, career) };
+    const { houses } = townFor;
+    const just = justHelped?.morning === morning ? justHelped.house : null;
+    view.helped(just === null || houses.includes(just) ? houses : [...houses, just]);
+    const hour = hourOf(data, career);
+    view.dancing =
+      just === 'grange' ||
+      (hour !== 'morning' && hour !== 'midday') ||
+      career.worked.some((w) => w.neighbor === 'grange' && w.percent >= 100);
   };
 
   const desk = new Desk(data, notes, edition, saved.been);
@@ -889,6 +924,7 @@ function start(): void {
     view.friend(company.friend, theirs, state, Math.min(dt, data.timing.maxStepS));
     for (const e of events) if (e.type === 'wentIn') hud.walkIn(e.to);
     if (mode === 'career' && events.some((e) => e.type === 'opened')) desk.openLoop();
+    changeTown(events);
     if (!shopper && !homebody && !controls.paused) {
       walkOn();
       if (state.motor?.on && state.town) {
@@ -956,6 +992,8 @@ function start(): void {
     graphics.after();
     const hit = view.knocked();
     if (hit !== null) events.push({ type: 'knock', speed: hit, ...state.player });
+    sound.cluck(view.clucked());
+    sound.dance(still ? 0 : view.music);
     const asked = controls.pad.asked();
     if (asked === 'down') reports.look(true);
     else if (asked === 'held') hud.report();

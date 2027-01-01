@@ -1,5 +1,6 @@
 import type { Job } from '../../core/job';
 import type { LineId } from '../../data';
+import type { NextUp } from '../nextUp';
 import { curve, type Pen, pencil, type Stroke } from './pencil';
 
 /** The paper, in its own units. Everything below is measured on it. */
@@ -32,6 +33,8 @@ export interface Sheet {
   scrawl: readonly Stroke[] | null;
   /** What the ice melt and gas they've used come to, in pencil by the signature. Empty for none. */
   bill: string;
+  /** What's next in Career, across the top in place of the heading. */
+  next: NextUp | null;
   /** Everything's checked, so the bottom of it is waiting. */
   ready: boolean;
 }
@@ -154,9 +157,16 @@ export function paint(ink: Ink, sheet: Sheet): void {
 
   // The heading, clear of the clip.
   ink.fillStyle = INK;
-  spaced(ink, 'SNOW REMOVAL', 60, 146, 54, 7);
-  ink.fillRect(60, 168, w - 120, 5);
-  ink.fillRect(60, 178, w - 120, 1.5);
+  if (sheet.next) {
+    words(ink, sheet.next.title, 166, 132, 46, PRINT, w - 226, '600');
+    words(ink, sheet.next.says, 166, 171, 34, PRINT, w - 226);
+    ink.fillStyle = '#5c6878';
+    spaced(ink, 'NEXT', 60, 130, 30, 3);
+    ink.fillStyle = INK;
+  } else spaced(ink, 'SNOW REMOVAL', 60, 146, 54, 7);
+  const rule = sheet.next ? 186 : 168;
+  ink.fillRect(60, rule, w - 120, 5);
+  ink.fillRect(60, rule + 9, w - 120, 1.5);
   ink.fillStyle = '#5c6878';
   spaced(ink, 'FOR', 60, 232, 30, 3);
   ink.fillStyle = INK;

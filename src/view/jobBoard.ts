@@ -2,6 +2,7 @@ import {
   affordable,
   type Career,
   gearWanted,
+  goldSpot,
   hourOf,
   icyToday,
   lastNight,
@@ -9,7 +10,6 @@ import {
   missed,
   missionsOn,
   type Offer,
-  questOn,
   rideFor,
   rideInReach,
   type Worked,
@@ -20,8 +20,8 @@ import { drives, extrasFor, leavesAny, leftHome, needsFor } from '../core/garage
 import { isToy } from '../core/belt';
 import type { GameData, Hour, WareId } from '../data';
 import { cardPicture, pictureOf } from './cardPictures';
+import { type GoldCard, goldCard } from './goldCard';
 import type { Desk } from './desk';
-import { toolPicture } from './toolPictures';
 
 const HOURS: Record<Hour, { name: string; icon: string }> = {
   morning: {
@@ -78,15 +78,26 @@ const plain = (s: string): string => s.replace(/[&<>"]/g, (c) => `&#${String(c.c
 
 /** A neighbor's name in the middle of a sentence. */
 export const inWords = (name: string): string =>
-  name === 'Town hall' ? 'the town hall' : name.replace(/^The /, 'the ');
+  name.startsWith('Town hall') ? `the t${name.slice(1)}` : name.replace(/^The /, 'the ');
+
+/** "Mrs. Alder's", and "The Hallorans\u2019". */
+export const ofName = (name: string): string => `${name}${name.endsWith('s') ? '\u2019' : "'s"}`;
+
+/** "Mrs. Alder's gold job". */
+export const goldJobOf = (name: string): string => `${ofName(name)} gold job`;
 
 /** Between jobs in Career: how the day's going, who's waiting, and bed. */
 export class JobBoard {
   readonly #data: GameData;
   readonly #root: HTMLElement;
   readonly #hooks: { take: (offer: Offer) => void; bed: () => void; over: () => void };
-  /** What to go and buy, over the neighbors. It isn't a job, and it's not one of the day's. */
+  /**
+   * The gold place, over the neighbors, for when there's no gold job to go in with them: what to go and buy, or what's
+   * coming. One of these or the other: it's only a button while there's something to press it for.
+   */
   readonly #quest: HTMLButtonElement;
+  readonly #ahead: HTMLElement;
+  #goes: GoldCard['go'];
   #calls: HTMLButtonElement[] = [];
 
   constructor(
@@ -95,6 +106,8 @@ export class JobBoard {
     hooks: {
       take: (offer: Offer) => void;
       store: () => void;
+      /** Off to somewhere on the map, to buy what stands there. */
+      drive: (to: string) => void;
       home: () => void;
       bed: () => void;
       over: () => void;
@@ -105,7 +118,7 @@ export class JobBoard {
     this.#root = root;
     this.#hooks = hooks;
     root.innerHTML = `<header><h2></h2><ol class="day"></ol><p class="purse"><b></b><small>saved</small></p></header>
-      <div class="lead"><p class="news"></p><button class="quest" hidden></button></div>
+      <div class="lead"><p class="news"></p><button class="quest" hidden></button><div class="quest ahead" hidden></div></div>
       <div class="calls"></div>
       <footer><button class="out">Main screen</button><button class="over">Start over</button><button class="shed">Garage</button><button class="door">Visit the store</button><button class="bed">Go to sleep</button></footer>`;
     const on = (sel: string, does: () => void): void => {
@@ -115,8 +128,12 @@ export class JobBoard {
     on('.over', hooks.over);
     on('.shed', hooks.home);
     on('.door', hooks.store);
-    on('.quest', hooks.store);
-    this.#quest = root.querySelector('.quest') as HTMLButtonElement;
+    this.#quest = root.querySelector('button.quest') as HTMLButtonElement;
+    this.#ahead = root.querySelector('.ahead') as HTMLElement;
+    this.#quest.addEventListener('click', () => {
+      if (this.#goes && 'to' in this.#goes) hooks.drive(this.#goes.to);
+      else hooks.store();
+    });
     on('.bed', hooks.bed);
   }
 
@@ -154,12 +171,9 @@ export class JobBoard {
     );
     const calls = this.#root.querySelector('.calls') as HTMLElement;
     calls.innerHTML = '';
-    const quest = questOn(this.#data, career);
-    this.#quest.hidden = !quest;
-    if (quest)
-      this.#quest.innerHTML = `<img src="${toolPicture(quest.tool) ?? ''}" alt=""><b>Get the ${plain(toolName(this.#data, quest.tool))}</b><small>It's ${dollars(quest.price)}, and not one of today's jobs</small>${this.#caps(1)}`;
+    const quest = this.#drawGold(goldCard(this.#data, career, goldSpot(this.#data, career)));
     const jobs = waiting.map((offer, i) => {
-      const { neighbor, pays, car, icy, gold, urgent } = offer;
+      const { neighbor, says, pays, car, icy, gold, urgent } = offer;
       const bring = this.#bring(desk, offer);
       const el = document.createElement('button');
       el.className = `call${gold ? ' gold' : urgent ? ' urgent' : ''}`;
@@ -171,7 +185,7 @@ export class JobBoard {
         ? `<em>${tags.map((t) => `<span>${plain(t)}</span>`).join('')}</em>`
         : '';
       const caps = this.#caps(i + (quest ? 2 : 1));
-      el.innerHTML = `<img src="${cardPicture(pictureOf(neighbor), storm.id, hour) ?? ''}" alt="">${tag}${caps}<b>${plain(neighbor.name)}</b><i>${dollars(pays)}</i><small>${plain(neighbor.says)}${car && !bring ? '. Clear the car too' : ''}${icy ? '. Icy' : ''}</small>${bring}`;
+      el.innerHTML = `<img src="${cardPicture(pictureOf(neighbor), storm.id, hour) ?? ''}" alt="">${tag}${caps}<b>${plain(neighbor.name)}</b><i>${dollars(pays)}</i><small>${plain(says)}${car && !bring ? '. Clear the car too' : ''}${icy ? '. Icy' : ''}</small>${bring}`;
       el.addEventListener('click', () => {
         this.#hooks.take(offer);
       });
@@ -191,6 +205,24 @@ export class JobBoard {
     bed.classList.toggle('due', hour === 'evening');
     (this.#root.querySelector('.over') as HTMLElement).hidden = desk.fresh;
     return this.#calls[0] ?? bed;
+  }
+
+  /** Puts that up in the gold place, or takes down what's there. Returns whether it's something to press. */
+  #drawGold(card: GoldCard | null): boolean {
+    const press = card?.go !== undefined;
+    this.#goes = card?.go;
+    this.#quest.hidden = !press;
+    this.#ahead.hidden = !card || press;
+    if (!card) return false;
+    const { title, says, picture, of, saved } = card;
+    const img = picture ? `<img class="of-${of}" src="${picture}" alt="">` : '';
+    const bar =
+      saved === undefined
+        ? ''
+        : `<span class="saved"><i style="width:${String(Math.round(saved * 100))}%"></i></span>`;
+    (press ? this.#quest : this.#ahead).innerHTML =
+      `${img}<b>${press ? '' : 'Next: '}${plain(title)}</b><small>${plain(says)}</small>${bar}${press ? this.#caps(1) : ''}`;
+    return press;
   }
 
   /** What a job that can't wait has to be done by, as somebody would say it. */
@@ -214,13 +246,6 @@ export class JobBoard {
         ? `${gone.name} couldn't wait. Somebody else dug that one out.`
         : `Too late for ${inWords(gone.name)}${gold ? ". That one's back tomorrow" : ' today'}.`;
     }
-    // Whoever waited till the rest of them had been met.
-    const { opens, after } = this.#data.career.firstDays;
-    const late =
-      career.everybody === career.day &&
-      last.worked.at(-1)?.neighbor === opens &&
-      waiting.find((o) => after.includes(o.neighbor.id));
-    if (late) return `${late.neighbor.name} just called.`;
     // What's for sale for the front of the truck, once there's a truck. With the money for it, that's the news.
     const gear = gearWanted(this.#data, career);
     const price = gear ? this.#data[gear].sale.price : 0;
@@ -231,15 +256,14 @@ export class JobBoard {
         : `The old guy at the Plowed Inn has a big blower for your truck, for ${dollars(price)}.`;
     if (gear && career.money >= price) return forSale;
     const rush = waiting.find((o) => o.urgent);
-    if (rush) return `${rush.neighbor.name} can't wait: that's due by ${this.#due(rush)}.`;
+    const hurry = rush && `${rush.neighbor.name} can't wait: that's due by ${this.#due(rush)}.`;
     const gold = waiting.find((o) => o.gold);
     if (gold) {
       const by = this.#due(gold);
-      if (waiting.length === 1 && !by) return 'One neighbor called.';
-      return by
-        ? `The gold one's due by ${by}, or it waits till tomorrow.`
-        : 'Gold jobs pay double, the first time.';
+      const rest = by ? `It's due by ${by}, or it waits till tomorrow.` : 'It pays double.';
+      return `Next: ${inWords(goldJobOf(gold.neighbor.name))}. ${hurry ?? rest}`;
     }
+    if (hurry) return hurry;
     if (gear) return forSale;
     return waiting.length > 1 ? 'Who gets cleared next?' : 'One neighbor called.';
   }

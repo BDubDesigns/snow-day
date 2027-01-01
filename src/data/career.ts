@@ -20,16 +20,19 @@ export const career = {
   dueBy: { morning: '9 AM', midday: '1 PM' },
   // The gold ones on the board, in order, and only so many of them at once. Finished for the first time, each pays this
   // many times over, and then it's one of the regular jobs. Missed, or quit, it's back the next morning. None ever runs out.
-  // The last of them waits till there's a snowblower to do it with.
-  missions: { atOnce: 1, pays: 2, list: ['alder', 'hall', 'linden'] },
+  // Each one calls the morning after the one before it's done, or after they've bought what it takes. The firewood waits for
+  // the first deep night, which waits for the dance (`weather`). The last of them waits till there's a snowblower to do it with.
+  missions: {
+    atOnce: 1,
+    pays: 2,
+    list: ['alder', 'hall', 'juniper', 'pruitt', 'grange', 'tamarack', 'linden'],
+  },
   // The first days bring everything in a bit at a time. While a gold one's waiting it has the board to itself. After the very
   // first there are only the `few`, which between them pay for the pusher. Going out to the one that `opens` the board,
-  // finished or not, is when everybody starts calling, but for whoever comes `after`, who waits for one job more. The
-  // `longWalks` are what the pusher's card is about, the first time they bring it to one.
+  // finished or not, is when everybody starts calling. The `longWalks` are what the pusher's card is about, the first time they bring it to one.
   firstDays: {
     opens: 'hall',
     few: ['birch', 'hawthorn'],
-    after: ['pruitt'],
     longWalks: ['pruitt', 'halloran', 'tamarack'],
   },
   // Now and then somebody can't wait. It's on the board first thing, with when it's due, and gone by night. Which days is
@@ -166,6 +169,12 @@ export const career = {
       pays: 50,
       needs: 'pusher',
       comes: { from: 2, notAfter: ['deep'] },
+      mission: {
+        id: 'shop',
+        says: 'Nobody can get to the fix-it shop. Bring the pusher',
+        asks: "My fix-it shop's round the back, and nobody can get to it. Push it clear, right to the gate.",
+        thanks: "Well, that's me open again! I'll put the sign out.",
+      },
     },
     {
       id: 'halloran',
@@ -182,6 +191,13 @@ export const career = {
       house: 'hens',
       pays: 40,
       comes: { notAfter: ['deep'] },
+      // Only the way out to them (houses.ts, `errand`).
+      mission: {
+        id: 'hens',
+        says: 'The hens are buried! Dig a way out to them',
+        asks: "Never mind the walk, my hens are buried! Dig me a way out to them, whichever way's quickest.",
+        thanks: "Listen to them! Not one of them's hurt, and they're all cross with me.",
+      },
     },
     {
       // Five steps as wide as a road, and nothing but a shovel gets all of it off them.
@@ -191,6 +207,13 @@ export const career = {
       house: 'grange',
       pays: 45,
       comes: { notAfter: ['deep'] },
+      mission: {
+        id: 'dance',
+        says: 'Dance tonight! Clear it before the band comes',
+        asks: "Dance tonight, and the band's here at one! They'll never get a piano up those steps like that.",
+        thanks: "Hear that? They're tuning up already!",
+        by: 'midday',
+      },
     },
     {
       id: 'tamarack',
@@ -199,6 +222,14 @@ export const career = {
       house: 'shed',
       pays: 50,
       comes: { notAfter: ['deep'] },
+      // Only the way to the woodshed, since all three after a deep night is a long haul.
+      mission: {
+        id: 'firewood',
+        says: 'Out of firewood! Dig a way to the woodshed',
+        asks: "Stove's out, and my wood's in the shed across the yard. Leave the rest, just get me a way to it.",
+        thanks: "There's smoke coming out of that chimney already. I can feel my fingers again!",
+        snow: 'deep',
+      },
     },
     {
       id: 'sorrelWalk',
@@ -267,8 +298,14 @@ export const career = {
       },
     ],
     deck: ['powder', 'fresh', 'wet', 'deep'],
-    // Nobody has to face the worst of it with only the red shovel. Till they own this it's one of the others that falls.
-    waits: { storm: 'deep', needs: 'pusher', meanwhile: ['powder', 'fresh', 'wet'] },
+    // Nobody has to face the worst of it with only the red shovel. Till they own this it's one of the others that falls, and
+    // till the dance is over too, so the first of it is what the firewood's about.
+    waits: {
+      storm: 'deep',
+      needs: 'pusher',
+      done: 'grange',
+      meanwhile: ['powder', 'fresh', 'wet'],
+    },
   },
   // What the shop sells, in order. Each is bought once and theirs for good, and one that `needs` another is
   // no use without it, so it waits till that's theirs. The name and the model are the

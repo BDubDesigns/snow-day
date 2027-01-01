@@ -348,15 +348,17 @@ export class Desk {
 
   /**
    * For showing somebody something: a career that a link starts and nothing keeps, over whatever they've saved. ?opening
-   * is the very start, and ?day=hall and ?day=doctor the mornings those are gold, and can't wait.
+   * is the very start, and ?day=hall and ?day=doctor the mornings those are gold, and can't wait. So are ?day=hens, shop, dance
+   * and firewood, for the missions that call themselves that (career.ts).
    */
   #aside(): Career | null {
     const ask = new URLSearchParams(location.search);
     const day = ask.get('day');
     const start = newCareer(this.#data);
     if (day === null) return ask.has('opening') ? start : null;
-    const { missions, urgent } = this.#data.career;
-    const id = day === 'doctor' ? urgent.who[0] : missions.list.find((m) => m === day);
+    const { missions, urgent, neighbors } = this.#data.career;
+    const named = neighbors.find((n) => n.mission?.id === day)?.id ?? day;
+    const id = day === 'doctor' ? urgent.who[0] : missions.list.find((m) => m === named);
     const career = id === undefined ? null : morningOf(this.#data, id);
     if (career) this.#log.log('career.aside', { day: career.day, for: day });
     return career;

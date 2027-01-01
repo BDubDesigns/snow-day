@@ -2,7 +2,7 @@ import { type Box, beside, type Insets } from './beside';
 
 /** Everything it keeps clear of: whatever can be pressed, and what they need to read. */
 const LEAVE =
-  'button, .clip, .nav, .nav p, .tips li, .purse, .news, .ware, .finish, .day, .stick, .ring, .toast.on';
+  'button, .clip, .nav, .nav p, .tips li, .purse, .news, .ahead, .next-up, .ware, .finish, .day, .stick, .ring, .toast.on';
 
 /** The share of the screen in the middle that's for seeing what they're doing: from the left, the top, across and down. */
 const VIEW = { x: 0.34, y: 0.3, w: 0.32, h: 0.55 };

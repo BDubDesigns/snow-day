@@ -926,13 +926,16 @@ export function* buildingYard(data: GameData, far = false): Generator<void, Yard
     });
     yield;
   }
-  for (const { area, stakes: how, name } of data.jobs)
+  for (const { area, stakes: how, name, only } of data.jobs) {
+    // Those are up already, for the whole of it.
+    if (only) continue;
     stakes(
       p,
       area === 'path' ? [data.yard.path, ...data.yard.legs] : [data.yard[area]],
       how,
       new Rng(name),
     );
+  }
   // Shrubs under the front windows, buried to their shoulders.
   const rng = new Rng('shrubs');
   p.frame = new THREE.Matrix4();

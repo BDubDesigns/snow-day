@@ -323,7 +323,7 @@ describe('the neighbors at the three newest yards', () => {
     days: number,
   ): { id: string; day: number; storm: string }[] => {
     const all: { id: string; day: number; storm: string }[] = [];
-    const done = ['alder', 'hall', 'linden'];
+    const done = career.missions.list;
     let now: Career = { ...newCareer(game), tools, done, everybody: 0 };
     for (; now.day <= days; now = sleep(game, now))
       for (const { neighbor } of offers(game, now))
