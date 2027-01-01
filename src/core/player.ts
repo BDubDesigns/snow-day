@@ -25,7 +25,7 @@ import { canChop, chop, edgeAhead, iceSpot, pry, ride, spread, stopPrying, takeO
 import { jobOn, sign } from './job';
 import { aloft, besideMat, matAt, stepHop, stepUp } from './hop';
 import { useToy } from './toys';
-import { heave, inTheWay, offWall, shove, startShove } from './pusher';
+import { heave, inTheWay, offWall, shove, startShove, turnBlade } from './pusher';
 import { heaviness, spawnBody } from './bodies';
 import { noWork, type ActKind, type GameState, type Input, type Player } from './state';
 import { pushedOff, pushStep, startDrop, stepBelow } from './treads';
@@ -453,9 +453,10 @@ export function fitBlade(
   data: GameData,
   at: { x: number; z: number },
   yaw: number,
+  bladeL = bladeOf(state, data).bladeL,
 ): { x: number; z: number; back: number; shut: boolean } {
   const { shape } = state.car;
-  const { bladeW, bladeL } = bladeOf(state, data);
+  const { bladeW } = bladeOf(state, data);
   const sin = Math.sin(yaw);
   const cos = Math.cos(yaw);
   const clear = slideAlong(state.snow.walls, { ...at, yaw, w: bladeW, l: bladeL });
@@ -961,6 +962,7 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
     }
   }
 
+  turnBlade(state, data, input, dt);
   const change = (input.tool || input.toolBack) && !p.toolSpent;
   // With nothing to put down, the button for it changes tools as well.
   const next = !tl.putsDown && input.grab && !p.grabSpent;

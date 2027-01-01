@@ -599,3 +599,134 @@ describe('the wide pusher', () => {
     expect(s.state.job.liftedM3).toBeGreaterThan(1);
   }, 20000);
 });
+
+describe('the wide pusher, turned to one side', () => {
+  const { angle } = data.tools.shovels.pusher.push ?? { angle: { deg: 0 } };
+  const FULL = (angle.deg * Math.PI) / 180;
+  /** What the arrows on a controller do: round to that side, and on to the next tool. Both last about as long as they really do. */
+  const arrow = (s: Script, way: 'left' | 'right'): Script => {
+    const on = way === 'left' ? 'Left' : 'Right';
+    const tool = way === 'left' ? 'toolBack' : 'tool';
+    const { tapS, bladeTapS } = data.controls;
+    return s
+      .run(bladeTapS, { [`chute${on}`]: true, [`blade${on}`]: true, [tool]: true })
+      .run(tapS - bladeTapS, { [`chute${on}`]: false, [`blade${on}`]: false })
+      .run(0.05, { [tool]: false });
+  };
+  /** One push along the lawn, looking straight ahead with the stick all the way up. */
+  const along = (id: StormId, way: -1 | 0 | 1, metres = 8) => {
+    const s = pushing(id);
+    const { snow, player: p } = s.state;
+    p.shove.way = way;
+    s.put(-9, 6, Math.PI / 2);
+    const before = Float32Array.from(snow.amount);
+    s.run(0.4, { main: true });
+    const { x } = p.digAt;
+    for (let i = 0; i < 1500 && !p.shove.stuck && p.digAt.x - x < metres; i++)
+      s.run(1 / 60, { moveZ: 1 });
+    const beside = [0, 0];
+    snow.amount.forEach((h, k) => {
+      const more = h - (before[k] as number);
+      const off = snow.zOf(Math.floor(k / snow.cols)) - 6;
+      if (more > 0 && snow.xOf(k % snow.cols) < p.digAt.x - 0.2)
+        beside[off > 0 ? 1 : 0] = (beside[off > 0 ? 1 : 0] as number) + more;
+    });
+    return { s, before, far: p.digAt.x - x, beside: beside as [number, number] };
+  };
+
+  it('goes round with the arrows while they push, and those change tools the rest of the time', () => {
+    const s = pushing();
+    const { player: p } = s.state;
+    s.run(0.6, { yaw: 0, main: true, moveZ: 1 });
+    arrow(s, 'right').run(0.3);
+    expect(p.shove).toMatchObject({ way: 1 });
+    expect(p.shove.angle).toBeCloseTo(FULL);
+    arrow(s, 'left').run(0.3);
+    expect(p.shove.angle).toBeCloseTo(0);
+    arrow(s, 'left').run(0.3);
+    expect(p.shove.angle).toBeCloseTo(-FULL);
+    expect(p.shovel).toBe('pusher');
+    // It stays that way for the next push.
+    s.run(0.6, { main: false, moveZ: 0 }).run(0.5, { main: true });
+    expect(p.shove.way).toBe(-1);
+    s.run(0.6, { main: false });
+    arrow(s, 'right');
+    expect(p.shovel).toBe('blower');
+    expect(p.shove.way).toBe(-1);
+  });
+
+  it('never changes tools with a press that turned it, however soon they let go', () => {
+    const s = pushing();
+    s.run(0.6, { yaw: 0, main: true, moveZ: 1 });
+    s.run(0.05, { chuteRight: true, bladeRight: true, tool: true });
+    s.run(0.4, { main: false }).run(0.05, { chuteRight: false, bladeRight: false, tool: false });
+    expect(s.run(0.3).state.player.shovel).toBe('pusher');
+    expect(s.state.player.shove.way).toBe(1);
+  });
+
+  it('can be turned before a push with keys or on glass, and says which ways are left', () => {
+    const s = pushing();
+    const press = (on: boolean) => s.run(0.05, { chuteLeft: on, bladeLeft: on });
+    expect(buttonsFor(s.state, data).sides).toEqual({ left: true, right: true });
+    press(true);
+    press(false);
+    expect(s.state.player.shove.way).toBe(-1);
+    expect(buttonsFor(s.state, data).sides).toEqual({ left: false, right: true });
+  });
+
+  it.each(storms)('rolls what it cannot carry off the side they picked, in %s snow', (id) => {
+    const straight = along(id, 0);
+    for (const way of [-1, 1] as const) {
+      const { s, before, beside } = along(id, way);
+      const [off, other] = way > 0 ? [beside[1], beside[0]] : beside;
+      expect(off).toBeGreaterThan(other * 2);
+      expect(off).toBeGreaterThan(way > 0 ? straight.beside[1] : straight.beside[0]);
+      const was = before.reduce((sum, h) => sum + h, 0);
+      expect(Math.abs(all(s.state.snow) - was) / was).toBeLessThan(1e-5);
+    }
+  });
+
+  // Brandon, Dec 25: "There's not a reason to use any other shovel right now." So turning it must never be a way round that.
+  it.each(['fresh', 'deep', 'wet'] as const)(
+    'gets further than straight, and still sticks, in %s snow',
+    (id) => {
+      const straight = along(id, 0, 12).far;
+      for (const way of [-1, 1] as const) {
+        const { s, far } = along(id, way, 12);
+        expect(s.state.player.shove.stuck).toBe(true);
+        expect(far).toBeGreaterThan(straight * 1.1);
+        expect(far).toBeLessThan(straight * 2);
+      }
+    },
+  );
+
+  it('swinging it from side to side gets them no further than leaving it alone', () => {
+    const s = pushing('fresh');
+    const { player: p } = s.state;
+    s.put(-9, 6, Math.PI / 2).run(0.4, { main: true });
+    const { x } = p.digAt;
+    for (let t = 0; t < 30 && !p.shove.stuck; t += 1 / 60) {
+      // Two quick taps to one side, and then two back.
+      const [n, into] = [Math.floor(t / 0.8), t % 0.8];
+      const on = into < 0.1 || (into > 0.2 && into < 0.3);
+      s.run(1 / 60, { moveZ: 1, chuteRight: on && n % 2 === 0, chuteLeft: on && n % 2 === 1 });
+    }
+    expect(p.shove.stuck).toBe(true);
+    expect(p.digAt.x - x).toBeLessThan(along('fresh', 0, 12).far);
+  });
+
+  it('cannot be turned to get a pile going again once it is stuck', () => {
+    for (const way of [-1, 1] as const) {
+      const { s } = along('wet', 0);
+      const { player: p } = s.state;
+      const at = p.digAt.x;
+      const on = way < 0 ? 'chuteLeft' : 'chuteRight';
+      s.run(0.1, { [on]: true }).run(1.5, { [on]: false });
+      expect(p.shove.angle).toBe(0);
+      // Nor by letting go and coming down on it turned.
+      s.run(0.6, { main: false, moveZ: 0 }).run(3, { main: true, moveZ: 1 });
+      expect(p.shove.refused).toBe(true);
+      expect(p.digAt.x - at).toBeLessThan(0.15);
+    }
+  });
+});

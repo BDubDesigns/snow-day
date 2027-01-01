@@ -47,6 +47,9 @@ const NOD = 0.42;
 const SEE_BLADE = 0.16;
 /** The steepest a blade gets stood up to go in close under a step (degrees). */
 const STOOD = 42;
+/** How much of the way round a pusher's handle goes with its blade (0 to 1). */
+const HANDLE_TURNS = 0.24;
+
 /** How far forward they'll bend over the shovel to see straight down past it. */
 const BEND_M = 0.27;
 
@@ -145,6 +148,8 @@ export class Held {
   readonly lean: Lean = { x: 0, y: 0, z: 0, pitch: 0, roll: 0 };
   readonly #data: GameData;
   readonly #shovels: Record<Handheld, { mesh: THREE.Mesh; shape: ShovelShape }>;
+  /** The pusher's blade, which goes along with its handle. */
+  readonly #head: THREE.Mesh;
   readonly #blower: BlowerView;
   /** Where the snowblower was last, in the yard, and how high its wheels ride on the snow (m). */
   #blowerAt: { x: number; z: number; y: number } | null = null;
@@ -225,7 +230,9 @@ export class Held {
     this.#seen = theirCoat !== undefined;
     const coat = theirCoat ?? COAT;
     const shovel = (id: Handheld) => {
-      const mesh = new THREE.Mesh(shovelGeometry(id, data), gear);
+      // The pusher's blade turns on its handle, so that's a piece of its own.
+      const only = id === 'pusher' ? 'handle' : undefined;
+      const mesh = new THREE.Mesh(shovelGeometry(id, data, only), gear);
       mesh.frustumCulled = false;
       mesh.matrixAutoUpdate = false;
       mesh.receiveShadow = true;
@@ -234,6 +241,12 @@ export class Held {
       return { mesh, shape: shovelShape(id, data) };
     };
     this.#shovels = { red: shovel('red'), steel: shovel('steel'), pusher: shovel('pusher') };
+    this.#head = new THREE.Mesh(shovelGeometry('pusher', data, 'blade'), gear);
+    this.#head.frustumCulled = false;
+    this.#head.matrixAutoUpdate = false;
+    this.#head.receiveShadow = true;
+    this.#head.name = 'pusher blade';
+    this.#shovels.pusher.mesh.add(this.#head);
     this.#blower = new BlowerView(data, gear);
     this.group.add(this.#blower.group);
     const part = (g: THREE.BufferGeometry, name = ''): THREE.Mesh => {
@@ -1122,6 +1135,14 @@ export class Held {
     else if (slipped.length() > SLIPPED_M) this.#behind.add(slipped);
     edge.add(this.#behind.multiplyScalar(Math.exp(-11 * dt)));
 
+    // Turned to one side, the handle comes round a little way to the other, and the blade swivels on it for the rest.
+    const turned = ((p.shove.angle * 180) / Math.PI) * HANDLE_TURNS;
+    const swivel = new THREE.Matrix4().makeRotationY(-p.shove.angle * (1 - HANDLE_TURNS));
+    swivel.setPosition(shape.hinge.clone().sub(shape.hinge.clone().applyMatrix4(swivel)));
+    if (pusher) {
+      this.#head.matrix.copy(swivel);
+      this.#head.matrixWorldNeedsUpdate = true;
+    }
     let to: Pose;
     let slip = 0.36;
     if (kind === 'dig') {
@@ -1196,15 +1217,17 @@ export class Held {
       const goal = shovelPose(
         [edge.x, edge.y + 0.004, edge.z],
         mix(11, 0, out) + shake * 0.5,
-        shake * 0.7,
+        shake * 0.7 - turned,
         shake * 0.5,
       );
+      // It's the middle of the blade's edge that's there, once it has swivelled.
+      goal.p.sub(new THREE.Vector3().setFromMatrixPosition(swivel).applyQuaternion(goal.q));
       const t = clamp01(s / blade.plungeS);
       to = blend(from, goal, t * t * (3 - 2 * t));
       slip = 0.42;
     } else if (kind === 'heave' && pusher) {
       // The blade slides back off the pile, tips and comes up.
-      const lifted = shovelPose([edge.x, edge.y + 0.12, edge.z + 0.16], -12, 4, 0);
+      const lifted = shovelPose([edge.x, edge.y + 0.12, edge.z + 0.16], -12, 4 - turned, 0);
       to = blend(from, lifted, smooth(clamp01(s / pusher.doneS)));
       slip = 0.42;
     } else if (kind === 'chop') {

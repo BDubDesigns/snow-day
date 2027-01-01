@@ -100,6 +100,7 @@ export const tools = {
         walkShare: 0.54,
         quietMps: 0.12,
         heft: { from: 0.5, gapM: 0.2, shoveS: 0.3, waitS: 1.1, creep: 0.08 },
+        angle: { deg: 28, swingDegPerS: 130, slides: 0.47 },
         leanM: 0.17,
         rollM: 0.22,
         crestM: 0.2,

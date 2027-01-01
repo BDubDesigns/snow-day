@@ -252,6 +252,19 @@ describe('a game controller', () => {
     }
   });
 
+  it('turns the pusher with the arrows while it is pushing, whichever button a phone says ZR is', () => {
+    for (const [button, side] of [
+      [AT.dpadLeft, 'chuteLeft'],
+      [AT.dpadRight, 'chuteRight'],
+    ] as const)
+      for (const push of [AT.zr, AT.r]) {
+        const c = onPhone().press(push);
+        for (let i = 0; i < 30; i++) expect(c.frame()[side]).toBe(false);
+        expect(c.press(button).frame()).toMatchObject({ main: true, [side]: true });
+        expect(c.frame()).toMatchObject({ main: true, [side]: false });
+      }
+  });
+
   it('buttons changed before the brush existed still work, and nothing does two jobs', () => {
     const old = { shovel: [AT.dpadLeft], second: [AT.zl], grab: [AT.left], swap: [AT.top] };
     const binds = fillBinds({ ...old, menu: [AT.plus] });

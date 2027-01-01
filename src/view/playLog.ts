@@ -244,10 +244,14 @@ export class PlayLog {
           metres: tenth(e.metres),
           maxKg: tenth(e.maxKg),
           ran: e.ran,
+          ...(e.way && { way: e.way }),
           stuck: e.stuckM !== null,
           ...(e.stuckM !== null && { stuckAtM: tenth(e.stuckM) }),
           ...(e.refused && { refused: true }),
         });
+        break;
+      case 'turned':
+        log.log('pusher.turn', { way: e.way });
         break;
       case 'blows':
         if (!e.on && e.metres > 0.1)

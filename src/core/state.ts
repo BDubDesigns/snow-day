@@ -246,6 +246,14 @@ export interface Player {
     beat: { shoving: boolean; s: number; from: number } | null;
     /** How far this push has moved snow along, east and south (m). The blade can shift and move none. */
     shoved: { x: number; z: number };
+    /**
+     * Which side they've turned the blade to so the snow rolls off it there: left (-1), neither or right (1). And how far
+     * round it is (radians). It stays like that from one push to the next.
+     */
+    way: -1 | 0 | 1;
+    angle: number;
+    /** They have to let go of a button before it turns any further. */
+    spent: { left: boolean; right: boolean };
   };
   /** The snowblower, whenever it's what they have in front of them. */
   blow: Blow;
@@ -551,6 +559,9 @@ export function newGame(
         ran: false,
         beat: null,
         shoved: { x: 0, z: 0 },
+        way: 0,
+        angle: 0,
+        spent: { left: false, right: false },
       },
       blow: newBlow(data, yaw),
       tossTo: { x: spawn.x, y: 0, z: spawn.z, gentle: 0 },

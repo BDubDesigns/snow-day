@@ -148,6 +148,17 @@ export const HINTS: readonly Hint[] = [
     tool: 'pusher',
   },
   {
+    id: 'angle',
+    say: {
+      touch: 'The arrows angle the blade, so the snow rolls off that side',
+      keys: 'Z and C angle the blade, so the snow rolls off that side',
+      pad: 'Still pushing, {left} and {right} angle the blade',
+    },
+    when: (e) => e.type === 'shoved' && e.metres > 1.5,
+    done: (e) => e.type === 'turned',
+    tool: 'pusher',
+  },
+  {
     id: 'blower',
     say: {
       touch: 'Hold Blow and steer by looking. The arrows swing the chute',

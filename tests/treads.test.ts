@@ -179,6 +179,22 @@ describe('the rest of it, on steps', () => {
     }
   });
 
+  it('has the pusher straight on steps, whichever side it was turned to, and back round once they are past them', () => {
+    for (const house of flights) {
+      const { s, steps, top, clear } = atSteps(house, 'fresh', 'pusher');
+      const { player: p } = s.state;
+      p.shove.way = 1;
+      const before = clear();
+      s.put(steps.x, top, DOWN, -0.6).run(0.4, { main: true });
+      expect(p.shove.angle, house).toBe(0);
+      s.run(4, { moveZ: 1 });
+      expect(clear() - before, house).toBeGreaterThan(0.15);
+      s.run(0.6, { main: false, moveZ: 0 }).put(steps.x, steps.z + 2, DOWN);
+      s.run(0.4, { main: true });
+      expect(p.shove.angle, house).toBeGreaterThan(0.3);
+    }
+  });
+
   it('leaves the shovel be anywhere else: no step, no push', () => {
     const { s, here, steps } = atSteps('steps');
     for (const yaw of [0, Math.PI / 2, DOWN, -Math.PI / 2]) {
