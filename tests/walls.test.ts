@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { bladeOf } from '../src/core/aim';
 import { atHouse } from '../src/core/house';
+import { Rng } from '../src/core/rng';
 import { SnowField } from '../src/core/snowField';
 import { restart } from '../src/core/state';
 import { stormOf } from '../src/core/storm';
+import { between, grazes } from '../src/core/walls';
 import { solidBoxes } from '../src/core/world';
 import { game, Script } from './play';
 
@@ -148,5 +150,46 @@ describe('a wall', () => {
     expect(snow.sees(hedgeX + 0.02, 1, hedgeX + 0.02, 5)).toBe(true);
     expect(snow.sees(fenceWest.x - 0.2, 3, fenceWest.x + 0.2, 3)).toBe(false);
     expect(snow.sees(0, 3, 0.5, 4)).toBe(true);
+  });
+});
+
+describe('what stands between two spots', () => {
+  const walls = [
+    { x: 0, z: 0, w: 0.8, d: 3 },
+    { x: 2, z: 1, w: 1.5, d: 0.4 },
+    { x: -2, z: 0, r: 0.3 },
+  ];
+  const rng = new Rng('between');
+  const spot = (): number => rng.range(-3.5, 3.5);
+
+  it('is the boxes a straight line goes through, and nothing round', () => {
+    for (let i = 0; i < 3000; i++) {
+      const [x0, z0, x1, z1] = [spot(), spot(), spot(), spot()];
+      const inOne = (shy: number): boolean =>
+        Array.from({ length: 401 }, (_, n) => n / 400).some((t) =>
+          walls.some(
+            (b) =>
+              'w' in b &&
+              Math.abs(x0 + (x1 - x0) * t - b.x) < b.w / 2 - shy &&
+              Math.abs(z0 + (z1 - z0) * t - b.z) < (b.d ?? 0) / 2 - shy,
+          ),
+        );
+      // The line's only looked at every so often here, so one that just clips a corner can go either way.
+      if (inOne(0.03)) expect(between(walls, x0, z0, x1, z1)).toBe(true);
+      if (!inOne(0)) expect(between(walls, x0, z0, x1, z1)).toBe(false);
+    }
+  });
+
+  it('is never anything that was left out for not coming near enough', () => {
+    let left = 0;
+    for (let i = 0; i < 3000; i++) {
+      const [x, z, w, d] = [spot(), spot(), rng.range(0, 1.2), rng.range(0, 1.2)];
+      const some = walls.filter((wall) => grazes(wall, x, z, w, d));
+      left += walls.length - some.length;
+      const within = (): [number, number] => [x + rng.range(-w, w), z + rng.range(-d, d)];
+      const [from, to] = [within(), within()];
+      expect(between(some, ...from, ...to)).toBe(between(walls, ...from, ...to));
+    }
+    expect(left).toBeGreaterThan(3000);
   });
 });

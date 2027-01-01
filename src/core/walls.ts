@@ -113,24 +113,42 @@ export function slideAlong(walls: readonly Wall[], blade: Flat): Spot & { stuck:
   return { x: at.x, z: at.z, stuck: false };
 }
 
-/** Whether one of these boxes stands between two spots. */
-export function between(walls: readonly Wall[], from: Spot, to: Spot): boolean {
-  const [bx, bz] = [to.x - from.x, to.z - from.z];
-  return walls.some((wall) => {
-    if ('r' in wall) return false;
-    let [into, out] = [0, 1];
-    for (const [at, by, half] of [
-      [from.x - wall.x, bx, wall.w / 2 - GRAZE_M],
-      [from.z - wall.z, bz, wall.d / 2 - GRAZE_M],
-    ] as const) {
-      if (Math.abs(by) < 1e-9) {
-        if (Math.abs(at) > half) return false;
-        continue;
-      }
-      const [a, c] = [(-half - at) / by, (half - at) / by];
+/** Whether a wall comes into a box, `w` and `d` out from its middle each way, by more than a graze. */
+export const grazes = (wall: Wall, x: number, z: number, w: number, d: number): boolean =>
+  !('r' in wall) &&
+  Math.abs(x - wall.x) <= w + wall.w / 2 - GRAZE_M + 1e-6 &&
+  Math.abs(z - wall.z) <= d + wall.d / 2 - GRAZE_M + 1e-6;
+
+/** Whether one of these boxes stands between two spots. It's asked for every square under a blade, so it makes nothing. */
+export function between(
+  walls: readonly Wall[],
+  x0: number,
+  z0: number,
+  x1: number,
+  z1: number,
+): boolean {
+  const [bx, bz] = [x1 - x0, z1 - z0];
+  for (const wall of walls) {
+    if ('r' in wall) continue;
+    const [hw, hd] = [wall.w / 2 - GRAZE_M, wall.d / 2 - GRAZE_M];
+    const [ax, az] = [x0 - wall.x, z0 - wall.z];
+    let into = 0;
+    let out = 1;
+    if (Math.abs(bx) < 1e-9) {
+      if (Math.abs(ax) > hw) continue;
+    } else {
+      const [a, c] = [(-hw - ax) / bx, (hw - ax) / bx];
       into = Math.max(into, Math.min(a, c));
       out = Math.min(out, Math.max(a, c));
     }
-    return into <= out;
-  });
+    if (Math.abs(bz) < 1e-9) {
+      if (Math.abs(az) > hd) continue;
+    } else {
+      const [a, c] = [(-hd - az) / bz, (hd - az) / bz];
+      into = Math.max(into, Math.min(a, c));
+      out = Math.min(out, Math.max(a, c));
+    }
+    if (into <= out) return true;
+  }
+  return false;
 }
