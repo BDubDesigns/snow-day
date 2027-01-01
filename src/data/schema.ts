@@ -1072,6 +1072,7 @@ export const lessonsSchema = z.object({
   holdS: positive,
   ok: line,
   skip: line,
+  sure: z.object({ title: line, says: line, keep: line, skip: line }),
   lookS: positive,
   wellS: positive,
   cards: z

@@ -3,6 +3,7 @@ import {
   beenAround,
   everywhere,
   getUp,
+  holdDown,
   logPicture,
   newsOf,
   nextFrame,
@@ -182,7 +183,23 @@ test('somebody who has played before can skip the lot from the first card', asyn
     .getByRole('button', { name: 'Shut it off' })
     .tap();
   await expect(newsOf(page)).toContainText('It snowed all night', { timeout: 60_000 });
-  await putAway(page, 'Hold to skip the lessons');
+  // It asks first. Keeping them is one tap, and there's the card again.
+  const news = newsOf(page);
+  const skip = news.getByRole('button', { name: 'Hold to skip the lessons' });
+  const asked = (): Promise<void> => expect(news).toContainText('First time playing?');
+  await expect(skip).toBeEnabled();
+  await holdDown(page, skip, asked);
+  for (const [width, height] of SIZES) {
+    await page.setViewportSize({ width, height });
+    const box = await news.locator('article').boundingBox();
+    expect.soft((box?.y ?? -1) + (box?.height ?? 0), String(width)).toBeLessThanOrEqual(height);
+    expect.soft(box?.y ?? -1, String(width)).toBeGreaterThanOrEqual(0);
+    await logPicture(page, `sure ${String(width)}`);
+  }
+  await news.getByRole('button', { name: 'Keep the lessons' }).tap();
+  await expect(news).toContainText('It snowed all night');
+  await holdDown(page, skip, asked);
+  await putAway(page, 'Hold to skip them all');
   const step = page.locator('.coach');
   await expect(step).toBeHidden();
   await page

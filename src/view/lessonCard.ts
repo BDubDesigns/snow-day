@@ -25,6 +25,10 @@ export class LessonCard {
   #then: ((answer: Answer) => void) | null = null;
   #ticks: ReturnType<typeof setTimeout>[] = [];
   #press = '';
+  /** What's on the card, for when they've asked to skip them all and then would rather not. */
+  #says = { title: '', says: '' };
+  /** It's asking whether they're sure about that. */
+  #asking = false;
 
   constructor(root: HTMLElement, data: GameData) {
     this.#data = data;
@@ -33,19 +37,19 @@ export class LessonCard {
         <div class="shows"></div>
         <div class="words"><h2 id="lesson-title"></h2><p id="lesson-says"></p><button class="ok"><i></i><span></span><b aria-hidden="true"></b><kbd></kbd></button><button class="skip"><i></i><span></span><kbd></kbd></button></div>
       </article>`;
-    const { waitS, holdS, ok, skip } = data.lessons;
+    const { waitS, holdS } = data.lessons;
     root.style.setProperty('--wait', `${String(waitS)}s`);
     root.style.setProperty('--hold', `${String(holdS)}s`);
     this.#ok = root.querySelector('.ok') as HTMLButtonElement;
     this.#skip = root.querySelector('.skip') as HTMLButtonElement;
-    (this.#ok.querySelector('span') as HTMLElement).textContent = ok;
-    (this.#skip.querySelector('span') as HTMLElement).textContent = skip;
     this.#presses = {
       read: new Press(this.#ok, holdS, () => {
-        this.#answer('read');
+        if (this.#asking) this.#ask(false);
+        else this.#answer('read');
       }),
       skip: new Press(this.#skip, holdS, () => {
-        this.#answer('skip');
+        if (this.#asking) this.#answer('skip');
+        else this.#ask(true);
       }),
     };
   }
@@ -70,8 +74,8 @@ export class LessonCard {
         .replace('{by}', by === 'morning' || by === 'midday' ? rules.dueBy[by] : '')
         .replace('{tool}', tool ? toolName(this.#data, tool as WareId) : '')
         .replace('{price}', ware ? dollars(ware.price) : '');
-    (this.#root.querySelector('h2') as HTMLElement).textContent = filled(card.title);
-    (this.#root.querySelector('p') as HTMLElement).textContent = filled(card.says);
+    this.#says = { title: filled(card.title), says: filled(card.says) };
+    this.#write(false);
     const { storm } = lastNight(this.#data, career);
     const now = hourOf(this.#data, career);
     const hour = now === 'evening' ? 'afternoon' : now;
@@ -91,6 +95,27 @@ export class LessonCard {
     this.#skip.hidden = !card.skips || again;
     this.#then = then;
     this.#wait(again ? 0 : lessons.waitS);
+  }
+
+  /** Skipping them all turns off everything that shows a new player what to do, so it asks first, or goes back to the card. */
+  #ask(asking: boolean): void {
+    if (!this.ready || !this.#then) return;
+    this.#write(asking);
+    // Off the button and back, so a screen reader reads what it says now.
+    this.front();
+    this.#ok.focus({ preventScroll: true, focusVisible: false });
+  }
+
+  #write(asking: boolean): void {
+    this.#asking = asking;
+    const { ok, skip, sure, holdS } = this.#data.lessons;
+    const { title, says } = asking ? sure : this.#says;
+    (this.#root.querySelector('h2') as HTMLElement).textContent = title;
+    (this.#root.querySelector('p') as HTMLElement).textContent = says;
+    (this.#ok.querySelector('span') as HTMLElement).textContent = asking ? sure.keep : ok;
+    (this.#skip.querySelector('span') as HTMLElement).textContent = asking ? sure.skip : skip;
+    // Keeping them is the easy one.
+    this.#presses.read.holdS = asking ? 0 : holdS;
   }
 
   #wait(forS: number): void {

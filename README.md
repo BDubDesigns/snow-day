@@ -125,7 +125,8 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   part of the day is `hours` in `src/data/look.ts`
 - `src/data/lessons.ts` how Career's taught. The `cards` say what's going on and why. `src/core/lessons.ts` says when each is
   due (once in a career, and never two in one place without a job in between), and `src/view/lessonCard.ts` draws them. No
-  clock ever puts one away: that takes a hold of its button (`src/view/press.ts`). The HUD asks for one in the garage, at the
+  clock ever puts one away: that takes a hold of its button (`src/view/press.ts`). Skipping them all from the first card asks
+  once, in `sure`. The HUD asks for one in the garage, at the
   board, in a yard once they've looked round, and when they're paid, so one more card is a line in the data, a rule for its
   `when` if it's a new kind of thing, and a place that asks. The `steps` say how, one at a time, beside the button they're
   about, till they've been done. Put away, one's only a question mark that brings it back, with what it's about still lit.

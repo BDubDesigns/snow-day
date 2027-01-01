@@ -15,6 +15,13 @@ export const lessons = {
   ok: 'Hold to close',
   /** For somebody who's played before: on the first card of all. */
   skip: 'Hold to skip the lessons',
+  /** And what that asks first. Keeping them is a press, and takes them back to the card. Skipping them is one more hold. */
+  sure: {
+    title: 'First time playing?',
+    says: 'The lessons are short, and skipping them also turns off the steps that show you what to press. You can bring them back in Settings.',
+    keep: 'Keep the lessons',
+    skip: 'Hold to skip them all',
+  },
   /** How long they've got to look round the garage before the first one (s). */
   lookS: 3.2,
   /** A step they've just done says so for this long (s). */
