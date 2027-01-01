@@ -10,7 +10,7 @@ import {
   tossReach,
   wayTo,
 } from './aim';
-import { belt, inHand, lastTool, nextTool, type ToolId } from './belt';
+import { belt, inHand, isToy, lastTool, nextTool, type ToolId } from './belt';
 import {
   blowerOf,
   blowOn,
@@ -24,6 +24,7 @@ import { sweep } from './brush';
 import { canChop, chop, edgeAhead, iceSpot, pry, ride, spread, stopPrying, takeOn } from './ice';
 import { jobOn, sign } from './job';
 import { aloft, besideMat, matAt, stepHop, stepUp } from './hop';
+import { useToy } from './toys';
 import { heave, inTheWay, offWall, shove, startShove } from './pusher';
 import { heaviness, spawnBody } from './bodies';
 import { noWork, type ActKind, type GameState, type Input, type Player } from './state';
@@ -827,7 +828,8 @@ function changeTool(
   p.sweep.on = false;
   p.brush = to === 'brush';
   p.salting = to === 'salt';
-  p.shovel = to === 'brush' || to === 'hands' || to === 'salt' ? null : to;
+  p.toy = isToy(to) ? to : null;
+  p.shovel = to === 'brush' || to === 'hands' || to === 'salt' || isToy(to) ? null : to;
   begin(p, 'none');
   takeHold(state, data);
   state.events.push({ type: 'tool', to, by, of: all.length });
@@ -977,9 +979,10 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
     p.grabSpent = true;
     const near = shovelInReach(state, data);
     // The brush goes back on the belt if there's a shovel to pick up, and stays put if there isn't.
-    if (!near && (p.brush || p.salting)) return;
+    if (!near && (p.brush || p.salting || p.toy)) return;
     if (near || p.shovel) dropSnow(state, data);
     p.brush = p.salting = false;
+    p.toy = null;
     // There's room for another, so picking one up leaves the rest where they are.
     if (!near && p.shovel) putDown(state, data);
     if (near) {
@@ -1005,11 +1008,17 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
   const secondNew = input.second && !p.secondSpent;
   // Out in the town there's nothing to dig, so whatever they've got only waves about.
   const work =
-    p.shovel !== null || p.salting ? mainNew : secondNew || (mainNew && p.source === 'near');
+    p.shovel !== null || p.salting || p.toy
+      ? mainNew
+      : secondNew || (mainNew && p.source === 'near');
   if (work && p.load <= 0 && !p.ball && p.act.kind === 'none' && !state.snow.holds(p.x, p.z)) {
     p.mainSpent ||= input.main;
     p.secondSpent ||= input.second;
     if (state.town) state.events.push({ type: 'noYard' });
+    return;
+  }
+  if (p.toy) {
+    useToy(state, data, p.toy, input, dt);
     return;
   }
   if (p.salting) {

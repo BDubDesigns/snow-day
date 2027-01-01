@@ -1,4 +1,4 @@
-import { inHand } from '../core/belt';
+import { inHand, toyIds } from '../core/belt';
 import { signedToo } from '../core/job';
 import { type Patch, TOSSED } from '../core/snowField';
 import { isStorm } from '../core/storm';
@@ -24,7 +24,10 @@ export interface Pipe {
 }
 
 /** The yard to lay, as one game tells the other. */
-export type Plan = Pick<Recipe, 'house' | 'storm' | 'icy'>;
+export type Plan = Pick<Recipe, 'house' | 'storm' | 'icy'> & {
+  /** Whoever's yard it is has the toys, so a friend gets to play with them too. */
+  toys?: boolean;
+};
 
 export interface Hooks {
   /** A friend's game lays the yard they've been let into, and says where that is. */
@@ -46,9 +49,9 @@ const SAID = 3;
 const BODIES = 4;
 const DEEDS = 5;
 
-const BODY_KINDS: readonly BodyKind[] = ['clump', 'ball', 'head', 'hat'];
+const BODY_KINDS: readonly BodyKind[] = ['clump', 'ball', 'head', 'hat', 'toy'];
 /** How many numbers go with each thing in the air, and how many of theirs there can be at once. */
-const BODY = 14;
+const BODY = 16;
 const MOST_BODIES = 200;
 /** This many messages that make no sense, or this many in a second, and it isn't our game on the other end. */
 const MOST_BAD = 20;
@@ -259,8 +262,8 @@ export class Together {
   #tellYard(): void {
     if (!this.#yard) return;
     this.#stage = 'laying';
-    const { house, storm, icy } = this.#yard.plan;
-    this.#say({ t: 'yard', epoch: this.#epoch, house, storm, icy });
+    const { house, storm, icy, toys = false } = this.#yard.plan;
+    this.#say({ t: 'yard', epoch: this.#epoch, house, storm, icy, toys });
   }
 
   /** Every square that may have changed since last time. */
@@ -353,6 +356,8 @@ export class Together {
       b.broken,
       b.packed,
       b.blown ? 1 : 0,
+      b.toy ? toyIds.indexOf(b.toy) : -1,
+      b.fuseS ?? 0,
     ]);
     const bytes = new Uint8Array(new Float32Array(row).buffer);
     this.#send(true, BODIES, Uint8Array.of(this.#epoch), bytes);
@@ -455,10 +460,10 @@ export class Together {
         } else if (this.host && this.#stage === 'hello') this.#tellYard();
         break;
       case 'yard': {
-        const { house, storm, icy, epoch } = said;
+        const { house, storm, icy, toys, epoch } = said;
         const known = this.#data.houses.some((h) => h.id === house) && isStorm(this.#data, storm);
         if (this.host || !known) break;
-        const plan = { house, storm, icy };
+        const plan = { house, storm, icy, toys };
         this.#stage = 'laying';
         const { state: laid, data } = this.#hooks.lay(plan);
         this.#open(laid, data, plan, epoch);
@@ -549,12 +554,12 @@ export class Together {
     if (!state || body[0] !== this.#epoch) return true;
     let room = MOST_BODIES - state.bodies.filter((b) => b.theirs).length;
     for (let n = 0; n < all.length && room-- > 0; n += BODY) {
-      const [k, x, y, z, vx, vy, vz, r, volume, power, wet, broken, packed, blown] = all.subarray(
-        n,
-        n + BODY,
-      ) as unknown as Tuple14;
+      const [k, x, y, z, vx, vy, vz, r, volume, power, wet, broken, packed, blown, t, fuseS] =
+        all.subarray(n, n + BODY) as unknown as Numbers;
       const kind = BODY_KINDS[k];
+      const toy = toyIds[t];
       if (!kind || r > 0.5 || r <= 0 || volume < 0) return false;
+      if ((kind === 'toy') !== (toy !== undefined)) return false;
       const one: Body = {
         id: state.nextBody++,
         kind,
@@ -576,6 +581,7 @@ export class Together {
         fromZ: z,
         theirs: true,
         ...(blown > 0.5 && { blown: true as const }),
+        ...(toy && { toy, fuseS }),
       };
       state.bodies.push(one);
     }
@@ -610,7 +616,9 @@ export class Together {
   }
 }
 
-type Tuple14 = [
+type Numbers = [
+  number,
+  number,
   number,
   number,
   number,

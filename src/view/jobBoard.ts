@@ -12,9 +12,11 @@ import {
   rideFor,
   rideInReach,
   type Worked,
+  treat,
 } from '../core/career';
 import { faceOf } from '../core/buttons';
 import { drives, extrasFor, leavesAny, leftHome, needsFor } from '../core/garage';
+import { isToy } from '../core/belt';
 import type { GameData, Hour, WareId } from '../data';
 import { cardPicture, pictureOf } from './cardPictures';
 import type { Desk } from './desk';
@@ -43,13 +45,15 @@ const icon = (d: string): string =>
 
 /** What something from the shop is called. */
 export const wareName = (data: GameData, id: WareId): string =>
-  id === 'brush'
-    ? data.tools.brush.name
-    : id === 'salt'
-      ? data.ice.salt.name
-      : id === 'snowshoes'
-        ? 'Snowshoes'
-        : data.tools.shovels[id].name;
+  isToy(id)
+    ? data.toys[id].name
+    : id === 'brush'
+      ? data.tools.brush.name
+      : id === 'salt'
+        ? data.ice.salt.name
+        : id === 'snowshoes'
+          ? 'Snowshoes'
+          : data.tools.shovels[id].name;
 
 /** The same in the middle of a sentence. */
 /** What the board's button for the store says. */
@@ -169,7 +173,8 @@ export class JobBoard {
     // they can buy something.
     const can = affordable(this.#data, career) ?? rideInReach(this.#data, career);
     const door = this.#root.querySelector('.door') as HTMLElement;
-    door.classList.toggle('can', can !== undefined);
+    const fun = treat(this.#data, career);
+    door.classList.toggle('can', can !== undefined || (!!fun && fun.price <= career.money));
     // They've got to find it before they can skip the drive to it.
     door.textContent = toStore(career);
     const bed = this.#root.querySelector('.bed') as HTMLButtonElement;

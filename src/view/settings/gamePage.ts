@@ -36,5 +36,19 @@ export function gamePage(data: GameData, saved: SettingsSaved, hooks: SettingsHo
       hooks.save();
     }).el,
   );
+  // Only for where there's an Arcade to play with it all in.
+  if (data.editions[import.meta.env.VITE_EDITION].arcade)
+    find(el, '.opts').append(
+      new Switch(
+        'Unlock everything',
+        'Arcade gets what you\u2019d have to beat Career for: firecrackers',
+        saved.unlocked,
+        (on) => {
+          saved.unlocked = on;
+          hooks.unlock(on);
+          hooks.save();
+        },
+      ).el,
+    );
   return { id: 'game', name: 'Game', icon: PAGE_ICONS.game, el };
 }

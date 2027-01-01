@@ -200,7 +200,24 @@ export class PlayLog {
           side: e.side < 0 ? 'left' : 'right',
         });
         break;
+      case 'lit':
+      case 'doused':
+        log.log(`toy.${e.type}`, { toy: e.toy });
+        break;
+      case 'bang':
+        if (!e.theirs)
+          log.log('toy.bang', {
+            toy: e.toy,
+            litres: litres(e.volume),
+            holeM: tenth(e.r),
+            awayM: tenth(e.away),
+          });
+        break;
       case 'throw':
+        if (e.toy) {
+          log.log('toy.throw', { toy: e.toy, power: tenth(e.power) });
+          break;
+        }
         this.#count.snowballs++;
         log.log('snowball.throw', { power: tenth(e.power) });
         break;

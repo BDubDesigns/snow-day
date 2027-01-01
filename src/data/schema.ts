@@ -60,8 +60,10 @@ export const snowSchema = z.object({
 
 /** Everything with a blade and a handle. */
 const shovelId = z.enum(['red', 'steel', 'pusher', 'blower']);
+/** Things nobody needs, for the fun of it. Each has its numbers in toys.ts. */
+const toyId = z.enum(['firecracker']);
 /** Anything they can have in hand. */
-const toolId = z.enum([...shovelId.options, 'salt', 'hands', 'brush']);
+const toolId = z.enum([...shovelId.options, 'salt', 'hands', 'brush', ...toyId.options]);
 
 const stormId = z.enum(['fresh', 'powder', 'deep', 'wet']);
 
@@ -752,6 +754,43 @@ export const throwingSchema = z.object({
   hardPower: share,
 });
 
+/** Something to light and throw (core/toys.ts). */
+const toySchema = z.object({
+  name: z.string().min(1),
+  /** What it goes by on a button. */
+  short: z.string().min(1),
+  /** How long it takes to light, and how long it burns from then. Held on to, it's thrown with `dropS` left. */
+  lightS: positive,
+  fuseS: positive,
+  dropS: positive,
+  /** How fast a tap tosses it, and a full windup throws it. */
+  slowMps: positive,
+  fastMps: positive,
+  /** Half of how long it is (m), and how much of its speed it keeps off something hard. */
+  r: positive,
+  bounce: share,
+  blast: z.object({
+    /** The hole it makes in the snow: how far across from the middle, and the most it digs down (m). */
+    r: positive,
+    digM: positive,
+    /** How many lumps what was in there goes up as. This share of them comes straight back down in the hole. */
+    clumps: count,
+    back: share,
+    /** How far out the rest come down (m), and how fast they go up (m/s). */
+    outM: z.tuple([positive, positive]),
+    upMps: z.tuple([positive, positive]),
+    /** It shakes the snow off a car this near, this share of it. */
+    car: z.object({ m: positive, share }),
+    /** This near, the snowman loses his head, or all but his feet. */
+    snowman: z.object({ headM: positive, allM: positive }),
+    /** Anybody on a porch this near jumps. */
+    startlesM: positive,
+    /** It shoves whoever's standing this near, this hard right beside it (m/s). */
+    shove: z.object({ m: positive, mps: positive }),
+  }),
+});
+export const toysSchema = z.record(toyId, toySchema);
+
 const ballPart = z.object({ r: positive, y: positive, hp: z.number().int().min(0) });
 export const snowmanSchema = z.object({
   base: ballPart,
@@ -987,11 +1026,13 @@ export const careerSchema = z.object({
   shop: z.array(
     z.object({
       /** Snowshoes are worn, so they're never in hand or in the back of anything. */
-      tool: z.enum([...shovelId.options, 'salt', 'brush', 'snowshoes']),
+      tool: z.enum([...shovelId.options, 'salt', 'brush', 'snowshoes', ...toyId.options]),
       says: z.string().min(1),
       price: count,
       /** It's no use to them before they own this: another tool, or something big enough to carry it. */
       needs: z.enum([...toolId.options, ...vehicleId.options]).optional(),
+      /** It isn't on the shelf till Career's been beaten (`beaten` in core/career.ts). */
+      beaten: z.literal(true).optional(),
     }),
   ),
 });
@@ -1130,10 +1171,10 @@ export const achievementSchema = z.object({
 
 /** Something on the store's floor: its middle, and how far it runs each way (m). */
 const solid = z.object({ x: z.number(), z: z.number(), w: positive, d: positive });
+/** A peg, and where the middle of its price tag is from there. */
 const slot = z.object({
   x: z.number(),
   y: positive,
-  /** Where the middle of its price tag is from there. */
   tag: z.object({ x: z.number(), y: z.number() }).default({ x: 0.33, y: -0.3 }),
 });
 const peg = z.object({ z: z.number(), y: positive });
@@ -1751,6 +1792,8 @@ const tier = z.object({
     lumps: z.number().int().min(0),
     banksShade: z.boolean(),
   }),
+  /** A bang (view/toysView.ts): the most sparks, puffs of smoke and scraps of paper there ever are. */
+  toys: z.object({ sparks: count, smoke: count, scraps: count }),
   /** How soft the picture may go at this level, before the level itself gives way. */
   softest: positive,
   /** How closely the snow's drawn: without its glitter and grit, as usual, or down to the grains up close. */
@@ -2236,6 +2279,7 @@ export const gameDataShape = z.object({
   player: playerSchema,
   tools: toolsSchema,
   throwing: throwingSchema,
+  toys: toysSchema,
   snowman: snowmanSchema,
   jobs: z.tuple([jobSchema]).rest(jobSchema),
   routes: z.array(routeSchema),
@@ -2293,6 +2337,8 @@ export type Goes = Vehicle['drive'];
 export type Pickup = Vehicle['body'];
 export type ShovelId = keyof GameData['tools']['shovels'];
 export type ToolId = z.output<typeof toolId>;
+export type ToyId = z.output<typeof toyId>;
+export type Toy = GameData['toys'][ToyId];
 /** What a line on the clipboard is about. */
 export type LineId = keyof GameData['jobs'][number]['lines'] | 'gate' | 'road';
 export type Route = GameData['routes'][number];

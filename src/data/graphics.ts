@@ -25,6 +25,7 @@ export const graphics = {
         farPines: 24,
         antialias: false,
         plow: { puffs: 320, powder: 0.8, puffPx: 160, lumps: 0, banksShade: false },
+        toys: { sparks: 60, smoke: 12, scraps: 36 },
         softest: 0.75,
         snow: 'plain',
       },
@@ -41,6 +42,7 @@ export const graphics = {
         flakes: 2400,
         farPines: 160,
         plow: { puffs: 1600, powder: 2.4, puffPx: 720, lumps: 640, banksShade: true },
+        toys: { sparks: 420, smoke: 120, scraps: 480 },
         snow: 'fine',
         farShade: { px: 4096, reachM: 84, everyS: 1.5 },
         finish: {

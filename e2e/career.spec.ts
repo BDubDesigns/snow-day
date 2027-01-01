@@ -356,10 +356,15 @@ test('an icy job pays more, and what they shake out comes off it', async ({ page
   await skipDrive(page);
   const body = page.locator('body');
   await expect(body).toHaveAttribute('data-main', 'Shovel');
-  await expect(async () => {
+  // A step at a time, each one seen before the next. Drawn in software a frame can take over a second, and two steps in
+  // one of those are all the way round and back to the shovel.
+  for (let i = 0; i < 4; i++) {
+    const was = (await body.getAttribute('data-main')) ?? '';
+    if (was === 'Salt') break;
     await page.keyboard.press('KeyB');
-    await expect(body).toHaveAttribute('data-main', 'Salt', { timeout: 1000 });
-  }).toPass();
+    await expect(body).not.toHaveAttribute('data-main', was);
+  }
+  await expect(body).toHaveAttribute('data-main', 'Salt');
   const clip = page.locator('.clip em');
   await expect(clip).toBeEmpty();
   await page.keyboard.down('KeyV');

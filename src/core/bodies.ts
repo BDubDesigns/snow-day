@@ -1,8 +1,9 @@
-import type { GameData } from '../data';
+import type { GameData, ToyId } from '../data';
 import type { SnowmanPart, Surface } from './events';
 import { type Neighbor, pelted, standsAt } from './neighbors';
 import { standingParts } from './snowman';
 import type { Body, BodyKind, GameState } from './state';
+import { goOff, landToy } from './toys';
 import { solidBoxes } from './world';
 
 /** The longest hop between hit checks, so a fast ball can't skip through a thin fence. */
@@ -21,6 +22,8 @@ export function spawnBody(
     broken?: number;
     packed?: number;
     blown?: true;
+    toy?: ToyId;
+    fuseS?: number;
   },
 ): void {
   state.bodies.push({
@@ -41,6 +44,7 @@ export function spawnBody(
     fromX: at.x,
     fromZ: at.z,
     ...(more.blown && { blown: true }),
+    ...(more.toy && { toy: more.toy, fuseS: more.fuseS ?? 0 }),
   });
 }
 
@@ -51,7 +55,7 @@ export const heaviness = (of: { broken: number; packed: number }): number =>
 /** How far out from the snowman's lowest ball snow that slid off him lies (m). */
 const SKIRT_M = 0.05;
 
-interface Hit {
+export interface Hit {
   nx: number;
   ny: number;
   nz: number;
@@ -158,7 +162,12 @@ function findHit(state: GameState, data: GameData, p: Body): Hit | null {
 }
 
 /** A snowball meets the snowman: wear a part down, knock the hat off, or take his head. */
-function hitSnowman(state: GameState, data: GameData, p: Body, part: SnowmanPart): void {
+function hitSnowman(
+  state: GameState,
+  data: GameData,
+  p: Pick<Body, 'x' | 'y' | 'z' | 'vx' | 'vz' | 'fromX' | 'fromZ' | 'power'>,
+  part: SnowmanPart,
+): void {
   const man = state.snowman;
   const s = data.snowman;
   const hard = p.power >= data.throwing.hardPower;
@@ -228,6 +237,26 @@ function hitSnowman(state: GameState, data: GameData, p: Body, part: SnowmanPart
   if (!man.hatOn || man.headHp <= 0 || man.middleHp <= 0) man.rebuildS = s.rebuildS;
 }
 
+/** A bang right beside him: his head comes off, or this near, all of him above his feet. */
+export function wreckSnowman(
+  state: GameState,
+  data: GameData,
+  from: { x: number; z: number },
+  all: boolean,
+): void {
+  const man = state.snowman;
+  const part = all && man.middleHp > 0 ? 'middle' : 'head';
+  if (man.headHp <= 0 && part === 'head') return;
+  // However much there was left of him, this is the last of it.
+  if (part === 'middle') man.middleHp = 1;
+  else man.headHp = 1;
+  const [dx, dz] = [man.x - from.x, man.z - from.z];
+  const k = 7 / Math.max(0.1, Math.hypot(dx, dz));
+  const { y } = data.snowman[part];
+  const at = { x: man.x, y, z: man.z, vx: dx * k, vz: dz * k, fromX: from.x, fromZ: from.z };
+  hitSnowman(state, data, { ...at, power: 1 }, part);
+}
+
 export function stepBodies(state: GameState, data: GameData, dt: number): void {
   const g = data.throwing.gravity;
   // A hit can add bodies (a flying head). Those start moving next tick.
@@ -235,6 +264,15 @@ export function stepBodies(state: GameState, data: GameData, dt: number): void {
   const gone = new Set<number>();
   for (const p of flying) {
     p.ageS += dt;
+    if (p.toy) {
+      p.fuseS = (p.fuseS ?? 0) - dt;
+      if (p.fuseS <= 0) {
+        gone.add(p.id);
+        goOff(state, data, p, p.toy);
+        continue;
+      }
+      if (p.perched) continue;
+    }
     if (p.resting) {
       p.y = state.snow.heightAt(p.x, p.z) + p.r;
       continue;
@@ -272,6 +310,7 @@ function offTop({ snow }: GameState, x: number, z: number): { x: number; z: numb
 function land(state: GameState, data: GameData, p: Body, hit: Hit): boolean {
   const { nx, ny, nz, on, part, who } = hit;
   const at = { x: p.x, y: p.y, z: p.z };
+  if (p.toy) return landToy(state, data, p, p.toy, hit);
   if (who) pelted(state, data, who, p.volume);
   if (p.kind === 'hat') {
     if (ny > 0.5) {

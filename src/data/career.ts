@@ -308,5 +308,13 @@ export const career = {
       price: 15,
       needs: 'steel',
     },
+    {
+      // Only for the fun of it, so nobody's offered any till they've done every gold job there is. The price is a
+      // PLACEHOLDER: dear, for something that's no help at all. Bought once, they never run out.
+      tool: 'firecracker',
+      says: 'Light one, throw it, stand back. Blows a hole in the snow and a mess everywhere else.',
+      price: 250,
+      beaten: true,
+    },
   ],
 } satisfies GameDataInput['career'];

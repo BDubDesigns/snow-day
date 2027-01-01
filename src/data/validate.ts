@@ -378,9 +378,12 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
   if (!gets.includes(career.ice.needs)) {
     issue(['career', 'ice', 'needs'], 'Icy jobs wait for something the shop never sells');
   }
-  career.shop.forEach(({ tool, needs }, i) => {
+  career.shop.forEach(({ tool, needs, beaten }, i) => {
     if (needs && (needs === tool || !(needs in data.vehicles || gets.includes(needs)))) {
       issue(['career', 'shop', i, 'needs'], 'This waits for something the shop never sells');
+    }
+    if (tool in data.toys !== (beaten === true)) {
+      issue(['career', 'shop', i, 'beaten'], 'Toys wait till the end, and nothing else does');
     }
     if (career.tools.some((t) => t === tool)) {
       issue(['career', 'shop', i, 'tool'], 'The shop sells something they start with');
@@ -451,7 +454,10 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
     if (z < garage.wall.from || z > garage.wall.to || y > garage.wall.high)
       issue(['garage', 'slots', id], 'This peg is off the board');
   for (const { tool } of career.shop)
-    if (tool !== 'snowshoes' && !(tool in garage.slots || tool in store.floor))
+    if (
+      tool !== 'snowshoes' &&
+      !(tool in garage.slots || tool in store.floor || tool in data.toys)
+    )
       issue(['garage', 'slots'], `There's no peg for ${tool}`);
   if (garage.start.z >= garage.room.d / 2 - garage.door.leaveM)
     issue(['garage', 'start'], 'They would wake up and go straight out');
@@ -480,6 +486,14 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
   }
   if (data.tools.dump.tipS >= data.tools.dump.againS) {
     issue(['tools', 'dump'], 'A dump ends before the snow leaves');
+  }
+  for (const [id, { slowMps, fastMps, lightS, fuseS, dropS, blast }] of Object.entries(data.toys)) {
+    if (slowMps >= fastMps) issue(['toys', id, 'slowMps'], 'A toss is as fast as a throw');
+    if (dropS >= fuseS) issue(['toys', id, 'dropS'], 'It would be thrown the moment it was lit');
+    if (data.throwing.releaseS >= dropS) issue(['toys', id, 'dropS'], 'It goes off in the hand');
+    if (fuseS >= data.throwing.lifeS) issue(['toys', id, 'fuseS'], 'It is gone before it goes off');
+    if (lightS <= 0 || blast.outM[0] >= blast.outM[1] || blast.upMps[0] >= blast.upMps[1])
+      issue(['toys', id, 'blast'], 'What it throws up has nowhere to come down');
   }
   if (data.throwing.slowMps >= data.throwing.fastMps) {
     issue(['throwing', 'slowMps'], 'A soft throw is as fast as a hard one');
