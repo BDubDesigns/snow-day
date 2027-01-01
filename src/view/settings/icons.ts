@@ -22,3 +22,7 @@ export const PAGE_ICONS = {
     `<path d="M24 4c11.5 0 20 7 20 16.5S35.5 37 24 37c-1.8 0-3.5-.2-5-.5L9.5 43.5l1.3-10.3C6.5 30.2 4 25.7 4 20.5 4 11 12.5 4 24 4z"/><path d="M18.5 16c0-7.5 11-7.3 11 0 0 4.5-5.5 4.3-5.5 8.5" stroke="${ORANGE}" stroke-width="4.4" fill="none"/><path d="M24 30.5v.1" stroke="${ORANGE}" stroke-width="5.2"/>`,
   ),
 };
+
+/** The way out of Settings. */
+export const BACK_ARROW =
+  '<svg viewBox="0 0 48 48" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round"><path d="M39 24H10M22 11L9 24l13 13"/></svg>';

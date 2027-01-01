@@ -2378,6 +2378,11 @@ export class Hud {
         : this.#using === 'keys'
           ? ['Q', 'E']
           : ['', ''],
+      pad
+        ? capFor(buttonName(pad.brand, noButton(pad.brand)))
+        : this.#using === 'keys'
+          ? 'Esc'
+          : '',
     );
     // Without a button for it, a controller would have no way into Settings.
     this.#root.classList.toggle('no-menu', !!pad && pad.binds().menu.length === 0);

@@ -20,7 +20,7 @@ test('the main screen looks round town, stops for Arcade, and carries on after',
   await nextFrame(page);
   await expect(body).toHaveAttribute('data-tour', second ?? '');
   const settings = page.getByRole('region', { name: 'Settings' });
-  await settings.locator('.back').tap();
+  await settings.getByRole('button', { name: 'Back' }).tap();
   await page.getByRole('button', { name: 'Arcade' }).tap();
   await expect(body).not.toHaveAttribute('data-tour');
   await expect(page.locator('#app canvas')).toHaveCount(1);
