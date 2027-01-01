@@ -38,6 +38,12 @@ test('each page fits on a phone, with the way out always there', async ({ page }
     const there = await turnTo(page, name);
     // The way out is there whichever page it is, and nothing runs off the side.
     await expect(back).toBeInViewport({ ratio: 1 });
+    // It's small, up in the corner, and clear of the pages' edges.
+    const arrow = await back.boundingBox();
+    const deck = await settings.locator('.deck').boundingBox();
+    expect(arrow?.width).toBeLessThanOrEqual(56);
+    expect(arrow?.y).toBeLessThanOrEqual(20);
+    expect((arrow?.x ?? 0) + (arrow?.width ?? 0)).toBeLessThanOrEqual(deck?.x ?? 0);
     expect(await there.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     for (const edge of await settings.locator('.edge').all())
       await expect(edge).toBeInViewport({ ratio: 0.95 });
