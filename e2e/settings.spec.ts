@@ -1,10 +1,8 @@
 import { expect, type Page, test } from '@playwright/test';
 import { logPicture, openMain, openYard, turnTo } from './yard';
 
-const picture = async (page: Page, name: string): Promise<void> => {
-  await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
-  await logPicture(page, `settings ${name}`);
-};
+/** One each: a picture of the yard drawn in software takes the best part of a minute. */
+const picture = (page: Page, name: string): Promise<void> => logPicture(page, `settings ${name}`);
 
 const pageNow = '.settings .page.now';
 
@@ -23,17 +21,19 @@ async function drag(page: Page, from: { x: number; y: number }, by: number) {
   return () => send('touchEnd');
 }
 
-test('each page fits on a phone, a swipe turns them, and a slider keeps its own', async ({
-  page,
-}) => {
-  // His phone, held sideways.
+/** Settings, open over the yard on a big phone held sideways. */
+async function openSettings(page: Page) {
   await page.setViewportSize({ width: 986, height: 443 });
   await openYard(page);
   await page.getByRole('button', { name: 'Settings' }).tap();
   const settings = page.getByRole('region', { name: 'Settings' });
   const now = page.locator(pageNow);
   await expect(now).toHaveAttribute('data-page', 'game');
-  const back = settings.getByRole('button', { name: 'Back to the yard' });
+  return { settings, now, back: settings.getByRole('button', { name: 'Back to the yard' }) };
+}
+
+test('each page fits on a phone, with the way out always there', async ({ page }) => {
+  const { settings, back } = await openSettings(page);
   for (const name of ['Game', 'Graphics', 'Controls', 'Help'] as const) {
     const there = await turnTo(page, name);
     // The way out is there whichever page it is, and nothing runs off the side.
@@ -43,8 +43,10 @@ test('each page fits on a phone, a swipe turns them, and a slider keeps its own'
       await expect(edge).toBeInViewport({ ratio: 0.95 });
     await picture(page, `${name}, phone`);
   }
+});
 
-  await turnTo(page, 'Game');
+test('a swipe turns the page, and a slider keeps its own', async ({ page }) => {
+  const { settings, now, back } = await openSettings(page);
   // Halfway over, with the next page following the finger.
   const letGo = await drag(page, { x: 640, y: 330 }, -400);
   await picture(page, 'halfway, phone');
@@ -74,19 +76,16 @@ test('each page fits on a phone, a swipe turns them, and a slider keeps its own'
   await expect(speed).toHaveValue(kept);
 });
 
-test('everything can be reached on a small phone and on a computer, with the keys', async ({
-  page,
-}) => {
-  await openYard(page);
-  const settings = page.getByRole('region', { name: 'Settings' });
-  const now = page.locator(pageNow);
-  await page.getByRole('button', { name: 'Settings' }).tap();
-  for (const [width, height, size] of [
-    [667, 375, 'small phone'],
-    [1280, 720, 'computer'],
-  ] as const) {
+for (const [width, height, size] of [
+  [667, 375, 'small phone'],
+  [1280, 720, 'computer'],
+] as const)
+  test(`everything can be reached on a ${size}, with the keys`, async ({ page }) => {
+    await openYard(page);
+    const settings = page.getByRole('region', { name: 'Settings' });
+    const now = page.locator(pageNow);
+    await page.getByRole('button', { name: 'Settings' }).tap();
     await page.setViewportSize({ width, height });
-    await turnTo(page, 'Game');
     for (const name of ['game', 'graphics', 'controls', 'help']) {
       if (name !== 'game') await page.keyboard.press('e');
       await expect(now).toHaveAttribute('data-page', name);
@@ -99,14 +98,13 @@ test('everything can be reached on a small phone and on a computer, with the key
       await now.evaluate((el) =>
         Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)),
       );
-      await picture(page, `${name}, ${size}`);
+      if (size === 'computer') await picture(page, `${name}, ${size}`);
     }
-  }
-  await page.keyboard.press('q');
-  await expect(now).toHaveAttribute('data-page', 'controls');
-  await page.keyboard.press('Escape');
-  await expect(settings).toBeHidden();
-});
+    await page.keyboard.press('q');
+    await expect(now).toHaveAttribute('data-page', 'controls');
+    await page.keyboard.press('Escape');
+    await expect(settings).toBeHidden();
+  });
 
 test('a controller goes through the pages, and one of its buttons can be changed and put back', async ({
   page,
