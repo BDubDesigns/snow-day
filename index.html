@@ -2144,6 +2144,12 @@
         margin: auto 0;
         justify-content: center;
       }
+      /* One by itself on a small phone goes over to the side, so there's room beside it to say what it's for. */
+      @media (max-width: 860px) {
+        .calls:has(> .look-here:only-child) {
+          justify-content: flex-end;
+        }
+      }
       .call {
         display: grid;
         grid-template-columns: 1fr auto;

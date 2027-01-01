@@ -14,14 +14,14 @@ export const everywhere = [
 const everyLesson = [...lessons.cards, ...lessons.steps].map((l): string => l.id);
 
 /** Before the page opens: a career that hasn't begun, for somebody who's driven all over town already, and knows how it goes. */
-export async function beenAround(page: Page): Promise<void> {
+export async function beenAround(page: Page, been = everywhere): Promise<void> {
   await page.addInitScript(
     (text) => {
       if (!localStorage.getItem('snow-day-career')) localStorage.setItem('snow-day-career', text);
     },
     JSON.stringify({
       ...{ version: 1, day: 1, money: 0, worked: [] },
-      ...{ tools: ['red'], been: everywhere, everybody: null, taught: everyLesson },
+      ...{ tools: ['red'], been, everybody: null, taught: everyLesson },
     }),
   );
 }

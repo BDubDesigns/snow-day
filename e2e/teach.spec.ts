@@ -5,6 +5,9 @@ const picture = async (page: Page, name: string): Promise<void> => {
   await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
 };
 
+/** One that's wrong doesn't stop the rest being looked at. */
+const softly = expect.configure({ soft: true });
+
 const SIZES = [
   [986, 443],
   [740, 360],
@@ -37,7 +40,7 @@ async function looksRight(page: Page, name: string, press: readonly string[]): P
     const size = `${name} ${String(width)}`;
     // It looks again at where everything is a few times a second. All measured in one go, since a slow machine takes its time
     // over each thing it's asked.
-    await expect.poll(() => page.evaluate(wrongWith, press), { message: size }).toEqual([]);
+    await softly.poll(() => page.evaluate(wrongWith, press), { message: size }).toEqual([]);
     await picture(page, size);
     await logPicture(page, size);
   }
