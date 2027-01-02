@@ -1638,6 +1638,28 @@ export class GameView {
             life: 0.35,
           });
           break;
+        case 'fence': {
+          // Splinters and the snow that was lying on it, all at once.
+          const hard = Math.min(1, e.speed / 12);
+          const on = { x: 0, y: 1.6 + 1.6 * hard, z: 0 };
+          this.#puff({
+            at: e,
+            n: 10 + 12 * hard,
+            dir: on,
+            spread: 2 + hard,
+            size: 0.05,
+            life: 0.8,
+          });
+          const mist = { size: 0.6, life: 1.1, mist: 1, alpha: 0.42 };
+          this.#puff({
+            at: e,
+            n: 4 + 4 * hard,
+            dir: { ...on, y: 0.7 },
+            spread: 1.5 + hard,
+            ...mist,
+          });
+          break;
+        }
         case 'knock':
         case 'plough': {
           // A thump into something shakes snow off it, and into a bank sends it up over the nose.
@@ -2116,6 +2138,8 @@ export class GameView {
         rideOf(this.#data, motor.is).w,
         (x, z) => town.snow.at(state.snow.under, x, z).deep,
       );
+    const deep = (x: number, z: number): number => town?.snow.at(state.snow.under, x, z).deep ?? 0;
+    if (this.#town.farm(town?.fences ?? null, deep, dt)) this.#shadowDue = true;
     this.#town.update(dt);
     this.#particles.update(dt);
     this.#snowfall(dt, cam.position);

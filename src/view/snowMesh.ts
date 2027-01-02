@@ -402,6 +402,31 @@ if (tarred > .5) {
   slabCol = mix(slabCol, vec3(.8, .86, .93), min(.55, dust * .55));
 }`;
 
+/**
+ * A field with cut corn in it, which goes by the town's own metres. The snow lies in low ridges over the rows, and what's left of
+ * the stalks shows through along the top of each, more or less of it from one patch to the next. Under deep snow there's none to
+ * be seen. Far off, where a row's finer than the screen can show, it's only the colour of them that's left.
+ */
+const CORN = /* glsl */ `
+float sown = 0.;
+for (int i = 0; i < CORN_COUNT; i++) {
+  vec2 in2 = uCorn[i].zw - abs(vAt.xz - uCorn[i].xy);
+  sown = max(sown, smoothstep(.6, 2.2, min(in2.x, in2.y) + (near.a - .5) * 1.5));
+}
+float stalks = 0.;
+if (sown > .01) {
+  float run = vAt.z / uCornRowM + (near.r - .5) * .1;
+  float px = fwidth(run);
+  float seen = 1. - smoothstep(.22, .8, px);
+  float at = fract(run + .5) - .5;
+  lumps.y -= sin(at * 6.2832) * .34 * seen * sown;
+  float bits = texture2D(uNoise, vAt.xz * vec2(1.9, 3.1)).a * .6 + grain.a * .4;
+  float patchy = smoothstep(.3, .7, wide.b * .55 + near.b * .45);
+  float shows = smoothstep(.34, .15, vAt.y + uLift) * sown * (.35 + .65 * patchy);
+  float line = smoothstep(.17, .05, abs(at) + (grain.r - .5) * .12) * smoothstep(.5 - .1 * patchy, .62, bits);
+  stalks = mix(.2, line, seen) * shows;
+}`;
+
 /** What the snow everywhere is drawn from: its colours, the light on it, and what the ground under it is like. */
 export function snowUniforms({ look, street, snow }: GameData, noise: THREE.Texture): Uniforms {
   const c = (hex: number): THREE.IUniform => ({ value: new THREE.Color(hex) });
@@ -460,6 +485,8 @@ export function snowMaterial(
   hilly = false,
   /** For snow a blade has been through out on the roads: what lies at each corner comes with it (`aSnow`). */
   plowed: false | 'road' | 'pile' = false,
+  /** How many fields of cut corn there are about. */
+  corn = 0,
 ): THREE.MeshLambertMaterial {
   const lot = tarred[1] > tarred[0];
   const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
@@ -527,6 +554,7 @@ export function snowMaterial(
         ${yard ? ICE_PARTS + PACKED_PARTS : ''}
         ${plowed ? ROLLED_PARTS : ''}
         ${bricks ? `uniform vec3 uBrick; ${BRICKWORK}` : ''}
+        ${corn ? `uniform vec4 uCorn[${corn}]; uniform float uCornRowM, uLift;` : ''}
         ${SPARKLE}`,
       )
       .replace(
@@ -596,6 +624,7 @@ export function snowMaterial(
         // Wind-smoothed where it's fresh, crumbly where it's been dug.
         vec2 lumps = (near.rg - .5) * mix(.42, 1.7, loose) + (wide.rg - .5) * .5 + (grain.rg - .5) * mix(.22, 1.35, loose) * close;
         ${closely === 'fine' ? GRAINS : ''}
+        ${corn ? CORN.replace('CORN_COUNT', String(corn)) : ''}
         vec3 packedCol = vec3(1.);
         ${yard ? PACKED_LOOK : plowed ? ROLLED_LOOK : ''}
         vec3 nW = normalize(upW + vec3(-lumps.x, 0., -lumps.y) * (1. - bare * .4)${yard || plowed ? ' + chunk' : ''});
@@ -603,6 +632,7 @@ export function snowMaterial(
         snowCol *= .97 + (wide.a - .5) * .06 + (grain.b - .5) * .07 * loose;
         snowCol *= packedCol;
         ${closely === 'fine' ? '// The light in a dip has come through snow, so it is blue.\n        snowCol *= mix(vec3(1.), vec3(.68, .79, .95), dips);' : ''}
+        ${corn ? 'snowCol = mix(snowCol, mix(vec3(.3, .215, .12), vec3(.5, .39, .23), grain.b), stalks);' : ''}
         // Light goes blue as it sinks into a hole.
         snowCol = mix(snowCol, uDeep, clamp(field.a, 0., 1.) * .62);
         vec3 turf = mix(uGrassDark, uGrass, smoothstep(.3, .75, grain.b * .6 + near.a * .5));
@@ -669,7 +699,7 @@ export function snowMaterial(
       );
   };
   mat.customProgramCacheKey = () =>
-    `${yard ? 'snow-yard' : 'snow-far'}-${legs}-${lanes}${tarmac ? '-tarmac' : ''}${bricks ? `-brick${bricks}` : ''}${worn ? `-worn${worn}` : ''}${lot ? `-lot${tarred.join()}` : ''}${hilly ? '-hilly' : ''}${plowed ? `-${plowed}` : ''}-${snowDetail.now}`;
+    `${yard ? 'snow-yard' : 'snow-far'}-${legs}-${lanes}${tarmac ? '-tarmac' : ''}${bricks ? `-brick${bricks}` : ''}${worn ? `-worn${worn}` : ''}${lot ? `-lot${tarred.join()}` : ''}${hilly ? '-hilly' : ''}${corn ? `-corn${corn}` : ''}${plowed ? `-${plowed}` : ''}-${snowDetail.now}`;
   return mat;
 }
 

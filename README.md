@@ -48,6 +48,11 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   they've stopped in it. A road job has one where its work starts. It, the line round the house and the way there are green
   for a mission and orange for a regular job (`jobColour`; the colors are `dye.colour` and `dye.regular` in `src/data/gps.ts`,
   and the same one twice makes them all alike). `src/view/parkSpot.ts` and `src/view/houseLine.ts` draw them
+- `src/data/farms.ts` the land between the roads: the fields and what's left in them, the board fences, the bales, and the barns,
+  silos and sheds. A field is there to drive in, and a board fence says so: it gives way to anything with an engine, and to
+  nobody on foot. `src/core/farms.ts` works out where it all stands and what's been knocked over, which is up again the next
+  morning and in no save, and `src/view/farm/` draws it. Nobody's lawn gets a board fence. After moving any of it, retake the
+  town's picture on the map (`tools/shots/map.ts`, then `map.py`)
 - `src/core/lawns.ts` where nobody drives: lawns, walks and sidewalks. They come to a soft stop at the edge. Driveways are
   open, apart from the job's own till they've parked. The numbers for both are in `src/data/parking.ts`
 - `src/core/places.ts` everywhere on the map, and where the car stops for it. `src/view/map/` is the map itself. Its

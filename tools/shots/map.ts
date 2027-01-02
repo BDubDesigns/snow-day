@@ -2,6 +2,7 @@
 // together by tools/shots/map.py. node map.mjs
 import { writeFileSync } from 'node:fs';
 import { createCanvas } from 'gl';
+import { farmland } from '../../src/core/farms';
 import { atHouse } from '../../src/core/house';
 import { SnowField } from '../../src/core/snowField';
 import { newGame } from '../../src/core/state';
@@ -18,7 +19,9 @@ const { map } = data.town;
 Object.assign(data.look.fog, { nearM: 5000, farM: 6000 });
 for (const s of data.storms) if (s.look.fog) Object.assign(s.look.fog, { nearM: 5000, farM: 6000 });
 data.town.seenM = 700;
-const tier = { ...data.look.tiers.pc, farPines: 6000, maxPixelRatio: 1 };
+const pc = data.look.tiers.pc;
+// The stalks only stand up round whoever's there, so from here they'd be a dot in the middle of each square.
+const tier = { ...pc, farPines: 6000, maxPixelRatio: 1, farm: { ...pc.farm, stubbleM: 0.5 } };
 // Its house faces south, so its metres run the same way as the town's.
 const at = atHouse(data, 'single');
 const canvas = createCanvas(PX, PX) as unknown as HTMLCanvasElement;
@@ -39,12 +42,17 @@ for (let j = 0; j < across; j++)
     writeFileSync(`/tmp/shots/map-${String(i)}-${String(j)}.${String(PX)}x${String(PX)}.raw`, px);
   }
 // The roads are as white as everything else from up here, so they get a tint on top.
+const shares = (all: number[][]): number[][] =>
+  all.map(([x0 = 0, z0 = 0, x1 = 0, z1 = 0]) =>
+    [x0 - map.minX, z0 - map.minZ, x1 - map.minX, z1 - map.minZ].map((v) => v / map.sideM),
+  );
 const roads = data.town.streets
   .filter((s) => !s.snowed)
   .map(({ runs, at: mid, from, to, halfM }) =>
     runs === 'east' ? [from, mid - halfM, to, mid + halfM] : [mid - halfM, from, mid + halfM, to],
-  )
-  .map(([x0 = 0, z0 = 0, x1 = 0, z1 = 0]) =>
-    [x0 - map.minX, z0 - map.minZ, x1 - map.minX, z1 - map.minZ].map((v) => v / map.sideM),
   );
-writeFileSync('/tmp/shots/map-roads.json', JSON.stringify(roads));
+writeFileSync('/tmp/shots/map-roads.json', JSON.stringify(shares(roads)));
+const fences = farmland(data.town)
+  .panels.filter((p) => p.long)
+  .map(({ x, z, alongX, long }) => (alongX ? [x, z, x + long, z] : [x, z, x, z + long]));
+writeFileSync('/tmp/shots/map-fences.json', JSON.stringify(shares(fences)));

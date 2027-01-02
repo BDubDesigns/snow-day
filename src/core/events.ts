@@ -18,6 +18,8 @@ export type GameEvent =
   /** The car's met something that doesn't move, this fast (m/s), or gone into a bank of snow. */
   | ({ type: 'knock'; speed: number } & At)
   | ({ type: 'plough'; speed: number } & At)
+  /** They've gone through a farm fence, this fast, and this many boards and posts of it are down. */
+  | ({ type: 'fence'; many: number; speed: number } & At)
   /** The plow's blade: up or down, round to the left (-1), straight or right (1), and stuck behind this much.
    *  They've sat down behind it. */
   | { type: 'plowReady'; down: boolean }

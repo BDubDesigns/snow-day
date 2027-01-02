@@ -15,7 +15,7 @@ export interface Pine {
 /** Where the trees are: scattered about, clear of every road and yard, and thick along the river. */
 export function plant(town: Town): Pine[] {
   const { seed, areas, clearM, lawns } = town.woods;
-  const { streets, others, landmarks, homes, pads } = town;
+  const { streets, others, landmarks, homes, pads, farms } = town;
   /** Their branches keep this far off anything paved (m). */
   const PAVED_M = 4;
   const kept = [
@@ -25,6 +25,11 @@ export function plant(town: Town): Pine[] {
     ...landmarks.flatMap((l) =>
       l.posts.map((p) => ({ ...toTown(lotAt(town, l), p), r: p.r + 2.5 })),
     ),
+  ];
+  // Nobody has trees growing in a field, or up against the barn.
+  const farmed = [
+    ...(farms?.fields ?? []).map((f) => ({ ...f, by: 3 })),
+    ...(farms?.buildings ?? []).map((b) => ({ x: b.x, z: b.z, w: b.w, d: b.w, by: 5 })),
   ];
   const trees: Pine[] = [];
   areas.forEach((area, a) => {
@@ -46,6 +51,10 @@ export function plant(town: Town): Pine[] {
         pads.some(
           (l) => Math.abs(x - l.x) < l.w / 2 + PAVED_M && Math.abs(z - l.z) < l.d / 2 + PAVED_M,
         )
+      )
+        continue;
+      if (
+        farmed.some((l) => Math.abs(x - l.x) < l.w / 2 + l.by && Math.abs(z - l.z) < l.d / 2 + l.by)
       )
         continue;
       if (lawns.some((l) => Math.abs(x - l.x) < l.w / 2 && Math.abs(z - l.z) < l.d / 2)) continue;

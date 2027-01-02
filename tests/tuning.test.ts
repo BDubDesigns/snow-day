@@ -371,6 +371,7 @@ describe('the car, tuned', () => {
     const { town } = state;
     if (!town) throw new Error('No town');
     town.solids.keepOut = (x, z) => ({ x, z });
+    town.fences.through = () => 0;
     town.snow.at = () => ({ road: 1, swept: false }) as ReturnType<typeof town.snow.at>;
     state.snow.heightAt = () => 0;
     const { walk } = at.town;

@@ -766,6 +766,18 @@ export class Sound {
           this.#puff(520, 0.8, 0.16 + 0.3 * hard, 0.003, 0.12, 0, 200);
           break;
         }
+        case 'fence': {
+          // Dry boards going one after another, and the posts under them.
+          const hard = 0.5 + Math.min(0.5, e.speed / 20);
+          for (let i = 0; i < Math.min(5, e.many + 1); i++) {
+            const at = i * 0.035 + Math.random() * 0.03;
+            this.#puff(900 + Math.random() * 900, 2.2, 0.3 * hard, 0.001, 0.05, at, 420);
+            this.#tone(310 - i * 34, 120, 0.17 * hard, 0.07, 'triangle', at);
+          }
+          this.#puff(2600, 1.2, 0.11 * hard, 0.004, 0.28, 0.06, 900);
+          this.#tone(118, 52, 0.26 * hard, 0.15, 'triangle');
+          break;
+        }
         case 'through':
         case 'opened':
           // The last of it falls away.

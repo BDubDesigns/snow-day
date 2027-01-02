@@ -1,6 +1,7 @@
 import type { GameData, PlowMount, RideId } from '../data';
 import { type Motor, rideOf } from './drive';
 import { houseIn } from './house';
+import { throughFence } from './farms';
 import { offLawn } from './lawns';
 import type { BladeAt, Whose } from './roadSnow';
 import { yardAt } from './roam';
@@ -568,6 +569,7 @@ export function knockOff(
     by({ ...at, x: at.x + m.x - from.x, z: at.z + m.z - from.z }, along, 0);
   let leans = false;
   for (const along of [-half, 0, half]) {
+    throughFence(state, data, m, end(along), KEEPS.r);
     leans = offLawn(state, data, m, end(along), KEEPS.r, dt) || leans;
     const { x, z } = end(along);
     const kept = solids.keepOut(x, z, KEEPS.r, undefined, digs);

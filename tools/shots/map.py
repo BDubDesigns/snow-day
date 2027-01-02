@@ -12,13 +12,25 @@ for j in range(N):
         tile = Image.frombytes('RGBA', (PX, PX), raw).convert('RGB')
         whole.paste(tile.transpose(Image.Transpose.FLIP_TOP_BOTTOM), (i * PX, j * PX))
 
+# The board fences are too thin to come out evenly from this high up, so they're drawn in, and throw no shadow.
+fences = [[v * FULL for v in f] for f in json.load(open('/tmp/shots/map-fences.json'))]
+thin = Image.new('L', whole.size)
+for f in fences:
+    ImageDraw.Draw(thin).line(f, 255, 7)
+
 # Whatever stands up from the snow throws a long shadow to the north, as it does at this time of year.
-stands = whole.convert('L').point(lambda v: 255 if v < 150 else 0).filter(ImageFilter.MaxFilter(3))
+stands = whole.convert('L').point(lambda v: 255 if v < 150 else 0)
+stands = ImageChops.subtract(stands, thin).filter(ImageFilter.MaxFilter(3))
 shade = Image.new('L', whole.size)
 for n in range(1, 9):
     shade = ImageChops.lighter(shade, ImageChops.offset(stands, n, -n * 2))
 shade = ImageChops.subtract(shade, stands).filter(ImageFilter.GaussianBlur(1.6)).point(lambda v: v * 0.42)
 whole.paste((88, 116, 168), (0, 0), shade)
+
+boards = Image.new('L', whole.size)
+for f in fences:
+    ImageDraw.Draw(boards).line(f, 185, 3)
+whole.paste((120, 112, 112), (0, 0), boards)
 
 roads = Image.new('L', whole.size)
 draw = ImageDraw.Draw(roads)

@@ -76,7 +76,12 @@ export class GroundView {
       uDriveAt: { value: new THREE.Vector4(1e4, 0, 0, 0) },
       uCarAt: { value: new THREE.Vector4(1e4, 0, 0, 0) },
     };
-    const made = (hilly: boolean): THREE.Material =>
+    const corn = town.farms?.fields.filter((f) => f.grows === 'corn') ?? [];
+    Object.assign(this.#uniforms, {
+      uCorn: { value: corn.map((f) => new THREE.Vector4(f.x, f.z, f.w / 2, f.d / 2)) },
+      uCornRowM: { value: town.farms?.corn.rowM ?? 1 },
+    });
+    const made = (hilly: boolean, rows = 0): THREE.Material =>
       snowMaterial(
         this.#uniforms,
         false,
@@ -87,8 +92,11 @@ export class GroundView {
         0,
         lies.tarred,
         hilly,
+        false,
+        rows,
       );
     const [plain, hilly] = [made(false), made(true)];
+    const rows = corn.length ? made(false, corn.length) : plain;
     const yards: Hole[] = town.homes.map(({ house }) => ({ house, ...yardIn(data, house) }));
     const holes = [...yards, ...yards.flatMap((h) => yards.flatMap((o) => upTo(data, h, o)))];
     const { roads: kept } = lies;
@@ -188,7 +196,8 @@ export class GroundView {
           if (kept) for (let v = lo; v < hi; v += kept.sizeM) edges.push(v);
           return between(lo, hi, out, edges);
         };
-        const mat = town.hills.some((h) => meet(square, spread(h, 0))) ? hilly : plain;
+        const level = corn.some((f) => meet(square, spread(f, 0))) ? rows : plain;
+        const mat = town.hills.some((h) => meet(square, spread(h, 0))) ? hilly : level;
         this.#square(lines(false), lines(true), inIt, lies, snow, mat);
       }
   }

@@ -316,6 +316,9 @@ export class PlayLog {
       case 'parked':
         this.#log.log('drive.parked', { at: e.at, mission: e.mission });
         break;
+      case 'fence':
+        this.#log.log('drive.fence', { many: e.many, mps: tenth(e.speed) });
+        break;
       case 'keepOff':
       case 'parkFirst':
         this.#log.log(`drive.${e.type}`);

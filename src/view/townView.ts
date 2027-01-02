@@ -1,9 +1,12 @@
 import * as THREE from 'three';
 import { atOnce } from '../core/atOnce';
 import { atHouse } from '../core/house';
+import { buildingsOf, type Fences } from '../core/farms';
 import { lotAt, type Place, placeOf, type Spot } from '../core/town';
 import { plant } from '../core/woods';
 import type { GameData, House, Tier } from '../data';
+import { building, farmhouse } from './farm/buildings';
+import { FarmView } from './farm/farmView';
 import { Flags } from './flag';
 import { risen } from './haze';
 import { HomeShell } from './homeFront';
@@ -39,6 +42,19 @@ interface Standing {
   flags: Flags | null;
 }
 
+/** Some of the plain buildings, all in one mesh. */
+interface Block {
+  key: string;
+  solid: Pieces;
+  lit: Pieces;
+  glows: Glow[];
+}
+
+const moved = ({ x, y, z }: Glow, by: THREE.Matrix4): Pick<Glow, 'x' | 'y' | 'z'> => {
+  const at = new THREE.Vector3(x, y, z).applyMatrix4(by);
+  return { x: at.x, y: at.y, z: at.z };
+};
+
 /** Turns and moves something from its own yard to where that is in the town. */
 export function townFrame({ x, z, faces: f }: Place): THREE.Matrix4 {
   return new THREE.Matrix4()
@@ -60,6 +76,7 @@ export class TownView {
   readonly #data: GameData;
   readonly #all: Standing[] = [];
   readonly #trees: TreesView;
+  readonly #farm: FarmView | null = null;
   /** Where the trees were last picked for. */
   #from: (Spot & { seenM: number }) | null = null;
   #storeShell: StoreShell | null = null;
@@ -97,32 +114,39 @@ export class TownView {
         this.group.add(stood.flags.mesh);
       }
     }
-    const blocks = new Map<string, { solid: Pieces; lit: Pieces; glows: Glow[] }>();
-    for (const other of town.others) {
-      const place = lotAt(town, other);
-      const key = `${Math.floor(place.x / BLOCK_M)},${Math.floor(place.z / BLOCK_M)}`;
+    const blocks = new Map<string, Block>();
+    const blockAt = ({ x, z }: Spot): Block => {
+      const key = `${Math.floor(x / BLOCK_M)},${Math.floor(z / BLOCK_M)}`;
       const block = blocks.get(key) ?? {
-        solid: new Pieces(true),
-        lit: new Pieces(true),
-        glows: [],
+        ...{ key, glows: [] },
+        ...{ solid: new Pieces(true), lit: new Pieces(true) },
       };
       blocks.set(key, block);
-      const { solid, lit, glows } = block;
+      return block;
+    };
+    for (const other of town.others) {
+      const place = lotAt(town, other);
+      const { key, solid, lit, glows } = blockAt(place);
       solid.frame = lit.frame = townFrame(place);
-      const { w, d, h, wall, door, roof, at, grand } = other;
+      const { w, d, h, wall, door, roof, at, grand, farm } = other;
       const look = { wall, door, roof, seed: `${key}${at}`, detail: false };
       if (grand) {
         const own: Glow[] = [];
         atOnce(grandHouse(solid, lit, { w, d, h }, look, own));
-        for (const g of own) {
-          const spot = new THREE.Vector3(g.x, g.y, g.z).applyMatrix4(solid.frame);
-          glows.push({ ...g, x: spot.x, y: spot.y, z: spot.z });
-        }
+        for (const g of own) glows.push({ ...g, ...moved(g, solid.frame) });
         continue;
       }
-      house(solid, lit, { w, d, h }, look, []);
+      if (farm) farmhouse(solid, lit, { w, d, h }, look);
+      else house(solid, lit, { w, d, h }, look, []);
       const v = new THREE.Vector3(0.05 * w, 1.75, d / 2 + 0.3).applyMatrix4(solid.frame);
       glows.push({ x: v.x, y: v.y, z: v.z, colour: 0xffb765, size: 2.4 });
+    }
+    for (const { place, is, ...size } of buildingsOf(town)) {
+      const { solid, lit, glows } = blockAt(place);
+      solid.frame = lit.frame = townFrame(place);
+      const own: Glow[] = [];
+      building(is, solid, lit, size, own);
+      for (const g of own) glows.push({ ...g, ...moved(g, solid.frame) });
     }
     for (const { solid, lit, glows } of blocks.values()) {
       const all = solid.geometry();
@@ -165,6 +189,14 @@ export class TownView {
       .filter((p) => p.gives)
       .map((p) => new ClosedBoard(boardAt(p), townFrame(boardAt(p)), material(), SHINE));
     for (const { group } of this.#boards) this.group.add(group);
+    if (town.farms) {
+      const { levels } = data.graphics;
+      const ever = (of: (t: Tier['farm']) => number): number =>
+        Math.max(...levels.map((l) => of(l.tier.farm)));
+      const most = { stubbleM: ever((t) => t.stubbleM), bits: ever((t) => t.bits) };
+      this.#farm = new FarmView(town, town.farms, material(), most);
+      this.group.add(this.#farm.group);
+    }
     this.#trees = new TreesView(plant(town), tier.farPines, () => material(), mostPines(data));
     this.group.add(this.#trees.group);
   }
@@ -198,7 +230,9 @@ export class TownView {
   readonly #marked = new Map<string, THREE.Group>();
 
   /** Another level: how many pines are cut properly, and whether everything in town throws a shadow. */
-  set tier({ farPines, farShade }: Tier) {
+  set tier(tier: Tier) {
+    const { farPines, farShade } = tier;
+    if (this.#farm) this.#farm.tier = tier;
     this.#trees.most = farPines;
     this.#trees.shade = farShade !== null;
     for (const s of this.#solids) s.castShadow = farShade !== null;
@@ -235,6 +269,7 @@ export class TownView {
       if (on) s.group.scale.y = up;
     }
     this.#trees.setEye(at, seenM);
+    this.#farm?.seenFrom(at, seenM);
     const from = this.#from;
     if (from?.seenM === seenM && Math.hypot(at.x - from.x, at.z - from.z) < STEP_M) return;
     this.#from = { x: at.x, z: at.z, seenM };
@@ -260,6 +295,11 @@ export class TownView {
   hollow(inside: Inside | null): void {
     if (this.#storeShell) this.#storeShell.group.visible = inside !== 'store';
     if (this.#house) this.#house.visible = inside !== 'home';
+  }
+
+  /** The fences round the fields, as they stand by now. Returns whether any of it's moving. */
+  farm(fences: Fences | null, lies: Lies, dt: number): boolean {
+    return this.#farm?.update(fences, lies, dt) ?? false;
   }
 
   /** A new morning, with everything that was knocked over back up. */
