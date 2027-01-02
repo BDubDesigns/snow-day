@@ -1,0 +1,18 @@
+[
+  {
+    "when": "The first morning",
+    "text": "{\"version\":1,\"day\":1,\"money\":0,\"tools\":[\"red\"],\"load\":[\"red\"],\"rides\":[],\"plow\":false,\"thrower\":false,\"opened\":false,\"worked\":[],\"calls\":[\"alder\",\"birch\",\"hawthorn\",\"juniper\",\"grange\"],\"done\":[],\"been\":[\"home\"],\"storm\":\"powder\",\"night\":1}"
+  },
+  {
+    "when": "After the first job",
+    "text": "{\"version\":1,\"day\":1,\"money\":30,\"tools\":[\"red\"],\"load\":[\"red\"],\"rides\":[],\"plow\":false,\"thrower\":false,\"opened\":false,\"worked\":[{\"neighbor\":\"alder\",\"percent\":100,\"paid\":30}],\"calls\":[\"alder\",\"birch\",\"hawthorn\",\"juniper\",\"grange\"],\"done\":[\"alder\"],\"been\":[\"home\",\"single\"],\"storm\":\"powder\",\"night\":1}"
+  },
+  {
+    "when": "The evening of day 5",
+    "text": "{\"version\":1,\"day\":5,\"money\":434,\"tools\":[\"red\",\"brush\",\"pusher\",\"steel\",\"salt\"],\"load\":[\"brush\",\"pusher\",\"steel\"],\"rides\":[],\"plow\":false,\"thrower\":false,\"opened\":false,\"worked\":[{\"neighbor\":\"alder\",\"percent\":100,\"paid\":25},{\"neighbor\":\"birch\",\"percent\":100,\"paid\":50},{\"neighbor\":\"hawthorn\",\"percent\":100,\"paid\":35}],\"calls\":[\"alder\",\"hall\",\"birch\",\"hawthorn\",\"linden\"],\"done\":[\"alder\",\"birch\",\"hawthorn\",\"hall\",\"linden\",\"rowan\",\"tamarack\"],\"been\":[\"home\",\"single\",\"store\",\"short\",\"brick\",\"hall\",\"drive\",\"steps\",\"shed\"],\"storm\":\"deep\",\"night\":5}"
+  },
+  {
+    "when": "Everything there was to have",
+    "text": "{\"version\":1,\"day\":31,\"money\":4174,\"tools\":[\"red\",\"brush\",\"pusher\",\"steel\",\"salt\"],\"load\":[\"red\",\"brush\",\"pusher\",\"steel\",\"salt\"],\"rides\":[\"truck\"],\"plow\":true,\"thrower\":true,\"opened\":true,\"worked\":[{\"neighbor\":\"birch\",\"percent\":100,\"paid\":30}],\"calls\":[\"birch\",\"linden\",\"sides\",\"manor\",\"sorrel\"],\"done\":[\"alder\",\"birch\",\"hawthorn\",\"hall\",\"linden\",\"rowan\",\"tamarack\",\"pruitt\",\"juniper\",\"halloran\",\"grange\",\"sides\",\"drift\",\"manor\",\"loop\"],\"been\":[\"home\",\"hall\",\"brick\",\"short\",\"steps\",\"side\",\"ring\",\"shed\",\"grange\",\"double\",\"hens\",\"drive\",\"single\",\"manor\",\"bar\",\"station\",\"store\",\"sides\",\"drift\",\"loop\"],\"storm\":\"powder\",\"night\":31}"
+  }
+]

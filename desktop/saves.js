@@ -9,14 +9,22 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 
-const NAME = /^[a-z][a-z-]{0,60}$/;
+const NAME = /^[a-z][a-z0-9-]{0,60}$/;
 /** Far more than a save ever is. */
 const MOST = 1024 * 1024;
 
-const json = (path) => {
+const read = (path) => {
   try {
-    const text = readFileSync(path, 'utf8');
-    JSON.parse(text);
+    return readFileSync(path, 'utf8').slice(0, MOST);
+  } catch {
+    return null;
+  }
+};
+
+const json = (path) => {
+  const text = read(path);
+  try {
+    JSON.parse(text ?? '');
     return text;
   } catch {
     return null;
@@ -36,19 +44,26 @@ export class Saves {
     mkdirSync(folder, { recursive: true });
   }
 
-  /** Everything there is, by name. One that can't be read is taken from its backup. */
+  /**
+   * Everything there is, by name. One that can't be read is taken from its backup. With that no good either it's handed over
+   * as it is, so the page knows there was one, and puts it aside before it saves another (src/view/keeper.ts).
+   */
   all() {
     const found = {};
     for (const file of readdirSync(this.#folder)) {
       const name = /^(.+)\.json(\.bak)?$/.exec(file)?.[1];
       if (!name || !NAME.test(name) || name in found) continue;
-      const text = json(this.#path(name)) ?? json(`${this.#path(name)}.bak`);
+      const path = this.#path(name);
+      const text = json(path) ?? json(`${path}.bak`) ?? read(path);
       if (text !== null) found[name] = text;
     }
     return found;
   }
 
-  /** Writes one. False if it isn't something the page could have saved. */
+  /**
+   * Writes one. False if it isn't something the page could have saved, or if it can't be written just now: the disk's full,
+   * or something else has hold of the file. Then the one before is still there, and the next has everything in it anyway.
+   */
   keep(name, text) {
     if (typeof name !== 'string' || !NAME.test(name)) return false;
     if (typeof text !== 'string' || text.length > MOST) return false;
@@ -58,11 +73,15 @@ export class Saves {
       return false;
     }
     const path = this.#path(name);
-    writeFileSync(`${path}.new`, text, { flush: true });
-    // Only a good one is worth having as a backup.
-    if (existsSync(path) && json(path) !== null) copyFileSync(path, `${path}.bak`);
-    renameSync(`${path}.new`, path);
-    return true;
+    try {
+      writeFileSync(`${path}.new`, text, { flush: true });
+      // Only a good one is worth having as a backup.
+      if (existsSync(path) && json(path) !== null) copyFileSync(path, `${path}.bak`);
+      renameSync(`${path}.new`, path);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   #path(name) {

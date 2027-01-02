@@ -1429,7 +1429,10 @@ export class Hud {
     this.#sharing = false;
     const { day, money } = this.#desk.career;
     const where = this.#desk.over ? 'Demo finished' : `Day ${String(day)}`;
-    this.#main.career(this.#desk.fresh ? null : `${where}, ${dollars(money)} saved`);
+    this.#main.career(
+      this.#desk.fresh ? null : `${where}, ${dollars(money)} saved`,
+      this.#desk.shut,
+    );
     this.#show(this.#el.home);
     // So the pictures on its cards are in by the time it's opened.
     this.#board.draw(this.#desk);

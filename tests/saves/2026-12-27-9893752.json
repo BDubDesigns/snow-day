@@ -1,0 +1,18 @@
+[
+  {
+    "when": "The first morning",
+    "text": "{\"version\":1,\"day\":1,\"money\":0,\"tools\":[\"red\"],\"worked\":[]}"
+  },
+  {
+    "when": "After the first job",
+    "text": "{\"version\":1,\"day\":1,\"money\":15,\"tools\":[\"red\"],\"worked\":[{\"neighbor\":\"alder\",\"percent\":100,\"paid\":15}]}"
+  },
+  {
+    "when": "The evening of day 5",
+    "text": "{\"version\":1,\"day\":5,\"money\":425,\"tools\":[\"red\",\"pusher\",\"brush\"],\"worked\":[{\"neighbor\":\"alder\",\"percent\":100,\"paid\":25},{\"neighbor\":\"birch\",\"percent\":100,\"paid\":50},{\"neighbor\":\"rowan\",\"percent\":100,\"paid\":75}]}"
+  },
+  {
+    "when": "Everything there was to have",
+    "text": "{\"version\":1,\"day\":15,\"money\":1264,\"tools\":[\"red\",\"pusher\",\"brush\"],\"worked\":[{\"neighbor\":\"alder\",\"percent\":100,\"paid\":25}]}"
+  }
+]

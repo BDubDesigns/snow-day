@@ -2,6 +2,7 @@ import type { GameData, Hour, Lesson, LessonWhen, Neighbor } from '../data';
 import { type Career, lastNight, type Offer, offers, questOn, type Worked } from './career';
 import { leavesAny, toStow } from './garage';
 import { houseOf } from './house';
+import { idsOf } from './saves';
 
 // Which card about something new is due, if any (src/data/lessons.ts has the cards themselves). No drawing in here.
 
@@ -183,10 +184,7 @@ export function wordsAgain(data: GameData, card: Lesson): Words {
 }
 
 /** Everything there is to teach, cards and steps, by id: what a career keeps the ones it's had of. */
-export const lessonIds = ({ lessons: { cards, steps } }: GameData): string[] => [
-  ...cards.map((c) => c.id),
-  ...steps.map((s) => s.id),
-];
+export const lessonIds = (data: GameData): string[] => [...idsOf(data).lessons];
 
 /** All the cards and steps that somebody this far along has no use for, for a career that didn't get here by way of them. */
 export const longSince = (data: GameData, career: Career): string[] => {

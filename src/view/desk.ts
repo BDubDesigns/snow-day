@@ -9,7 +9,6 @@ import {
   careerJob,
   endingIn,
   eveningOf,
-  fromSave,
   getPaid,
   hourOf,
   justBought,
@@ -24,7 +23,6 @@ import {
   stockUp,
   stillWaits,
   takeRide,
-  toSave,
   type Spent,
   watched,
   wellTravelled,
@@ -52,7 +50,8 @@ import type {
   VehicleId,
   Ware,
 } from '../data';
-import { app, storage } from './app';
+import { app } from './app';
+import { Keeper } from './keeper';
 
 /** What the job they're on has used up so far. Till it's paid it isn't kept, and nor is that (`#save`). */
 interface Tab {
@@ -73,28 +72,18 @@ export class Desk {
   readonly #edition: Edition;
   #career: Career;
   #out: Offer | null = null;
-  /** The save as this page last read or wrote it. */
-  #text: string | null = null;
+  readonly #keeper: Keeper;
   /** Whether it's saved. One that a link has started is only for looking at, and leaves their own as it was. */
   readonly #keeps: boolean;
 
-  /** What was on their map before a career kept that for itself. */
-  readonly #mapped: readonly string[];
-
   constructor(data: GameData, log: Log, edition: Edition, mapped: readonly string[] = []) {
-    this.#mapped = mapped;
     this.#data = data;
     this.#log = log;
     this.#edition = edition;
-    const { save, from } = edition;
+    this.#keeper = new Keeper(data, log, edition, mapped);
     const aside = this.#aside();
     this.#keeps = aside === null;
-    this.#career =
-      aside ??
-      this.#load(save) ??
-      (from === undefined ? null : this.#load(from)) ??
-      this.#ahead() ??
-      newCareer(data);
+    this.#career = aside ?? this.#keeper.open() ?? this.#ahead() ?? newCareer(data);
   }
 
   get edition(): Edition {
@@ -103,6 +92,11 @@ export class Desk {
 
   get career(): Career {
     return this.#career;
+  }
+
+  /** Why what they had isn't what they've got, if a save wouldn't open. */
+  get shut(): Keeper['shut'] {
+    return this.#keeper.shut;
   }
 
   /** Which morning of which career it is. It changes whenever everything's snowed under again. */
@@ -180,16 +174,9 @@ export class Desk {
    * an old tab never puts back a career they've left behind.
    */
   catchUp(): void {
-    if (!this.#keeps) return;
-    let text: string | null;
-    try {
-      text = storage.getItem(this.#edition.save);
-    } catch {
-      return;
-    }
-    if (text === null || text === this.#text) return;
-    const theirs = this.#load(this.#edition.save);
-    if (theirs) this.#career = this.#back(theirs, -1);
+    const theirs = this.#keeps ? this.#keeper.elsewhere() : null;
+    if (!theirs) return;
+    if (theirs.career) this.#career = this.#back(theirs.career, -1);
     this.#starts++;
   }
 
@@ -462,23 +449,6 @@ export class Desk {
     this.#save();
   }
 
-  #load(key: string): Career | null {
-    try {
-      const text = storage.getItem(key);
-      if (text === null) return null;
-      if (key === this.#edition.save) this.#text = text;
-      const career = fromSave(this.#data, text, this.#mapped);
-      if (career) {
-        const { day, money, worked } = career;
-        this.#log.log('career.load', { key, day, money, jobs: worked.length });
-      } else this.#log.log('career.discarded');
-      return career;
-    } catch {
-      // No storage here, so a career lasts until the page closes.
-      return null;
-    }
-  }
-
   /**
    * For playtests: a new career opened with ?with=pusher starts the moment that's been bought, and one
    * opened with ?money=65 starts with that much saved, after a night of whatever ?storm=deep asks for. Either way they've been
@@ -530,12 +500,6 @@ export class Desk {
   #save(): void {
     if (!this.#keeps) return;
     for (const { id } of earned(this.#data, this.#career)) app?.earn(id);
-    try {
-      const text = toSave(this.#back(this.#career, 1));
-      storage.setItem(this.#edition.save, text);
-      this.#text = text;
-    } catch {
-      // The same.
-    }
+    this.#keeper.save(this.#back(this.#career, 1));
   }
 }

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { idsOf, type Kind } from '../core/saves';
 import { lotAt, rowOf, toTown } from '../core/town';
 import { dialProblems } from '../tuning/dials';
 import { gameDataShape, type GameData, type Yard } from './schema';
@@ -167,6 +168,21 @@ function checkTour(data: GameData, issue: (path: Path, message: string) => void)
  * Checks across data files that one field's schema can't: things stand inside the snow grid, and
  * numbers that depend on each other agree.
  */
+/** What's said about the ids in old saves has to be about ones that are no more, and end at one that is. */
+function checkSaves(data: GameData, issue: (path: Path, message: string) => void): void {
+  const { renamed, gone } = data.saves;
+  for (const [kind, ids] of Object.entries(idsOf(data)) as [Kind, string[]][]) {
+    const left = gone[kind] ?? {};
+    for (const [was, is] of Object.entries(renamed[kind] ?? {})) {
+      if (ids.includes(was)) issue(['saves', 'renamed', kind, was], 'There still is one');
+      if (!ids.includes(is) && !(is in left))
+        issue(['saves', 'renamed', kind, was], `There is no ${is}`);
+    }
+    for (const was of Object.keys(left))
+      if (ids.includes(was)) issue(['saves', 'gone', kind, was], 'There still is one');
+  }
+}
+
 function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
   const issue = (path: Path, message: string): void => {
     ctx.addIssue({ code: 'custom', path, message });
@@ -411,6 +427,7 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
   }
   if (parts.length + spare > career.most)
     issue(['career', 'spare'], 'More call than there is room for on the board');
+  checkSaves(data, issue);
   const { editions, achievements } = data;
   const { ends, lastDay } = editions.demo;
   if (!ends) issue(['editions', 'demo', 'ends'], 'The demo never ends');

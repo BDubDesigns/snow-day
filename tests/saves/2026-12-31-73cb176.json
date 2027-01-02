@@ -1,0 +1,18 @@
+[
+  {
+    "when": "The first morning",
+    "text": "{\"version\":1,\"day\":1,\"money\":0,\"tools\":[\"red\"],\"load\":[\"red\"],\"rides\":[],\"plow\":false,\"thrower\":false,\"opened\":false,\"worked\":[],\"calls\":[\"alder\",\"birch\",\"hawthorn\",\"halloran\",\"juniper\"],\"done\":[],\"storm\":\"powder\",\"night\":1}"
+  },
+  {
+    "when": "After the first job",
+    "text": "{\"version\":1,\"day\":1,\"money\":30,\"tools\":[\"red\"],\"load\":[\"red\"],\"rides\":[],\"plow\":false,\"thrower\":false,\"opened\":false,\"worked\":[{\"neighbor\":\"alder\",\"percent\":100,\"paid\":30}],\"calls\":[\"alder\",\"birch\",\"hawthorn\",\"halloran\",\"juniper\"],\"done\":[\"alder\"],\"storm\":\"powder\",\"night\":1}"
+  },
+  {
+    "when": "The evening of day 5",
+    "text": "{\"version\":1,\"day\":5,\"money\":373,\"tools\":[\"red\",\"brush\",\"pusher\",\"steel\",\"salt\"],\"load\":[\"brush\",\"pusher\",\"steel\"],\"rides\":[],\"plow\":false,\"thrower\":false,\"opened\":false,\"worked\":[{\"neighbor\":\"alder\",\"percent\":100,\"paid\":25},{\"neighbor\":\"birch\",\"percent\":100,\"paid\":50},{\"neighbor\":\"hawthorn\",\"percent\":100,\"paid\":35}],\"calls\":[\"alder\",\"hall\",\"birch\",\"hawthorn\",\"linden\"],\"done\":[\"alder\",\"birch\",\"hawthorn\",\"hall\",\"linden\",\"rowan\"],\"storm\":\"deep\",\"night\":5}"
+  },
+  {
+    "when": "Everything there was to have",
+    "text": "{\"version\":1,\"day\":35,\"money\":4139,\"tools\":[\"red\",\"brush\",\"pusher\",\"steel\",\"salt\"],\"load\":[\"red\",\"brush\",\"pusher\",\"steel\",\"salt\"],\"rides\":[\"truck\"],\"plow\":true,\"thrower\":true,\"opened\":true,\"worked\":[{\"neighbor\":\"alder\",\"percent\":100,\"paid\":15}],\"calls\":[\"alder\",\"birch\",\"sides\",\"manor\",\"halloran\"],\"done\":[\"alder\",\"birch\",\"hawthorn\",\"hall\",\"linden\",\"rowan\",\"pruitt\",\"sides\",\"drift\",\"manor\",\"loop\"],\"storm\":\"powder\",\"night\":35}"
+  }
+]
