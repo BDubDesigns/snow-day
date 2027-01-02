@@ -1,6 +1,8 @@
 import type { GameData } from '../data';
 import { atHouse } from './house';
-import { hedgesOf, lotAt, type Place, rowOf, toTown } from './town';
+import { type Edge, lawnBy } from './lawns';
+import { shapeOf } from './snowman';
+import { hedgesOf, lotAt, type Place, rowOf, type Spot, toTown } from './town';
 import { plant } from './woods';
 import { outOn, railings, solidBoxes } from './world';
 
@@ -37,7 +39,10 @@ const CLIMBS_M = 0.95;
 export class Solids {
   readonly #squares = new Map<string, Solid[]>();
 
+  readonly #data: GameData;
+
   constructor(data: GameData) {
+    this.#data = data;
     const { town } = data;
     const put = (place: Place, { x, z, w, d }: Box, of?: string): void => {
       const turned = place.faces.x !== 0;
@@ -50,14 +55,15 @@ export class Solids {
     };
     for (const home of town.homes) {
       const at = atHouse(data, home.house);
-      const { yard, snowman } = at;
+      const { yard } = at;
       const place = lotAt(town, home);
       for (const b of [...solidBoxes(at), ...railings(at)]) put(place, b, home.house);
       const { car } = yard.boxes;
       if (!yard.noCar)
         put(place, { ...car, w: car.w + CAR_M * 2, d: car.d + CAR_M * 2 }, home.house);
-      const man = { ...yard.snowman, r: snowman.base.r * 0.85 };
-      for (const { x, z, r } of [...yard.posts, man, ...outOn(at)])
+      const shape = shapeOf(at);
+      const man = yard.snowman && shape ? [{ ...yard.snowman, r: shape.base.r * 0.85 }] : [];
+      for (const { x, z, r } of [...yard.posts, ...man, ...outOn(at)])
         this.#add({ ...toTown(place, { x, z }), r, of: home.house });
       if (yard.trampoline) {
         const { x, z, r } = yard.trampoline;
@@ -115,6 +121,11 @@ export class Solids {
    * then, and stand in the way for as long as they're too tall to go over. Null, and they're as solid as a wall.
    */
   gives: ((x: number, z: number) => number) | null = null;
+
+  /** Every lawn a round part of something they drive is on, or nearly (`withinM`), with this house's driveway `shut` too. */
+  lawnBy(at: Spot, r: number, withinM: number, shut: string | null): Edge[] {
+    return lawnBy(this.#data, at, r, withinM, shut);
+  }
 
   /** The nearest spot out of a pile that's taller than anything can climb. */
   #offPile(x: number, z: number): { x: number; z: number } {

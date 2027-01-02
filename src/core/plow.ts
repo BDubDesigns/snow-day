@@ -1,6 +1,7 @@
 import type { GameData, PlowMount, RideId } from '../data';
 import { type Motor, rideOf } from './drive';
 import { houseIn } from './house';
+import { offLawn } from './lawns';
 import type { BladeAt, Whose } from './roadSnow';
 import { yardAt } from './roam';
 import { level, meet, type Side } from './seam';
@@ -34,8 +35,9 @@ export interface Plow {
   /** How long it's been getting nowhere (s), and whether they've been told. */
   stuckS: number;
   stuck: boolean;
-  /** They're at the wheel behind it. */
+  /** They're at the wheel behind it, and up against somebody's lawn with it. */
   manned: boolean;
+  leans: boolean;
   /** How far it's been pushed while it was down (m), and how much it's moved (m³). */
   went: number;
   moved: number;
@@ -68,6 +70,7 @@ export function newPlow(data: GameData, on: RideId): Plow {
       moved: 0,
     },
     manned: false,
+    leans: false,
     was: null,
     spent: { blade: true, left: true, right: true },
   };
@@ -176,7 +179,7 @@ export function stepPlow(state: GameState, data: GameData, input: Input, dt: num
   plow.manned = m.on;
   steer(state, data, input, m, plow, dt);
   if (m.on) {
-    knockOff(state, m, bladeAt(m, plow), data.plow.blade.w);
+    plow.leans = knockOff(state, data, m, bladeAt(m, plow), data.plow.blade.w, dt);
     const ahead = m.vx * 0.8;
     town.snow.roads?.ready(m.x + ahead, m.z + m.vz * 0.8, AHEAD_M);
   }
@@ -546,15 +549,27 @@ function hold(
 
 /**
  * Whatever's on the front, this wide and there, stops at things too, further out than the bumper does. One that `digs`
- * isn't stopped by snow, however deep that is.
+ * isn't stopped by snow, however deep that is. Returns whether it's up against somebody's lawn.
  */
-export function knockOff(state: GameState, m: Motor, at: BladeAt, w: number, digs = false): void {
+export function knockOff(
+  state: GameState,
+  data: GameData,
+  m: Motor,
+  at: BladeAt,
+  w: number,
+  dt: number,
+  digs = false,
+): boolean {
   const { solids, place } = state.town as NonNullable<GameState['town']>;
   const half = w / 2 - KEEPS.inM;
   // It's been moved over for one end of it by the time the next is looked at.
   const from = { x: m.x, z: m.z };
+  const end = (along: number): Spot =>
+    by({ ...at, x: at.x + m.x - from.x, z: at.z + m.z - from.z }, along, 0);
+  let leans = false;
   for (const along of [-half, 0, half]) {
-    const { x, z } = by({ ...at, x: at.x + m.x - from.x, z: at.z + m.z - from.z }, along, 0);
+    leans = offLawn(state, data, m, end(along), KEEPS.r, dt) || leans;
+    const { x, z } = end(along);
     const kept = solids.keepOut(x, z, KEEPS.r, undefined, digs);
     const [dx, dz] = [kept.x - x, kept.z - z];
     const off = Math.hypot(dx, dz);
@@ -569,6 +584,7 @@ export function knockOff(state: GameState, m: Motor, at: BladeAt, w: number, dig
     if (into < -1.2)
       state.events.push({ type: 'knock', speed: -into, ...toYard(place, { x, z }), y: m.y + 0.4 });
   }
+  return leans;
 }
 
 /** How thick a blade is to somebody on foot (m). */

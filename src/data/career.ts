@@ -18,30 +18,54 @@ export const career = {
   most: 6,
   /** When a job that can't wait has to be done: in time for one of these. There's no clock, so it's only ever said. */
   dueBy: { morning: '9 AM', midday: '1 PM' },
-  // The gold ones on the board, in order, and only so many of them at once. Finished for the first time, each pays this
-  // many times over, and then it's one of the regular jobs. Missed, or quit, it's back the next morning. None ever runs out.
+  // What a job pays, times over, the first time it's finished, whoever it's for, and what anything with a time it's due by
+  // pays, always. Never both at once. It's gold wherever it's shown, with a star and the word (Brandon, Jan 1). Each job counts
+  // by itself, so Mr. Linden's walk and his driveway are one each.
+  double: 2,
+  // The story's own jobs, in order, and only so many of them on the board at once. They're green wherever they're shown, and say
+  // they're missions. Finished once, each is one of the regular jobs. Missed, or quit, it's back the next morning. None ever runs out.
   // Each one calls the morning after the one before it's done, or after they've bought what it takes. The firewood waits for
   // the first deep night, which waits for the dance (`weather`). The last of them waits till there's a snowblower to do it with.
   missions: {
     atOnce: 1,
-    pays: 2,
     list: [
       ...['alder', 'hall', 'juniper', 'pruitt', 'rink', 'grange', 'tamarack', 'mill', 'laurel'],
       'linden',
     ],
   },
-  // Each part of the story ends on the road: with this gold job done, and all the ones before it, the first time they drive off
-  // in that. It makes no odds whether they bought it before they did the job or after.
+  // Each part of the story `ends` on the road: with this mission done, and all the ones before it, the first time they drive
+  // off in that. It makes no odds whether they bought it before they did the job or after. The next one `opens` the morning
+  // after, in bed, with a text on the phone from whoever its first mission is `about`. What that says, and what's written on
+  // the jar they save up in, goes by whether they've got what the job needs already (`ready`).
   chapters: [
     {
       title: 'Chapter one',
-      says: 'You dug out half the town, and now you have a truck.',
-      next: 'Next: driveways, and something with an engine.',
-      last: 'laurel',
-      ride: 'truck',
+      ends: {
+        says: 'You dug out half the town, and now you have a truck.',
+        next: 'Next: driveways, and something with an engine.',
+        last: 'laurel',
+        ride: 'truck',
+      },
+    },
+    {
+      // How it ends is still to come.
+      title: 'Chapter two',
+      opens: {
+        says: 'The truck',
+        next: 'Bigger jobs, and bigger machines to do them with.',
+        about: 'linden',
+        saving: {
+          text: "Nice truck! Put a snowblower in the back of it and my whole driveway's yours.",
+          jar: 'BLOWER',
+        },
+        ready: {
+          text: 'I hear you bought a snowblower. Can you come and do my whole driveway?',
+          jar: 'PLOW',
+        },
+      },
     },
   ],
-  // The first days bring everything in a bit at a time. While a gold one's waiting it has the board to itself. After the very
+  // The first days bring everything in a bit at a time. While a mission's waiting it has the board to itself. After the very
   // first there are only the `few`, which between them pay for the pusher. Going out to the one that `opens` the board,
   // finished or not, is when everybody starts calling. The `longWalks` are what the pusher's card is about, the first time they bring it to one.
   firstDays: {
@@ -49,11 +73,18 @@ export const career = {
     few: ['birch', 'hawthorn'],
     longWalks: ['pruitt', 'halloran', 'tamarack'],
   },
-  // Now and then somebody can't wait. It's on the board first thing, with when it's due, and gone by night. Which days is
-  // chance, but the same for everybody: the first is `first`, and each one after that is so many days on. It pays
-  // this many times over for being quick. The first of `by` is when the first one's due.
-  urgent: { who: ['rowan'], pays: 1.5, first: 4, everyDays: [2, 5], by: ['midday', 'morning'] },
-  // Ice under the snow. There's none till the first freeze, which is a gold job of its own (`after`, and its `freeze`).
+  // Now and then somebody's in a rush. It's on the board first thing, with when it's due, and gone by night, and it pays double
+  // for that. Only ever somebody they've finished a job for before, so that's the one reason it does (Brandon, Jan 1). The first is
+  // the first of these, from day `first` on, and that's when rush jobs get explained. Each one after that is so many days on.
+  urgent: {
+    first: 4,
+    everyDays: [2, 5],
+    who: [
+      { id: 'hall', says: 'The doors open at nine', by: ['morning'] },
+      { id: 'rowan', says: 'On call today', by: ['midday', 'morning'] },
+    ],
+  },
+  // Ice under the snow. There's none till the first freeze, which is a mission of its own (`after`, and its `freeze`).
   // From then on every so many days it freezes hard, and everybody's job has some and pays this much more.
   // A dollar buys this much ice melt (lb), and it goes as it's shaken out (core/purse.ts). Brandon, Jan 1: a dollar for
   // every half pound, so nobody's ever charged for two at once.
@@ -76,13 +107,11 @@ export const career = {
       pays: 15,
     },
     {
-      // Anybody can see it's open by its doors, so it's the morning or not at all.
       id: 'hall',
       name: 'Town hall',
-      says: 'The long walk, before the doors open',
+      says: 'The long walk, up to the big doors',
       house: 'hall',
       pays: 40,
-      by: 'morning',
     },
     {
       id: 'birch',
@@ -99,12 +128,13 @@ export const career = {
       pays: 20,
     },
     {
-      // Only ever in a hurry (`urgent`).
+      // An ordinary call till they've been there once, and now and then a rush after that (`urgent`).
       id: 'rowan',
       name: 'Dr. Rowan',
-      says: 'On call today. Up the steps',
+      says: 'The walk, and up the front steps',
       house: 'steps',
       pays: 45,
+      comes: { from: 5 },
     },
     {
       // Only the front walk, for as long as they've no snowblower. A driveway's way too much for a shovel, and no fun with
@@ -125,6 +155,13 @@ export const career = {
       house: 'drive',
       pays: 60,
       needs: 'blower',
+      mission: {
+        id: 'driveway',
+        says: 'His whole driveway! Bring the snowblower',
+        asks: "That car hasn't moved in two weeks! Clear it all the way down. Just don't bury my mailbox.",
+        thanks:
+          "I've got a driveway again! I'm putting a sign out, so the whole street knows who to call.",
+      },
     },
     {
       // What the plow's for, from the day it's bought. It takes turns with the loop, once there's a way in to that. What
@@ -156,7 +193,7 @@ export const career = {
     {
       id: 'loop',
       name: 'Rosewater Ln',
-      says: 'All the way round. Bring the truck and plow',
+      says: 'All the way around. Bring the truck and plow',
       house: 'drive',
       route: 'loop',
       pays: 150,
@@ -190,7 +227,7 @@ export const career = {
       mission: {
         id: 'shop',
         says: 'Nobody can get to the fix-it shop. Bring the pusher',
-        asks: "My fix-it shop's round the back, and nobody can get to it. Push it clear, right to the gate.",
+        asks: "My fix-it shop's around back, and nobody can get to it. Push it clear, right to the gate.",
         thanks: "Well, that's me open again! I'll put the sign out.",
       },
     },
@@ -215,7 +252,7 @@ export const career = {
     {
       id: 'halloran',
       name: 'The Hallorans',
-      says: 'Both ways round the old maple',
+      says: 'Both ways around the old maple',
       house: 'ring',
       pays: 45,
       comes: { notAfter: ['deep'] },
@@ -245,7 +282,7 @@ export const career = {
       comes: { notAfter: ['deep'] },
       mission: {
         id: 'dance',
-        says: 'Dance tonight! Clear it before the band comes',
+        says: "The band's coming for the dance",
         asks: "Dance tonight, and the band's here at one! They'll never get a piano up those steps like that.",
         thanks: "Hear that? They're tuning up already!",
         by: 'midday',
@@ -288,8 +325,9 @@ export const career = {
       },
     },
     {
-      // Whoever's selling the truck. What she pays comes off the price of it, and she's in no hurry to sell till somebody's
-      // got half of that together. If they've bought it already, it's money like anybody else's.
+      // Whoever's selling the truck. She `takes` that much off the price of it for a favor, and she's in no hurry to sell till
+      // somebody's got half of that together. If they've bought it already, they get that much back. What she `pays` is only for
+      // somebody who leaves it half done.
       id: 'laurel',
       name: 'Mrs. Laurel',
       says: 'A camper to get out of the barn',
@@ -301,7 +339,12 @@ export const career = {
         says: "It's her truck that's for sale. Dig out her camper",
         asks: "I'm off somewhere warm, if that camper ever gets out of the barn. Clear its doors, and a track for each wheel!",
         thanks: 'Sunshine, here I come! You look after that old truck.',
-        off: { ride: 'truck', from: 0.5 },
+        off: {
+          ride: 'truck',
+          from: 0.5,
+          takes: 300,
+          theirs: 'You bought her truck. Dig out her camper, for {takes} of it back',
+        },
       },
     },
     {
@@ -402,7 +445,7 @@ export const career = {
     },
     {
       tool: 'steel',
-      says: 'Breaks up ice in half the time. Icy jobs pay $10 more.',
+      says: 'Breaks up ice in half the time. Icy jobs pay $10 more once you own it.',
       price: 60,
     },
     {
@@ -421,9 +464,9 @@ export const career = {
       // The store only has these till one of the mill guys takes over (Brandon, Jan 1): from the night after he's been dug out
       // he sells them out of his trunk, and only once it's dark (`sells` in leavers.ts, core/trunk.ts).
       tool: 'firecracker',
-      says: 'Light one, throw it, stand back. Blows a hole in the snow and a mess everywhere else. Hold the button to buy a bunch.',
+      says: 'Light one, throw it, stand back. Blows a hole in the snow and a mess everywhere else.',
       price: 1,
-      each: true,
+      each: [1, 10, 25],
     },
   ],
 } satisfies GameDataInput['career'];

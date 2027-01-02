@@ -16,6 +16,7 @@
     "test:e2e": "playwright test",
     "cards": "node tools/cards/take.mjs",
     "wheel": "node tools/wheel/take.mjs",
+    "saves": "node tools/saves/take.mjs",
     "steam": "node tools/steam/all.mjs",
     "prepare": "husky"
   },

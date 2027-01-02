@@ -1,6 +1,6 @@
 import type { GameData, ToyId } from '../data';
 import { eyeOf, landingAt, lookDir, releasePoint } from './aim';
-import { type Hit, spawnBody, wreckSnowman } from './bodies';
+import { type Hit, spawnBody, wreckSnowmen } from './bodies';
 import { duck, standsAt } from './neighbors';
 import { begin, powerLeft } from './player';
 import { leftOf, useUp } from './purse';
@@ -152,6 +152,13 @@ export function landToy(
     b.y = state.snow.heightAt(b.x, b.z) + b.r * (1 - SUNK);
     return false;
   }
+  // He's packed snow all the way through, so it goes in up to the fuse.
+  if (on === 'snowman') {
+    plop();
+    stop();
+    b.perched = b.inMan = true;
+    return false;
+  }
   plop();
   const into = b.vx * nx + b.vy * ny + b.vz * nz;
   if (into < 0) {
@@ -183,7 +190,7 @@ export function goOff(
   toy: ToyId,
 ): void {
   const { blast } = data.toys[toy];
-  const { snow, player: p, car, snowman, rng } = state;
+  const { snow, player: p, car, rng } = state;
   const { x, y, z } = at;
   const theirs = at.theirs === true;
   const top = snow.heightAt(x, z);
@@ -226,9 +233,7 @@ export function goOff(
     const shook = car.shake(x - shape.x, z - shape.z, shape.halfW + blast.car.m, blast.car.share);
     if (shook > 0) car.knock(x > shape.x ? 0 : 1);
   }
-  const man = Math.hypot(snowman.x - x, snowman.z - z);
-  const { headM, allM } = blast.snowman;
-  if (man < headM) wreckSnowman(state, data, at, man < allM);
+  wreckSnowmen(state, data, at, blast.snowman);
 }
 
 /** What was in the hole goes up in lumps, and every one of them is on its way to somewhere. */

@@ -8,6 +8,11 @@ import type { GameDataInput } from './schema';
 const plain = { w: 11, d: 7, h: 5.2 };
 const grand = { grand: true, w: 21, d: 11, h: 11.4, frontM: 23.5 };
 
+/** How far back from the middle of its street a plain house stands, for the streets in the middle of town (m). */
+const BACK_M: Record<string, number> = {
+  ...{ main: 21.9, back: 20.3, upper: 20.3, middle: 20.3, lower: 20.3 },
+};
+
 type Posts = NonNullable<GameDataInput['town']['landmarks'][number]['posts']>;
 
 /** A spot every so often from one to the other. */
@@ -22,11 +27,11 @@ export const town = {
   map: { minX: -354, minZ: -640, sideM: 790 },
   streets: [
     { id: 'main', runs: 'south', at: 0, from: -210, to: 88, halfM: 5, walks: ['east', 'west'] },
-    { id: 'back', runs: 'south', at: 126, from: -124, to: 88, halfM: 2.6, hired: true },
+    { id: 'back', runs: 'south', at: 126, from: -124, to: 88, halfM: 3.4, hired: true },
     { id: 'top', runs: 'east', at: -210, from: -340, to: 422, halfM: 3.6 },
-    { id: 'upper', runs: 'east', at: -124, from: -70, to: 126, halfM: 2.6, hired: true },
-    { id: 'middle', runs: 'east', at: 0, from: -70, to: 126, halfM: 2.6, walks: ['north'] },
-    { id: 'lower', runs: 'east', at: 88, from: -70, to: 126, halfM: 2.6, walks: ['north'] },
+    { id: 'upper', runs: 'east', at: -124, from: -70, to: 126, halfM: 3.4, hired: true },
+    { id: 'middle', runs: 'east', at: 0, from: -70, to: 126, halfM: 3.4, walks: ['north'] },
+    { id: 'lower', runs: 'east', at: 88, from: -70, to: 126, halfM: 3.4, walks: ['north'] },
     { id: 'highway', runs: 'east', at: -535, from: -340, to: 422, halfM: 5 },
     { id: 'link', runs: 'south', at: -80, from: -535, to: -210, halfM: 3.4 },
     { id: 'farLink', runs: 'south', at: 190, from: -535, to: -210, halfM: 3.4 },
@@ -65,13 +70,13 @@ export const town = {
     // The Grange hall, two along from the town hall.
     { house: 'grange', street: 'main', side: 'east', at: 47, frontM: 16.9 },
     // Next door to the driveway round the corner, and a good deal wider.
-    { house: 'double', street: 'middle', side: 'north', at: 71, frontM: 14.5 },
+    { house: 'double', street: 'middle', side: 'north', at: 71, frontM: 15.3 },
     // Next door to the first job, with hens out the side.
-    { house: 'hens', street: 'lower', side: 'north', at: 89.6, frontM: 14.5 },
+    { house: 'hens', street: 'lower', side: 'north', at: 89.6, frontM: 15.3 },
     // Round the corner, with a driveway onto the side street.
-    { house: 'drive', street: 'middle', side: 'north', at: 98, frontM: 14.5 },
+    { house: 'drive', street: 'middle', side: 'north', at: 98, frontM: 15.3 },
     // The first job is out at the edge of town, on the last street before the river.
-    { house: 'single', street: 'lower', side: 'north', at: 64, frontM: 14.5 },
+    { house: 'single', street: 'lower', side: 'north', at: 64, frontM: 15.3 },
     // The biggest of them all, in the middle of the loop. The road in from the gate runs straight at its front door.
     { house: 'manor', street: 'loopTop', side: 'south', at: 340, frontM: 24 },
     // Out in front of the bar, where three cars got plowed in.
@@ -173,7 +178,7 @@ export const town = {
       door: 0x37506e,
       roof: 0x433d3a,
     },
-  ].map((o) => ({ ...plain, frontM: o.street === 'main' ? 21.9 : 19.5, ...o })) as NonNullable<
+  ].map((o) => ({ ...plain, frontM: BACK_M[o.street] ?? 19.5, ...o })) as NonNullable<
     GameDataInput['town']
   >['others'],
   // Side by side by the corner of the upper street: one opens onto the sidewalk, and the other stands back
@@ -247,7 +252,7 @@ export const town = {
       street: 'lower',
       side: 'north',
       at: -46,
-      frontM: 16.9,
+      frontM: 17.7,
       w: 17.2,
       d: 7.6,
       h: 4.6,
@@ -266,7 +271,7 @@ export const town = {
     { x: -240, z: -571, w: 14, d: 20.4, tar: true },
     { x: -258.75, z: -570.25, w: 28.5, d: 22.5 },
     // The driveway at home, from the road to the back of the garage.
-    { x: -40.7, z: 76.45, w: 6.1, d: 18.1, heapM: 0.35 },
+    { x: -40.7, z: 75.65, w: 6.1, d: 18.1, heapM: 0.35 },
     // The lot beside the bar, cleared right to the edges, and nobody in it.
     { x: -14.5, z: -169.8, w: 19, d: 11.6, heapM: 0.55 },
     // The end of the drive to the big house, from the road to where its yard begins.
@@ -318,7 +323,7 @@ export const town = {
     side: 'east',
     offM: 1.95,
     highM: 8.6,
-    at: [-202, -172, -145, -117, -80, -36, -5.8, 34, 60, 81],
+    at: [-202, -172, -145, -117, -80, -36, -5.8, 34, 60, 79.6],
   },
   woods: {
     seed: 'town-woods',

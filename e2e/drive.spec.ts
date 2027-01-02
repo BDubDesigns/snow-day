@@ -27,7 +27,7 @@ test('getting in the car by the road, and driving it to the yard next door', asy
   await page.waitForFunction(() => Number(document.body.dataset['at']?.split(' ')[1]) >= 13);
   await page.keyboard.up('KeyS');
   await page.keyboard.down('KeyA');
-  await page.waitForFunction(() => Number(document.body.dataset['at']?.split(' ')[0]) <= -5);
+  await page.waitForFunction(() => Number(document.body.dataset['at']?.split(' ')[0]) <= -6);
   await page.keyboard.up('KeyA');
   await page.keyboard.press('KeyE');
   await expect(body).toHaveAttribute('data-main', 'Drift');

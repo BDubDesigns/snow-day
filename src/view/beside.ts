@@ -88,3 +88,33 @@ export function beside(
     }
   return { x: best.x, y: best.y, side: null };
 }
+
+/** How far under something, or under whatever else is in the way, something with a line of its own goes (px). */
+const UNDER = 8;
+
+/**
+ * The spot for something with nothing on the screen to point at: on a line of its own up in the corner, right under `above` and
+ * lined up with its right-hand end. Anything that's in the way there is gone under as well.
+ */
+export function under(
+  above: readonly Box[],
+  { w, h }: { w: number; h: number },
+  { wide, high }: { wide: number; high: number },
+  leave: readonly Box[],
+  cut: Insets = { top: 0, right: 0, bottom: 0, left: 0 },
+): { x: number; y: number } {
+  const from = { x: cut.left + EDGE, y: cut.top + EDGE };
+  const to = { x: wide - cut.right - EDGE, y: high - cut.bottom - EDGE };
+  const ends = above.length ? Math.max(...above.map((b) => b.x + b.w)) : to.x - EDGE;
+  const x = within(ends - w, w, from.x, to.x);
+  const top = above.length ? Math.max(...above.map((b) => b.y + b.h)) + UNDER : from.y;
+  let y = Math.max(from.y, top);
+  for (;;) {
+    const hit = leave.find((b) => over({ x, y, w, h }, b) > 0);
+    if (!hit) break;
+    y = hit.y + hit.h + UNDER;
+  }
+  if (y + h <= to.y) return { x, y };
+  // There's no room all the way down, so the nearest there is any.
+  return beside({ x: ends, y: top, w: 0, h: 0 }, { w, h }, { wide, high }, leave, undefined, cut);
+}

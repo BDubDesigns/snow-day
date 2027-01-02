@@ -44,6 +44,12 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   button goes through. `src/core/gps.ts` finds the way by road and follows them along it, `src/view/dye.ts` puts it on the
   snow and `src/view/map/navMap.ts` draws the small map. In Career they drive to everywhere once (`been` in the save), and
   from then on they can skip it (`#setOff` in `src/view/hud.ts`)
+- `src/core/parking.ts` where a Career job starts: a spot by the road in front of the house, and nobody works there till
+  they've stopped in it. A road job has one where its work starts. It, the line round the house and the way there are green
+  for a mission and orange for a regular job (`jobColour`; the colors are `dye.colour` and `dye.regular` in `src/data/gps.ts`,
+  and the same one twice makes them all alike). `src/view/parkSpot.ts` and `src/view/houseLine.ts` draw them
+- `src/core/lawns.ts` where nobody drives: lawns, walks and sidewalks. They come to a soft stop at the edge. Driveways are
+  open, apart from the job's own till they've parked. The numbers for both are in `src/data/parking.ts`
 - `src/core/places.ts` everywhere on the map, and where the car stops for it. `src/view/map/` is the map itself. Its
   picture is taken from the game by `tools/shots/map.ts` and `map.py`, so retake it when the town changes
 - `src/core/` the rules, with no drawing code: the snow grid, digging, sliding, throwing, hits. They
@@ -131,12 +137,13 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   `/?with=pusher`, `/?with=brush`, `/?with=snowshoes`, `/?with=steel`, `/?with=salt`, `/?with=truck`, `/?with=blower`, `/?with=plow`,
   `/?with=thrower` or `/?with=loop` (once the drift's gone) with no save starts a career right there, for playtests, and
   `/?money=65` starts one with that much saved (`&storm=deep` picks what fell). `/?day=hall` and `/?day=doctor` open on the first morning the town hall or the
-  doctor calls (any neighbor's id will do), `/?day=hens`, `/?day=shop`, `/?day=dance`, `/?day=firewood`, `/?day=ice`, `/?day=inn` and `/?day=sale` on
-  the morning of that mission (`mission.id`), `/?day=truck` with all of chapter one done but buying the truck and driving off, `/?day=crackers` on that evening, with firecrackers for sale in the Plowed Inn's lot, `/?day=freeze` on the morning the first freeze is on TV, and `/?opening` on the alarm. None of those touch the save on the device. The sky for each
+  doctor calls (any neighbor's id will do), `/?day=hens`, `/?day=shop`, `/?day=dance`, `/?day=firewood`, `/?day=ice`, `/?day=inn`, `/?day=sale` and `/?day=driveway` on
+  the morning of that mission (`mission.id`), `/?day=chapter2` on waking up to chapter two, `/?day=blower` later that morning with the money for a snowblower, `/?day=truck` with all of chapter one done but buying the truck and driving off, `/?day=crackers` on that evening, with firecrackers for sale in the Plowed Inn's lot, `/?day=freeze` on the morning the first freeze is on TV, and `/?opening` on the alarm. None of those touch the save on the device. The sky for each
   part of the day is `hours` in `src/data/look.ts`
 - `chapters` in `src/data/career.ts` where each part of the story ends: with that gold job and all before it done, the first time
-  they drive off in `ride`, whenever they bought it (`endingIn` in `src/core/career.ts`). `src/view/chapterEnd.ts` says so over
-  the road, and `src/view/farewell.ts` is what plays. A mission with `off` pays in money off something that's for sale
+  they drive off in `ride`, whenever they bought it (`endingIn` in `src/core/career.ts`). `src/view/chapterTitle.ts` says so over
+  the road, and `src/view/farewell.ts` is what plays. The next one `opens` the morning after: the alarm again, with a text from
+  whoever its first gold job is `about`, which goes by whether they've got what that needs yet (`startingOn`). A mission with `off` pays in money off something that's for sale
   (`priceOf`), calls once they've saved that share of it, and pays cash to anybody who's bought it already
 - `src/data/leavers.ts` whoever's snowed in and drives off once they've been dug out: the three cars in front of the bar, and the
   camper in a barn. `src/core/leaving.ts` starts them up, sends them down their way and has them wait for anybody in front of
@@ -406,6 +413,36 @@ that visit only.
 - **In the log** each change is a `graphics.level` line: the level, why (`timed`, `slow`, `picked`) and how long the frame
   took
 - `tools/shots/levels.ts` draws the same spots at every level and prints what each costs
+
+## Saved careers
+
+A career is one small piece of JSON: a version number, what they have, and the ids of everything they've done. An update must
+never cost anybody that.
+
+- **Any old save opens in any newer version.** `unpack` (`src/core/saves.ts`) gets it ready for this one, and `readSave`
+  (`src/core/career.ts`) makes a career of it. What an old save hasn't got is whatever it would have been back then
+- **An id that changes** (a neighbor, house, tool, toy, vehicle, lesson or storm) takes a line in `src/data/saves.ts`: what it
+  was called and what it's called now, or that it's gone and how many dollars they get back for it. Without one, the tests
+  fail. If it got out anyway, only that one thing is left out, and a copy of the save is put aside first
+- **Something new in a career** goes in `KEPT` in `src/core/career.ts`, and `carryOn` says what it is for a save without it
+- **The same words meaning something else** takes a new version: a step at the end of `STEPS` in `src/core/saves.ts`. It's still
+  version 1. Builds from before January 2027 throw away any other, so don't put it up while one of those is still out
+- **Chapters are only added at the end** of the list, since a save counts how many are over
+- **Nothing's written over a save that can't be got back** (`src/view/keeper.ts`). One that won't open is first copied to
+  `snow-day-career-kept-1` (then 2, and so on). One a newer version made is left alone, and nothing's saved till this game's as
+  new. The main screen says so under Career, and the log has `career.shut`, `career.lost`, `career.putAside` and
+  `career.notSaved`
+- **Real saves from every version** are in `tests/saves/`, and `tests/saves.test.ts` opens them all. `npm run saves` adds
+  today's. Run it when the tests ask for it, and for each version that goes on sale
+- **The names they're saved under never change**, in `src/data/editions.ts` or `desktop/settings.js`. On the web a save also belongs
+  to the page's address, so moving the game to another one leaves every save behind, unless something's built to carry them over
+- **From the demo to the full game:** `from` in `src/data/editions.ts`. Take that line out and the full game starts afresh. Put both
+  apps out together, so the full game is never older than the demo that made the save
+
+On Steam the two are separate apps, but on one Windows computer they share a folder ("Desktop app" below), so that needs
+nothing more. Two cases do. On another computer only Steam Cloud can bring the demo's save along: that takes the full game's
+number in "Shared cloud APP ID" in Steamworks, and Steam says it does nothing till the full game is released. And on a
+Steam Deck running the Windows build, each app gets a Windows folder of its own, so there it's Steam Cloud as well.
 
 ## Desktop app
 

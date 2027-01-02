@@ -3,6 +3,14 @@ import type { GameData } from '../../data';
 type Ink = CanvasRenderingContext2D;
 type Opening = GameData['opening'];
 
+/** What's different about one morning's phone: the day, and who's sent them what. */
+export interface Phone {
+  day: string;
+  note: { from: string; says: string };
+  /** It's still there under the alarm, for one that takes more than a moment to read. */
+  stays?: boolean;
+}
+
 const FACE = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
 /** A strip with round ends. */
@@ -22,7 +30,14 @@ function strip(
 }
 
 /** Paints the phone: the time over a dark blue morning in the hills, and either what the town has to say or the alarm. */
-export function paintPhone(ink: Ink, w: number, h: number, opening: Opening, rings: boolean): void {
+export function paintPhone(
+  ink: Ink,
+  w: number,
+  h: number,
+  opening: Opening,
+  { day, note, stays = false }: Phone,
+  rings: boolean,
+): void {
   const sky = ink.createLinearGradient(0, 0, 0, h);
   for (const [at, colour] of [
     [0, '#0b1430'],
@@ -57,7 +72,7 @@ export function paintPhone(ink: Ink, w: number, h: number, opening: Opening, rin
   strip(ink, w * 0.84, h * 0.032, w * 0.06, h * 0.019, 4, '#ffffff');
   ink.fillStyle = '#ffffff';
   ink.font = `500 ${String(Math.round(h * 0.03))}px ${FACE}`;
-  ink.fillText(opening.day, w / 2, h * 0.135);
+  ink.fillText(day, w / 2, h * 0.135);
   ink.font = `300 ${String(Math.round(h * 0.145))}px ${FACE}`;
   ink.fillText(rings ? opening.at : opening.before, w / 2, h * 0.265);
   if (rings) {
@@ -69,19 +84,47 @@ export function paintPhone(ink: Ink, w: number, h: number, opening: Opening, rin
     ink.fillStyle = '#17335c';
     ink.font = `700 ${String(Math.round(h * 0.042))}px ${FACE}`;
     ink.fillText('Stop', w / 2, h * 0.591);
-    return;
+    if (!stays) return;
   }
   // What came in overnight.
-  const [x, y] = [w * 0.055, h * 0.33];
-  strip(ink, x, y, w * 0.89, h * 0.112, h * 0.026, 'rgb(240 246 255 / 88%)');
+  const [x, y] = [w * 0.055, h * (rings ? 0.665 : 0.33)];
+  ink.font = `400 ${String(Math.round(h * 0.0235))}px ${FACE}`;
+  const lines = wrapped(ink, note.says, w * 0.66);
+  const lineH = h * 0.031;
+  strip(
+    ink,
+    x,
+    y,
+    w * 0.89,
+    h * 0.112 + (lines.length - 1) * lineH,
+    h * 0.026,
+    'rgb(240 246 255 / 88%)',
+  );
   strip(ink, x + w * 0.04, y + h * 0.026, w * 0.115, w * 0.115, w * 0.03, '#2f6da3');
   ink.fillStyle = '#ffffff';
   ink.font = `700 ${String(Math.round(h * 0.034))}px ${FACE}`;
-  ink.fillText('W', x + w * 0.0975, y + h * 0.026 + w * 0.081);
+  ink.fillText(initialOf(note.from), x + w * 0.0975, y + h * 0.026 + w * 0.081);
   ink.textAlign = 'left';
   ink.fillStyle = '#17335c';
   ink.font = `700 ${String(Math.round(h * 0.0235))}px ${FACE}`;
-  ink.fillText(opening.note.from, x + w * 0.19, y + h * 0.046, w * 0.66);
+  ink.fillText(note.from, x + w * 0.19, y + h * 0.046, w * 0.66);
   ink.font = `400 ${String(Math.round(h * 0.0235))}px ${FACE}`;
-  ink.fillText(opening.note.says, x + w * 0.19, y + h * 0.08, w * 0.66);
+  lines.forEach((line, i) => {
+    ink.fillText(line, x + w * 0.19, y + h * 0.08 + i * lineH, w * 0.66);
+  });
+}
+
+/** The first letter of whatever they go by: "L" for Mr. Linden. */
+const initialOf = (name: string): string => name.replace(/^(Mrs?|Miss|Dr)\.? /, '').charAt(0);
+
+/** The words in as many lines as they take, none of them wider than this. */
+function wrapped(ink: Ink, text: string, wide: number): string[] {
+  const lines: string[] = [];
+  for (const word of text.split(' ')) {
+    const last = lines.at(-1);
+    const more = last === undefined ? word : `${last} ${word}`;
+    if (last === undefined || ink.measureText(more).width > wide) lines.push(word);
+    else lines[lines.length - 1] = more;
+  }
+  return lines;
 }

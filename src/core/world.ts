@@ -6,6 +6,7 @@ import { besideGear } from './gearSale';
 import type { Surface } from './events';
 import { deepOf, fencesOf, porchRails } from './ground';
 import { houseIn } from './house';
+import { shapeOf } from './snowman';
 import type { GameState } from './state';
 import { toTown, toYard } from './town';
 
@@ -127,9 +128,10 @@ export function pushOut(
     pz += out.z * (gapM - near);
   }
   const man = state.snowman;
+  const his = shapeOf(data);
   const rounds = [
     ...data.yard.posts.map((p) => ({ x: p.x, z: p.z, r: p.r })),
-    { x: man.x, z: man.z, r: data.snowman.base.r * 0.85 },
+    ...(man && his ? [{ x: man.x, z: man.z, r: his.base.r * 0.85 }] : []),
     ...outOn(data),
     ...(state.friend ? [{ ...state.friend, r: data.coop.friend.radiusM }] : []),
   ];

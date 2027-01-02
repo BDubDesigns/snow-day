@@ -27,7 +27,8 @@ const offers = ids
   .slice(0, n)
   .map((neighbor, i): Offer => ({
     ...{ neighbor, pays: neighbor.pays, usual: neighbor.pays, car: false, icy: false },
-    ...{ gold: i === 0, urgent: i === 1, ...(i === 1 && { by: 'morning' as const }) },
+    ...{ story: i === 0, urgent: i === 1, double: i === 0 ? 'first' : i === 1 ? 'rush' : null },
+    ...{ ...(i === 1 && { by: 'morning' as const }) },
   }));
 const notes = notesFor(data, offers);
 console.log(notes.map((v) => v.name + '/' + v.kind).join(', '));

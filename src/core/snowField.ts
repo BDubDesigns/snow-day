@@ -5,6 +5,7 @@ import { Blocks } from './blocks';
 import { CarShape } from './carShape';
 import { Bumps, decksOf, fallenDepth, fencesOf, ragged, roadside, stepAt } from './ground';
 import { houseIn } from './house';
+import { shapeOf } from './snowman';
 import { lotAt, type Place, placeOf, toTown, toYard } from './town';
 import { Rng } from './rng';
 import { snowUnder, stormOf } from './storm';
@@ -476,10 +477,13 @@ export class SnowField {
 
   /** The trees and the like, and the snowman, as far out as no snow goes. */
   #rounds(): { x: number; z: number; r: number }[] {
-    const { yard, snowman } = this.#data;
+    const { yard } = this.#data;
+    const man = shapeOf(this.#data);
     return [
       ...yard.posts.map(({ x, z, r }) => ({ x, z, r: r * TRUNK })),
-      { x: yard.snowman.x, z: yard.snowman.z, r: snowman.base.r * TRUNK },
+      ...(man && yard.snowman
+        ? [{ x: yard.snowman.x, z: yard.snowman.z, r: man.base.r * TRUNK }]
+        : []),
     ];
   }
 

@@ -18,11 +18,13 @@ import { logs } from './logs';
 import { controls, look } from './look';
 import { news } from './news';
 import { opening } from './opening';
+import { parking } from './parking';
 import { people } from './people';
 import { player, snowman, throwing, timing, tools } from './play';
 import { plow } from './plow';
 import { routes } from './routes';
 import type { GameData, GameDataInput } from './schema';
+import { saves } from './saves';
 import { snow } from './snow';
 import { store } from './store';
 import { storms } from './storms';
@@ -61,6 +63,7 @@ export const rawGameData: GameDataInput = {
   news,
   people,
   editions,
+  saves,
   achievements,
   store,
   garage,
@@ -72,6 +75,7 @@ export const rawGameData: GameDataInput = {
   timing,
   look,
   gps,
+  parking,
   graphics,
   tour,
   controls,

@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { apart, getUp, logPicture, nextFrame, openMain, placeOn } from './yard';
+import { apart, everyLesson, getUp, logPicture, nextFrame, openMain, placeOn } from './yard';
 
 const picture = async (page: Page, name: string): Promise<void> => {
   await test.info().attach(name, { body: await page.screenshot(), contentType: 'image/png' });
@@ -72,6 +72,112 @@ test('the GPS shows a small map, the road, both or neither, and stays that way',
   await expect(small).toBeVisible();
 });
 
+test("what's next, the GPS button and a hint never cover one another, whatever the GPS shows", async ({
+  page,
+}) => {
+  await page.addInitScript(
+    (text) => {
+      if (!localStorage.getItem('snow-day-career')) localStorage.setItem('snow-day-career', text);
+    },
+    JSON.stringify({
+      ...{
+        version: 1,
+        day: 4,
+        night: 4,
+        money: 30,
+        worked: [],
+        done: ['alder', 'hall', 'juniper'],
+      },
+      ...{
+        calls: ['birch', 'hawthorn'],
+        everybody: 2,
+        storm: 'fresh',
+        tools: ['red'],
+        load: ['red'],
+      },
+      // All they haven't heard yet is to follow the line, which is a hint with nothing on the screen to point at.
+      taught: everyLesson.filter((id) => id !== 'line'),
+    }),
+  );
+  await openMain(page);
+  await page.addStyleTag({ content: '.next-up, .nav { transition: none !important; }' });
+  await page.getByRole('button', { name: 'Career' }).tap();
+  const board = page.getByRole('region', { name: 'Job board' });
+  await board.locator('.call').first().tap();
+  await expect(page.locator('body')).toHaveAttribute('data-main', 'Drift');
+  await expect(page.locator('#hud > .next-up')).toContainText('Get the wide pusher');
+  const hint = page.locator('#hud > .coach');
+  const gps = page.getByRole('button', { name: 'GPS', exact: true });
+  for (const shows of ['map and road', 'small map only', 'on the road only', 'off']) {
+    const small = shows === 'map and road' || shows === 'small map only';
+    await expect(page.locator('#hud .nav canvas')).toBeVisible({ visible: small });
+    // The button's there on glass with the map put away, since it's how to get that back.
+    await expect(gps).toBeVisible();
+    for (const [width, height] of [
+      [844, 390],
+      [667, 375],
+      [568, 320],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await nextFrame(page);
+      await nextFrame(page);
+      const size = `${shows}, ${String(width)} by ${String(height)}`;
+      if (shows !== 'off') {
+        await expect(hint).toContainText('Follow the');
+        // It looks for where there's room every so often, so it can take a moment.
+        await expect
+          .poll(async () => {
+            const [next, line] = await Promise.all(
+              [page.locator('#hud > .next-up'), hint].map((l) => l.boundingBox()),
+            );
+            return !!next && !!line && line.y >= next.y + next.height;
+          }, `the hint is under what's next, ${size}`)
+          .toBe(true);
+      }
+      // With the ring up as well, which has that corner while there's a street to plow.
+      const over = await page.evaluate(() => {
+        const ring = document.querySelector('#hud .ring') as HTMLElement;
+        const was = ring.classList.contains('on');
+        const all = [
+          '.next-up',
+          '.to-gps',
+          '.nav canvas',
+          '.nav p',
+          '.ring',
+          '.to-map',
+          '.problem',
+        ];
+        return [false, true].flatMap((on) => {
+          ring.classList.toggle('on', on);
+          const boxes = all.flatMap((name) => {
+            const el = document.querySelector(`#hud ${name}`);
+            if (!el?.checkVisibility() || (name === '.ring' && !on)) return [];
+            return [{ name, r: el.getBoundingClientRect() }];
+          });
+          ring.classList.toggle('on', was);
+          return boxes.flatMap((a, i) =>
+            boxes
+              .slice(i + 1)
+              .filter(
+                // How far it is hangs off the foot of the map.
+                ({ name, r }) =>
+                  !(name.startsWith('.nav') && a.name.startsWith('.nav')) &&
+                  a.r.left < r.right &&
+                  r.left < a.r.right &&
+                  a.r.top < r.bottom &&
+                  r.top < a.r.bottom,
+              )
+              .map((b) => `${a.name} over ${b.name}${on ? ' with the ring' : ''}`),
+          );
+        });
+      });
+      expect.soft(over, size).toEqual([]);
+      await logPicture(page, `gps ${size}`);
+    }
+    await gps.tap();
+  }
+});
+
 test('somewhere they have been before is theirs to drive to or skip to', async ({ page }) => {
   await page.addInitScript(
     (text) => {
@@ -121,7 +227,7 @@ test('somewhere they have been before is theirs to drive to or skip to', async (
   // The job's still marked, by who's waiting, whatever else they pick and wherever they skip to.
   const marked = async (): Promise<void> => {
     await expect(map.locator('.above i.job')).toHaveCount(1);
-    await expect(map.locator('.waits')).toHaveText('The Birches');
+    await expect(map.locator('.waits')).toHaveText(/^The Birches.*Double pay$/);
   };
   await page.keyboard.press('KeyM');
   await marked();

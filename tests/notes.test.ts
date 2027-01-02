@@ -9,7 +9,8 @@ const offer = (id: string, more: Partial<Offer> = {}): Offer => {
   if (!neighbor) throw new Error(`No ${id}`);
   const { pays, says } = neighbor;
   return {
-    ...{ neighbor, says, pays, usual: pays, car: false, icy: false, gold: false, urgent: false },
+    ...{ neighbor, says, pays, usual: pays, car: false, icy: false, story: false, urgent: false },
+    double: null,
     ...more,
   };
 };
@@ -17,26 +18,30 @@ const offer = (id: string, more: Partial<Offer> = {}): Offer => {
 describe('the notes on the board in the garage', () => {
   it('has one for everybody who called, by name, with where they live and what it pays', () => {
     const notes = notesFor(data, [
-      offer('alder', { gold: true, pays: 50 }),
-      offer('hall', { urgent: true, by: 'morning' }),
+      offer('alder', { story: true, double: 'first', pays: 50 }),
+      offer('hall', { urgent: true, double: 'rush', by: 'morning' }),
       offer('sides'),
     ]);
-    expect(notes.map(({ name, kind, pays, gold, by }) => [name, kind, pays, gold, by])).toEqual([
-      ['Mrs. Alder', 'single wide', '$50', true, ''],
+    expect(
+      notes.map(({ name, kind, pays, story, double, by }) => [name, kind, pays, story, double, by]),
+    ).toEqual([
+      ['Mrs. Alder', 'single wide', '$50', true, true, ''],
       // It goes by its own name, and a road isn't the house it starts from.
-      ['Town hall', '', '$40', false, '9 AM'],
-      ['The town office', '', '$100', false, ''],
+      ['Town hall', '', '$40', false, true, '9 AM'],
+      ['The town office', '', '$100', false, false, ''],
     ]);
   });
 
   it('says what comes off the price of something, and keeps the name of a place in town', () => {
     const notes = notesFor(data, [
-      offer('mill', { gold: true, pays: 120 }),
-      offer('laurel', { gold: true, pays: 150, off: 'truck' }),
+      offer('mill', { story: true, pays: 120 }),
+      offer('laurel', { story: true, pays: 300, off: 'truck' }),
+      offer('laurel', { story: true, pays: 300, back: 'truck' }),
     ]);
     expect(notes.map(({ name, kind, pays }) => [name, kind, pays])).toEqual([
       ['The mill', 'Plowed Inn', '$120'],
-      ['Mrs. Laurel', 'the farm', '$150 off'],
+      ['Mrs. Laurel', 'the farm', '$300 off'],
+      ['Mrs. Laurel', 'the farm', '$300 back'],
     ]);
   });
 

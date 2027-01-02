@@ -2,6 +2,7 @@ import type { GameData, Hour, Lesson, LessonWhen, Neighbor } from '../data';
 import { type Career, lastNight, type Offer, offers, questOn, type Worked } from './career';
 import { leavesAny, toStow } from './garage';
 import { houseOf } from './house';
+import { idsOf } from './saves';
 
 // Which card about something new is due, if any (src/data/lessons.ts has the cards themselves). No drawing in here.
 
@@ -86,15 +87,14 @@ const RULES: Record<LessonWhen, Rule> = {
     },
     past: (_, { everybody }) => everybody !== null,
   },
-  goldDue: {
+  // What a mission is, on the morning of the second of them.
+  mission: {
     due: (data, career) => {
-      // It's all about the one that opens the board.
       const { opens } = data.career.firstDays;
-      const offer = offers(data, career).find((o) => o.gold && o.by && o.neighbor.id === opens);
-      return offer ? { who: offer.neighbor.name, by: offer.by } : null;
+      const offer = offers(data, career).find((o) => o.story && o.neighbor.id === opens);
+      return offer ? { who: offer.neighbor.name } : null;
     },
-    past: ({ career: { missions, neighbors } }, { done }) =>
-      neighbors.every((n) => !n.by || !missions.list.includes(n.id) || done.includes(n.id)),
+    past: ({ career: { firstDays } }, { done }) => done.includes(firstDays.opens),
   },
   everybodyCalls: {
     due: (data, career) => (career.everybody && offers(data, career).length > 1 ? {} : null),
@@ -105,7 +105,7 @@ const RULES: Record<LessonWhen, Rule> = {
       const offer = offers(data, career).find((o) => o.urgent);
       return offer ? { who: offer.neighbor.name, by: offer.by } : null;
     },
-    past: (data, { day }) => day > data.career.urgent.first,
+    past: (_, { rush, day }) => rush !== null && rush.day < day,
   },
   // The first thing in the shop. By the next, they know the way.
   firstTool: {
@@ -170,11 +170,11 @@ export function wordsAgain(data: GameData, card: Lesson): Words {
     case 'firstWalk':
       return { who: nameOf(data, first) };
     case 'firstPay':
-      return { who: nameOf(data, first), pay: usual * missions.pays, ...firstWare(data) };
-    case 'goldDue':
-      return { by: neighbors.find((n) => n.id === firstDays.opens)?.by };
+      return { who: nameOf(data, first), pay: usual * data.career.double, ...firstWare(data) };
+    case 'mission':
+      return { who: nameOf(data, firstDays.opens) };
     case 'urgent':
-      return { who: nameOf(data, urgent.who[0]), by: urgent.by[0] };
+      return { who: nameOf(data, urgent.who[0]?.id), by: urgent.who[0]?.by[0] };
     case 'firstTool':
       return firstWare(data);
     default:
@@ -183,10 +183,7 @@ export function wordsAgain(data: GameData, card: Lesson): Words {
 }
 
 /** Everything there is to teach, cards and steps, by id: what a career keeps the ones it's had of. */
-export const lessonIds = ({ lessons: { cards, steps } }: GameData): string[] => [
-  ...cards.map((c) => c.id),
-  ...steps.map((s) => s.id),
-];
+export const lessonIds = (data: GameData): string[] => [...idsOf(data).lessons];
 
 /** All the cards and steps that somebody this far along has no use for, for a career that didn't get here by way of them. */
 export const longSince = (data: GameData, career: Career): string[] => {

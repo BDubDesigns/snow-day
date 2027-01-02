@@ -32,6 +32,9 @@ export const gps = {
     fadeM: 34,
     fromM: 3.4,
     colour: 0x0c9a2c,
+    // And orange for a regular job, like the spot where they park for it and the line round the house (Brandon, Jan 1). The
+    // same as the green, and they're all green again.
+    regular: 0xf27405,
     strong: 0.95,
     glow: 0.05,
     // Somewhere they've picked off the map themselves has a line of its own, and never hides the one above. It's this far to the

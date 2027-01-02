@@ -31,8 +31,9 @@ export interface Thrower {
   held: number;
   dueS: number;
   flying: { x: number; z: number; volume: number; inS: number }[];
-  /** They're at the wheel behind it. */
+  /** They're at the wheel behind it, and up against somebody's lawn with it. */
   manned: boolean;
+  leans: boolean;
   /** How far it's gone while it was eating (m), and how much it's moved (m³). */
   went: number;
   moved: number;
@@ -65,7 +66,7 @@ export function newThrower(data: GameData, on: RideId): Thrower {
     ...{ on, aheadM: mount.aheadM, down: false, up: 1 },
     ...{ way: 1, chute: data.thrower.chute.aroundDeg * RAD },
     ...{ mps: data.thrower.pace.mps, strain: 0, flow: 0, high: 0, farM: 0 },
-    ...{ held: 0, dueS: 0, flying: [], manned: false, went: 0, moved: 0, was: null },
+    ...{ held: 0, dueS: 0, flying: [], manned: false, leans: false, went: 0, moved: 0, was: null },
     spent: { blade: true, left: true, right: true },
   };
 }
@@ -103,7 +104,7 @@ export function stepThrower(state: GameState, data: GameData, input: Input, dt: 
   steer(state, data, input, m, t, dt);
   if (m.on) {
     // Turning, it goes into any snow there is, and up it stops where the truck would.
-    knockOff(state, m, mouthAt(m, t), w, works);
+    t.leans = knockOff(state, data, m, mouthAt(m, t), w, dt, works);
     readyFor(state, data, m, t);
   }
   land(state, data, t, dt);

@@ -275,6 +275,9 @@ if (laid > .5) {
   nW = normalize(nW + (legAcross ? vec3(tip.y, 0., tip.x) : vec3(tip.x, 0., tip.y)));
 }`;
 
+/** A road ploughed further than this to each side is wide enough for cars to pass, so there are wheel tracks each way (m). */
+const TWO_WAY_M = 3.2;
+
 /**
  * Which road a spot is on, if any: how far onto it, how far over from its middle, and which way it goes. Each
  * of `uLanes` is where a street's middle is, its two ends, and how far it's ploughed to each side, less than
@@ -294,7 +297,7 @@ for (int i = 0; i < LANE_COUNT; i++) {
   float mine = 1. - smoothstep(.1, 1., (off - halfM) / uShoulder + (grain.a - .5) * .5);
   crossed = max(crossed, min(onRoad, mine));
   onRoad = max(onRoad, mine);
-  if (off < abs(overM)) { overM = off; roadIs = float(i); roadWay = at; laneM = halfM > 4. ? halfM * .42 : 0.; }
+  if (off < abs(overM)) { overM = off; roadIs = float(i); roadWay = at; laneM = halfM > ${TWO_WAY_M.toFixed(1)} ? halfM * .42 : 0.; }
 }`;
 
 /** Snow on the road this thin is just what's driven flat there (m). It hides a scrape or two. */

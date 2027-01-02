@@ -31,7 +31,7 @@ function posed(data: GameData, house: string, at: Leaver['stands']): Motor {
 }
 
 /**
- * All of them as they are on a morning with the gold jobs at these houses behind them. Whoever was dug out `today` is still
+ * All of them as they are on a morning with the missions at these houses behind them. Whoever was dug out `today` is still
  * off wherever they went.
  */
 export const leaversOn = (

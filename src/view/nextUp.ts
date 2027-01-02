@@ -1,9 +1,9 @@
 import { goldSpot, wants, type Career, type Offer } from '../core/career';
 import type { GameData, WareId } from '../data';
-import { goalAt, goalName, tillThen } from './goldCard';
-import { dollars, goldJobOf, inWords, toolName, wareName } from './jobBoard';
+import { goalAt, goalName, halfway, tillThen } from './goldCard';
+import { dollars, dueBy, missionOf, inWords, toolName, wareName } from './jobBoard';
 
-/** What's next and what that waits on, in a few words each. It's the gold place on the board (goldCard.ts), said anywhere else. */
+/** What's next and what that waits on, in a few words each. It's the place for that on the board (goldCard.ts), said anywhere else. */
 export interface NextUp {
   title: string;
   says: string;
@@ -11,11 +11,12 @@ export interface NextUp {
 
 /** What's next for them, wherever they are. `out` is the job they're on. There's always something. */
 export function nextUp(data: GameData, career: Career, out: Offer | null): NextUp {
-  const { dueBy } = data.career;
-  const due = ({ by }: Offer): string =>
-    by === 'morning' || by === 'midday' ? `, due by ${dueBy[by]}` : '';
-  if (out?.gold)
-    return { title: goldJobOf(out.neighbor.name), says: `You're on it now${due(out)}` };
+  const due = (offer: Offer): string => {
+    const by = dueBy(data, offer);
+    return by && `, due by ${by}`;
+  };
+  if (out?.story)
+    return { title: missionOf(out.neighbor.name), says: `You're on it now${due(out)}` };
   const spot = goldSpot(data, career);
   switch (spot.is) {
     case 'load':
@@ -25,7 +26,7 @@ export function nextUp(data: GameData, career: Career, out: Offer | null): NextU
       };
     case 'ready':
       return {
-        title: goldJobOf(spot.offer.neighbor.name),
+        title: missionOf(spot.offer.neighbor.name),
         says: `It's on the job board${due(spot.offer)}${withoutMelt(data, career, spot.offer)}`,
       };
     case 'news':
@@ -33,19 +34,19 @@ export function nextUp(data: GameData, career: Career, out: Offer | null): NextU
         title: 'Watch the morning weather',
         says:
           out || spot.today.is !== 'bed'
-            ? `There's talk of a freeze. ${out ? 'Finish up here first' : tillThen(data, spot.today)}`
+            ? `There's talk of a freeze. ${out ? 'Finish up here first' : tillThen(spot.today)}`
             : 'Go to sleep, and it\u2019ll be on TV',
       };
     case 'tomorrow':
       return {
-        title: goldJobOf(spot.neighbor.name),
+        title: missionOf(spot.neighbor.name),
         says:
           out || spot.today.is !== 'bed'
-            ? `Tomorrow morning. ${out ? 'Finish up here first' : tillThen(data, spot.today)}`
-            : tillThen(data, spot.today),
+            ? `Tomorrow morning. ${out ? 'Finish up here first' : tillThen(spot.today)}`
+            : tillThen(spot.today),
       };
     case 'snow':
-      return { title: goldJobOf(spot.neighbor.name), says: 'It comes in after the next big snow' };
+      return { title: missionOf(spot.neighbor.name), says: 'It comes in after the next big snow' };
     case 'buy':
     case 'save': {
       const goal =
@@ -59,13 +60,18 @@ export function nextUp(data: GameData, career: Career, out: Offer | null): NextU
       const { price, for: who } = goal;
       const freezes = who?.mission?.freeze?.buy === goal.what;
       const costs = `${dollars(price)}, ${career.money < price ? `you have ${dollars(career.money)}` : goalAt(data, goal.what)}`;
+      if (spot.is === 'save' && halfway(spot.goal) && who)
+        return {
+          title: `Save ${dollars(price)} toward the ${goalName(data, goal.what)}`,
+          says: `You have ${dollars(career.money)}. Then ${inWords(missionOf(who.name))}`,
+        };
       return {
         title: `Get the ${goalName(data, goal.what)}`,
-        says: `${costs}${freezes ? '. It freezes tonight' : who ? `. Then ${inWords(goldJobOf(who.name))}` : ''}`,
+        says: `${costs}${freezes ? '. It freezes tonight' : who ? `. Then ${inWords(missionOf(who.name))}` : ''}`,
       };
     }
     case 'done':
-      return { title: "Every gold job's done", says: 'Take whatever jobs you like' };
+      return { title: "Every mission's done", says: 'Take whatever jobs you like' };
   }
 }
 

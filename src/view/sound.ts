@@ -784,6 +784,12 @@ export class Sound {
           for (const [i, f] of [587, 784].entries())
             this.#tone(f, f * 1.004, 0.1, 0.32, 'triangle', 0.32 + i * 0.13);
           break;
+        case 'parked':
+          // The hand brake goes on, and two soft notes say that's it.
+          for (const i of [0, 1, 2]) this.#puff(1900 + i * 160, 2, 0.05, 0.004, 0.02, i * 0.045);
+          for (const [i, f] of [440, 659].entries())
+            this.#tone(f, f * 1.003, 0.085, 0.26, 'triangle', 0.16 + i * 0.1);
+          break;
         case 'progress':
           this.#tone(523, 784, 0.1, 0.22, 'triangle');
           break;
@@ -937,6 +943,9 @@ export class Sound {
           break;
         case 'crumble':
           this.#puff(380, 0.5, 0.5, 0.01, 0.5, 0, 140);
+          // Every lump of him comes down somewhere.
+          if (e.blown)
+            for (const s of [0.5, 0.72, 0.88]) this.#puff(300, 0.6, 0.3, 0.01, 0.3, s, 130);
           break;
         case 'rebuilt':
           for (const [i, f] of [392, 494, 587, 784].entries())

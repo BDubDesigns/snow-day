@@ -9,7 +9,7 @@ import { risen } from '../src/view/haze';
 import { FarSnowman } from '../src/view/snowmanView';
 import { TreesView } from '../src/view/treesView';
 import { buildYard } from '../src/view/yardProps';
-import { game as data } from './play';
+import { game as data, must } from './play';
 
 const plain = new THREE.MeshLambertMaterial();
 const tris = (g: THREE.BufferGeometry): number => (g.index?.count ?? 0) / 3;
@@ -77,9 +77,9 @@ it('keeps a yard the same size and shape from over the road, for a lot less', ()
 });
 
 it('shows the snowman and the car from over the road as they were left', () => {
-  const at = atHouse(data, 'drive');
-  const man = newSnowman(at);
-  const far = new FarSnowman(at, plain);
+  const at = atHouse(data, 'short');
+  const man = must(newSnowman(at));
+  const far = new FarSnowman(at, 'tall', plain);
   const tall = box(far.mesh.geometry).max.y;
   expect(tall).toBeGreaterThan(1.6);
   expect(tris(far.mesh.geometry)).toBeLessThan(2500);

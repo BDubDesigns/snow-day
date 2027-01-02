@@ -45,15 +45,19 @@ describe('the desk', () => {
       globalThis.location.search = '';
       return desk;
     };
-    const [alarm, hall, doctor] = ['?opening', '?day=hall', '?day=doctor'].map(at) as [
+    const [alarm, hall, rush] = ['?opening', '?day=hall', '?day=rush'].map(at) as [
       Desk,
       Desk,
       Desk,
     ];
     expect(alarm.fresh).toBe(true);
-    expect(hall.offers()[0]).toMatchObject({ gold: true, neighbor: { id: 'hall' } });
-    expect(doctor.offers().find((o) => o.urgent)?.neighbor.id).toBe('rowan');
-    for (const desk of [alarm, hall, doctor]) {
+    expect(hall.offers()[0]).toMatchObject({
+      story: true,
+      urgent: false,
+      neighbor: { id: 'hall' },
+    });
+    expect(rush.offers().find((o) => o.urgent)?.neighbor.id).toBe('hall');
+    for (const desk of [alarm, hall, rush]) {
       const [first] = desk.offers();
       if (!first) throw new Error('Nobody called');
       desk.take(first);
@@ -61,6 +65,17 @@ describe('the desk', () => {
       desk.sleep();
       expect(kept.get(edition.save)).toBe(theirs);
     }
+    // Chapter two: in bed, then up with the money for a snowblower, then the driveway itself.
+    const [wakes, saved, driveway] = ['chapter2', 'blower', 'driveway'].map((d) =>
+      at(`?day=${d}`),
+    ) as [Desk, Desk, Desk];
+    expect(wakes.starting?.title).toBe('Chapter two');
+    wakes.begun();
+    expect(wakes.starting).toBeNull();
+    const ware = data.career.shop.find((w) => w.tool === 'blower');
+    expect(ware && saved.buy(ware)).toBe(true);
+    expect(driveway.offers()[0]).toMatchObject({ story: true, neighbor: { id: 'linden' } });
+    expect(kept.get(edition.save)).toBe(theirs);
     expect(at('').career).toEqual(digger);
     expect(at('?day=nobody').career).toEqual(digger);
   });

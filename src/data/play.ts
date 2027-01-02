@@ -272,13 +272,53 @@ export const throwing = {
 } satisfies GameDataInput['throwing'];
 
 export const snowman = {
-  base: { r: 0.56, y: 0.5, hp: 0 },
-  middle: { r: 0.4, y: 1.24, hp: 4 },
-  head: { r: 0.28, y: 1.8, hp: 3 },
-  hat: { r: 0.17, y: 2.16 },
+  // Five in the whole town, and no two alike (Brandon, Jan 1). Whose yards: houses.ts and yard.ts.
+  kinds: {
+    // By the book.
+    tall: {
+      base: { r: 0.56, y: 0.5, hp: 0 },
+      middle: { r: 0.4, y: 1.24, hp: 4 },
+      head: { r: 0.28, y: 1.8, hp: 3 },
+      hat: { r: 0.17, y: 2.16 },
+      snow: 1,
+    },
+    // Made by kids, who ran out of patience halfway up.
+    crooked: {
+      base: { r: 0.5, y: 0.44, hp: 0 },
+      middle: { r: 0.38, y: 1.1, x: 0.1, hp: 3 },
+      head: { r: 0.23, y: 1.6, x: 0.24, z: 0.03, hp: 3 },
+      hat: { r: 0.17, y: 1.8, x: 0.29, z: 0.01 },
+      snow: 0.85,
+    },
+    // Two balls, as round as they come, and a hat for the beach.
+    round: {
+      base: { r: 0.62, y: 0.54, hp: 0 },
+      head: { r: 0.37, y: 1.34, hp: 3 },
+      hat: { r: 0.2, y: 1.69 },
+      snow: 0.9,
+    },
+    // As high as whoever made him could reach, and that isn't very high.
+    tiny: {
+      base: { r: 0.27, y: 0.23, hp: 0 },
+      middle: { r: 0.2, y: 0.58, hp: 2 },
+      head: { r: 0.15, y: 0.87, hp: 2 },
+      hat: { r: 0.13, y: 1.02 },
+      snow: 0.35,
+    },
+    // He had a good week once, and then there was some sun.
+    melted: {
+      base: { r: 0.6, y: 0.33, hp: 0 },
+      middle: { r: 0.38, y: 0.83, x: -0.07, z: 0.05, hp: 3 },
+      head: { r: 0.25, y: 1.22, x: -0.15, z: 0.16, hp: 3 },
+      hat: { r: 0.16, y: 1.43, x: -0.18, z: 0.19 },
+      snow: 0.8,
+    },
+  },
   hardDamage: 3,
-  spillM3: { head: 0.03, middle: 0.07 },
+  spillM3: { head: 0.03, middle: 0.07, base: 0.05 },
+  bits: 20,
   rebuildS: 5,
+  blownS: 40,
   rebuildClearM: 1.5,
 } satisfies GameDataInput['snowman'];
 

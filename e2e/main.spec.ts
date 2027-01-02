@@ -262,10 +262,11 @@ test('a full job board and every yard there is still fit on a small phone', asyn
       thrower: true,
       opened: true,
       worked: [],
-      // One of them's gold, and due by nine.
+      // One of them's a mission that pays double, and another's in a rush.
       ...{ storm: 'wet', night: 11 },
-      done: ['alder', 'juniper', 'pruitt', 'rink', 'grange', 'tamarack', 'linden'],
-      calls: ['hall', 'birch', 'hawthorn', 'pruitt', 'loop', 'manor'],
+      rush: { id: 'hall', by: 'morning', day: 12 },
+      done: ['alder', 'hall', 'juniper', 'pruitt', 'rink', 'grange', 'tamarack', 'mill', 'laurel'],
+      calls: ['linden', 'hall', 'birch', 'hawthorn', 'loop', 'manor'],
     }),
   );
   const sizes = [
@@ -278,6 +279,8 @@ test('a full job board and every yard there is still fit on a small phone', asyn
   await page.getByRole('button', { name: 'Career' }).tap();
   const calls = page.getByRole('region', { name: 'Job board' }).locator('.call');
   await expect(calls).toHaveCount(6);
+  await expect(calls.first()).toContainText('Mission');
+  await expect(calls.nth(1)).toContainText('Due by 9 AM');
   for (const [width, height] of sizes) {
     await page.setViewportSize({ width, height });
     const size = `${String(width)} by ${String(height)}`;

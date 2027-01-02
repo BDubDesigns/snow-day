@@ -20,6 +20,7 @@ import {
 import { goTo, landIn, reached, spareAtHome, stopAt } from './core/places';
 import { jobOn, sign as signJob } from './core/job';
 import { rest } from './core/player';
+import { parkFor } from './core/parking';
 import { picks } from './core/picks';
 import { newPlow, wearsPlow } from './core/plow';
 import { gearStand } from './core/gearSale';
@@ -234,6 +235,7 @@ function start(): void {
       what: `Overnight: ${state.snow.storm.name.toLowerCase()}`,
       bill: hud.bill,
       next: () => hud.nextUp,
+      marks: () => hud.marks,
     });
   };
   /** Whoever's shoveling with them, if anybody. Nothing's connected to until they ask for it. */
@@ -481,12 +483,12 @@ function start(): void {
     if (mode === 'arcade' && !state.route) heading();
   };
 
-  /** Somebody whose gold job's as good as done, and which morning that is. Once it's been paid for, the career knows. */
+  /** Somebody whose mission's as good as done, and which morning that is. Once it's been paid for, the career knows. */
   let justHelped: { house: string; morning: string } | null = null;
   /** The career the town was last brought up to date for, and who they'd helped in it. */
   let townFor: { career: Career; houses: readonly string[] } | null = null;
   /**
-   * What their gold jobs have done for the town. For the one thing somebody couldn't wait for that's as soon as it's all
+   * What their missions have done for the town. For the one thing somebody couldn't wait for that's as soon as it's all
    * checked off, and for the rest it's once it's signed for.
    */
   const changeTown = (events: readonly GameEvent[]): void => {
@@ -559,6 +561,7 @@ function start(): void {
       ask(state, data, route === undefined ? job.house : null, jobIndex(job), icy);
       yards.asked = route === undefined ? job.house : null;
       headFor(state, route ?? job.house);
+      parkFor(state, data, route ?? job.house, desk.onMission);
       setHour(hour);
       heading(job.house);
     },
@@ -676,9 +679,8 @@ function start(): void {
       controls.face(state.player.yaw, state.player.pitch);
       sound.indoors(false);
     },
-    bought: (what, more) => {
-      if (more) sound.tick();
-      else sound.till();
+    bought: (what) => {
+      sound.till();
       // Those are in their pocket from now on, wherever it is they're going next.
       if (mode === 'career' && what && isToy(what) && !state.tools.includes(what))
         state.tools = [...state.tools, what];
@@ -719,9 +721,16 @@ function start(): void {
     goOn: () => {
       controls.using = coarse ? 'touch' : 'keys';
     },
-    alarm: () => {
+    alarm: (starting) => {
       alarm = newAlarm();
-      view.sleepBy(alarm);
+      const { week, jar, note } = data.opening;
+      const day = week[(desk.career.day - 1) % week.length] ?? '';
+      view.sleepBy(
+        alarm,
+        starting
+          ? { day, jar: starting.jar, note: { ...starting, says: starting.text }, stays: true }
+          : { day, jar, note },
+      );
     },
     tv: (ready) => {
       tv = newTv(ready);
@@ -952,7 +961,10 @@ function start(): void {
       if (shopper.trod) sound.tread(input.run ? 1.3 : 1);
       // A press buys once, however long it's held, and the click that catches the mouse only does that.
       const buy = input.grab || (input.main && controls.using !== 'touch' && !controls.catching);
-      hud.shopping(shopper.at, buy && !buying, buy, dt);
+      // How many at a time, of what's sold by the piece. A controller's arrows come by way of the menus (hud.ts, `nav`).
+      if (controls.using === 'keys' && (input.swap || input.tool || input.toolBack))
+        hud.howMany(input.toolBack ? -1 : 1);
+      hud.shopping(shopper.at, buy && !buying, dt);
       buying = buy;
       if (shopper.out) hud.walkOut();
     } else if (homebody && !shopper) {
@@ -1013,6 +1025,8 @@ function start(): void {
     for (const e of events) if (e.type === 'spent') desk.spend(e.what);
     if (mode === 'career' && events.some((e) => e.type === 'opened')) desk.openLoop();
     changeTown(events);
+    // Nobody's waiting for them any more, so there's nowhere to park.
+    if (state.town?.park && !desk.out) parkFor(state, data, null);
     if (!shopper && !homebody && !controls.paused) {
       walkOn();
       if (state.motor?.on && state.town) {

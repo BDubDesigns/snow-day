@@ -333,7 +333,8 @@ describe('pushing the same bank over again', () => {
         return (z - s.car.z) / 4 / MPS;
       });
     };
-    for (const from of [LINK, { x: 1.5, z: -4 }]) {
+    // The last row on Main is as near to the sidewalk as the truck may go.
+    for (const from of [LINK, { x: 0.3, z: -4 }]) {
       const [deep, wet] = [rows('deep', from), rows('wet', from)];
       // The bank weighs something: later rows are slower, but nowhere near half as fast.
       expect(deep[4]).toBeLessThan((deep[0] as number) * 0.95);

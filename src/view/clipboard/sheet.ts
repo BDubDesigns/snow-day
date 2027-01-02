@@ -1,5 +1,6 @@
 import type { Job } from '../../core/job';
 import type { LineId } from '../../data';
+import type { Marks } from '../jobBoard';
 import type { NextUp } from '../nextUp';
 import { curve, type Pen, pencil, type Stroke } from './pencil';
 
@@ -35,6 +36,8 @@ export interface Sheet {
   bill: string;
   /** What's next in Career, across the top in place of the heading. */
   next: NextUp | null;
+  /** How the job's marked, in Career: stuck on beside whoever it's for. */
+  marks: Marks | null;
   /** Everything's checked, so the bottom of it is waiting. */
   ready: boolean;
 }
@@ -170,7 +173,19 @@ export function paint(ink: Ink, sheet: Sheet): void {
   ink.fillStyle = '#5c6878';
   spaced(ink, 'FOR', 60, 232, 30, 3);
   ink.fillStyle = INK;
-  words(ink, sheet.who, 146, 235, 56, PRINT, w - 206, '600');
+  const { mission = false, double = false } = sheet.marks ?? {};
+  let right = w - 60;
+  const sticker = (text: string, wide: number, paper: string, pen: string): void => {
+    right -= wide;
+    ink.fillStyle = paper;
+    ink.fillRect(right, 192, wide - 10, 56);
+    ink.fillStyle = pen;
+    words(ink, text, right + 14, 231, 32, PRINT, wide - 38, '600');
+  };
+  if (double) sticker('\u2605 DOUBLE PAY', 238, '#f6c445', '#3a2a05');
+  if (mission) sticker('MISSION', 162, '#08701f', '#ffffff');
+  ink.fillStyle = INK;
+  words(ink, sheet.who, 146, 235, 56, PRINT, right - 146 - 10, '600');
   ink.fillStyle = '#5c6878';
   spaced(ink, 'DONE', 60, 318, 30, 3);
   ink.fillStyle = '#a9b2bd';

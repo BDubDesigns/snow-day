@@ -178,7 +178,8 @@ export type GameEvent =
   /** Snow comes down: how much of it was broken ice, and how packed the rest was (0 to 1). */
   | ({ type: 'land'; volume: number; broken: number; packed: number } & At)
   | ({ type: 'snowmanHit'; part: SnowmanPart; power: number; hard: boolean; dist: number } & At)
-  | ({ type: 'headOff' | 'crumble' } & At)
+  /** He's lost his head, or he's come down, or something's blown him to bits. */
+  | ({ type: 'headOff' | 'crumble'; blown?: boolean } & At)
   | { type: 'rebuilt' }
   /** Somebody on their porch waved, said thank you for a job, or ducked a snowball. */
   | { type: 'waved'; house: string; why: Why }
@@ -188,6 +189,11 @@ export type GameEvent =
   | { type: 'tool'; to: ToolId; by: 'step' | 'last' | 'wheel'; of: number }
   /** They've got to where the GPS was taking them. */
   | { type: 'arrived'; at: string }
+  /** They've pulled up in the spot for a job, so it's started. They tried to start on it before they had. */
+  | { type: 'parked'; at: string; mission: boolean }
+  | { type: 'parkFirst' }
+  /** They keep driving at somebody's lawn. `first` is with the job's spot still to park in. */
+  | { type: 'keepOff'; first: boolean }
   | { type: 'noCar' }
   /** They tried to dig out in the town, where nobody can yet. They asked for the clipboard in a yard that isn't the job. */
   | { type: 'noYard' }

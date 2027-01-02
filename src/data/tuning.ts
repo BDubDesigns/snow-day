@@ -118,7 +118,7 @@ export const tuning = {
         {
           id: 'drive.twist',
           name: 'Swing weight',
-          says: 'How heavy it is to swing round. High feels late',
+          says: 'How heavy it is to swing around. High feels late',
           min: 0.3,
           max: 6,
           step: 0.1,
@@ -135,7 +135,7 @@ export const tuning = {
         {
           id: 'drive.steer.mostRad',
           name: 'Sharpest turn',
-          says: 'The furthest the front wheels go round',
+          says: 'The furthest the front wheels go around',
           unit: '\u00b0',
           times: DEG,
           min: 8,
@@ -341,7 +341,7 @@ export const tuning = {
         {
           id: 'vehicles.truck.drive.twist',
           name: 'Truck: swing weight',
-          says: 'How heavy it is to swing round. High feels late',
+          says: 'How heavy it is to swing around. High feels late',
           min: 0.3,
           max: 6,
           step: 0.1,
@@ -379,7 +379,7 @@ export const tuning = {
         {
           id: 'drive.camera.easePerS',
           name: 'Follows a turn',
-          says: 'How quickly the view swings round with it. Low feels late',
+          says: 'How quickly the view swings around with it. Low feels late',
           min: 0.4,
           max: 20,
           step: 0.1,
@@ -387,7 +387,7 @@ export const tuning = {
         {
           id: 'drive.camera.idleS',
           name: 'Waits for you',
-          says: 'How long after you look round before it follows again',
+          says: 'How long after you look around before it follows again',
           unit: ' s',
           min: 0.1,
           max: 6,
@@ -475,7 +475,7 @@ export const tuning = {
         {
           id: 'plow.blade.angleDeg',
           name: 'Blade angle',
-          says: 'How far round it swings to throw to one side',
+          says: 'How far around it swings to throw to one side',
           unit: '\u00b0',
           min: 10,
           max: 50,
@@ -493,7 +493,7 @@ export const tuning = {
         {
           id: 'plow.spillsAt',
           name: 'Spills over',
-          says: 'How high it heaps up before it runs round both ends',
+          says: 'How high it heaps up before it runs around both ends',
           ...percent,
           min: 40,
           max: 250,
@@ -554,7 +554,7 @@ export const tuning = {
         {
           id: 'thrower.chute.aroundDeg',
           name: 'Chute angle',
-          says: 'How far round it goes to throw to one side',
+          says: 'How far around it goes to throw to one side',
           unit: '\u00b0',
           min: 40,
           max: 120,
@@ -577,7 +577,7 @@ export const tuning = {
         {
           id: 'tools.shovels.pusher.push.angle.deg',
           name: 'Angle',
-          says: 'How far round the blade goes to one side',
+          says: 'How far around the blade goes to one side',
           unit: '\u00b0',
           min: 10,
           max: 45,
@@ -627,7 +627,7 @@ export const tuning = {
         {
           id: 'tools.shovels.blower.blow.turnDegPerS',
           name: 'Turning',
-          says: 'How quickly it comes round while it is working',
+          says: 'How quickly it comes around while it is working',
           unit: '\u00b0/s',
           min: 15,
           max: 240,
@@ -665,7 +665,7 @@ export const tuning = {
         {
           id: 'tools.shovels.blower.blow.chute.aroundDeg',
           name: 'Chute angle',
-          says: 'How far round it goes to throw to one side',
+          says: 'How far around it goes to throw to one side',
           unit: '\u00b0',
           min: 20,
           max: 120,

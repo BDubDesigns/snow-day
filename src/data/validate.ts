@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { idsOf, type Kind } from '../core/saves';
 import { lotAt, rowOf, toTown } from '../core/town';
 import { dialProblems } from '../tuning/dials';
 import { gameDataShape, type GameData, type Yard } from './schema';
@@ -167,6 +168,21 @@ function checkTour(data: GameData, issue: (path: Path, message: string) => void)
  * Checks across data files that one field's schema can't: things stand inside the snow grid, and
  * numbers that depend on each other agree.
  */
+/** What's said about the ids in old saves has to be about ones that are no more, and end at one that is. */
+function checkSaves(data: GameData, issue: (path: Path, message: string) => void): void {
+  const { renamed, gone } = data.saves;
+  for (const [kind, ids] of Object.entries(idsOf(data)) as [Kind, string[]][]) {
+    const left = gone[kind] ?? {};
+    for (const [was, is] of Object.entries(renamed[kind] ?? {})) {
+      if (ids.includes(was)) issue(['saves', 'renamed', kind, was], 'There still is one');
+      if (!ids.includes(is) && !(is in left))
+        issue(['saves', 'renamed', kind, was], `There is no ${is}`);
+    }
+    for (const was of Object.keys(left))
+      if (ids.includes(was)) issue(['saves', 'gone', kind, was], 'There still is one');
+  }
+}
+
 function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
   const issue = (path: Path, message: string): void => {
     ctx.addIssue({ code: 'custom', path, message });
@@ -187,7 +203,8 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
     const inWalk = (p: { x: number; z: number }): boolean =>
       p.x > walk.minX && p.x < walk.maxX && p.z > walk.minZ && p.z < walk.maxZ;
     if (!inWalk(spawn)) issue([...at, 'spawn'], 'The player starts outside the yard');
-    if (!inWalk(yard.snowman)) issue([...at, 'snowman'], 'The snowman is out of the yard');
+    if (yard.snowman && !inWalk(yard.snowman))
+      issue([...at, 'snowman'], 'The snowman is out of the yard');
     yard.shovelSpots.forEach((s, i) => {
       if (!inWalk(s)) issue([...at, 'shovelSpots', i], 'This shovel is out of reach');
     });
@@ -322,6 +339,8 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
     if (mission && career.neighbors.findIndex((n) => n.mission?.id === mission.id) !== i)
       issue([...at, 'id'], 'Two missions share this id');
     if (mission && route) issue(at, 'Nothing changes at a road');
+    if (mission?.off && mission.off.takes >= data.vehicles[mission.off.ride].price)
+      issue([...at, 'off', 'takes'], 'This would be giving it away');
     const errand = data.houses.find((h) => h.id === house)?.errand;
     const told = career.neighbors.some((n) => n.house === house && n.mission);
     if (!mission && errand && !told && missions.list.includes(id))
@@ -340,14 +359,25 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
   });
   if (!missions.list.includes(weather.waits.done))
     issue(['career', 'weather', 'waits', 'done'], 'This is no mission, so it might never be done');
-  urgent.who.forEach((id, i) => {
+  urgent.who.forEach(({ id }, i) => {
     if (!named(id)) issue(['career', 'urgent', 'who', i], 'There is no neighbor with this id');
-    if (missions.list.includes(id))
-      issue(['career', 'urgent', 'who', i], 'This one is a mission already');
+    if (career.neighbors.some((n) => n.id === id && n.once))
+      issue(
+        ['career', 'urgent', 'who', i],
+        'They only ever call the once, and a rush comes after that',
+      );
   });
-  career.chapters.forEach(({ last }, i) => {
-    if (!missions.list.includes(last))
-      issue(['career', 'chapters', i, 'last'], 'This is no mission, so it might never end');
+  career.chapters.forEach(({ opens, ends }, i) => {
+    const at = ['career', 'chapters', i];
+    if (ends && !missions.list.includes(ends.last))
+      issue([...at, 'ends', 'last'], 'This is no mission, so it might never end');
+    if (!ends && i < career.chapters.length - 1)
+      issue([...at, 'ends'], 'Nobody would ever get to the next one');
+    if (!opens) return;
+    // The first thing that happens in it is the first mission after the last of the one before.
+    const last = career.chapters[i - 1]?.ends?.last ?? '';
+    if (missions.list.indexOf(opens.about) !== missions.list.indexOf(last) + 1)
+      issue([...at, 'opens', 'about'], "This isn't the first mission in it");
   });
   data.leavers.who.forEach(({ id, house, sells, later }, i) => {
     if (sells && (!later || !career.shop.some((w) => w.tool === sells)))
@@ -402,7 +432,7 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
       (n) =>
         !n.needs &&
         !n.loop &&
-        !urgent.who.includes(n.id) &&
+        !urgent.who.some((w) => w.id === n.id) &&
         (n.comes?.every ?? 1) === 1 &&
         !n.comes?.notAfter.includes(storm),
     );
@@ -411,6 +441,7 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
   }
   if (parts.length + spare > career.most)
     issue(['career', 'spare'], 'More call than there is room for on the board');
+  checkSaves(data, issue);
   const { editions, achievements } = data;
   const { ends, lastDay } = editions.demo;
   if (!ends) issue(['editions', 'demo', 'ends'], 'The demo never ends');
@@ -453,7 +484,7 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
     if (needs && (needs === tool || !(needs in data.vehicles || gets.includes(needs)))) {
       issue(['career', 'shop', i, 'needs'], 'This waits for something the shop never sells');
     }
-    if (tool in data.toys !== (each === true)) {
+    if (tool in data.toys !== (each !== undefined)) {
       issue(['career', 'shop', i, 'each'], 'Toys are sold by the one, and nothing else is');
     }
     if (career.tools.some((t) => t === tool)) {

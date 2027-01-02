@@ -5,7 +5,7 @@ import { distToBox } from '../src/core/snowField';
 import { restart } from '../src/core/state';
 import { stormOf } from '../src/core/storm';
 import type { GameData } from '../src/data';
-import { game as data, Script } from './play';
+import { game as data, must, Script } from './play';
 
 const houses = data.houses.map((h) => h.id);
 /** The four ways out of a yard: which way they face, and the line a body stops at. */
@@ -235,9 +235,10 @@ describe('snow out on the road', () => {
   });
 });
 
-describe.each(houses)('the snowman at %s', (id) => {
+const made = houses.filter((id) => atHouse(data, id).yard.snowman);
+describe.each(made)('the snowman at %s', (id) => {
   const at = atHouse(data, id);
-  const { snowman: man } = at.yard;
+  const man = must(at.yard.snowman);
 
   it('stands well clear of the walk and the driveway', () => {
     for (const area of [...walkLegs(at.yard), at.yard.driveway])
@@ -255,6 +256,12 @@ describe.each(houses)('the snowman at %s', (id) => {
       for (let i = 0; i < 200 && !p.shove.stuck && !p.shove.refused; i++)
         s.run(1 / 60, { moveZ: 1 });
       s.run(0.6, { main: false, moveZ: 0 });
+    }
+    // A tiny one hasn't the width to hold up a blade's worth of it.
+    const { r } = at.snowman.kinds[man.kind].base;
+    if (r < 0.4) {
+      expect(snow.blocked(man.x, man.z)).toBe(true);
+      return;
     }
     const against = [0.35, 0.4, 0.45, 0.5].map((d) => snow.depthAt(man.x + d, man.z));
     expect(Math.max(...against)).toBeGreaterThan(behind * 1.35);

@@ -38,11 +38,13 @@ import { shovelGeometry } from './gear/shovel';
 import { Driving } from './driving';
 import type { Title } from './clipboard/board';
 import { Held } from './held';
+import { HouseLine } from './houseLine';
 import { onFront, wearsPlow } from '../core/plow';
 import { chuteAt, mouthAt } from '../core/thrower';
 import { GearForSale } from './gearForSale';
 import { TrunkView } from './leaving/trunkView';
 import { ThrowerView } from './throwerView';
+import { ParkSpot } from './parkSpot';
 import { PlowView } from './plowView';
 import { RideShade } from './rideShade';
 import { Mirror } from './mirror';
@@ -63,7 +65,7 @@ import { propMaterial, TOWN_FRAME, type Walls } from './propKit';
 import { dressSky, makeSky, type Sky } from './sky';
 import { lumpyBall } from './snowmanView';
 import { type AtHome, GarageView } from './garage/garageView';
-import { Bedside } from './opening/bedside';
+import { Bedside, type Morning } from './opening/bedside';
 import type { Alarm } from '../core/alarm';
 import type { Tv } from '../core/tv';
 import { LivingRoom } from './news/livingRoom';
@@ -112,7 +114,7 @@ type Visit =
   { in: 'store'; shopper: Shopper; left: readonly WareId[] } | { in: 'home'; home: AtHome };
 
 /** What a step can be about that's out in the world: the board in the garage, the store's doors, or what they drive. */
-export type Seeks = 'board' | 'doors' | 'ride';
+export type Seeks = 'board' | 'doors' | 'ride' | 'spot';
 
 /** A yard this near (m from the edge of its ground) is drawn close up, and nearer still so is snow they've dug. */
 const CLOSE_M = 10;
@@ -1181,6 +1183,8 @@ export class GameView {
       if (!town || this.#inside) return null;
       if (this.#seeks === 'ride')
         return motor ? { ...toYard(town.place, motor), low: 0.3, high: 1.6 } : null;
+      if (this.#seeks === 'spot')
+        return town.park ? { ...toYard(town.place, town.park), low: 0, high: 1.5 } : null;
       const shop = this.#seeks === 'doors' ? storeIn(this.#data) : null;
       if (!shop) return null;
       const at = toTown(shop.place, { x: store.way.x, z: shop.frontM });
@@ -1282,7 +1286,7 @@ export class GameView {
     return this.#ratio;
   }
 
-  /** Everybody whose gold job's done, by house, for what's changed there. Null when nothing has: in Arcade. */
+  /** Everybody whose mission's done, by house, for what's changed there. Null when nothing has: in Arcade. */
   helped(houses: readonly string[] | null): void {
     if (this.#helped.set(houses)) this.#shadowDue = true;
   }
@@ -1821,6 +1825,27 @@ export class GameView {
         }
         case 'headOff':
         case 'crumble':
+          // All of him at once is a good deal more of it, and it goes every way there is.
+          if (e.type === 'crumble' && e.blown) {
+            this.#puff({
+              at: e,
+              n: 90,
+              dir: { x: 0, y: 3, z: 0 },
+              spread: 5.5,
+              size: 0.05,
+              life: 1,
+            });
+            this.#puff({
+              at: e,
+              n: 22,
+              dir: { x: 0, y: 1.2, z: 0 },
+              spread: 3.2,
+              size: 0.6,
+              life: 1.3,
+              mist: 1,
+              alpha: 0.6,
+            });
+          }
           this.#puff({
             at: e,
             n: 46,
@@ -1839,7 +1864,11 @@ export class GameView {
             mist: 1,
             alpha: 0.5,
           });
-          this.#unstick(e.type === 'headOff' ? ['head', 'hat'] : ['head', 'hat', 'middle']);
+          this.#unstick(
+            e.type === 'headOff'
+              ? ['head', 'hat']
+              : ['head', 'hat', 'middle', ...(e.blown ? ['base'] : [])],
+          );
           break;
         case 'rebuilt':
           this.#unstick(['head', 'hat', 'middle', 'base']);
@@ -1942,10 +1971,10 @@ export class GameView {
     gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
   }
 
-  /** Has them in bed with an alarm about to go off, or up and about with null. */
-  sleepBy(alarm: Alarm | null): void {
+  /** Has them in bed with an alarm about to go off on this morning, or up and about with null. */
+  sleepBy(alarm: Alarm | null, morning?: Morning): void {
     this.#alarm = alarm;
-    if (alarm) this.#bedside ??= new Bedside(this.#data, this.#noise);
+    if (alarm && morning) this.#bedside ??= new Bedside(this.#data, this.#noise, morning);
     else {
       this.#bedside?.dispose();
       this.#bedside = null;
@@ -2215,6 +2244,30 @@ export class GameView {
     this.ridesReady = true;
   }
 
+  /** Where to park for the job they're off to, and a line round whose house that is. */
+  #marks(state: GameState, dt: number): void {
+    const { town, motor, player } = state;
+    const park = town?.park ?? null;
+    if (!park && !this.#spot) return;
+    if (!this.#spot || !this.#line) {
+      this.#spot = new ParkSpot(this.#data, this.#noise);
+      this.#line = new HouseLine(this.#data, (house) => this.#town.solidOf(house));
+      this.#town.group.add(this.#spot.group, this.#line.mesh);
+      void this.#warm(this.#spot.group);
+      void this.#warm(this.#line.mesh);
+    }
+    const from = town && motor?.on ? motor : toTown(this.#at.place, player);
+    const lies = (x: number, z: number): number => {
+      const there = toYard(this.#at.place, { x, z });
+      return state.snow.heightAt(there.x, there.z);
+    };
+    this.#spot.update(park, from, lies, dt);
+    const { seenM } = this.#data.parking.house;
+    this.#line.update(park, from, this.#camera, Math.min(seenM, this.#fog.far), dt);
+  }
+  #spot: ParkSpot | null = null;
+  #line: HouseLine | null = null;
+
   /** Everything there is to drive, where it stands, with their tools in the back of theirs. */
   #rides(state: GameState, dt: number): void {
     const { motor, others, town } = state;
@@ -2235,6 +2288,7 @@ export class GameView {
       });
       if (moved) this.#shadowDue ||= this.#frame % 12 === 0;
     }
+    this.#marks(state, dt);
     if (!motor || !this.#driving) return;
     const home = this.#inside?.in === 'home' ? this.#garageView().stowed : null;
     // Whatever's in their hands isn't in there. At the wheel they've put it back.
@@ -2308,6 +2362,8 @@ export class GameView {
     const swept = state.route?.job.sweptS ?? 0;
     if (swept !== this.#swept) this.#shadowDue = true;
     this.#swept = swept;
+    for (const [id, kept] of town.kept)
+      if (kept.snowman?.stump && this.#yards.get(id)?.struck(dt)) this.#shadowDue = true;
     for (const [id, kept] of town.kept) {
       if (this.#frame % 2 && (plow?.takes || state.thrower?.flow)) break;
       const yard = kept.snow.plowed ? this.#yards.get(id) : undefined;

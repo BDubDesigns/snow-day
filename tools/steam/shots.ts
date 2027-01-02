@@ -400,13 +400,14 @@ export const SHOTS: Shot[] = [
     scene: { storm: 'fresh', house: 'ring', hour: 'midday', tools: ['red', 'hands'] },
     play: (s) => {
       take(s, 'hands');
-      const { snowman } = s.data;
       const { snowman: man } = s.data.yard;
+      if (!man) return;
+      const { head } = s.data.snowman.kinds[man.kind];
       s.put(man.x - 1.6, man.z + 4.6);
-      look(s, man.x, snowman.head.y - 0.4, man.z, 0.1).run(0.4);
+      look(s, man.x, head.y - 0.4, man.z, 0.1).run(0.4);
       s.tap('main').run(0.8);
       s.roll().run(0.5);
-      look(s, man.x, snowman.head.y - 0.1, man.z, 0.4);
+      look(s, man.x, head.y - 0.1, man.z, 0.4);
       s.run(1.35, { main: true }).run(1.7, { main: false }).cut();
     },
   },

@@ -1,7 +1,7 @@
 import type { Offer } from '../../core/career';
 import { houseOf } from '../../core/house';
 import type { GameData } from '../../data';
-import { dollars } from '../jobBoard';
+import { dueBy, payShort } from '../jobBoard';
 
 /** What's jotted down about one call: who it was, where they live, and what it's worth. */
 export interface Note {
@@ -10,19 +10,21 @@ export interface Note {
   /** What kind of a house it is, or what road. Nothing for somewhere that goes by its own name. */
   kind: string;
   pays: string;
-  gold: boolean;
+  /** It pays double, so it's on gold paper, and it's a mission, so it says so in green. */
+  double: boolean;
+  story: boolean;
   /** What time it has to be done by, for one that can't wait. */
   by: string;
 }
 
 /** A note for everybody who's called today and hasn't been seen to yet. */
 export function notesFor(data: GameData, offers: readonly Offer[]): Note[] {
-  const { dueBy } = data.career;
-  return offers.map(({ neighbor, pays, gold, by, off }) => {
+  return offers.map((offer) => {
+    const { neighbor, double, story } = offer;
     const { id, name, house, route } = neighbor;
     const kind = route ? '' : houseOf(data, house).name;
     return {
-      ...{ id, name, gold, pays: `${dollars(pays)}${off ? ' off' : ''}` },
+      ...{ id, name, double: double !== null, story, pays: payShort(offer) },
       // Somewhere in town keeps its own name.
       kind:
         kind === name
@@ -30,7 +32,7 @@ export function notesFor(data: GameData, offers: readonly Offer[]): Note[] {
           : data.town.landmarks.some((l) => l.name === kind)
             ? kind
             : kind.toLowerCase(),
-      by: by === 'morning' || by === 'midday' ? dueBy[by] : '',
+      by: dueBy(data, offer),
     };
   });
 }

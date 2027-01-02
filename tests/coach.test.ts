@@ -17,6 +17,7 @@ const start: Now = {
     going: false,
     strays: false,
     there: false,
+    parks: false,
     droveM: 0,
   },
   ...{ onIt: false, load: false, tool: 'red', owns: 1, board: false, ready: false },
@@ -96,6 +97,17 @@ describe('the how-to steps in Career', () => {
     // A job that needs it has a button of its own for that.
     const d = new Beginner();
     expect(d.wait(1, { stows: true, out: true, packs: true })).toBe('load');
+  });
+
+  it('say to stop in the spot once they can see it, and then not where the line goes', () => {
+    const b = new Beginner();
+    b.had.push('calls', 'pick', 'go');
+    expect(b.wait(1, { at: 'wheel', out: true, going: true })).toBe('line');
+    expect(b.wait(1, { parks: true })).toBe('spot');
+    // Out on foot short of it, it's still the spot they're after.
+    expect(b.wait(1, { at: 'kerb' })).toBe('spot');
+    expect(b.wait(1, { at: 'wheel', parks: false, going: false, there: true })).toBe('stop');
+    expect(b.had).toEqual(expect.arrayContaining(['spot', 'line']));
   });
 
   it('go from the garage to the pay, each once the last is done', () => {

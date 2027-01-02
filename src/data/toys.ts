@@ -27,7 +27,7 @@ export const toys = {
       outM: [1.2, 3.6],
       upMps: [2.6, 5.4],
       car: { m: 1.7, share: 0.7 },
-      snowman: { headM: 1.9, allM: 1.05 },
+      snowman: { headM: 1.5, allM: 0.85 },
       startlesM: 14,
       shove: { m: 2.2, mps: 3.4 },
     },

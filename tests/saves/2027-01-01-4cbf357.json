@@ -1,0 +1,18 @@
+[
+  {
+    "when": "The first morning",
+    "text": "{\"version\":1,\"day\":1,\"money\":0,\"tools\":[\"red\"],\"load\":[\"red\"],\"snowshoes\":false,\"rides\":[],\"plow\":false,\"thrower\":false,\"opened\":false,\"worked\":[],\"calls\":[\"alder\",\"birch\",\"hawthorn\",\"lindenWalk\",\"halloran\"],\"done\":[],\"been\":[\"home\"],\"storm\":\"powder\",\"night\":1,\"everybody\":null,\"taught\":[]}"
+  },
+  {
+    "when": "After the first job",
+    "text": "{\"version\":1,\"day\":1,\"money\":30,\"tools\":[\"red\"],\"load\":[\"red\"],\"snowshoes\":false,\"rides\":[],\"plow\":false,\"thrower\":false,\"opened\":false,\"worked\":[{\"neighbor\":\"alder\",\"percent\":100,\"paid\":30}],\"calls\":[\"alder\",\"birch\",\"hawthorn\",\"lindenWalk\",\"halloran\"],\"done\":[\"alder\"],\"been\":[\"home\",\"single\"],\"storm\":\"powder\",\"night\":1,\"everybody\":null,\"taught\":[]}"
+  },
+  {
+    "when": "The evening of day 5",
+    "text": "{\"version\":1,\"day\":5,\"money\":445,\"tools\":[\"red\",\"brush\",\"pusher\",\"steel\",\"salt\"],\"load\":[\"brush\",\"pusher\",\"steel\"],\"snowshoes\":true,\"rides\":[],\"plow\":false,\"thrower\":false,\"opened\":false,\"worked\":[{\"neighbor\":\"grange\",\"percent\":100,\"paid\":90},{\"neighbor\":\"alder\",\"percent\":100,\"paid\":15},{\"neighbor\":\"birch\",\"percent\":100,\"paid\":30}],\"calls\":[\"grange\",\"alder\",\"birch\",\"lindenWalk\",\"juniper\"],\"done\":[\"alder\",\"birch\",\"hawthorn\",\"hall\",\"juniper\",\"pruitt\",\"grange\"],\"been\":[\"home\",\"single\",\"store\",\"short\",\"brick\",\"hall\",\"hens\",\"side\",\"steps\",\"grange\"],\"storm\":\"powder\",\"night\":4,\"everybody\":2,\"taught\":[]}"
+  },
+  {
+    "when": "Everything there was to have",
+    "text": "{\"version\":1,\"day\":42,\"money\":4483,\"tools\":[\"red\",\"brush\",\"pusher\",\"steel\",\"salt\",\"blower\",\"firecracker\"],\"load\":[\"brush\",\"pusher\",\"steel\",\"salt\",\"blower\"],\"snowshoes\":true,\"rides\":[\"truck\"],\"plow\":true,\"thrower\":true,\"opened\":true,\"worked\":[{\"neighbor\":\"birch\",\"percent\":100,\"paid\":39,\"melt\":16,\"gas\":5}],\"calls\":[\"birch\",\"hawthorn\",\"linden\",\"loop\",\"manor\"],\"done\":[\"alder\",\"birch\",\"hawthorn\",\"hall\",\"juniper\",\"pruitt\",\"grange\",\"sorrelWalk\",\"tamarack\",\"linden\",\"halloran\",\"sides\",\"drift\",\"manor\",\"loop\",\"rowan\"],\"been\":[\"home\",\"hall\",\"brick\",\"short\",\"steps\",\"side\",\"ring\",\"shed\",\"grange\",\"double\",\"hens\",\"drive\",\"single\",\"manor\",\"bar\",\"station\",\"store\",\"sides\",\"drift\",\"loop\"],\"storm\":\"deep\",\"night\":41,\"everybody\":2,\"taught\":[\"start\",\"walk\",\"paid\",\"evening\",\"few\",\"gold\",\"everybody\",\"doctor\",\"store\",\"trunk\",\"longWalk\",\"driveway\",\"wet\",\"deep\",\"calls\",\"pick\",\"go\",\"line\",\"stop\",\"over\",\"fill\",\"throw\",\"look\",\"more\",\"push\",\"swap\",\"ready\",\"sign\",\"home\",\"inside\",\"ware\",\"buy\",\"back\",\"load\",\"bed\"]}"
+  }
+]

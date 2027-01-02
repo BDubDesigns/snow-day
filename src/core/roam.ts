@@ -8,7 +8,9 @@ import type { SnowField } from './snowField';
 import { type Gps, noGps } from './gps';
 import { fitCar } from './garage';
 import { type Job, newJob } from './job';
+import type { Kerb } from './lawns';
 import { type Leaving, leaversOn } from './leaving';
+import type { Park } from './parking';
 import { type GameState, newGame } from './state';
 import { shutDoor, type StoreDoor } from './storeDoor';
 import { lotAt, type Place, placeOf, type Spot, toTown, toYard, turned } from './town';
@@ -56,6 +58,10 @@ export interface Around {
   gps: Gps;
   /** And to wherever they've picked off the map themselves, for as long as that takes. The job's is still there. */
   own: Gps;
+  /** Where they park for the job they've taken, and whether they have. */
+  park: Park | null;
+  /** How long they've been up against somebody's lawn at the wheel. */
+  kerb: Kerb;
   /** Whoever's snowed in round town, or was. */
   leavers: Leaving[];
 }
@@ -126,6 +132,8 @@ export function letOut(
     icy: false,
     gps: noGps(),
     own: noGps(),
+    park: null,
+    kerb: { s: 0, toldS: -Infinity },
     leavers,
   };
   open(state.snow, state.town, state.town.place);

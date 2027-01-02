@@ -3,7 +3,7 @@
 /** Which edition this is. package.js writes edition.json as it builds one, and without it this is the demo. */
 export const NAMES = { demo: "It's Sticking! Demo", full: "It's Sticking!" };
 
-/** The folder both editions keep their saves in, so the full game finds the demo's. */
+/** The folder both editions keep their saves in, so the full game finds the demo's. Changing it loses everybody's. */
 export const FOLDER = 'Its Sticking';
 
 /** The page is laid out about this tall (CSS px) and scaled up to the screen, so its words are as big on any of them. */

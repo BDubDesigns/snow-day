@@ -45,6 +45,7 @@ const said = z.discriminatedUnion('t', [
     headHp: small,
     middleHp: small,
     hatOn: z.boolean(),
+    stump: z.boolean(),
     rebuildS: amount,
     hits: z.number().int().min(0).max(1e6),
     push: z.object({ x: z.number().min(-1).max(1), z: z.number().min(-1).max(1), count: small }),

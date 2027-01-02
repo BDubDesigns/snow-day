@@ -49,7 +49,7 @@ const SAID = 3;
 const BODIES = 4;
 const DEEDS = 5;
 
-const BODY_KINDS: readonly BodyKind[] = ['clump', 'ball', 'head', 'hat', 'toy'];
+const BODY_KINDS: readonly BodyKind[] = ['clump', 'ball', 'head', 'hat', 'toy', 'arm'];
 /** How many numbers go with each thing in the air, and how many of theirs there can be at once. */
 const BODY = 16;
 const MOST_BODIES = 200;
@@ -229,7 +229,8 @@ export class Together {
     this.#tellBodies(state);
     for (const e of events) {
       if (e.type === 'cleared') this.#say({ t: 'done', epoch: this.#epoch, old: false });
-      if (e.type === 'snowmanHit' || e.type === 'rebuilt') this.#tellMan(state);
+      if (e.type === 'snowmanHit' || e.type === 'crumble' || e.type === 'rebuilt')
+        this.#tellMan(state);
     }
     if (this.#deeds.length < 24) this.#deeds.push(...worthTelling(events));
     if (due('moves', coop.movesHz)) {
@@ -364,13 +365,15 @@ export class Together {
   }
 
   #tellMan(state: GameState): void {
-    const { headHp, middleHp, hatOn, rebuildS, hits, push } = state.snowman;
+    if (!state.snowman) return;
+    const { headHp, middleHp, hatOn, stump, rebuildS, hits, push } = state.snowman;
     this.#say({
       t: 'man',
       epoch: this.#epoch,
       headHp,
       middleHp,
       hatOn,
+      stump,
       rebuildS,
       hits,
       push: { ...push, count: push.count % 1000 },
@@ -496,10 +499,10 @@ export class Together {
         } else signedToo(state);
         break;
       case 'man': {
-        if (!state) break;
-        const { headHp, middleHp, hatOn, rebuildS, hits, push } = said;
-        Object.assign(state.snowman, { headHp, middleHp, hatOn, rebuildS, hits, push });
-        if (hatOn) state.bodies = state.bodies.filter((b) => b.kind !== 'hat');
+        if (!state?.snowman) break;
+        const { headHp, middleHp, hatOn, stump, rebuildS, hits, push } = said;
+        Object.assign(state.snowman, { headHp, middleHp, hatOn, stump, rebuildS, hits, push });
+        if (hatOn) state.bodies = state.bodies.filter((b) => b.kind !== 'hat' && b.kind !== 'arm');
         break;
       }
       case 'away':

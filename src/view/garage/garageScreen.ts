@@ -15,7 +15,7 @@ import {
 import type { GameData, RideId, ToolId } from '../../data';
 import type { Desk } from '../desk';
 import type { DeviceKind } from '../input/moves';
-import { dollars, inWords, payWords, toolName, wareName } from '../jobBoard';
+import { atStart, dollars, inWords, payWords, toolName, wareName, whyDouble } from '../jobBoard';
 import { toolPicture } from '../toolPictures';
 import { greet } from './greet';
 
@@ -112,7 +112,9 @@ export class GarageScreen {
     const offer = this.#offer;
     if (is === drives(this.#data, career)) return;
     if (offer && rideFor(this.#data, offer.neighbor) && this.#onlyIn !== is) {
-      this.tell(`${offer.neighbor.name} needs the ${this.#called(drives(this.#data, career))}`);
+      this.tell(
+        `${atStart(offer.neighbor.name)} needs the ${this.#called(drives(this.#data, career))}`,
+      );
       return;
     }
     const left = this.#desk.ride(is);
@@ -204,7 +206,8 @@ export class GarageScreen {
     const due = toStow(this.#data, career);
     if (!offer && due)
       this.tell(`Your ${toolName(this.#data, due as Named)} is here! Load it in the ${back}`);
-    else if (offer && only) this.tell(`${offer.neighbor.name} needs the ${this.#called(only)}`);
+    else if (offer && only)
+      this.tell(`${atStart(offer.neighbor.name)} needs the ${this.#called(only)}`);
     else if (offer?.neighbor.route)
       this.tell(`${offer.neighbor.name}: nothing to load for this one`);
     else if (offer) {
@@ -470,7 +473,7 @@ export class GarageScreen {
     } else if (at === 'calls') {
       const who = this.#desk.offers().map((o) => inWords(o.neighbor.name));
       const says = offer
-        ? `You're off to ${inWords(offer.neighbor.name)}, for ${payWords(this.#data, offer)}.`
+        ? `You're off to ${inWords(offer.neighbor.name)}, for ${[payWords(this.#data, offer), whyDouble(this.#data, offer)].filter(Boolean).join(', ')}.`
         : who.length
           ? `${capital(list(who))}.`
           : 'Nobody else today.';
