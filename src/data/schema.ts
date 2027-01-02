@@ -1327,6 +1327,14 @@ export const editionsSchema = z.object({
   full: editionSchema,
 });
 
+const savedKind = z.enum(['neighbors', 'tools', 'toys', 'rides', 'places', 'lessons', 'storms']);
+/** What's become of ids that old saves still have in them. */
+export const savesSchema = z.object({
+  renamed: z.partialRecord(savedKind, z.record(z.string().min(1), z.string().min(1))),
+  /** Whole dollars back for each. */
+  gone: z.partialRecord(savedKind, z.record(z.string().min(1), z.number().int().min(0))),
+});
+
 /** Something Steam keeps, and what a career has to have for it: any one of these. */
 export const achievementSchema = z.object({
   id: z.string().regex(/^[A-Z_]+$/),
@@ -2475,6 +2483,7 @@ export const gameDataShape = z.object({
   news: newsSchema,
   people: peopleSchema,
   editions: editionsSchema,
+  saves: savesSchema,
   achievements: z.array(achievementSchema),
   store: storeSchema,
   garage: garageSchema,

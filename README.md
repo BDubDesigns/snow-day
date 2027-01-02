@@ -407,6 +407,36 @@ that visit only.
   took
 - `tools/shots/levels.ts` draws the same spots at every level and prints what each costs
 
+## Saved careers
+
+A career is one small piece of JSON: a version number, what they have, and the ids of everything they've done. An update must
+never cost anybody that.
+
+- **Any old save opens in any newer version.** `unpack` (`src/core/saves.ts`) gets it ready for this one, and `readSave`
+  (`src/core/career.ts`) makes a career of it. What an old save hasn't got is whatever it would have been back then
+- **An id that changes** (a neighbor, house, tool, toy, vehicle, lesson or storm) takes a line in `src/data/saves.ts`: what it
+  was called and what it's called now, or that it's gone and how many dollars they get back for it. Without one, the tests
+  fail. If it got out anyway, only that one thing is left out, and a copy of the save is put aside first
+- **Something new in a career** goes in `KEPT` in `src/core/career.ts`, and `carryOn` says what it is for a save without it
+- **The same words meaning something else** takes a new version: a step at the end of `STEPS` in `src/core/saves.ts`. It's still
+  version 1. Builds from before January 2027 throw away any other, so don't put it up while one of those is still out
+- **Chapters are only added at the end** of the list, since a save counts how many are over
+- **Nothing's written over a save that can't be got back** (`src/view/keeper.ts`). One that won't open is first copied to
+  `snow-day-career-kept-1` (then 2, and so on). One a newer version made is left alone, and nothing's saved till this game's as
+  new. The main screen says so under Career, and the log has `career.shut`, `career.lost`, `career.putAside` and
+  `career.notSaved`
+- **Real saves from every version** are in `tests/saves/`, and `tests/saves.test.ts` opens them all. `npm run saves` adds
+  today's. Run it when the tests ask for it, and for each version that goes on sale
+- **The names they're saved under never change**, in `src/data/editions.ts` or `desktop/settings.js`. On the web a save also belongs
+  to the page's address, so moving the game to another one leaves every save behind, unless something's built to carry them over
+- **From the demo to the full game:** `from` in `src/data/editions.ts`. Take that line out and the full game starts afresh. Put both
+  apps out together, so the full game is never older than the demo that made the save
+
+On Steam the two are separate apps, but on one Windows computer they share a folder ("Desktop app" below), so that needs
+nothing more. Two cases do. On another computer only Steam Cloud can bring the demo's save along: that takes the full game's
+number in "Shared cloud APP ID" in Steamworks, and Steam says it does nothing till the full game is released. And on a
+Steam Deck running the Windows build, each app gets a Windows folder of its own, so there it's Steam Cloud as well.
+
 ## Desktop app
 
 `desktop/` is the same game as a Windows (and Linux) app, for Steam: Electron, with its own `package.json`, so nothing

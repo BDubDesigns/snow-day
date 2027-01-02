@@ -30,6 +30,7 @@ import {
 import { houseOf } from './house';
 import { lessonIds, longSince } from './lessons';
 import { Rng } from './rng';
+import { idsOf, type Opened, type Raw, type Shut, unpack, VERSION } from './saves';
 import { stormOf } from './storm';
 
 // Career's own rules, apart from how shoveling works and with no drawing in them: the day, the jobs on
@@ -1048,66 +1049,68 @@ export function morningOf(data: GameData, neighbor: string, told = false): Caree
   return null;
 }
 
-/** Changes whenever an older save wouldn't mean the same thing any more. */
-const VERSION = 1;
-
 export function toSave(career: Career): string {
   return JSON.stringify({ version: VERSION, ...career });
 }
+
+/** Everything that's kept. Something new in a career has to be here as well, so a save with it in is known for what it is. */
+const KEPT: Record<keyof Career, true> = {
+  ...{ day: true, money: true, tools: true, load: true, toLoad: true, credit: true, stash: true },
+  ...{ feats: true, snowshoes: true, rides: true, takes: true, plow: true, thrower: true },
+  ...{ opened: true, worked: true, calls: true, done: true, been: true, storm: true, night: true },
+  ...{ everybody: true, taught: true, ended: true, news: true },
+};
 
 /** A saved career, or null if it isn't one this version of the game can carry on. */
 export function fromSave(
   data: GameData,
   text: string,
-  /** What was on their map, for a save from before that was kept with it. */
   mapped: readonly string[] = [],
 ): Career | null {
-  let old: Partial<Record<string, unknown>> | null;
+  const read = readSave(data, text, mapped);
+  return typeof read === 'string' ? null : read.career;
+}
+
+/** A saved career, the version it `was`, and what of it there's no place for in this one, or why it can't be carried on. */
+export function readSave(
+  data: GameData,
+  text: string,
+  /** What was on their map, for a save from before that was kept with it. */
+  mapped: readonly string[] = [],
+): { career: Career; lost: readonly string[]; was: number } | Shut {
+  const read = unpack(data, text, Object.keys(KEPT));
+  if (typeof read === 'string') return read;
+  const { old, lost, was } = read;
   try {
-    old = JSON.parse(text) as Partial<Record<string, unknown>> | null;
+    return { career: carryOn(data, old, mapped), lost, was };
   } catch {
-    return null;
+    // Nothing that's in a save should ever stop the game from opening.
+    return 'garbled';
   }
-  if (typeof old !== 'object' || old?.['version'] !== VERSION) return null;
-  // One from before there was anything to drive hasn't bought any of it, nor the plow, and hasn't been anywhere with it. Nor
-  // has one from before there were snowshoes got any of those.
-  const { day, money, load, worked, rides = [], plow = false, thrower = false } = old;
-  // For a day or two a toy was bought once, like a tool. Now it's so many of them, and that save has none.
-  const tools = Array.isArray(old['tools'])
-    ? (old['tools'] as unknown[]).filter((t) => typeof t !== 'string' || !isToy(t))
-    : null;
+}
+
+/**
+ * The career in a save that's been made ready for this version (saves.ts), from any time there's been one. What wasn't kept
+ * yet back then is whatever it would have been.
+ */
+function carryOn(data: GameData, old: Opened['old'], mapped: readonly string[]): Career {
+  // One from before there was a plow hasn't bought it, nor the big blower. Nor has one from before there were snowshoes got
+  // any of those.
+  const { day, money, load, worked } = old;
+  const tools = old.tools as ToolId[];
+  const rides = old.rides as VehicleId[];
+  const plow = old['plow'] === true;
+  const thrower = old['thrower'] === true;
   // It used to be a pile that a plow could break up. Without the big blower, nobody's been through the drift.
-  const opened = thrower === true && old['opened'] === true;
+  const opened = thrower && old['opened'] === true;
   const snowshoes = old['snowshoes'] === true;
   const whole = (n: unknown, least: number): n is number =>
     typeof n === 'number' && Number.isSafeInteger(n) && n >= least;
-  const known: readonly string[] = [
-    ...Object.keys(data.tools.shovels),
-    ...['salt', 'hands', 'brush'],
-  ];
-  if (!whole(day, 1) || !whole(money, 0)) return null;
-  if (!tools || !Array.isArray(worked) || !Array.isArray(rides)) return null;
-  if (!rides.every((r, i) => (r as string) in data.vehicles && rides.indexOf(r) === i)) return null;
-  if (typeof plow !== 'boolean' || typeof thrower !== 'boolean') return null;
-  // They never lose what they start with, so a save without it is garbled.
-  if (!data.career.tools.every((t) => tools.includes(t))) return null;
-  if (!tools.every((t) => known.includes(t as string))) return null;
-  if (worked.length > data.career.parts.length) return null;
-  const jobs = worked as (Partial<Worked> | null)[];
-  const fits = jobs.every(
-    (w, i) =>
-      w !== null &&
-      data.career.neighbors.some((n) => n.id === w.neighbor) &&
-      jobs.findIndex((other) => other?.neighbor === w.neighbor) === i &&
-      whole(w.percent, 0) &&
-      w.percent <= 100 &&
-      whole(w.paid, 0),
-  );
-  if (!fits) return null;
+  const jobs = worked as unknown as Worked[];
   const { takes } = old;
   const owns = {
-    ...{ tools: tools as ToolId[], rides: rides as VehicleId[] },
-    ...((takes === data.garage.starts || rides.includes(takes)) &&
+    ...{ tools, rides },
+    ...((takes === data.garage.starts || rides.includes(takes as VehicleId)) &&
       takes !== (rides[0] ?? data.garage.starts) && { takes: takes as RideId }),
   };
   const loaded: Career = {
@@ -1125,7 +1128,7 @@ export function fromSave(
     thrower,
     opened,
     // One from when that came off the pay says what was left of it, so that's what they were handed.
-    worked: (jobs as Worked[]).map(({ neighbor, percent, paid, spent }) => {
+    worked: jobs.map(({ neighbor, percent, paid, spent }) => {
       const cost = counts([...FUELS, ...toyIds], spent);
       return { neighbor, percent, paid, ...(Object.keys(cost).length && { spent: cost }) };
     }),
@@ -1137,7 +1140,8 @@ export function fromSave(
       been: [],
       everybody: 0,
       taught: [],
-      ...(kept(data, old) ?? guessed(data, day, owns, jobs as Worked[])),
+      ...guessed(data, day, owns, jobs),
+      ...kept(data, old),
     },
   };
   Object.assign(loaded, firstDays(data, loaded, old));
@@ -1152,7 +1156,7 @@ export function fromSave(
     : [
         ...mapped,
         ...neighbors
-          .filter((n) => loaded.done.includes(n.id) || jobs.some((w) => w?.neighbor === n.id))
+          .filter((n) => loaded.done.includes(n.id) || jobs.some((w) => w.neighbor === n.id))
           .map((n) => n.route ?? n.house),
         ...(tools.length > starts.length || rides.length ? ['store'] : []),
       ];
@@ -1234,26 +1238,19 @@ function pockets(
 
 type Told = Pick<Career, 'done' | 'storm' | 'night'>;
 
-/** Who they've worked for and what fell, as it was saved. Null if it's garbled, or from before it was. */
-function kept(data: GameData, old: Partial<Record<string, unknown>>): Told | null {
+/** Who they've worked for and what fell, as it was saved. Whatever's garbled, or from before it was, isn't in it. */
+function kept(data: GameData, old: Raw): Partial<Told> {
   const { done, storm, night } = old;
   const known = data.storms.some((s) => s.id === storm);
-  if (!known || typeof night !== 'number' || !Number.isSafeInteger(night) || night < 1) return null;
-  if (!Array.isArray(done)) return null;
-  const { neighbors } = data.career;
+  const counted = typeof night === 'number' && Number.isSafeInteger(night) && night >= 1;
   return {
-    done: [...new Set(done)].filter((id) => neighbors.some((n) => n.id === id)) as string[],
-    storm: storm as StormId,
-    night,
+    ...(Array.isArray(done) && { done: done as string[] }),
+    ...(known && counted && { storm: storm as StormId, night }),
   };
 }
 
 /** Everywhere with a name, and every road that's a job of its own. */
-const placesIn = ({ town, routes }: GameData): string[] => [
-  ...town.homes.map((h) => h.house),
-  ...town.landmarks.flatMap((m) => (m.name === undefined ? [] : [m.id])),
-  ...routes.map((r) => r.id),
-];
+const placesIn = (data: GameData): readonly string[] => idsOf(data).places;
 
 /**
  * The same for one from before any of that was kept. The nights came round in the order that's now only the start of the
