@@ -25,12 +25,13 @@ export const career = {
   // The story's own jobs, in order, and only so many of them on the board at once. They're green wherever they're shown, and say
   // they're missions. Finished once, each is one of the regular jobs. Missed, or quit, it's back the next morning. None ever runs out.
   // Each one calls the morning after the one before it's done, or after they've bought what it takes. The firewood waits for
-  // the first deep night, which waits for the dance (`weather`). The last of them waits till there's a snowblower to do it with.
+  // the first deep night, which waits for the dance (`weather`). Chapter two's first waits till there's a snowblower to do it with.
   missions: {
     atOnce: 1,
     list: [
       ...['alder', 'hall', 'juniper', 'pruitt', 'rink', 'grange', 'tamarack', 'mill', 'laurel'],
-      'linden',
+      // Chapter two, as far as it goes yet.
+      ...['linden', 'clinic', 'sides'],
     ],
   },
   // Each part of the story `ends` on the road: with this mission done, and all the ones before it, the first time they drive
@@ -137,6 +138,23 @@ export const career = {
       comes: { from: 5 },
     },
     {
+      // The doctor again, in a worse spot. The town plow cleared the road and left all of it across the end of the driveway,
+      // with the car behind it. Any tool will do. It's due first thing, so it's the first job of the day or it waits.
+      id: 'clinic',
+      name: 'Dr. Rowan',
+      says: 'A car walled in by the town plow',
+      house: 'steps',
+      pays: 50,
+      once: true,
+      mission: {
+        id: 'doctor',
+        says: 'Walled in by the town plow! Dig the car out',
+        asks: 'The clinic opens at nine, and the town plow just walled my car in! Dig me out to the road!',
+        thanks: "You're a lifesaver, and I don't say that lightly. Got to run!",
+        by: 'morning',
+      },
+    },
+    {
       // Only the front walk, for as long as they've no snowblower. A driveway's way too much for a shovel, and no fun with
       // the pusher either (Brandon's playtest, Dec 31).
       id: 'lindenWalk',
@@ -164,17 +182,25 @@ export const career = {
       },
     },
     {
-      // What the plow's for, from the day it's bought. It takes turns with the loop, once there's a way in to that. What
-      // these three pay is a PLACEHOLDER till Brandon has settled it, like the prices (plow.ts, thrower.ts).
+      // The old plow guy, who sells them his plow at the Plowed Inn (people.ts), and then has them take over the route he did
+      // with it for thirty winters. From then on it's theirs: he's the one who calls, every other day, and it takes turns with
+      // the loop once there's a way in to that. What these three pay is a PLACEHOLDER till Brandon has settled it, like the
+      // prices (plow.ts, thrower.ts).
       id: 'sides',
-      name: 'The town office',
-      says: 'Two side streets. Bring the truck and plow',
+      name: 'Mr. Larch',
+      says: 'His old route, two side streets. Bring the truck and plow',
       house: 'drive',
       route: 'sides',
       pays: 100,
       needs: 'plow',
       steady: true,
       comes: { every: 2 },
+      mission: {
+        id: 'route',
+        says: "Take over his old route. You've got his plow now",
+        asks: "I plowed these two streets for thirty winters. Up one side and back down the other, and don't be shy with her!",
+        thanks: "Would you look at that! It's your route now. I'm going back to bed.",
+      },
     },
     {
       // The big blower's own job, and it's only there once. After that there's a way in.

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   buyAndLoad,
+  buyGear,
   buyRide,
   type Career,
+  endingIn,
   getPaid,
   goldSpot,
   newCareer,
@@ -11,6 +13,7 @@ import {
   sleep,
   soldBy,
   stockUp,
+  turnPage,
   wares,
 } from '../src/core/career';
 import { Rng } from '../src/core/rng';
@@ -114,5 +117,62 @@ describe('saving for the truck', () => {
         next = gold ? getPaid(game, next, gold, 100) : sleep(game, next);
       }
     }
+  });
+});
+
+/** On from the truck to the snowblower and then the plow: the missions first, and one ordinary job a day only when they're short of money. */
+function onToPlow(seed: number): { c: Career; jobs: number } {
+  const rng = new Rng(`plow ${String(seed)}`);
+  /** What a tank of it comes to on each of the jobs that take the snowblower (dollars), or that they might as well use it on. */
+  const gas: Record<string, number> = { linden: 13, sorrel: 20, clinic: 7 };
+  let c = buyRide(game, save({ ordinary: 'stuck', seed }).c, 'truck') as Career;
+  let [jobs, today] = [0, 0];
+  while (!c.plow && c.day < 60) {
+    if (endingIn(game, c, 'truck')) c = turnPage(c);
+    const spot = goldSpot(game, c);
+    const goal = spot.is === 'save' && spot.goal.price <= c.money ? spot.goal.what : null;
+    const next =
+      goal === 'blower'
+        ? buyAndLoad(game, c, goal)
+        : goal === 'plow'
+          ? buyGear(game, c, goal)
+          : null;
+    if (next) {
+      // Only what comes after the snowblower counts.
+      if (goal === 'blower') jobs = 0;
+      c = next;
+      continue;
+    }
+    const open = offers(game, c);
+    const gold = open.find((o) => o.story);
+    const offer =
+      gold ?? (spot.is === 'save' && today < 1 && open.length ? rng.pick(open) : undefined);
+    if (!offer) {
+      c = sleep(game, c);
+      today = 0;
+      continue;
+    }
+    c = getPaid(game, c, offer, 100);
+    c = { ...c, money: Math.max(0, c.money - (gas[offer.neighbor.id] ?? 0)) };
+    if (!offer.story) {
+      jobs++;
+      today++;
+    }
+  }
+  return { c, jobs };
+}
+
+describe('saving for the plow', () => {
+  it('takes a few ordinary jobs after the snowblower, on top of the two missions: never none, and never a lot', () => {
+    const all = Array.from({ length: 60 }, (_, seed) => onToPlow(seed));
+    for (const { c, jobs } of all) {
+      expect(c.done).toEqual(expect.arrayContaining(['linden', 'clinic']));
+      expect(c.plow).toBe(true);
+      expect(jobs).toBeGreaterThanOrEqual(1);
+      expect(jobs).toBeLessThanOrEqual(8);
+    }
+    const middle = all.map(({ jobs }) => jobs).sort((a, b) => a - b)[30];
+    expect(middle).toBeGreaterThanOrEqual(3);
+    expect(middle).toBeLessThanOrEqual(5);
   });
 });

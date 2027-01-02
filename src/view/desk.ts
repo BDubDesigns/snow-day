@@ -22,6 +22,7 @@ import {
   morningOf,
   onTv,
   openLoop,
+  readyToBuy,
   savedUpFor,
   sleep,
   type Starting,
@@ -114,8 +115,10 @@ export class Desk {
 
   /** The road somebody wants plowed today, if they've what it takes, so the town's left that one alone. */
   get toPlow(): 'sides' | undefined {
-    const { calls } = this.#career;
-    return calls.includes('sides') ? 'sides' : undefined;
+    const { calls, done } = this.#career;
+    // In a save from before it was a mission, it can have been called about before its turn.
+    const due = done.includes('sides') || missionsOn(this.#data, this.#career).includes('sides');
+    return due && calls.includes('sides') ? 'sides' : undefined;
   }
 
   /** They've got to somewhere, so it's on their map. That's kept at once. Returns whether it's news. */
@@ -499,10 +502,11 @@ export class Desk {
   /**
    * For showing somebody something: a career that a link starts and nothing keeps, over whatever they've saved. ?opening
    * is the very start, and ?day=hall the morning of that mission, and ?day=rush the first morning somebody's in one. So are ?day=hens, shop, dance,
-   * firewood, ice, inn, sale and driveway, for the missions that call themselves that (career.ts), and ?day=freeze the morning that one's
+   * firewood, ice, inn, sale, driveway, doctor and route, for the missions that call themselves that (career.ts), and ?day=freeze the morning that one's
    * on TV. ?day=truck is the last stretch of chapter one: all that's left is to buy it and drive off. ?day=crackers
    * is that evening, with somebody selling firecrackers in the Plowed Inn's lot. ?day=chapter2 is waking up on the first
-   * morning of that one, and ?day=blower is up and about that day with the money for a snowblower.
+   * morning of that one, and ?day=blower is up and about that day with the money for a snowblower. ?day=plow is the morning after the
+   * doctor's, with the money for Mr. Larch's plow.
    */
   #aside(): Career | null {
     const ask = new URLSearchParams(location.search);
@@ -519,6 +523,7 @@ export class Desk {
         : id === undefined
           ? (firstMorningOf(this.#data, Number(/^chapter(\d)$/.exec(day)?.[1])) ??
             savedUpFor(this.#data, day) ??
+            readyToBuy(this.#data, day) ??
             lastStretch(this.#data, day === 'crackers' ? 'truck' : day))
           : morningOf(this.#data, id, day === 'rush' ? 'rush' : 'calls');
     if (career) this.#log.log('career.aside', { day: career.day, for: day });

@@ -61,7 +61,7 @@ export class GearForSale {
       [sign, 0.27, tall, INK],
       ['FOR SALE', 0.09, 0.13, RED],
       [`$${String(sale.price)}`, -0.12, 0.17, INK],
-      ['ASK INSIDE', -0.31, 0.08, INK],
+      ['ASK ME', -0.31, 0.08, INK],
     ];
     for (const [text, y, high, colour] of lines) {
       const letters = new Pieces();

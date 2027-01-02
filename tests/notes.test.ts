@@ -28,7 +28,7 @@ describe('the notes on the board in the garage', () => {
       ['Mrs. Alder', 'single wide', '$50', true, true, ''],
       // It goes by its own name, and a road isn't the house it starts from.
       ['Town hall', '', '$40', false, true, '9 AM'],
-      ['The town office', '', '$100', false, false, ''],
+      ['Mr. Larch', '', '$100', false, false, ''],
     ]);
   });
 

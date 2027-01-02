@@ -6,6 +6,7 @@ import { besideGear } from './gearSale';
 import type { Surface } from './events';
 import { deepOf, fencesOf, porchRails } from './ground';
 import { houseIn } from './house';
+import { always, outToday } from './neighbors';
 import { shapeOf } from './snowman';
 import type { GameState } from './state';
 import { toTown, toYard } from './town';
@@ -76,10 +77,10 @@ export function rails(data: GameData): { x: number; z: number; w: number; d: num
   }));
 }
 
-/** Whoever's standing out on the porch of this house, and how much room they take up. */
+/** Whoever's always standing out on the porch of this house, and how much room they take up. */
 export const outOn = (data: GameData): { x: number; z: number; r: number }[] =>
   data.people.onPorch
-    .filter((n) => n.house === houseIn(data).id)
+    .filter((n) => n.house === houseIn(data).id && always(n))
     .map(({ x, z }) => ({ x, z, r: data.people.manners.bodyM }));
 
 /** How far past the side of a driveway's end they can be and still be nudged onto it (m). */
@@ -133,6 +134,7 @@ export function pushOut(
     ...data.yard.posts.map((p) => ({ x: p.x, z: p.z, r: p.r })),
     ...(man && his ? [{ x: man.x, z: man.z, r: his.base.r * 0.85 }] : []),
     ...outOn(data),
+    ...outToday(state, data),
     ...(state.friend ? [{ ...state.friend, r: data.coop.friend.radiusM }] : []),
   ];
   for (const c of rounds) {

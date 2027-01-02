@@ -42,6 +42,13 @@ export const goalAt = (data: GameData, what: Goal['what']): string =>
 /** It's only some of what that costs, which is when whoever's selling it calls. */
 export const halfway = ({ for: who }: Pick<Goal, 'for'>): boolean => !!who && !who.needs;
 
+/** Whoever's selling what they're saving for, if that's who the next mission's for: "Mr. Larch's". */
+export const sellerOf = ({
+  what,
+  for: who,
+}: Pick<Goal, 'what'> & { for?: Neighbor | undefined }): string | null =>
+  who && (what === 'plow' || what === 'thrower') && who.needs === what ? ofName(who.name) : null;
+
 /** What the money's for, to go after how much it is: whose mission needs it, or what it'll do once those are all done. */
 function why(data: GameData, goal: Goal): string {
   const { what, for: who } = goal;
@@ -126,20 +133,23 @@ export function goldCard(data: GameData, career: Career, spot: GoldSpot): GoldCa
           ? undefined
           : toolPicture(what);
       const card = { picture, of: drives ? 'yard' : 'tool' } as const;
+      const at = soldAt(data, what);
+      const seller = sellerOf(spot.goal);
       if (career.money < price)
         return {
           ...card,
           title: halfway(spot.goal)
             ? `Save ${dollars(price)} toward the ${name}`
-            : `Saving for the ${name}`,
-          says: `${dollars(career.money)} of ${dollars(price)}, ${reason}`,
+            : `Saving for ${seller ?? 'the'} ${name}`,
+          says: `${dollars(career.money)} of ${dollars(price)}, ${seller ? `and it's ${goalAt(data, what)}` : reason}`,
           saved: career.money / price,
         };
-      const at = soldAt(data, what);
       return {
         ...card,
-        title: `Get the ${name}`,
-        says: `It's ${dollars(price)}, ${reason}`,
+        title: seller ? `Buy ${seller} ${name}` : `Get the ${name}`,
+        says: seller
+          ? `It's ${dollars(price)}. He's right beside it, ${goalAt(data, what)}`
+          : `It's ${dollars(price)}, ${reason}`,
         go: at === null ? { in: 'store' } : { to: at },
       };
     }

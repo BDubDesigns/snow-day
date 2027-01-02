@@ -902,7 +902,9 @@ describe('the truck', () => {
 describe('what goes on the front of the truck', () => {
   const { price } = data.plow.sale;
   const big = data.thrower.sale.price;
-  const trucker = morning(start, { day: 5, money: price, rides: ['truck'] });
+  // With every mission behind them, so it's ordinary work from then on. How they come to that is in chapterTwo.test.ts.
+  const done = [...data.career.missions.list];
+  const trucker = morning(start, { day: 5, money: price, rides: ['truck'], done });
   const plower = buyGear(data, trucker, 'plow') as Career;
   const digger = buyGear(data, { ...plower, money: big }, 'thrower') as Career;
   const on = (c: Career, route: string): Offer | undefined =>
@@ -911,17 +913,17 @@ describe('what goes on the front of the truck', () => {
 
   it('is for somebody with a truck to put it on, and the money: the plow first, then the blower', () => {
     expect(gearWanted(data, start)).toBeNull();
-    expect(gearFor(start)).toBe('plow');
+    expect(gearFor(data, start)).toBe('plow');
     expect(buyGear(data, { ...start, money: price }, 'plow')).toBeNull();
     expect(gearWanted(data, trucker)).toBe('plow');
     expect(buyGear(data, { ...trucker, money: price - 1 }, 'plow')).toBeNull();
     expect(plower).toEqual({ ...trucker, money: 0, plow: true, calls: plower.calls });
-    expect(gearFor(plower)).toBe('thrower');
+    expect(gearFor(data, plower)).toBe('thrower');
     expect(gearWanted(data, plower)).toBe('thrower');
     expect(buyGear(data, { ...plower, money: big - 1 }, 'thrower')).toBeNull();
     expect(buyGear(data, { ...plower, money: price }, 'plow')).toBeNull();
     expect(digger).toEqual({ ...plower, thrower: true, calls: digger.calls });
-    expect(gearFor(digger)).toBeNull();
+    expect(gearFor(data, digger)).toBeNull();
     for (const c of [plower, digger]) expect(fromSave(data, toSave(c))).toEqual(c);
   });
 
@@ -1024,12 +1026,12 @@ describe('what goes on the front of the truck', () => {
     const call = (day: number, change: Partial<Career> = {}): ReturnType<typeof gearCall> =>
       gearCall(data, morning(plower, { day, ...change }), 'plow');
     const worked = early.slice(0, 3).map((n) => ({ neighbor: n.id, percent: 100, paid: 1 }));
-    // The town office takes turns, so it's today or tomorrow, and by the evening it's always tomorrow.
+    // Mr. Larch takes turns, so it's today or tomorrow, and by the evening it's always tomorrow.
     const [first, second] = [7, 8].map((day) => call(day)?.today);
     expect(first).not.toBe(second);
-    for (const day of [7, 8]) expect(call(day)).toMatchObject({ who: 'The town office' });
+    for (const day of [7, 8]) expect(call(day)).toMatchObject({ who: 'Mr. Larch' });
     const theirs = first ? 7 : 8;
-    expect(call(theirs - 1, { worked })).toEqual({ who: 'The town office', today: false });
+    expect(call(theirs - 1, { worked })).toEqual({ who: 'Mr. Larch', today: false });
     expect(gearCall(data, morning(digger, { day: 8 }), 'thrower')).toEqual({
       who: 'Rosewater Ln',
       today: true,

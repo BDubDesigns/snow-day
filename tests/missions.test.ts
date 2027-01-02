@@ -143,7 +143,8 @@ describe('chapter one, in a normal game', () => {
       'grange',
       'tamarack',
     ]);
-    expect(list.at(-1)).toBe('linden');
+    // And then chapter two.
+    expect(list.slice(list.indexOf('linden'))).toEqual(['linden', 'clinic', 'sides']);
   });
 
   it('brings the first really deep snow for the firewood, and not a night sooner', () => {
@@ -467,6 +468,7 @@ describe('the four in the middle', () => {
       'shed',
       'side',
       'single',
+      'steps',
     ]);
   });
 });
@@ -486,14 +488,16 @@ describe('a mission that needs something', () => {
       const next =
         what in game.vehicles
           ? buyRide(game, c, what as 'truck')
-          : buyAndLoad(game, c, what as Parameters<typeof buy>[2]);
+          : what === 'plow'
+            ? buyGear(game, c, what)
+            : buyAndLoad(game, c, what as Parameters<typeof buy>[2]);
       if (!next) throw new Error(`Nobody can buy ${what}`);
       c = next;
     }
     return c;
   };
   const owns = (c: Career, needs: string): boolean =>
-    (c.tools as readonly string[]).includes(needs);
+    needs === 'plow' ? c.plow : (c.tools as readonly string[]).includes(needs);
   /** Gets the one job done as soon as it's there, and sees to it that it's only ever paid double the once. */
   const finish = (c: Career, id: string): void => {
     for (let d = 0; d < 20 && !c.done.includes(id); d++) {
@@ -521,12 +525,16 @@ describe('a mission that needs something', () => {
   const rich = { money: 3000, tools: ['red'] as Career['tools'], day: 8 };
 
   it('is checked for every one of them', () => {
-    expect(needing.map((n) => n.id)).toEqual(expect.arrayContaining(['pruitt', 'linden']));
+    expect(needing.map((n) => n.id)).toEqual(expect.arrayContaining(['pruitt', 'linden', 'sides']));
   });
 
   describe.each(needing.map((n) => [n.name, n] as const))('%s', (_, { id, needs = '' }) => {
     it('goes straight to the job for somebody who owned it long before', () => {
-      let c = buyAll(newCareerWith(rich), needs);
+      // And whatever the ones before it take, since nobody gets to it without those.
+      let c = list
+        .slice(0, list.indexOf(id) + 1)
+        .flatMap((m) => needing.find((n) => n.id === m)?.needs ?? [])
+        .reduce<Career>(buyAll, newCareerWith(rich));
       expect(owns(c, needs)).toBe(true);
       const { money, tools } = c;
       // Up to there by playing, and nobody asks them to buy it again on the way.
@@ -548,7 +556,7 @@ describe('a mission that needs something', () => {
       const c = { ...newCareerWith(rich), done: before(id), everybody: 0 };
       expect(goldOn(c)).toBeUndefined();
       expect(['save', 'buy']).toContain(checkSpot(c).is);
-      expect(nextUp(game, c, null).title).toMatch(/^Get the /);
+      expect(nextUp(game, c, null).title).toMatch(/^Get (the|Mr\. Larch's) /);
       const has = buyAll(c, needs);
       expect(checkSpot(has)).toMatchObject({ is: 'tomorrow', neighbor: { id } });
       finish(has, id);

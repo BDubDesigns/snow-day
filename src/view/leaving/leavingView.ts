@@ -83,6 +83,8 @@ export class LeavingView {
   readonly #doors: { who: string; left: THREE.Mesh; right: THREE.Mesh }[] = [];
   /** The yards that are drawn close up. */
   readonly #close = new Set<string>();
+  /** Who's about, of those that only ever are for a morning (`only` in leavers.ts). The rest of the time nothing's built for them. */
+  readonly #about = new Set<string>();
   #look: { look: Look; around: THREE.Texture } | null = null;
   #turned = 0;
   #casts = false;
@@ -168,6 +170,7 @@ export class LeavingView {
       const { m, who } = l;
       const offM = Math.hypot(m.x - eye.x, m.z - eye.z);
       const on = l.is !== 'gone' && offM < seenM;
+      if (who.only !== undefined) this.#about[l.is === 'gone' ? 'delete' : 'add'](who.id);
       const rolls = l.is === 'running' || l.is === 'off';
       const still = l.is === 'stuck' || l.is === 'running';
       let close = on && offM < NEAR_M && (!still || this.#close.has(who.house));
@@ -211,6 +214,7 @@ export class LeavingView {
       const shown = this.#all.get(who.id);
       if (who.house !== house || !shown || shown.near || (who.look.is === 'car' && !this.#look))
         continue;
+      if (who.only !== undefined && !this.#about.has(who.id)) continue;
       this.#build({ who }, shown).group.visible = false;
       yield;
     }

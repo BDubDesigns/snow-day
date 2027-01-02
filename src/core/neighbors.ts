@@ -1,4 +1,5 @@
-import type { GameData } from '../data';
+import type { GameData, Porch } from '../data';
+import type { Career } from './career';
 import { eyeOf, lookDir } from './aim';
 import { rideOf } from './drive';
 import { atHouse, houseIn } from './house';
@@ -6,8 +7,8 @@ import { Rng } from './rng';
 import type { GameState } from './state';
 import { placeOf, type Spot, toTown, toYard } from './town';
 
-// Whoever's out on their porch. They look over and wave once when somebody turns up, say thank you for a job
-// that's done, and otherwise leave people to it.
+// Whoever's out on their porch, or out in the cold with something to sell. They look over and wave once when somebody turns
+// up, say thank you for a job that's done, and otherwise leave people to it.
 
 /** What a wave is for. */
 export type Why = 'hello' | 'passing' | 'thanks';
@@ -19,6 +20,10 @@ export interface Neighbor {
   readonly y: number;
   readonly z: number;
   readonly says: string;
+  /** They're out today. Some only ever are for a reason (people.ts), and nobody sees or bumps into them till then. */
+  here: boolean;
+  /** They're out to sell something, so it's for buying that they say thank you, and not for digging. */
+  readonly sells: boolean;
   /** What they're up to, for how long so far, and how long it takes (s). */
   doing: 'stand' | 'wave' | 'flinch';
   why: Why;
@@ -40,14 +45,71 @@ export interface Neighbor {
 }
 
 export function newNeighbors(data: GameData): Neighbor[] {
-  return data.people.onPorch.map(({ house, x, z, says }) => ({
-    ...{ house, x, z, says },
+  return data.people.onPorch.map(({ house, x, z, says, since, sells = false }) => ({
+    ...{ house, x, z, says, sells, here: always({ since, sells }) },
     y: atHouse(data, house).yard.boxes.porch?.h ?? 0,
     ...{ doing: 'stand', why: 'hello', s: 0, forS: 0 },
     ...{ watching: false, glanceS: 0 },
     ...{ near: false, due: null, dueS: 0, restS: 0, thanked: false },
     rng: new Rng(`neighbor-${house}`),
   }));
+}
+
+/** Whether somebody's out every day, whatever anybody's done. */
+export const always = ({ since, sells }: Pick<Porch, 'since' | 'sells'>): boolean =>
+  since === undefined && !sells;
+
+/**
+ * Who's out this morning, by how far somebody's career has got. Without one it's only whoever always is. Whoever they helped
+ * today isn't back yet.
+ */
+export function whoIsOut(
+  { neighbors, sale }: Pick<GameState, 'neighbors' | 'sale'>,
+  data: GameData,
+  career: Pick<Career, 'done' | 'worked'> | null,
+): void {
+  neighbors.forEach((n, i) => {
+    const { since, sells } = data.people.onPorch[i] as Porch;
+    n.here =
+      always({ since, sells }) ||
+      (career !== null &&
+        (sells
+          ? sale !== null
+          : since !== undefined &&
+            career.done.includes(since) &&
+            !career.worked.some((w) => w.neighbor === since)));
+  });
+}
+
+/** How long after it's theirs he says so, so there's time to read that it is (s). */
+const SOLD_S = 2.6;
+
+/** Whoever was selling what they've just bought says goodbye to it. */
+export function partWith({ neighbors }: Pick<GameState, 'neighbors'>): void {
+  for (const n of neighbors)
+    if (n.here && n.sells) Object.assign(n, { due: 'thanks', dueS: -SOLD_S });
+}
+
+/** Everybody who's out today and isn't always, and so isn't built into the yard they're in. In that yard's own metres. */
+export const outToday = (state: GameState, data: GameData): (Spot & { r: number })[] =>
+  state.neighbors.flatMap((n, i) => {
+    const at = n.here && !always(data.people.onPorch[i] as Porch) && standsAt(state, data, n);
+    return at ? [{ ...at, r: data.people.manners.bodyM }] : [];
+  });
+
+/** Keeps something round that's being driven off them. All in the town's metres. */
+export function besideFolk(state: GameState, data: GameData, at: Spot, r: number): Spot {
+  let { x, z } = at;
+  for (const who of outToday(state, data)) {
+    if (!state.town) break;
+    const c = toTown(state.town.place, who);
+    const [dx, dz] = [x - c.x, z - c.z];
+    const d = Math.hypot(dx, dz);
+    if (d >= who.r + r || d < 1e-6) continue;
+    x = c.x + (dx / d) * (who.r + r);
+    z = c.z + (dz / d) * (who.r + r);
+  }
+  return { x, z };
 }
 
 /** Where they are, in the metres of the yard the player's in. Null when that yard's all there is, and it isn't theirs. */
@@ -112,7 +174,7 @@ export function stepNeighbors(state: GameState, data: GameData, dt: number): voi
   const m = data.people.manners;
   const { player: p, motor, job } = state;
   for (const n of state.neighbors) {
-    const at = standsAt(state, data, n);
+    const at = n.here && standsAt(state, data, n);
     if (!at) continue;
     const away = Math.hypot(at.x - p.x, at.z - p.z);
     n.restS = Math.max(0, n.restS - dt);
@@ -130,7 +192,7 @@ export function stepNeighbors(state: GameState, data: GameData, dt: number): voi
       if (n.restS === 0) Object.assign(n, { due: passing ? 'passing' : 'hello', dueS: 0 });
     }
     const theirs = (state.town?.house ?? houseIn(data).id) === n.house;
-    if (theirs && job.done && !n.thanked && job.sinceS >= m.thanksAfterS) {
+    if (theirs && !n.sells && job.done && !n.thanked && job.sinceS >= m.thanksAfterS) {
       n.thanked = true;
       n.due = 'thanks';
     }
@@ -146,6 +208,7 @@ export function stepNeighbors(state: GameState, data: GameData, dt: number): voi
     }
     if (n.due === null || n.doing !== 'stand') continue;
     n.dueS += dt;
+    if (n.dueS < 0) continue;
     if (n.due !== 'thanks' && (n.dueS < m.beforeS[n.due] || !seen(state, data, n, at))) continue;
     const why = n.due;
     n.watching = true;

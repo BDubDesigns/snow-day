@@ -22,6 +22,7 @@ export const jobs = [
       ...{ shed: 'To the woodshed', bins: 'To the bins' },
       ...{ doors: 'Barn doors', right: 'Right wheel track' },
       ...{ second: 'The yellow car', third: 'The red car' },
+      ...{ door: "The driver's door", wall: "The plow's wall" },
     },
     // A yard can want a way through as well (`trail` in its plan): from the walk to a door across the lawn,
     // by any way they like. It's clear with less than `openM` of snow for `wideM` across, and once it's had its check it

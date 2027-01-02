@@ -44,6 +44,7 @@ describe('a porch with steps up to it', () => {
     for (const id of open) {
       const { s, steps, porch, back } = at(id);
       const { player: p } = s.state;
+      for (const n of s.state.neighbors) n.here = true;
       s.put(steps.x, steps.z + 1).run(4, { moveZ: 1 });
       expect(p.z, id).toBeLessThan(back - 0.4);
       expect(p.y, id).toBeCloseTo(porch.h, 1);

@@ -870,6 +870,12 @@ export const snowmanSchema = z.object({
   rebuildClearM: positive,
 });
 
+/** Everything on a clipboard that can get a check of its own. */
+const lineId = z.enum([
+  ...(['path', 'driveway', 'car', 'trail', 'shed', 'bins', 'doors', 'right'] as const),
+  ...(['second', 'third', 'door', 'wall'] as const),
+]);
+
 /** A place to clear. Pay, supplies and more jobs can hang off this later. */
 export const jobSchema = z.object({
   name: z.string().min(1),
@@ -904,10 +910,18 @@ export const jobSchema = z.object({
     right: z.string().min(1),
     second: z.string().min(1),
     third: z.string().min(1),
+    /** And out of a driveway that the town plow has walled off: room to open the door of the car in it, and a gap to drive through. */
+    door: z.string().min(1),
+    wall: z.string().min(1),
   }),
   /** The only lines they want done, if it isn't all of them. */
   only: z
-    .array(z.enum(['path', 'driveway', 'car', 'trail', 'shed', 'bins']))
+    .array(z.enum(['path', 'driveway', 'car', 'trail', 'shed', 'bins', 'door', 'wall']))
+    .min(1)
+    .optional(),
+  /** The ground it's about, if that's neither the walk nor the driveway: how much of it there is for each of those lines. */
+  areas: z
+    .array(z.object({ x: z.number(), z: z.number(), w: positive, d: positive, line: lineId }))
     .min(1)
     .optional(),
   trail: z.object({
@@ -1018,12 +1032,6 @@ export const recipeSchema = z.object({
 });
 
 const line = z.string().min(1);
-
-/** Everything on a clipboard that can get a check of its own. */
-const lineId = z.enum([
-  ...(['path', 'driveway', 'car', 'trail', 'shed', 'bins', 'doors', 'right'] as const),
-  ...(['second', 'third'] as const),
-]);
 
 /** Career: who calls, what they pay, and what falls each night. career.ts says what each one does. */
 export const careerSchema = z.object({
@@ -1205,6 +1213,8 @@ export const leaversSchema = z.object({
       /** Whose yard it's in, and which line on the clipboard it goes by: its engine starts once that's checked. */
       house: z.string().min(1),
       line: lineId.optional(),
+      /** They're only ever there on a morning when this neighbor has called, and hasn't been helped yet. Nobody else knows of it. */
+      only: z.string().min(1).optional(),
       look: z.discriminatedUnion('is', [
         /** `tag` is what's on its aerial. */
         z.object({ is: z.literal('car'), paint: colour, tag: colour.optional() }),
@@ -1576,7 +1586,7 @@ export const houseSchema = z.object({
   walk: jobSchema.pick({ spawn: true, iceAt: true }).required().optional(),
   /** One thing here that can't wait, as a job of its own: what it's called, and the only lines there are on its clipboard. */
   errand: jobSchema
-    .pick({ name: true, only: true, iceAt: true })
+    .pick({ name: true, only: true, iceAt: true, areas: true, spawn: true })
     .required({ name: true, only: true })
     .optional(),
   /** Whether it's one to pick in Arcade. */
@@ -1711,6 +1721,15 @@ const goesSchema = z.object({
   }),
 });
 
+/** What goes on the front of a truck, for sale. It waits till this neighbor's job has been done, if it's `after` one. */
+const gearSale = z.object({
+  name: z.string().min(1),
+  says: z.string().min(1),
+  price: count,
+  stands,
+  after: z.string().min(1).optional(),
+});
+
 /**
  * Where a blade goes on something they drive: how far ahead of its middle, how high up the front the post that lifts it
  * stands, and how heavy the whole thing is to stop next to the car.
@@ -1756,12 +1775,7 @@ export const plowSchema = z.object({
   stuck: z.object({ mps: positive, s: positive }),
   mounts: z.partialRecord(z.enum(['car', ...vehicleId.options]), plowMount),
   /** Who's selling one, and where it stands till it's sold, the same way something to drive does. */
-  sale: z.object({
-    name: z.string().min(1),
-    says: z.string().min(1),
-    price: count,
-    stands,
-  }),
+  sale: gearSale,
 });
 
 /** The big blower for the front of a truck. thrower.ts says what each number does. */
@@ -1798,12 +1812,7 @@ export const throwerSchema = z.object({
   }),
   stands: positive,
   mounts: z.partialRecord(z.enum(['car', ...vehicleId.options]), plowMount.omit({ heavy: true })),
-  sale: z.object({
-    name: z.string().min(1),
-    says: z.string().min(1),
-    price: count,
-    stands,
-  }),
+  sale: gearSale,
 });
 
 /** Their little car, and what's the same for whatever they're driving. */
@@ -2422,6 +2431,10 @@ const peopleSchema = z.object({
   onPorch: z.array(
     z.object({
       house: z.string(),
+      /** They're only out from the morning after this neighbor's job was done, for somebody who's done it. */
+      since: z.string().min(1).optional(),
+      /** They're not on a porch at all, but out beside whatever's for the front of a truck, for as long as it's for sale. */
+      sells: z.boolean().optional(),
       x: z.number(),
       z: z.number(),
       faceDeg: z.number(),

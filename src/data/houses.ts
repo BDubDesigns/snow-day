@@ -31,6 +31,9 @@ export const houses = [
         { kind: 'bare', x: -4.2, z: 5, r: 0.2, h: 5.8 },
         { kind: 'mailbox', x: 4.2, z: 10.8, r: 0.12, h: 1.2 },
       ],
+      // The doctor's own car, a little smaller than it is so the snow's drawn right up under the sides of it. It's only
+      // there the once (leavers.ts).
+      blocks: [{ x: 7.25, z: 6.35, w: 1.56, d: 4.06, h: 1.37, on: 'wall', is: 'stuck' }],
       driveway: { x: 7.25, z: 1.65, w: 5, d: 15.9, lessM: 0.02 },
       path: { x: -0.6, z: 4.9, w: 1.3, d: 8.4 },
       legs: [
@@ -44,6 +47,17 @@ export const houses = [
     },
     // The frozen puddle is on the way in from the gate here too.
     iceAt: { x: -0.6, z: 4.9 },
+    // The morning that the town plow goes by and walls the doctor's car in (leavers.ts). There has to be room to open its
+    // door, and a gap out to the road that's a bit wider than it is.
+    errand: {
+      name: "The doctor's car",
+      only: ['door', 'wall'],
+      areas: [
+        { x: 8.62, z: 6.4, w: 0.9, d: 3.2, line: 'door' },
+        { x: 7.25, z: 11.7, w: 2.5, d: 2.8, line: 'wall' },
+      ],
+      spawn: { x: 4.6, z: 9.75, yawDeg: 62, pitchDeg: -16 },
+    },
   },
   {
     id: 'single',
