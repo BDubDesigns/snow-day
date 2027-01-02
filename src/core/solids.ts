@@ -2,6 +2,7 @@ import type { GameData } from '../data';
 import { atHouse } from './house';
 import { type Edge, lawnBy } from './lawns';
 import { shapeOf } from './snowman';
+import { buildingsOf, farmland } from './farms';
 import { hedgesOf, lotAt, type Place, rowOf, type Spot, toTown } from './town';
 import { plant } from './woods';
 import { outOn, railings, solidBoxes } from './world';
@@ -102,6 +103,14 @@ export class Solids {
     for (const row of [town.poles, town.lamps, ...town.lines])
       for (const { x, z } of rowOf(town, row)) this.#add({ x, z, r: 0.17 });
     for (const { x, z, h } of plant(town)) this.#add({ x, z, r: h * TRUNK });
+    for (const { place, is, w, d } of buildingsOf(town)) {
+      if (is === 'silo') this.#add({ ...place, r: w / 2 });
+      else put(place, { x: 0, z: 0, w, d });
+    }
+    // A bale gives a bit, and weighs half a ton.
+    const { bale } = town.farms ?? {};
+    for (const { x, y, z } of bale ? farmland(town).bales : [])
+      if (!y && bale) this.#add({ x, z, r: (bale.r + bale.wideM / 2) / 2, soft: true });
   }
 
   #add(solid: Solid): void {

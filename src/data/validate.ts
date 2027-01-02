@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { idsOf, type Kind } from '../core/saves';
+import { buildingsOf, farmland } from '../core/farms';
 import { lotAt, rowOf, toTown } from '../core/town';
 import { dialProblems } from '../tuning/dials';
 import { gameDataShape, type GameData, type Yard } from './schema';
@@ -83,6 +84,10 @@ function checkTown(data: GameData, issue: (path: Path, message: string) => void)
         };
       }),
     ),
+    ...buildingsOf(town).map(({ place, w, d }, i) => ({
+      ...{ x: place.x, z: place.z, w: w / 2, d: d / 2, place, on: '' },
+      at: ['town', 'farms', 'buildings', i] as Path,
+    })),
   ].map((g) => (g.place.faces.x ? { ...g, w: g.d, d: g.w } : g));
   const rows: [Path, typeof town.poles][] = [
     [['town', 'poles'], town.poles],
@@ -126,6 +131,49 @@ function checkTown(data: GameData, issue: (path: Path, message: string) => void)
       return Math.abs(off) < half + halfM + bankM && along + long > from && along - long < to;
     });
     if (inRoad) issue(a.at, 'It stands in the road');
+  });
+  checkFarms(data, issue, ground);
+}
+
+/** Whether the fields are out where there's nothing else, with room to drive past them. */
+function checkFarms(
+  { town, street }: GameData,
+  issue: (path: Path, message: string) => void,
+  ground: readonly { x: number; z: number; w: number; d: number }[],
+): void {
+  const { farms } = town;
+  if (!farms) return;
+  const bankM = street.bank.offM + street.bank.wideM;
+  const inWay = (x: number, z: number, r: number): string | null => {
+    if (ground.some((g) => Math.abs(x - g.x) < g.w + r && Math.abs(z - g.z) < g.d + r))
+      return "It stands in somebody's yard, or a building";
+    const roads = town.streets.some(({ runs, at, from, to, halfM }) => {
+      const [off, along] = runs === 'east' ? [z - at, x] : [x - at, z];
+      const reach = halfM + bankM + r;
+      return Math.abs(off) < reach && along > from - reach && along < to + reach;
+    });
+    const pads = town.pads.some(
+      (p) => Math.abs(x - p.x) < p.w / 2 + r && Math.abs(z - p.z) < p.d / 2 + r,
+    );
+    return roads || pads ? 'It stands in the road' : null;
+  };
+  const { panels, bales } = farmland(town);
+  const poles = [town.poles, ...town.lines].flatMap((row) => rowOf(town, row));
+  for (const [what, all, r] of [
+    ['lines', panels, farms.fence.postM],
+    ['fields', bales, farms.bale.r],
+  ] as const)
+    for (const { x, z } of all) {
+      const bad = inWay(x, z, r);
+      const at = `${x.toFixed(0)}, ${z.toFixed(0)}`;
+      if (bad) issue(['town', 'farms', what], `${bad} (${at})`);
+      if (poles.some((p) => Math.hypot(p.x - x, p.z - z) < r + 0.3))
+        issue(['town', 'farms', what], `There is a power pole there (${at})`);
+    }
+  farms.lines.forEach(({ from, to, gates }, i) => {
+    const half = farms.fence.gateM / 2;
+    if (gates.some((g) => g - half <= from || g + half >= to))
+      issue(['town', 'farms', 'lines', i, 'gates'], 'That gate is past the end of the fence');
   });
 }
 

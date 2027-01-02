@@ -253,6 +253,55 @@ const rowSchema = z.object({
   at: z.array(z.number()).min(1),
 });
 
+/** The land between the roads: fields, the fences round them, and what stands about on a farm. All of it's in the town's metres. */
+const farmsSchema = z.object({
+  /** What decides where each bale was dropped, and how it's turned. */
+  seed: z.string().min(1),
+  /**
+   * Three boards on a row of posts, `everyM` apart. Anything with an engine goes through them, from `fromMps` up, and each thing that
+   * breaks takes this share of its speed (`slows`). On foot they're in the way, but there are gates, `gateM` wide, and they're open.
+   */
+  fence: z.object({
+    highM: positive,
+    everyM: positive,
+    gateM: positive,
+    thickM: positive,
+    postM: positive,
+    fromMps: positive,
+    slows: share,
+  }),
+  /** A round bale on its side: how big round, how long, and how far they keep from the edge of a field. */
+  bale: z.object({ r: positive, wideM: positive, edgeM: positive }),
+  /** How far apart the rows of cut corn are, and the stalks along them. */
+  corn: z.object({ rowM: positive, stalkM: positive }),
+  fields: z.array(
+    patch.extend({
+      /** Corn leaves rows of stalks behind, which run east. */
+      grows: z.enum(['corn', 'hay']),
+      /** How far apart the rows they were dropped in are, and how far it is from one to the next. */
+      bales: z.object({ rowM: positive, everyM: positive }).optional(),
+    }),
+  ),
+  /** Each straight run of fence, and where along it the middles of its gates are. */
+  lines: z.array(
+    z.object({
+      runs: z.enum(['east', 'south']),
+      at: z.number(),
+      from: z.number(),
+      to: z.number(),
+      gates: z.array(z.number()).default([]),
+    }),
+  ),
+  /** Bales put away for the winter: how many `long` the bottom row is, with one less on top of that. */
+  stacks: z
+    .array(spot.extend({ runs: z.enum(['east', 'south']), long: z.int().min(2) }))
+    .default([]),
+  /** `w` is across the front of it. */
+  buildings: z.array(
+    boxSchema.extend({ is: z.enum(['barn', 'silo', 'shed', 'tractor']), faces: compass }),
+  ),
+});
+
 /**
  * The town every yard is in, in metres: x runs east and z south, and the main street crosses the middle one
  * at 0, 0. A yard's own floor plan stays in its own metres, and this says where that is.
@@ -315,6 +364,8 @@ export const townSchema = z.object({
       roof: colour,
       /** A great big one: two tall floors in stone under a steep roof, that shows from a long way off. */
       grand: z.boolean().default(false),
+      /** A farmhouse: two floors under a steep roof, with a porch all along the front. */
+      farm: z.boolean().default(false),
     }),
   ),
   /**
@@ -414,6 +465,7 @@ export const townSchema = z.object({
     /** Open ground, with nothing growing on it. */
     lawns: z.array(patch).default([]),
   }),
+  farms: farmsSchema.optional(),
   /** How far out from the yard they're in anything is drawn. The haze has most of it by then. */
   seenM: positive,
 });
@@ -2033,6 +2085,8 @@ const tier = z.object({
   snowStep: z.union([z.literal(2), z.literal(3)]),
   flakes: count,
   farPines: count,
+  /** Out on the farms: how far out the cut corn stands up (m), and how many halves of broken boards lie about. */
+  farm: z.object({ stubbleM: positive, bits: count }),
   antialias: z.boolean(),
   /**
    * How a plow throws snow: the most crumbs and puffs of powder there ever are, how thick that is, the widest a puff
@@ -2584,6 +2638,7 @@ export type WareId = Ware['tool'];
 export type Porch = GameData['people']['onPorch'][number];
 export type Town = z.output<typeof townSchema>;
 export type Home = Town['homes'][number];
+export type Farms = NonNullable<Town['farms']>;
 export type Yard = z.output<typeof yardSchema>;
 export type Steps = NonNullable<Yard['steps']>;
 export type Look = z.output<typeof lookSchema>;

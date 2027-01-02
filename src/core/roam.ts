@@ -2,6 +2,7 @@ import type { GameData } from '../data';
 import { bladeOf, isPushed } from './aim';
 import type { CarSnow } from './carSnow';
 import type { Dig } from './drift';
+import { Fences } from './farms';
 import { atHouse, houseIn } from './house';
 import { Solids } from './solids';
 import type { SnowField } from './snowField';
@@ -39,6 +40,8 @@ export interface Around {
   place: Place;
   readonly snow: TownSnow;
   readonly solids: Solids;
+  /** The fences round the fields, as they've stood since this morning. */
+  readonly fences: Fences;
   /** The sliding doors out at the store. */
   readonly door: StoreDoor;
   /** The garage door at home, while there's somebody whose home it is (Career). */
@@ -117,11 +120,13 @@ export function letOut(
 ): void {
   const { id } = houseIn(data);
   const door = shutDoor();
+  const fences = new Fences(data);
   state.town = {
     house: id,
     place: placeOf(data, id),
     snow,
     solids,
+    fences,
     door,
     home: null,
     kept: new Map(),

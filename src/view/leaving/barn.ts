@@ -50,7 +50,7 @@ export function barn(p: Pieces, lit: Pieces, { w, d, h }: Box, glows: Glow[]): v
     p.box(THICK, eave, d - 0.02, { ...wood, at: [s * (half - THICK / 2), eave / 2, 0] });
   // Inside it's bare boards, and hardly any light gets to the back.
   p.box(w - 0.3, 0.03, d - 0.3, { colour: 0x4a3c30, at: [0, 0.015, 0], keep: true });
-  p.box(w - 0.3, h * 0.8, 0.02, { colour: DARK, at: [0, h * 0.4, -front + THICK + 0.02] });
+  p.box(w - 0.3, eave, 0.02, { colour: DARK, at: [0, eave / 2, -front + THICK + 0.02] });
   for (const s of [-1, 1]) {
     p.box(0.02, eave, d - 0.3, { colour: 0x3a2c24, at: [s * (half - THICK - 0.02), eave / 2, 0] });
     for (let i = 0; i < 4; i++)

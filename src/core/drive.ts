@@ -1,4 +1,5 @@
 import type { GameData, Goes, RideId, VehicleId } from '../data';
+import { throughFence } from './farms';
 import { besideGear } from './gearSale';
 import { onFoot } from './hop';
 import { offLawn, stepKerb } from './lawns';
@@ -407,6 +408,7 @@ function knock(state: GameState, data: GameData, m: Motor, dt: number): void {
   for (const along of [round.alongM, 0, -round.alongM]) {
     const { fx, fz } = ways(m.yaw);
     const spot = { x: m.x + fx * along, z: m.z + fz * along };
+    throughFence(state, data, m, spot, round.r);
     leans = offLawn(state, data, m, spot, round.r, dt) || leans;
     const [x, z] = [m.x + fx * along, m.z + fz * along];
     const { minX, maxX, minZ, maxZ } = data.town.walk;
