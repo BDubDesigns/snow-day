@@ -199,7 +199,9 @@ export const lessons = {
         pad: '{gas} goes, {brake} brakes, and the left stick steers',
       },
     },
-    { id: 'line', beside: 'nav', say: 'Follow the green line to {who}' },
+    // Once they're nearly there, so it goes ahead of the line. `{line}` is what colour the job's in: green or orange.
+    { id: 'spot', beside: 'spot', say: 'Stop in the {line} spot to start the job' },
+    { id: 'line', beside: 'nav', say: 'Follow the {line} line to {who}' },
     {
       id: 'stop',
       beside: 'grab',

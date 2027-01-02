@@ -131,7 +131,7 @@ describe('the car on the road', () => {
       const around = t.state.town;
       if (!around) throw new Error('No town');
       const flat = { at: () => ({ deep: 0, road: 1, swept: false }) };
-      const empty = { keepOut: (x: number, z: number) => ({ x, z }) };
+      const empty = { keepOut: (x: number, z: number) => ({ x, z }), lawnBy: () => [] };
       t.state.town = Object.assign({}, around, {
         snow: Object.assign(Object.create(around.snow) as typeof around.snow, flat),
         solids: Object.assign(Object.create(around.solids) as typeof around.solids, empty),

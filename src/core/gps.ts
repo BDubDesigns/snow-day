@@ -329,7 +329,10 @@ function along(state: GameState, data: GameData, dt: number, gps: Gps, motor: Mo
   const speed = Math.hypot(motor.vx, motor.vz);
   const far = off(motor, end);
   // Round the back of a house is near it as well, so on foot it's only their own yard that counts.
-  if (far < thereM && (speed < stillMps || !motor.on)) {
+  // The job's own spot is where that starts (parking.ts), and nowhere short of it will do.
+  const park = gps === state.town?.gps ? state.town.park : null;
+  const short = park?.to === to && !park.started;
+  if (!short && far < thereM && (speed < stillMps || !motor.on)) {
     point(gps, null);
     state.events.push({ type: 'arrived', at: to });
     return;

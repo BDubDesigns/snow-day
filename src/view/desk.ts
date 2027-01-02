@@ -15,6 +15,7 @@ import {
   hourOf,
   justBought,
   lastStretch,
+  missionsOn,
   newCareer,
   type Offer,
   offers,
@@ -130,6 +131,12 @@ export class Desk {
   get out(): Offer | null {
     // Nobody's paid for a car they can't clear.
     return this.#out && asLoaded(this.#data, this.#career, this.#out);
+  }
+
+  /** That's one of the story's, and not a regular job. What pays double is another matter. */
+  get onMission(): boolean {
+    const { neighbor } = this.#out ?? {};
+    return !!neighbor && missionsOn(this.#data, this.#career).includes(neighbor.id);
   }
 
   /** Changes what's in the back of the car. That's kept, so it's still in there tomorrow. */

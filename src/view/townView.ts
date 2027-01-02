@@ -142,6 +142,7 @@ export class TownView {
       const [solid, lit, glows] = [new Pieces(true), new Pieces(true), [] as Glow[]];
       landmark(solid, lit, glows, mark, data);
       const stood = this.#stand(place, solid.geometry(), lit.geometry(), glows, material());
+      this.#marked.set(mark.id, stood.group);
       if (mark.id === 'store') {
         this.#storeShell = new StoreShell(mark, data.store, material(), SHINE);
         stood.group.add(this.#storeShell.group);
@@ -185,6 +186,16 @@ export class TownView {
     this.#all.push(stood);
     return stood;
   }
+
+  /** What the house in a yard is made of, as it's drawn from further off, in the yard's own metres. */
+  solidOf(id: House['id']): THREE.BufferGeometry | null {
+    const mark = this.#data.town.homes.find((h) => h.house === id)?.before;
+    const [stands] =
+      (this.#marked.get(mark ?? '') ?? this.#all.find((s) => s.id === id)?.group)?.children ?? [];
+    return stands instanceof THREE.Mesh ? (stands.geometry as THREE.BufferGeometry) : null;
+  }
+  /** Each of the landmarks, by what it's called. */
+  readonly #marked = new Map<string, THREE.Group>();
 
   /** Another level: how many pines are cut properly, and whether everything in town throws a shadow. */
   set tier({ farPines, farShade }: Tier) {

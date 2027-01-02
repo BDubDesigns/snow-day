@@ -313,6 +313,13 @@ export class PlayLog {
       case 'erased':
         log.log(`clip.${e.type}`, { line: e.line });
         break;
+      case 'parked':
+        this.#log.log('drive.parked', { at: e.at, mission: e.mission });
+        break;
+      case 'keepOff':
+      case 'parkFirst':
+        this.#log.log(`drive.${e.type}`);
+        break;
       case 'board':
         if (e.up) log.log('clip.up');
         break;

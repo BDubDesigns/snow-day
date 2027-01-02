@@ -1220,14 +1220,14 @@ const lessonWhen = z.enum([
 const stepId = z.enum([
   'calls', 'pick', 'go', 'line', 'stop', 'over', 'fill', 'throw', 'look', 'more',
   'push', 'swap', 'ready', 'sign', 'home', 'inside', 'ware', 'buy', 'back', 'load', 'bed', 'open', 'stow',
-  'park', 'ride',
+  'park', 'ride', 'spot',
 ]);
 
 /** What on the screen a step can sit beside. */
 // prettier-ignore
 const besideWhat = z.enum([
   'go', 'call', 'stick', 'nav', 'grab', 'main', 'clip', 'tool', 'again', 'news', 'buy', 'toBoard', 'bed',
-  'trunk', 'row', 'board', 'doors', 'ride',
+  'trunk', 'row', 'board', 'doors', 'ride', 'spot',
 ]);
 
 /** The cards about something new, and the steps. lessons.ts says what each part is for. */
@@ -1841,7 +1841,9 @@ const gpsSchema = z.object({
     aheadM: positive,
     fadeM: positive,
     fromM: positive,
+    /** For a mission, and for a regular job. */
     colour,
+    regular: colour,
     strong: share,
     glow: share,
     own: z.object({ colour, leftM: positive, dashM: positive, glow: share }),
@@ -1857,6 +1859,27 @@ const gpsSchema = z.object({
       }),
     )
     .min(1),
+});
+
+/** Where they pull up for a job, and where nobody drives (parking.ts). */
+const parkingSchema = z.object({
+  spot: z.object({ w: positive, d: positive }),
+  room: z.object({ acrossM: positive, alongM: positive, footM: positive }),
+  stopS: positive,
+  stillMps: positive,
+  light: z.object({ highM: positive, perM: positive, mostM: positive }),
+  house: z.object({ thick: share, seenM: positive }),
+  lawn: z.object({
+    vergeM: positive,
+    snowedM: positive,
+    besideM: positive,
+    mouthM: positive,
+    roundM: positive,
+    easeS: positive,
+    mostMps2: positive,
+  }),
+  tellS: positive,
+  againS: positive,
 });
 
 /** Live tuning (src/tuning): what can be turned while the game runs, and how a change gets here. */
@@ -2506,6 +2529,7 @@ export const gameDataShape = z.object({
   logs: logsSchema,
   look: lookSchema,
   gps: gpsSchema,
+  parking: parkingSchema,
   graphics: graphicsSchema,
   tour: tourSchema,
   controls: controlsSchema,

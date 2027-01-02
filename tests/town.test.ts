@@ -184,7 +184,7 @@ describe('the town', () => {
       expect(street.halfM * 2).toBe(10);
       expect(street.z - street.halfM - (yard.sidewalk?.z ?? 0)).toBeCloseTo(3.3, 6);
     }
-    expect(atHouse(data, 'drive').street.halfM).toBe(2.6);
+    expect(atHouse(data, 'drive').street.halfM).toBe(3.4);
   });
 
   it('has room between everything', () => {

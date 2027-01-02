@@ -23,6 +23,7 @@ import { Coach, type Now, type Place } from '../core/coach';
 import { nextUp } from '../core/editions';
 import type { GameEvent } from '../core/events';
 import { type Job, jobAreas, jobOn, onlyWith, toSay } from '../core/job';
+import { toPark } from '../core/parking';
 import { hops } from '../core/hop';
 import { type Moment, wordsAgain } from '../core/lessons';
 import { powerLeft } from '../core/player';
@@ -199,6 +200,8 @@ const NEAR_STORE_M = 45;
 const WALK_M = NEAR_STORE_M;
 /** Having driven off this far from where they pulled up, they aren't there any more (m). */
 const THERE_M = 25;
+/** From this near the spot for a job they're told what to do with it (m). */
+const SEES_SPOT_M = 42;
 
 /** Driving off this far puts the finish card away too (m). Backing out to have a look at it doesn't. */
 const OFF_M = 10;
@@ -1274,7 +1277,8 @@ export class Hud {
     const at = route ?? house;
     return {
       ...{ ...this.#hooks.here(off), been: this.#been, who },
-      job: at !== undefined && name !== undefined ? { at, name } : null,
+      job:
+        at !== undefined && name !== undefined ? { at, name, mission: this.#desk.onMission } : null,
     };
   }
 
@@ -2445,6 +2449,12 @@ export class Hud {
     });
   }
 
+  /** What colour the job's line, its spot and its house are in, in a word (core/parking.ts, `jobColour`). */
+  get #jobIn(): string {
+    const { dye } = this.#data.gps;
+    return this.#desk.onMission || dye.regular === dye.colour ? 'green' : 'orange';
+  }
+
   /** A step, in the words for whatever they're using, with each button in it as a cap to look for. */
   #stepWords({ say: usual, onSteps, found }: Step, now: Now): Words {
     const say = (this.#hints.onSteps && onSteps) || (!this.#seeks && found) || usual;
@@ -2471,6 +2481,7 @@ export class Hud {
       menu: () => cap(this.#menuName),
       quit: () => cap('R'),
       who: () => inWords(neighbor?.name ?? goal),
+      line: () => this.#jobIn,
       ware: () => (now.can ? toolName(this.#data, now.can) : ''),
     };
     return text.split(/(\{\w+\})/).map((part) => fill[part.slice(1, -1)]?.() ?? part);
@@ -2487,6 +2498,7 @@ export class Hud {
       board: this.#garage.board,
       doors: null,
       ride: null,
+      spot: null,
       call: board.querySelector('.calls .call'),
       stick: touch ? stick : this.#root.classList.contains('driving') ? row(1) : null,
       nav: this.#nav.el.querySelector('canvas'),
@@ -2522,6 +2534,14 @@ export class Hud {
     return !!spot && Math.hypot(spot.x - at.x, spot.z - at.z) > WALK_M;
   }
 
+  /** The job's spot is right up ahead, and they've still to park in it. */
+  #parks(state: GameState): boolean {
+    const park = toPark(state);
+    if (!park || !state.town) return false;
+    const at = state.motor?.on ? state.motor : toTown(state.town.place, state.player);
+    return Math.hypot(park.x - at.x, park.z - at.z) < SEES_SPOT_M;
+  }
+
   /** How things stand, for the steps. Null anywhere there's nothing to teach. */
   #standing(state: GameState, here: GameData): Now | null {
     const panel = this.#panel();
@@ -2539,7 +2559,7 @@ export class Hud {
       if (this.#finishIn > 0) return null;
       if (driving) return 'wheel';
       if (this.#strandedBy(state)) return 'away';
-      return !out ? 'town' : yard ? 'yard' : null;
+      return !out ? 'town' : toPark(state) ? 'kerb' : yard ? 'yard' : null;
     })();
     // Where a card's on its way, that goes first.
     if (!at || (this.#lookS > 0 && (at === 'yard' || at === 'garage'))) return null;
@@ -2557,6 +2577,7 @@ export class Hud {
         !!this.#there &&
         !!motor &&
         Math.hypot(motor.x - this.#there.x, motor.z - this.#there.z) < THERE_M,
+      parks: this.#parks(state),
       droveM: this.#droveM,
       onIt: on.some(
         (a) => Math.abs(p.x - a.x) < a.w / 2 + NEAR_M && Math.abs(p.z - a.z) < a.d / 2 + NEAR_M,
@@ -2592,7 +2613,10 @@ export class Hud {
     const up = this.#coach.update(now, dt);
     const by = up && this.#besideFor(up.step);
     const what = up?.step.beside;
-    this.#seeks = !by && (what === 'board' || what === 'doors' || what === 'ride') ? what : null;
+    this.#seeks =
+      !by && (what === 'board' || what === 'doors' || what === 'ride' || what === 'spot')
+        ? what
+        : null;
     this.#hints.taught = this.#mode === 'career' ? COVERED : [];
     const panel = this.#panel() !== null;
     // In a menu the button for that does something else on a controller.
@@ -2868,6 +2892,10 @@ export class Hud {
       else if (e.type === 'noCar') this.#toast('Aim at the car to brush it');
       else if (e.type === 'noYard') this.#toast("Save it for somebody's yard");
       else if (e.type === 'notMine') this.#toast("This yard's not your job");
+      else if (e.type === 'parkFirst' || (e.type === 'keepOff' && e.first))
+        this.#toast(`Park in the ${this.#jobIn} spot first`, 2.4);
+      else if (e.type === 'keepOff')
+        this.#toast(this.#desk.out ? "That's a shovel job. Hop out" : 'Keep off the grass', 2.4);
       else if (e.type === 'plowStuck') this.#toast('Too much snow! Lift the blade and back up');
       else if (e.type === 'through') this.#toast("You're through! Go wider, or dig another", 2.4);
       else if (e.type === 'opened') this.#toast('Rosewater Ln is open!', 2);

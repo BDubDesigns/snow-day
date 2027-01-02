@@ -8,6 +8,8 @@ import type { GameDataInput } from './schema';
 // clear it's good enough, and it says 100%: two laps, for somebody who weaves about a bit. Once it has its check it keeps
 // it, so the banks can go as high as they like. The rest goes when they sign.
 const road = { wideM: 3, clearM: 0.06, cornerM: 6.5, doneShare: 0.7 };
+// The side streets have a lane each way, so both of those count. Once along each, wherever in it they drive, is good enough.
+const lanes = { ...road, wideM: 5, doneShare: 0.45 };
 
 export const routes = [
   {
@@ -20,8 +22,8 @@ export const routes = [
     // Whose yard is the nearest, for somebody who gets out and wanders off.
     house: 'drive',
     // In the truck, lined up to start.
-    start: { x: 100, z: 89.1, yawDeg: 90 },
-    road: { ...road, label: 'Side streets' },
+    start: { x: 100, z: 89.4, yawDeg: 90 },
+    road: { ...lanes, label: 'Side streets' },
     // It's all looked over once every this many ticks, a little at a time.
     everyTicks: 40,
     dugByHand: '',

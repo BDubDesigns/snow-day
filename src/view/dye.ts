@@ -110,6 +110,19 @@ export class Dye {
     this.mesh.visible = false;
   }
 
+  /** What it's sprayed on in from now on. */
+  set colour(colour: number) {
+    if (colour === this.#colour) return;
+    this.#colour = colour;
+    const { r, g, b } = new THREE.Color(colour);
+    const dye = this.#uniforms.uDye.value as THREE.Vector4;
+    dye.set(r, g, b, dye.w);
+  }
+  #colour: number | null = null;
+
+  /** It stops this far short of where it goes (m), where there's something else sprayed on the road. */
+  shortM = 0;
+
   /** One frame: down on the road ahead of a car that's here, or taken up. */
   lay(gps: Gps | null, car: { x: number; z: number }, lies: High): void {
     const { path = [], at = 0 } = gps ?? {};
@@ -161,7 +174,7 @@ export class Dye {
   /** The two sides of it at one spot. Past the end it's all in the one place, so nothing's drawn. */
   #put(i: number, lies: High): void {
     const path = this.#path ?? [];
-    const last = path.length - 1;
+    const last = Math.max(0, path.length - 1 - Math.round(this.shortM / this.#data.stepM));
     const n = Math.min(last, this.#from + i);
     const [p, a, b] = [path[n], path[Math.max(0, n - 1)], path[Math.min(last, n + 1)]];
     if (!p || !a || !b) return;
