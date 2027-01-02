@@ -1,14 +1,16 @@
 import type { Log } from '@qcfailed/kit/logs';
 import {
   asLoaded,
+  begun,
   buy,
   buyGear,
   buyRide,
   type Career,
-  type Chapter,
   careerJob,
+  type Ending,
   endingIn,
   eveningOf,
+  firstMorningOf,
   getPaid,
   hourOf,
   justBought,
@@ -19,7 +21,10 @@ import {
   morningOf,
   onTv,
   openLoop,
+  savedUpFor,
   sleep,
+  type Starting,
+  startingOn,
   stockUp,
   stillWaits,
   takeRide,
@@ -349,7 +354,7 @@ export class Desk {
   }
 
   /** They're driving off in this. Returns the chapter that's the end of, if it is, and that's kept at once. */
-  driveOff(ride: RideId): Chapter | null {
+  driveOff(ride: RideId): Ending | null {
     const ends = endingIn(this.#data, this.#career, ride);
     if (!ends) return null;
     this.catchUp();
@@ -425,6 +430,19 @@ export class Desk {
     this.#save();
   }
 
+  /** How the chapter they've woken up in starts, if they haven't seen that. */
+  get starting(): Starting | null {
+    return startingOn(this.#data, this.#career);
+  }
+
+  /** They've shut the alarm off, so they have. */
+  begun(): void {
+    this.catchUp();
+    this.#career = begun(this.#career);
+    this.#save();
+    this.#log.log('career.begun', { chapter: this.#career.chapter.is, day: this.#career.day });
+  }
+
   /** What's on TV this morning, if they haven't watched it: whether they've what it's about already. */
   get onTv(): { ready: boolean } | null {
     return onTv(this.#data, this.#career);
@@ -474,9 +492,10 @@ export class Desk {
   /**
    * For showing somebody something: a career that a link starts and nothing keeps, over whatever they've saved. ?opening
    * is the very start, and ?day=hall and ?day=doctor the mornings those are gold, and can't wait. So are ?day=hens, shop, dance,
-   * firewood, ice, inn and sale, for the missions that call themselves that (career.ts), and ?day=freeze the morning that one's
+   * firewood, ice, inn, sale and driveway, for the missions that call themselves that (career.ts), and ?day=freeze the morning that one's
    * on TV. ?day=truck is the last stretch of chapter one: all that's left is to buy it and drive off. ?day=crackers
-   * is that evening, with somebody selling firecrackers in the Plowed Inn's lot.
+   * is that evening, with somebody selling firecrackers in the Plowed Inn's lot. ?day=chapter2 is waking up on the first
+   * morning of that one, and ?day=blower is up and about that day with the money for a snowblower.
    */
   #aside(): Career | null {
     const ask = new URLSearchParams(location.search);
@@ -491,7 +510,9 @@ export class Desk {
       told !== undefined
         ? morningOf(this.#data, told, true)
         : id === undefined
-          ? lastStretch(this.#data, day === 'crackers' ? 'truck' : day)
+          ? (firstMorningOf(this.#data, Number(/^chapter(\d)$/.exec(day)?.[1])) ??
+            savedUpFor(this.#data, day) ??
+            lastStretch(this.#data, day === 'crackers' ? 'truck' : day))
           : morningOf(this.#data, id);
     if (career) this.#log.log('career.aside', { day: career.day, for: day });
     return career && day === 'crackers' ? eveningOf(this.#data, career) : career;

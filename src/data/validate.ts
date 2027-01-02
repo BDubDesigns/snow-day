@@ -361,9 +361,17 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
     if (missions.list.includes(id))
       issue(['career', 'urgent', 'who', i], 'This one is a mission already');
   });
-  career.chapters.forEach(({ last }, i) => {
-    if (!missions.list.includes(last))
-      issue(['career', 'chapters', i, 'last'], 'This is no mission, so it might never end');
+  career.chapters.forEach(({ opens, ends }, i) => {
+    const at = ['career', 'chapters', i];
+    if (ends && !missions.list.includes(ends.last))
+      issue([...at, 'ends', 'last'], 'This is no mission, so it might never end');
+    if (!ends && i < career.chapters.length - 1)
+      issue([...at, 'ends'], 'Nobody would ever get to the next one');
+    if (!opens) return;
+    // The first thing that happens in it is the first gold job after the last of the one before.
+    const last = career.chapters[i - 1]?.ends?.last ?? '';
+    if (missions.list.indexOf(opens.about) !== missions.list.indexOf(last) + 1)
+      issue([...at, 'opens', 'about'], "This isn't the first gold job in it");
   });
   data.leavers.who.forEach(({ id, house, sells, later }, i) => {
     if (sells && (!later || !career.shop.some((w) => w.tool === sells)))

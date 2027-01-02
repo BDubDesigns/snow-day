@@ -1024,9 +1024,22 @@ export const careerSchema = z.object({
     pays: positive,
     list: z.array(z.string().min(1)),
   }),
-  /** Where each part of the story ends: with this gold job done, and everything before it, the first time they drive off in that. */
+  /** The parts of the story: how each one opens, after the first, and where it ends. career.ts says how that goes. */
   chapters: z.array(
-    z.object({ title: line, says: line, next: line, last: z.string().min(1), ride: vehicleId }),
+    z.object({
+      title: line,
+      opens: z
+        .object({
+          ...{ says: line, next: line, about: z.string().min(1) },
+          saving: z.object({ text: line, jar: line }),
+          ready: z.object({ text: line, jar: line }),
+        })
+        .optional(),
+      /** With this gold job done, and everything before it, the first time they drive off in that. */
+      ends: z
+        .object({ says: line, next: line, last: z.string().min(1), ride: vehicleId })
+        .optional(),
+    }),
   ),
   /** Who calls in the first days, by neighbor. career.ts says how it goes. */
   firstDays: z.object({
@@ -1277,8 +1290,10 @@ export const openingSchema = z.object({
   upS: positive,
   dawnS: positive,
   look: z.object({ yawDeg: z.number(), pitchDeg: z.number() }),
-  day: line,
+  /** What day it is when they start, and the ones after that. */
+  week: z.array(line).length(7),
   alarm: line,
+  jar: line,
   note: z.object({ from: line, says: line }),
   says: line,
 });

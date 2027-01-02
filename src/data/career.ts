@@ -30,15 +30,36 @@ export const career = {
       'linden',
     ],
   },
-  // Each part of the story ends on the road: with this gold job done, and all the ones before it, the first time they drive off
-  // in that. It makes no odds whether they bought it before they did the job or after.
+  // Each part of the story `ends` on the road: with this gold job done, and all the ones before it, the first time they drive
+  // off in that. It makes no odds whether they bought it before they did the job or after. The next one `opens` the morning
+  // after, in bed, with a text on the phone from whoever its first gold job is `about`. What that says, and what's written on
+  // the jar they save up in, goes by whether they've got what the job needs already (`ready`).
   chapters: [
     {
       title: 'Chapter one',
-      says: 'You dug out half the town, and now you have a truck.',
-      next: 'Next: driveways, and something with an engine.',
-      last: 'laurel',
-      ride: 'truck',
+      ends: {
+        says: 'You dug out half the town, and now you have a truck.',
+        next: 'Next: driveways, and something with an engine.',
+        last: 'laurel',
+        ride: 'truck',
+      },
+    },
+    {
+      // How it ends is still to come.
+      title: 'Chapter two',
+      opens: {
+        says: 'The truck',
+        next: 'Bigger jobs, and bigger machines to do them with.',
+        about: 'linden',
+        saving: {
+          text: "Nice truck! Put a snowblower in the back of it and my whole driveway's yours.",
+          jar: 'BLOWER',
+        },
+        ready: {
+          text: 'I hear you bought a snowblower. Can you come and do my whole driveway?',
+          jar: 'PLOW',
+        },
+      },
     },
   ],
   // The first days bring everything in a bit at a time. While a gold one's waiting it has the board to itself. After the very
@@ -125,6 +146,13 @@ export const career = {
       house: 'drive',
       pays: 60,
       needs: 'blower',
+      mission: {
+        id: 'driveway',
+        says: 'His whole driveway! Bring the snowblower',
+        asks: "That car hasn't moved in two weeks! Clear it all the way down. Just don't bury my mailbox.",
+        thanks:
+          "I've got a driveway again! I'm putting a sign out, so the whole street knows who to call.",
+      },
     },
     {
       // What the plow's for, from the day it's bought. It takes turns with the loop, once there's a way in to that. What

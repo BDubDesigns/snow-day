@@ -5,7 +5,7 @@ import type { GameData } from '../../data';
 import { Pieces } from '../propKit';
 import { stencil } from '../garage/signs';
 import { CLOTH, IRON, PAINT, roomMaterial, WOOD_X } from '../store/surface';
-import { paintPhone } from './screen';
+import { paintPhone, type Phone } from './screen';
 
 // What they wake up to: a bedside table in the dark, a phone stood up on it, and the window with the snow still coming down.
 // It's seen from the pillow. y is up, and the table's front edge is toward +z.
@@ -15,6 +15,11 @@ const TOP = 0.62;
 const PHONE = { w: 0.074, h: 0.152, d: 0.008, lean: -0.2 };
 const SCREEN_PX = 440;
 const FLAKES = 90;
+
+/** What's different from one morning there to another: the phone, and what's written on the jar beside it. */
+export interface Morning extends Phone {
+  jar: string;
+}
 
 /** The whole of it, in one small scene of its own. It's made when it's wanted, and thrown away after. */
 export class Bedside {
@@ -28,7 +33,7 @@ export class Bedside {
   readonly #falls: { x: number; y: number; z: number; mps: number; r: number }[] = [];
   readonly #throwaway: { dispose: () => void }[] = [];
 
-  constructor(data: GameData, noise: THREE.Texture) {
+  constructor(data: GameData, noise: THREE.Texture, { jar, ...phone }: Morning) {
     this.#data = data;
     const { scene } = this;
     const own = <T extends { dispose: () => void }>(it: T): T => {
@@ -86,15 +91,19 @@ export class Bedside {
       pattern: CLOTH,
       at: [0.18, TOP + 0.31, -0.1],
     });
-    // What they've saved up so far, in a jar that's meant for a truck.
+    // What they've saved up so far, in a jar that says what it's for.
     const rng = new Rng('jar');
-    const jar: [number, number] = [-0.165, -0.04];
+    const stood: [number, number] = [-0.165, -0.04];
     for (let i = 0; i < 26; i++) {
       const [a, r] = [rng.range(0, 7), 0.029 * Math.sqrt(rng.next())];
       p.post(0.0105, 0.0105, 0.002, {
         colour: i % 3 ? 0xa86f3f : 0xb9bfc4,
         pattern: IRON,
-        at: [jar[0] + Math.cos(a) * r, TOP + 0.006 + (i / 26) * 0.018, jar[1] + Math.sin(a) * r],
+        at: [
+          stood[0] + Math.cos(a) * r,
+          TOP + 0.006 + (i / 26) * 0.018,
+          stood[1] + Math.sin(a) * r,
+        ],
         turn: [rng.range(-0.5, 0.5), 0, rng.range(-0.5, 0.5)],
       });
     }
@@ -102,7 +111,7 @@ export class Bedside {
       0.039,
       0.039,
       0.016,
-      { colour: 0x8d9499, pattern: IRON, at: [jar[0], TOP + 0.135, jar[1]] },
+      { colour: 0x8d9499, pattern: IRON, at: [stood[0], TOP + 0.135, stood[1]] },
       24,
     );
     // The wall, the window in it, and a sill with snow outside.
@@ -170,18 +179,18 @@ export class Bedside {
         }),
       ),
     );
-    glass.position.set(jar[0], TOP + 0.064, jar[1]);
+    glass.position.set(stood[0], TOP + 0.064, stood[1]);
     scene.add(glass);
     const tape = new THREE.Mesh(
       own(new THREE.CylinderGeometry(0.0405, 0.0405, 0.03, 12, 1, true, -0.62, 1.3)),
-      own(new THREE.MeshStandardMaterial({ map: own(taped('TRUCK')), roughness: 0.9 })),
+      own(new THREE.MeshStandardMaterial({ map: own(taped(jar)), roughness: 0.9 })),
     );
-    tape.position.set(jar[0], TOP + 0.066, jar[1]);
+    tape.position.set(stood[0], TOP + 0.066, stood[1]);
     tape.rotation.set(0, 0.42, -0.05, 'ZXY');
     scene.add(tape);
 
     // The phone, and the light it throws on everything round it.
-    this.#faces = { before: own(this.#face(false)), at: own(this.#face(true)) };
+    this.#faces = { before: own(this.#face(phone, false)), at: own(this.#face(phone, true)) };
     const shell = new Pieces();
     shell.soft(PHONE.w, PHONE.h, PHONE.d, 0.0038, { colour: 0x15181d, pattern: PAINT }, 4);
     this.#screen = own(new THREE.MeshBasicMaterial({ map: this.#faces.before }));
@@ -200,12 +209,12 @@ export class Bedside {
   }
 
   /** What's on the phone, before it rings and after. */
-  #face(rings: boolean): THREE.Texture {
+  #face(phone: Phone, rings: boolean): THREE.Texture {
     const canvas = document.createElement('canvas');
     canvas.width = SCREEN_PX;
     canvas.height = Math.round((SCREEN_PX * (PHONE.h - 0.005)) / (PHONE.w - 0.005));
     const ink = canvas.getContext('2d');
-    if (ink) paintPhone(ink, canvas.width, canvas.height, this.#data.opening, rings);
+    if (ink) paintPhone(ink, canvas.width, canvas.height, this.#data.opening, phone, rings);
     const map = new THREE.CanvasTexture(canvas);
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 4;

@@ -97,6 +97,8 @@ export interface Career {
   taught: readonly string[];
   /** How many chapters they've driven off at the end of. */
   ended: number;
+  /** Which chapter they last woke up in (the first is 0), and whether they've heard how that one starts. */
+  chapter: { is: number; met: boolean };
   /** The freeze that's been on TV: whose gold job it's about, which morning it was on, and whether they've watched it. */
   news: { about: string; day: number; seen: boolean } | null;
 }
@@ -146,6 +148,8 @@ export function newCareer(data: GameData): Career {
     everybody: null,
     taught: [],
     ended: 0,
+    // The first one starts with the alarm.
+    chapter: { is: 0, met: true },
     news: null,
   };
   return { ...fresh, calls: deal(data, fresh, []) };
@@ -858,26 +862,81 @@ export function buyRide(data: GameData, career: Career, ride: VehicleId): Career
  * The chapter that ends the next time they drive off in this: every gold job in it's done, and it's what they've been
  * saving for. It makes no odds which of those came first. Null if none does.
  */
-export function endingIn(data: GameData, career: Career, ride: RideId): Chapter | null {
+export function endingIn(data: GameData, career: Career, ride: RideId): Ending | null {
   const { chapters, missions } = data.career;
-  const chapter = chapters[career.ended];
-  if (chapter?.ride !== ride || !owns(career, chapter.ride)) return null;
-  const all = missions.list.slice(0, missions.list.indexOf(chapter.last) + 1);
-  return all.every((id) => career.done.includes(id)) ? chapter : null;
+  const { title = '', ends } = chapters[career.ended] ?? {};
+  if (ends?.ride !== ride || !owns(career, ends.ride)) return null;
+  const all = missions.list.slice(0, missions.list.indexOf(ends.last) + 1);
+  return all.every((id) => career.done.includes(id)) ? { title, ...ends } : null;
 }
-export type Chapter = GameData['career']['chapters'][number];
+type Chapter = GameData['career']['chapters'][number];
+export type Ending = Pick<Chapter, 'title'> & NonNullable<Chapter['ends']>;
+
+/** What they wake up to on the first morning of a chapter: what it's called, and who's texted them what. */
+export interface Starting extends Pick<Chapter, 'title'> {
+  says: string;
+  next: string;
+  from: string;
+  text: string;
+  jar: string;
+}
+
+/** That, on the one morning there is one, till they've seen it. */
+export function startingOn(data: GameData, { chapter, tools }: Career): Starting | null {
+  const { title = '', opens } = data.career.chapters[chapter.is] ?? {};
+  if (chapter.met || !opens) return null;
+  const { says, next, about, saving, ready } = opens;
+  const who = data.career.neighbors.find((n) => n.id === about);
+  const has = tools.some((t) => t === who?.needs);
+  return { ...{ title, says, next, from: who?.name ?? '' }, ...(has ? ready : saving) };
+}
+
+/** They've seen it. */
+export const begun = (career: Career): Career => ({
+  ...career,
+  chapter: { ...career.chapter, met: true },
+});
+
+/** Which chapter they wake up in. In a save from before there were any, whoever the next one starts with can be long done. */
+function wakesIn({ career: { chapters } }: GameData, career: Career): Career['chapter'] {
+  const { ended, chapter, done } = career;
+  const opens = chapters[ended]?.opens;
+  if (ended <= chapter.is || !opens) return chapter;
+  return { is: ended, met: done.includes(opens.about) };
+}
 
 /**
  * For playtests: the last stretch of the chapter that ends in this, with every gold job behind them and the money for it in
  * their pocket. Null if none ends that way.
  */
 export function lastStretch(data: GameData, ride: string): Career | null {
-  const chapter = data.career.chapters.find((c) => c.ride === ride);
-  const career = chapter && morningOf(data, chapter.last);
+  const ends = data.career.chapters.find((c) => c.ends?.ride === ride)?.ends;
+  const career = ends && morningOf(data, ends.last);
   const offer = career && offers(data, career).find((o) => o.gold);
   if (!offer) return null;
   const done = getPaid(data, career, offer, 100);
-  return { ...done, money: Math.max(done.money, priceOf(data, done, chapter.ride)) };
+  return { ...done, money: Math.max(done.money, priceOf(data, done, ends.ride)) };
+}
+
+/** For playtests: waking up on the first morning of a chapter (the first is 1). Null if it doesn't open with anything. */
+export function firstMorningOf(data: GameData, chapter: number): Career | null {
+  const { ride } = data.career.chapters[chapter - 2]?.ends ?? {};
+  const before = ride && lastStretch(data, ride);
+  const theirs = before && buyRide(data, before, ride);
+  const woken = theirs && sleep(data, turnPage(theirs));
+  return woken && startingOn(data, woken) ? woken : null;
+}
+
+/** For playtests: the same morning, up and about, with the money in their pocket for what that chapter's first gold job needs. */
+export function savedUpFor(data: GameData, tool: string): Career | null {
+  const { chapters, neighbors, shop } = data.career;
+  const ware = shop.find((w) => w.tool === tool);
+  const at = chapters.findIndex(
+    ({ opens }) => opens && neighbors.find((n) => n.id === opens.about)?.needs === tool,
+  );
+  const woken = ware && at > 0 ? firstMorningOf(data, at + 1) : null;
+  if (!ware || !woken) return null;
+  return { ...begun(woken), money: Math.max(woken.money, ware.price) };
 }
 
 /** For playtests: the same day with every job in it done, so it's dark out. */
@@ -1001,7 +1060,10 @@ export const madeToday = ({ worked }: Career): number =>
 
 /** Bed, whenever they like. It snows, everybody's walk needs doing again, and a new lot of them call. */
 export function sleep(data: GameData, career: Career): Career {
-  const next = { ...career, day: career.day + 1, worked: [], ...tonight(data, career) };
+  const next = {
+    ...{ ...career, day: career.day + 1, worked: [], ...tonight(data, career) },
+    chapter: wakesIn(data, career),
+  };
   const coming = freezeOn(data, next);
   if (coming && next.news?.about !== coming.id)
     next.news = { about: coming.id, day: next.day, seen: false };
@@ -1025,7 +1087,7 @@ export function morningOf(data: GameData, neighbor: string, told = false): Caree
       // They've only just got enough together for somebody who was waiting for that to hear of it.
       const off = offer.mission?.off;
       const money = off ? halfway(data, off) : career.money;
-      return { ...career, money, taught: longSince(data, career) };
+      return { ...begun(career), money, taught: longSince(data, career) };
     }
     for (;;) {
       // Whatever's next first, so somebody who's been told to get something in has it.
@@ -1041,6 +1103,8 @@ export function morningOf(data: GameData, neighbor: string, told = false): Caree
       if (ware && !(told && ware.tool === later))
         career = buyAndLoad(data, career, ware.tool) ?? career;
       else if (ride) career = buyRide(data, career, ride) ?? career;
+      // They've driven off in it, so that's the end of a chapter if it's due.
+      else if (career.rides.some((r) => endingIn(data, career, r))) career = turnPage(career);
       else if (best) career = getPaid(data, career, best, 100);
       else break;
     }
@@ -1134,7 +1198,8 @@ function carryOn(data: GameData, old: Opened['old'], mapped: readonly string[]):
     }),
     news: null,
     // In a save from before there were any, or a garbled one, none of them has come to an end.
-    ended: whole(old['ended'], 0) ? Math.min(old['ended'], data.career.chapters.length) : 0,
+    ended: whole(old['ended'], 0) ? Math.min(old['ended'], endings(data)) : 0,
+    chapter: { is: 0, met: true },
     ...{
       calls: [],
       been: [],
@@ -1148,6 +1213,7 @@ function carryOn(data: GameData, old: Opened['old'], mapped: readonly string[]):
   const due = loaded.tools.find((t) => t === old['toLoad'] && !loaded.load.includes(t));
   if (due) loaded.toLoad = due;
   loaded.news = newsIn(data, old, day);
+  loaded.chapter = chapterIn(old, loaded.ended);
   const { calls, been } = old;
   const { neighbors, tools: starts } = data.career;
   // Before that was kept, they'd been wherever they'd worked, and to the store for whatever they've bought.
@@ -1205,6 +1271,19 @@ function newsIn(
   const real = data.career.neighbors.some((n) => n.id === about && n.mission?.freeze);
   if (!real || !Number.isSafeInteger(on) || (on as number) < 1 || (on as number) > day) return null;
   return { about: about as string, day: on as number, seen: seen === true };
+}
+
+/** How many chapters there's an end to. */
+const endings = ({ career }: GameData): number => career.chapters.filter((c) => c.ends).length;
+
+/** Which chapter they woke up in, as it was saved. One from before that was kept finds out the next morning. */
+function chapterIn(
+  { chapter }: Partial<Record<string, unknown>>,
+  ended: number,
+): Career['chapter'] {
+  const { is, met } = (chapter ?? {}) as Partial<Career['chapter']>;
+  const real = Number.isSafeInteger(is) && (is as number) >= 0 && (is as number) <= ended;
+  return real ? { is: is as number, met: met !== false } : { is: 0, met: true };
 }
 
 const FUELS: readonly Fuel[] = ['melt', 'gas'];
