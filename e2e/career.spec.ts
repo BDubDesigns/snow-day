@@ -437,7 +437,7 @@ test("Mr. Linden's driveway waits for the snowblower, says what that's for, and 
   await page.getByRole('button', { name: 'Career' }).tap();
   const first = boardOf(page).locator('.call').first();
   await expect(first).toContainText('Pays double');
-  await expect(first).toContainText('The driveway. Bring the snowblower');
+  await expect(first).toContainText('His whole driveway! Bring the snowblower');
   await picture(page, 'driveway-gold');
   await takeFirstJob(page);
   const news = newsOf(page);
@@ -545,6 +545,47 @@ test('the TV goes off with a key too', async ({ page }) => {
   await page.keyboard.press('Enter');
   await expect(page.getByRole('region', { name: 'Garage' })).toBeVisible();
   await expect(tv).toBeHidden();
+});
+
+test('chapter two opens with a text from Mr. Linden, and then the snowblower is what comes next', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await readCards(page);
+  await page.goto('/?day=chapter2');
+  const alarm = page.getByRole('region', { name: 'Alarm' });
+  await expect(alarm.locator('.text')).toContainText('Mr. Linden');
+  await expect(alarm.locator('.text')).toContainText('Put a snowblower in the back');
+  await picture(page, 'chapter-two-text');
+  await alarm.getByRole('button', { name: 'Shut it off' }).tap();
+  // Its name's up over the garage as the door rises, with nothing on top of it, and then that's all theirs again.
+  const title = page.locator('.chapter');
+  await expect(title.locator('h2')).toHaveText('Chapter two');
+  await expect(title).toBeVisible();
+  const garage = page.getByRole('region', { name: 'Garage' });
+  await expect(garage).toBeHidden();
+  await picture(page, 'chapter-two');
+  await expect(title).toBeHidden({ timeout: 60_000 });
+  await expect(garage).toBeVisible();
+  await expect(page.locator('#hud > .next-up')).toContainText('Get the snowblower');
+  expect(errors).toEqual([]);
+});
+
+test("a hint waits till Mr. Linden's finished, and the gas keeps clear of what's next", async ({
+  page,
+}) => {
+  await readCards(page);
+  await page.goto('/?day=driveway');
+  await takeFirstJob(page);
+  await expect(page.locator('.toast.said.on')).toContainText('mailbox');
+  await expect(page.locator('#hud > .hint')).toHaveCSS('opacity', '0');
+  const [cost, next] = [page.locator('.cost.on'), page.locator('#hud > .next-up')];
+  await expect(cost).toContainText('of gas in the tank');
+  const [a, b] = [await cost.boundingBox(), await next.boundingBox()];
+  if (!a || !b) throw new Error('One of them is not on the screen');
+  expect(a.y).toBeGreaterThanOrEqual(b.y + b.height);
+  await picture(page, 'driveway-asks');
 });
 
 test('snowshoes go on their feet, and not in the trunk', async ({ page }) => {

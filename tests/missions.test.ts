@@ -456,6 +456,7 @@ describe('the four in the middle', () => {
     expect(helped(game, { done: list }).sort()).toEqual([
       'bar',
       'barn',
+      'drive',
       'grange',
       'hens',
       'shed',

@@ -719,9 +719,16 @@ function start(): void {
     goOn: () => {
       controls.using = coarse ? 'touch' : 'keys';
     },
-    alarm: () => {
+    alarm: (starting) => {
       alarm = newAlarm();
-      view.sleepBy(alarm);
+      const { week, jar, note } = data.opening;
+      const day = week[(desk.career.day - 1) % week.length] ?? '';
+      view.sleepBy(
+        alarm,
+        starting
+          ? { day, jar: starting.jar, note: { ...starting, says: starting.text }, stays: true }
+          : { day, jar, note },
+      );
     },
     tv: (ready) => {
       tv = newTv(ready);

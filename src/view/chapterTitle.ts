@@ -1,11 +1,14 @@
-import type { Career, Chapter } from '../core/career';
+import type { Career, Ending, Starting } from '../core/career';
 import { FAREWELL_S } from './farewell';
 
+/** How long the name of a chapter's up as it starts (s). */
+const OPENS_S = 6;
+
 /**
- * The end of a chapter, over the road they're driving off down. It's only something to see: they keep hold of the wheel the
- * whole time, and it goes again by itself.
+ * The end of a chapter, over the road they're driving off down, and the start of the next, over the garage as its door goes
+ * up. It's only something to see: they can go on with whatever they're doing the whole time, and it goes again by itself.
  */
-export class ChapterEnd {
+export class ChapterTitle {
   readonly #el: HTMLElement;
   #leftS = 0;
 
@@ -19,18 +22,27 @@ export class ChapterEnd {
     return this.#leftS > 0;
   }
 
-  show({ title, says, next }: Chapter, { day, done }: Career): void {
+  ends({ title, says, next }: Ending, { day, done }: Career): void {
+    const so = `Day ${String(day)}, and ${String(done.length)} people dug out. ${next}`;
+    this.#show(`End of ${title.toLowerCase()}`, says, so, FAREWELL_S);
+  }
+
+  opens({ title, says, next }: Starting): void {
+    this.#show(title, says, next, OPENS_S);
+  }
+
+  #show(title: string, says: string, small: string, forS: number): void {
     const set = (part: string, text: string): void => {
       (this.#el.querySelector(part) as HTMLElement).textContent = text;
     };
-    set('h2', `End of ${title.toLowerCase()}`);
+    set('h2', title);
     set('p', says);
-    set('small', `Day ${String(day)}, and ${String(done.length)} people dug out. ${next}`);
+    set('small', small);
     this.#el.hidden = false;
     // So it slides in from where it starts.
     this.#el.getBoundingClientRect();
     this.#el.classList.add('on');
-    this.#leftS = FAREWELL_S;
+    this.#leftS = forS;
   }
 
   /** One frame on. Once its time's up it slides off, and then it's gone. */

@@ -61,6 +61,17 @@ describe('the desk', () => {
       desk.sleep();
       expect(kept.get(edition.save)).toBe(theirs);
     }
+    // Chapter two: in bed, then up with the money for a snowblower, then the driveway itself.
+    const [wakes, saved, driveway] = ['chapter2', 'blower', 'driveway'].map((d) =>
+      at(`?day=${d}`),
+    ) as [Desk, Desk, Desk];
+    expect(wakes.starting?.title).toBe('Chapter two');
+    wakes.begun();
+    expect(wakes.starting).toBeNull();
+    const ware = data.career.shop.find((w) => w.tool === 'blower');
+    expect(ware && saved.buy(ware)).toBe(true);
+    expect(driveway.offers()[0]).toMatchObject({ gold: true, neighbor: { id: 'linden' } });
+    expect(kept.get(edition.save)).toBe(theirs);
     expect(at('').career).toEqual(digger);
     expect(at('?day=nobody').career).toEqual(digger);
   });
