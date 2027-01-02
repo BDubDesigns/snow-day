@@ -50,7 +50,9 @@ function checkTown(data: GameData, issue: (path: Path, message: string) => void)
   const halfX = ((snow.cols - 1) * snow.cellM) / 2;
   const back = snow.midZM - ((snow.rows - 1) * snow.cellM) / 2;
   const ground = [
-    ...town.homes.map((h, i) => {
+    // What's in front of a landmark is the landmark's.
+    ...town.homes.flatMap((h, i) => {
+      if (h.before !== undefined) return [];
       const place = lotAt(town, h);
       // Up to its side of the road. The snow on that is everybody's.
       const { halfM = 0 } = town.streets.find((s) => s.id === h.street) ?? {};
@@ -101,6 +103,15 @@ function checkTown(data: GameData, issue: (path: Path, message: string) => void)
       if (pad || crossing) issue(at, 'It stands in the way');
     });
   }
+  town.homes.forEach(({ house, before, ...lot }, i) => {
+    if (before === undefined) return;
+    const mark = town.landmarks.find((l) => l.id === before);
+    const same =
+      mark && (['street', 'side', 'at', 'frontM'] as const).every((k) => mark[k] === lot[k]);
+    if (!same) issue(['town', 'homes', i, 'before'], 'It has to be right where that landmark is');
+    if (before !== house)
+      issue(['town', 'homes', i, 'house'], 'It goes by the name of the landmark');
+  });
   const bankM = street.bank.offM + street.bank.wideM;
   ground.forEach((a, i) => {
     const under = ground.slice(0, i).some((b) => {
@@ -203,8 +214,19 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
       if ([yard.path, ...yard.legs, yard.driveway, ...yard.blocks].some(near))
         issue([...at, 'trampoline'], 'It stands on the walk, or in something');
     }
-    if (yard.steps && yard.steps.riseM >= data.player.climbM) {
+    const { steps } = yard;
+    if (steps && steps.riseM >= data.player.climbM) {
       issue([...at, 'steps', 'riseM'], 'The steps are too tall to climb');
+    }
+    const { porch } = yard.boxes;
+    if (porch?.open) {
+      const back = steps && steps.z - steps.treadM * (steps.rises - 1) - steps.topM;
+      if (!steps || back === undefined)
+        issue([...at, 'boxes', 'porch'], 'There are no steps up to it');
+      else if (Math.abs(back - porch.z - porch.d / 2) > 0.01 || Math.abs(steps.x - porch.x) > 0.01)
+        issue([...at, 'steps'], "They don't come up to the middle of the porch");
+      else if (porch.h - steps.rises * steps.riseM >= data.player.climbM)
+        issue([...at, 'boxes', 'porch'], 'The last step up to it is too tall to climb');
     }
   };
   check(data.yard, ['yard']);
@@ -283,19 +305,65 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
   const named = (id: string): boolean => career.neighbors.some((n) => n.id === id);
   missions.list.forEach((id, i) => {
     if (!named(id)) issue(['career', 'missions', 'list', i], 'There is no neighbor with this id');
-    // Everybody after one of these waits for it, so only the last can be one they need something for.
-    if (i < missions.list.length - 1 && career.neighbors.some((n) => n.id === id && n.needs))
+    // Everybody after one of these waits for it. They can be sent to the shop for something they've the money for in a day or
+    // two, but what's no use without something else first is a long way off, so that can only be the last.
+    const needs = career.neighbors.find((n) => n.id === id)?.needs;
+    const far = career.shop.some((w) => w.tool === needs && w.needs);
+    if (
+      i < missions.list.length - 1 &&
+      needs &&
+      (far || !career.shop.some((w) => w.tool === needs))
+    )
       issue(['career', 'missions', 'list', i], 'This waits for a tool, and the rest wait for it');
   });
+  career.neighbors.forEach(({ id, house, route, mission }, i) => {
+    const at = ['career', 'neighbors', i, 'mission'];
+    if (mission && !missions.list.includes(id)) issue(at, 'This is no mission');
+    if (mission && career.neighbors.findIndex((n) => n.mission?.id === mission.id) !== i)
+      issue([...at, 'id'], 'Two missions share this id');
+    if (mission && route) issue(at, 'Nothing changes at a road');
+    const errand = data.houses.find((h) => h.id === house)?.errand;
+    const told = career.neighbors.some((n) => n.house === house && n.mission);
+    if (!mission && errand && !told && missions.list.includes(id))
+      issue(at, 'Nobody says what the one thing that cannot wait is');
+    // The snow it's about has to be able to fall while it's the one they're up to.
+    const { storm, done } = weather.waits;
+    if (mission?.snow && !weather.deck.includes(mission.snow))
+      issue([...at, 'snow'], 'This never falls again');
+    // There's only the one day to get ready in, so it can't be for something that waits for something else.
+    if (mission?.freeze && !career.shop.some((w) => w.tool === mission.freeze?.buy && !w.needs))
+      issue([...at, 'freeze', 'buy'], "They can't just go and buy this");
+    if (mission?.freeze?.storm === storm)
+      issue([...at, 'freeze', 'storm'], 'This never falls till they are ready for it');
+    if (mission?.snow === storm && missions.list.indexOf(id) <= missions.list.indexOf(done))
+      issue([...at, 'snow'], 'This waits for the snow, and the snow waits for it');
+  });
+  if (!missions.list.includes(weather.waits.done))
+    issue(['career', 'weather', 'waits', 'done'], 'This is no mission, so it might never be done');
   urgent.who.forEach((id, i) => {
     if (!named(id)) issue(['career', 'urgent', 'who', i], 'There is no neighbor with this id');
     if (missions.list.includes(id))
       issue(['career', 'urgent', 'who', i], 'This one is a mission already');
   });
+  career.chapters.forEach(({ last }, i) => {
+    if (!missions.list.includes(last))
+      issue(['career', 'chapters', i, 'last'], 'This is no mission, so it might never end');
+  });
+  data.leavers.who.forEach(({ id, house, sells, later }, i) => {
+    if (sells && (!later || !career.shop.some((w) => w.tool === sells)))
+      issue(
+        ['leavers', 'who', i, 'sells'],
+        'They have nowhere to sell this from, or it has no price',
+      );
+    if (!data.houses.some((h) => h.id === house))
+      issue(['leavers', 'who', i, 'house'], 'There is no house with this id');
+    if (data.leavers.who.findIndex((l) => l.id === id) !== i)
+      issue(['leavers', 'who', i, 'id'], 'Two of them share this id');
+  });
   const { firstDays } = career;
   if (!missions.list.includes(firstDays.opens))
     issue(['career', 'firstDays', 'opens'], 'This is no mission, so it might never call');
-  for (const part of ['few', 'after', 'longWalks'] as const)
+  for (const part of ['few', 'longWalks'] as const)
     firstDays[part].forEach((id, i) => {
       const n = career.neighbors.find((other) => other.id === id);
       const at = ['career', 'firstDays', part, i];
@@ -344,15 +412,18 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
   if (parts.length + spare > career.most)
     issue(['career', 'spare'], 'More call than there is room for on the board');
   const { editions, achievements } = data;
-  const { ends } = editions.demo;
+  const { ends, lastDay } = editions.demo;
   if (!ends) issue(['editions', 'demo', 'ends'], 'The demo never ends');
+  if (!lastDay)
+    issue(['editions', 'demo', 'lastDay'], 'The demo goes on till they choose to end it');
   if (ends?.at === 'job' && !career.neighbors.some((n) => n.id === ends.neighbor)) {
     issue(['editions', 'demo', 'ends', 'neighbor'], 'There is no neighbor with this id');
   }
   if (ends?.at === 'afford' && !career.shop.some((w) => w.tool === ends.tool)) {
     issue(['editions', 'demo', 'ends', 'tool'], 'The shop has none of these');
   }
-  if (editions.web.ends ?? editions.full.ends) issue(['editions'], 'Only the demo ends early');
+  if ([editions.web, editions.full].some((e) => e.ends ?? e.lastDay))
+    issue(['editions'], 'Only the demo ends early');
   // Starting over in the demo would otherwise wipe out the full game's career.
   if (editions.demo.save === editions.full.save) {
     issue(['editions', 'demo', 'save'], 'The full game saves under this name');
@@ -374,16 +445,16 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
   if (!career.tools.some((t) => t === 'red' || t === 'steel')) {
     issue(['career', 'tools'], 'Career starts without a shovel that lifts');
   }
-  // Whatever they have to own first has to be there to buy, or be theirs already, or they'd wait for ever.
-  if (!gets.includes(career.ice.needs)) {
-    issue(['career', 'ice', 'needs'], 'Icy jobs wait for something the shop never sells');
+  if (!missions.list.includes(career.ice.after)) {
+    issue(['career', 'ice', 'after'], 'This is no mission, so it might never freeze');
   }
-  career.shop.forEach(({ tool, needs, beaten }, i) => {
+  // Whatever they have to own first has to be there to buy, or be theirs already, or they'd wait for ever.
+  career.shop.forEach(({ tool, needs, each }, i) => {
     if (needs && (needs === tool || !(needs in data.vehicles || gets.includes(needs)))) {
       issue(['career', 'shop', i, 'needs'], 'This waits for something the shop never sells');
     }
-    if (tool in data.toys !== (beaten === true)) {
-      issue(['career', 'shop', i, 'beaten'], 'Toys wait till the end, and nothing else does');
+    if (tool in data.toys !== (each === true)) {
+      issue(['career', 'shop', i, 'each'], 'Toys are sold by the one, and nothing else is');
     }
     if (career.tools.some((t) => t === tool)) {
       issue(['career', 'shop', i, 'tool'], 'The shop sells something they start with');

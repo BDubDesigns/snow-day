@@ -1,5 +1,6 @@
 import { CarSnow } from './core/carSnow';
 import { atHouse } from './core/house';
+import { leftFrom } from './core/leaving';
 import { ready, yardsNear } from './core/roam';
 import { SnowField } from './core/snowField';
 import { newSnowman } from './core/snowman';
@@ -88,6 +89,7 @@ export class Yards {
     const { data, snow, car } = this.take(house, night.storm);
     if (!state.town?.kept.has(house)) {
       snow.snowedIn = false;
+      snow.left = state.town !== null && leftFrom(state.town.leavers, house);
       snow.fall(night.storm, night.icy);
       car.fall(night.storm);
       ready(state, data, snow, car, night.everyYard);
@@ -204,6 +206,7 @@ export class Yards {
     const { storm, icy } = night ?? state.snow;
     const { data, snow, car } = yield* this.#make(house, storm);
     snow.snowedIn = night?.unplowed === true;
+    snow.left = state.town !== null && leftFrom(state.town.leavers, house);
     this.doing = `snow on ${house}`;
     yield* snow.falling(storm, icy);
     yield* car.falls(storm);

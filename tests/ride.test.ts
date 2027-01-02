@@ -19,7 +19,7 @@ const go = (s: Script, ride: Ride, seconds: number, change = {}): number => {
 const pushed = (seconds: number): { s: Script; ride: Ride; went: number } => {
   const s = new Script();
   restart(s.state, data, 'test', stormOf(data, 'fresh'));
-  s.tap('tool');
+  s.put(data.yard.path.x, 7.45).tap('tool');
   const ride = new Ride(s.state.snow);
   const start = go(s, ride, 0.4, { yaw: 0, main: true });
   return { s, ride, went: start + go(s, ride, seconds, { moveZ: 1 }) };

@@ -117,7 +117,30 @@ test('somewhere they have been before is theirs to drive to or skip to', async (
   await picture(page, 'the map');
   await placeOn(map, 'Old maple').tap();
   await expect(map).toBeHidden();
-  await expect(page.locator('#hud .toast')).toHaveText('GPS set: Old maple');
+  await expect(page.locator('#hud .toast')).toHaveText("GPS set: The Hallorans'");
+  // The job's still marked, by who's waiting, whatever else they pick and wherever they skip to.
+  const marked = async (): Promise<void> => {
+    await expect(map.locator('.above i.job')).toHaveCount(1);
+    await expect(map.locator('.waits')).toHaveText('The Birches');
+  };
+  await page.keyboard.press('KeyM');
+  await marked();
+  await expect(map.locator('.above i.own')).toHaveCount(1);
+  for (const [width, height] of [
+    [844, 390],
+    [740, 360],
+    [667, 375],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await nextFrame(page);
+    await logPicture(page, `both ways ${String(width)}`);
+  }
+  await placeOn(map, 'Home').tap();
+  await map.getByRole('button', { name: 'Fast travel' }).tap();
+  await expect(map).toBeHidden();
+  await page.keyboard.press('KeyM');
+  await marked();
+  await map.getByRole('button', { name: 'Close' }).tap();
   // Thinking better of it, the job's still theirs.
   await page.getByRole('button', { name: 'Settings' }).tap();
   await page.getByRole('button', { name: 'Go home for a tool' }).tap();

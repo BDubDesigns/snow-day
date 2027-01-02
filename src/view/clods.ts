@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { GameEvent } from '../core/events';
 import type { SnowField } from '../core/snowField';
+import { facing } from '../core/pusher';
 import type { GameState } from '../core/state';
 import type { Look } from '../data';
 
@@ -27,6 +28,8 @@ interface Clod {
 /** How much of its speed a clod keeps rolling through snow for a second, and how it takes to a slope. */
 const ROLL = 0.004;
 const DOWNHILL = 5;
+/** How many of them roll off the end of a blade that's turned to one side (0 to 1). */
+const ROLLS_OFF = 0.6;
 /** How far out of the snow the ones off a push sit. A shovel's are half buried. */
 const SITS = 0.12;
 /** Less snow under it than this, and it would look like a job left undone (m). */
@@ -95,10 +98,11 @@ export class Clods {
     this.#snow = snow;
     this.#stormWas = snow.storm.id;
     this.#ticksWere = state.ticks;
-    const f = { x: Math.sin(p.yaw), z: -Math.cos(p.yaw) };
+    const pushing = p.act.kind === 'shove' && p.act.done;
+    const yaw = pushing ? facing(p) : p.yaw;
+    const f = { x: Math.sin(yaw), z: -Math.cos(yaw) };
     this.#facing = f;
     const { x, z } = p.digAt;
-    const pushing = p.act.kind === 'shove' && p.act.done;
     if (pushing && went > 0) this.#breakOut(state, f, went, bladeW, chunky, dt);
     if (!this.#live.length) {
       this.mesh.count = 0;
@@ -139,8 +143,10 @@ export class Clods {
     const { perM, smallM, bigM, offEnds } = this.#look;
     this.#owed += went * perM * chunky;
     for (; this.#owed >= 1; this.#owed--) {
-      const off = Math.random() < offEnds;
-      const way = Math.random() < 0.5 ? -1 : 1;
+      // Turned to one side, they mostly roll off it there.
+      const turned = p.shove.way !== 0;
+      const off = Math.random() < (turned ? Math.max(offEnds, ROLLS_OFF) : offEnds);
+      const way = turned ? p.shove.way : Math.random() < 0.5 ? -1 : 1;
       const side = off ? way * w * (0.42 + Math.random() * 0.1) : (Math.random() - 0.5) * w * 0.86;
       const ahead = off ? 0.08 + Math.random() * 0.35 : 0.15 + Math.random() * 0.75;
       const x = p.digAt.x + f.x * ahead - f.z * side;

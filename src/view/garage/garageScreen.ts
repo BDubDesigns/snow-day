@@ -1,4 +1,3 @@
-import { isToy } from '../../core/belt';
 import { alongOn, icyToday, type Offer, rideFor } from '../../core/career';
 import {
   backOf,
@@ -11,12 +10,14 @@ import {
   type No,
   type Sight,
   stow,
+  toStow,
 } from '../../core/garage';
 import type { GameData, RideId, ToolId } from '../../data';
 import type { Desk } from '../desk';
 import type { DeviceKind } from '../input/moves';
-import { dollars, toolName, wareName } from '../jobBoard';
+import { dollars, inWords, payWords, toolName, wareName } from '../jobBoard';
 import { toolPicture } from '../toolPictures';
+import { greet } from './greet';
 
 /** How they came to be in here: they've just got up, a job's waiting, they popped back from one, or they walked in. */
 export type Came = 'up' | 'packing' | 'job' | 'lot';
@@ -30,6 +31,8 @@ interface Hooks {
   calls: () => void;
   /** Off to the job, or back out to wherever they were. */
   go: () => void;
+  /** That's the day done, and they're turning in. */
+  bed: () => void;
 }
 
 /** Any of their tools that has a name to put on a button. */
@@ -82,6 +85,19 @@ export class GarageScreen {
     });
   }
 
+  /** The button to see who called, once they're looking at the board for it. */
+  get board(): HTMLElement | null {
+    return this.#at === 'calls' && this.#picks && !this.#done ? this.#get('.ware .buy') : null;
+  }
+
+  /** The button that gets the job they've taken a step further, if what they're looking at has one. */
+  get next(): HTMLElement | null {
+    const at = this.#at;
+    if (at === null) return this.#root.querySelector('.go.on');
+    const helps = at === 'back' ? this.#offer !== null : at !== 'calls' && this.wanted.includes(at);
+    return helps ? this.#root.querySelector('.ware.does .buy:not([aria-disabled="true"])') : null;
+  }
+
   /** What the job can only be done in, while they're taking something else. */
   get #onlyIn(): RideId | null {
     const only = this.#offer && rideFor(this.#data, this.#offer.neighbor);
@@ -107,7 +123,7 @@ export class GarageScreen {
 
   /** Everything of theirs that hangs on a wall or rides in the back, which a toy never does. */
   get #gear(): ToolId[] {
-    return this.#desk.career.tools.filter((t) => !isToy(t));
+    return [...this.#desk.career.tools];
   }
 
   /** The drawer's out. */
@@ -118,7 +134,9 @@ export class GarageScreen {
   /** Slides the drawer out, or back in again. With the one tool there's nothing to pick. */
   slide(out = !this.#out): void {
     this.#out = out && this.#gear.length > 1;
-    this.#row = 0;
+    // On the one they've still to load, if there is one.
+    const due = toStow(this.#data, this.#desk.career);
+    this.#row = due ? this.#gear.indexOf(due) : 0;
     this.#drawn = '';
   }
 
@@ -183,7 +201,10 @@ export class GarageScreen {
     const { career } = this.#desk;
     const back = backOf(this.#data, career).name.toLowerCase();
     const only = this.#onlyIn;
-    if (offer && only) this.tell(`${offer.neighbor.name} needs the ${this.#called(only)}`);
+    const due = toStow(this.#data, career);
+    if (!offer && due)
+      this.tell(`Your ${toolName(this.#data, due as Named)} is here! Load it in the ${back}`);
+    else if (offer && only) this.tell(`${offer.neighbor.name} needs the ${this.#called(only)}`);
     else if (offer?.neighbor.route)
       this.tell(`${offer.neighbor.name}: nothing to load for this one`);
     else if (offer) {
@@ -194,12 +215,7 @@ export class GarageScreen {
       this.tell(
         `${offer.neighbor.name}: bring the ${named(needsFor(this.#data, career, offer))}${more}`,
       );
-    } else
-      this.tell(
-        career.tools.length > 1
-          ? `Good morning! What's in the ${back} comes with you`
-          : 'Good morning! Your shovel is loaded',
-      );
+    } else this.tell(greet(this.#data, career, this.#desk.offers().length));
   }
 
   tell(news: string): void {
@@ -213,25 +229,46 @@ export class GarageScreen {
     else this.#hooks.go();
   }
 
-  /** The one button: whatever they're looking at, and otherwise whatever comes next. */
+  /** The one button: whatever they're looking at. With a job on, it's what comes next for that from anywhere else. */
   press(): void {
     const at = this.#at;
-    if (at === null || at === 'back') this.#next();
+    if (this.#done && (at === null || at === 'calls')) this.#next();
     else if (at === 'calls') {
-      if (this.#offer) this.#next();
-      else this.#hooks.calls();
-    } else this.#stow(at);
+      if (this.#picks) this.#hooks.calls();
+      else this.#next();
+    } else if (at === null || at === 'back') {
+      if (this.#offer || (!at && this.#came === 'lot')) this.#next();
+      else if (at) this.slide();
+      else this.tell('Who called is on the board by the kitchen door');
+    } else if (this.#desk.career.tools.includes(at)) this.#stow(at);
+    else this.tell("That one's still at the store");
   }
 
+  /** There's no job on, and nobody left to pick one from, so all that's left is bed. */
+  get #done(): boolean {
+    return !this.#offer && this.#desk.offers().length === 0;
+  }
+
+  /** The button that gets them to bed from here, once there is one. */
+  get bed(): HTMLElement | null {
+    return this.#done ? this.#root.querySelector('.go.on, [data-at="calls"] .ware .buy') : null;
+  }
+
+  /** They can still say which job it'll be. */
+  get #picks(): boolean {
+    return !this.#offer || this.#came === 'up' || this.#came === 'packing';
+  }
+
+  /** What comes next for the job they've taken, or bed. */
   #next(): void {
     const pack = this.#pack;
-    if (this.#onlyIn) this.#take(this.#onlyIn);
+    if (this.#done) this.#hooks.bed();
+    else if (this.#onlyIn) this.#take(this.#onlyIn);
     else if (pack) {
       this.#desk.load(pack);
       this.#hooks.stowed();
       this.tell('All loaded up!');
-    } else if (this.#offer || this.#came === 'lot') this.#hooks.go();
-    else this.#hooks.calls();
+    } else this.#hooks.go();
   }
 
   #stow(tool: ToolId): void {
@@ -241,8 +278,10 @@ export class GarageScreen {
       this.tell(why);
       return;
     }
+    const due = toStow(this.#data, this.#desk.career) === tool;
     this.#desk.load(next.load);
     this.#hooks.stowed();
+    if (due) this.tell(`In it goes! The ${toolName(this.#data, tool as Named)} comes with you now`);
   }
 
   /** Why that one can't be loaded or hung up right now, or nothing if it can. */
@@ -292,6 +331,7 @@ export class GarageScreen {
       this.#row,
       this.#came,
       !!this.#offer,
+      this.#done,
     ]);
     if (key === this.#drawn) return;
     this.#drawn = key;
@@ -328,18 +368,18 @@ export class GarageScreen {
       : "You don't need it, but it melts the ice.";
   }
 
-  /** What the big button does right now. */
+  /** What the big button does for the job they've taken. */
   #says(): string {
+    if (this.#done) return 'Go to bed';
     if (this.#onlyIn) return `Take the ${this.#called(this.#onlyIn)}`;
     if (this.#pack)
       return this.wanted.every((t) => this.#extra(t))
         ? 'Load what would help'
         : 'Load what it needs';
-    if (this.#offer) return this.#came === 'job' ? 'Back to the job' : 'Head out';
-    return this.#came === 'lot' ? 'Go outside' : 'See who called';
+    return this.#came === 'job' ? 'Back to the job' : 'Head out';
   }
 
-  /** A button for each thing they could take, once there's more than the car. The key for it's on the one that isn't lit. */
+  /** A button for each thing they could take, once there's more than the car. The key for it shows on the one that isn't lit. */
   #rides(key: string): void {
     const { career } = this.#desk;
     const now = drives(this.#data, career);
@@ -351,8 +391,7 @@ export class GarageScreen {
         const el = document.createElement('button');
         el.textContent = this.#data.garage.holds[is].of;
         el.setAttribute('aria-pressed', String(is === now));
-        if (is !== now && key)
-          el.append(' ', Object.assign(document.createElement('kbd'), { textContent: key }));
+        if (key) el.append(' ', Object.assign(document.createElement('kbd'), { textContent: key }));
         el.addEventListener('click', () => {
           this.#take(is);
         });
@@ -376,7 +415,8 @@ export class GarageScreen {
         const el = document.createElement('button');
         const inIt = career.load.includes(tool);
         const lit = by === 'pad' && i === this.#row;
-        const cap = by === 'keys' ? String(i + 1) : lit ? press : '';
+        // Every row keeps room for the button, so no name moves when another one's picked.
+        const cap = by === 'keys' ? String(i + 1) : by === 'pad' ? press : '';
         const img = Object.assign(document.createElement('img'), {
           src: toolPicture(tool) ?? '',
           alt: '',
@@ -390,6 +430,7 @@ export class GarageScreen {
         const kbd = Object.assign(document.createElement('kbd'), { textContent: cap });
         el.append(img, name, ' ', does, kbd);
         el.classList.toggle('in', inIt);
+        el.classList.toggle('due', tool === toStow(this.#data, career));
         el.classList.toggle('picked', lit);
         // It looks switched off, and a press on it still says why.
         el.setAttribute('aria-disabled', String(this.#stuck(tool) !== ''));
@@ -408,9 +449,11 @@ export class GarageScreen {
     const { career } = this.#desk;
     const card = this.#get('.ware');
     card.classList.toggle('on', at !== null);
-    this.#get('.go').classList.toggle('on', at === null);
+    this.#get('.go').classList.toggle('on', at === null && (this.#offer !== null || this.#done));
     if (at === null) return;
+    // With nothing to do about it there's no button.
     const set = (title: string, price: string, says: string, does: string, can = true): void => {
+      card.classList.toggle('does', does !== '');
       this.#get('.ware h3').textContent = title;
       this.#get('.ware i').textContent = price;
       this.#get('.ware p').textContent = says;
@@ -422,18 +465,22 @@ export class GarageScreen {
     const offer = this.#offer;
     if (at === 'back') {
       const names = career.load.map((t) => toolName(this.#data, t as Named));
-      set(back.name, '', `In there now: ${list(names)}.`, next);
+      const opens = this.#gear.length > 1 ? (this.#out ? 'Close it' : 'Change what goes') : '';
+      set(back.name, '', `In there now: ${list(names)}.`, offer ? next : opens);
     } else if (at === 'calls') {
+      const who = this.#desk.offers().map((o) => inWords(o.neighbor.name));
       const says = offer
-        ? `${offer.neighbor.name}, ${dollars(offer.pays)}.`
-        : `${String(this.#desk.offers().length)} waiting for somebody with a shovel.`;
-      set('Who called', '', says, offer ? next : 'See who called');
+        ? `You're off to ${inWords(offer.neighbor.name)}, for ${payWords(this.#data, offer)}.`
+        : who.length
+          ? `${capital(list(who))}.`
+          : 'Nobody else today.';
+      set('Who called', '', says, this.#picks && !this.#done ? 'See who called' : next);
     } else {
       const name = wareName(this.#data, at as Named);
       if (!career.tools.includes(at)) {
         const price = this.#data.career.shop.find((w) => w.tool === at)?.price ?? 0;
         const place = at === 'blower' ? 'spot on the floor' : 'place on the wall';
-        set(name, dollars(price), `Its ${place} is waiting.`, 'At the store', false);
+        set(name, dollars(price), `It's at the store. Its ${place} is waiting.`, '');
         return;
       }
       const inIt = career.load.includes(at);
@@ -476,6 +523,8 @@ export function leftBehind(data: GameData, is: RideId, left: readonly ToolId[]):
     ? `${named.replace('the', 'The')} won't fit in the ${back}`
     : `The ${back} holds ${String(room)}, so ${named} ${left.length > 1 ? 'stay' : 'stays'} at home`;
 }
+
+const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** One thing, or two with an "and" between them, or more with commas. */
 export const list = (names: readonly string[]): string =>

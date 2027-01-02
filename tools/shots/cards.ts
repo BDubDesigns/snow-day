@@ -9,6 +9,7 @@ import { type GameState, newGame } from '../../src/core/state';
 import { stormOf } from '../../src/core/storm';
 import { type GameData, loadGameData } from '../../src/data';
 import { GameView } from '../../src/view/gameView';
+import { withLeavers } from '../cards/leaving';
 import { plowing } from '../cards/road';
 import { VIEWS, yardOf } from '../cards/views';
 
@@ -38,6 +39,7 @@ function* shots(): Generator<Shot> {
   const at = atHouse(data, yard);
   const state = newGame(at, 'snow-day', new SnowField(at, stormOf(at, storms[0])));
   const view = draw(at, state);
+  withLeavers(yard, at, state, view);
   for (const storm of storms) {
     state.snow.fall(stormOf(at, storm), false);
     state.car.fall(stormOf(at, storm));

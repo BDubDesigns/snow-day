@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { atOnce } from '../core/atOnce';
-import { Bumps, deepOf, fallenDepth, fencesOf } from '../core/ground';
+import { Bumps, deepOf, fallenDepth, fencesOf, porchRails, RAIL_IN_M } from '../core/ground';
 import { rails } from '../core/world';
 import { Rng } from '../core/rng';
 import type { Box, GameData, Steps, Yard } from '../data';
@@ -21,6 +21,7 @@ import {
 import { barrel, besideBrick, birdhouse, brickPorch, maple } from './brickPorch';
 import { fountain, lantern, manor, topiary } from './grandHouse';
 import { grange } from './grange';
+import { barn } from './leaving/barn';
 import { singleWide } from './singleWide';
 import type { Hoist } from './flag';
 import { trampoline } from './trampoline';
@@ -221,44 +222,27 @@ function garage(p: Pieces, lit: Pieces, box: Box, glows: Glow[], wall = 0x86a3b5
   }
 }
 
-function porch(p: Pieces, lit: Pieces, box: Box, door: number, glows: Glow[], steps?: Steps): void {
+function porch(p: Pieces, lit: Pieces, box: Box, door: number, glows: Glow[], yard: Yard): void {
   const { w, d, h } = box;
   const back = -d / 2;
   p.box(w, h, d, { colour: 0x9c8f84, pattern: PLANKS, at: [0, h / 2, 0] });
-  if (steps) {
-    // What blew in lies to either side, clear of the steps.
-    const side = (w - steps.w) / 2 - 0.04;
-    for (const s of [-1, 1]) {
-      const x = s * (w / 2 - side / 2);
-      p.soft(side, 0.1, d * 0.42, 0.05, { colour: WHITE, at: [x, h + 0.03, d * 0.28] }, 6);
-    }
-  } else {
-    p.soft(w * 0.98, 0.1, d * 0.42, 0.05, { colour: WHITE, at: [0, h + 0.03, d * 0.28] }, 6);
-    p.box(1.4, h * 0.5, 0.36, {
-      colour: 0x9c8f84,
-      pattern: PLANKS,
-      at: [0, h * 0.25, d / 2 + 0.18],
-    });
-  }
-  for (const x of [-w / 2 + 0.12, -w * 0.18, w * 0.18, w / 2 - 0.12]) {
-    p.box(0.15, 2.3, 0.15, { colour: TRIM, at: [x, h + 1.15, d / 2 - 0.12] });
-  }
-  for (const s of [-1, 1]) {
-    p.box(w * 0.32, 0.07, 0.08, { colour: TRIM, at: [s * w * 0.34, h + 0.8, d / 2 - 0.12] });
-    p.soft(
-      w * 0.31,
-      0.1,
-      0.13,
-      0.045,
-      { colour: WHITE, at: [s * w * 0.34, h + 0.87, d / 2 - 0.12] },
-      4,
-    );
-    for (let i = 0; i < 7; i++) {
+  const front = d / 2 - RAIL_IN_M;
+  const post = (x: number): void => {
+    p.box(0.15, 2.3, 0.15, { colour: TRIM, at: [x, h + 1.15, front] });
+  };
+  for (const rail of porchRails(yard)) {
+    const x = rail.x - box.x;
+    for (const s of [-1, 1]) post(x + (s * rail.w) / 2);
+    p.box(rail.w, 0.07, 0.08, { colour: TRIM, at: [x, h + 0.8, front] });
+    p.soft(rail.w - 0.15, 0.1, 0.13, 0.045, { colour: WHITE, at: [x, h + 0.87, front] }, 4);
+    const n = Math.round(rail.w / 0.23);
+    for (let i = 1; i < n; i++)
       p.box(0.045, 0.75, 0.045, {
         colour: TRIM,
-        at: [s * w * 0.34 + (i - 3) * 0.23, h + 0.4, d / 2 - 0.12],
+        at: [x + (i / n - 0.5) * rail.w, h + 0.4, front],
       });
-    }
+    // What blew in lies along the foot of it.
+    p.soft(rail.w, 0.09, 0.3, 0.04, { colour: WHITE, at: [x, h + 0.02, front - 0.02] }, 6);
   }
   p.box(w + 0.5, 0.14, d + 0.5, { colour: TRIM, at: [0, h + 2.36, 0.12] });
   p.soft(w + 0.62, 0.42, d + 0.62, 0.2, { colour: WHITE, at: [0, h + 2.62, 0.14] }, 8);
@@ -580,6 +564,8 @@ function stakes(
   legs: Omit<Box, 'h'>[],
   how: GameData['jobs'][0]['stakes'],
   rng: Rng,
+  /** Where something's about to drive, so none goes there. */
+  keep: readonly Omit<Box, 'h'>[] = [],
 ): void {
   for (const area of legs) {
     const across = area.w > area.d;
@@ -593,7 +579,7 @@ function stakes(
       // Not where the walk turns a corner.
       const on = (l: Omit<Box, 'h'>): boolean =>
         Math.abs(x - l.x) < l.w / 2 + 0.05 && Math.abs(z - l.z) < l.d / 2 + 0.05;
-      if (legs.some(on)) continue;
+      if (legs.some(on) || keep.some(on)) continue;
       const lean = new THREE.Euler(rng.range(-0.05, 0.05), rng.range(0, 6), rng.range(-0.05, 0.05));
       p.frame = new THREE.Matrix4().makeRotationFromEuler(lean).setPosition(x, 0, z);
       const h = how.highM * rng.range(0.94, 1.06);
@@ -606,7 +592,7 @@ function stakes(
 
 /** How each style of house looks from the front: its colours, its windows, and the bushes under them. */
 const FRONTS: Record<
-  Exclude<Yard['style'], 'single' | keyof typeof WHOLE>,
+  Exclude<Yard['style'], 'single' | 'inn' | keyof typeof WHOLE>,
   {
     look: HouseLook;
     windows: [x: number, y: number, w: number, h: number][];
@@ -619,7 +605,14 @@ const FRONTS: Record<
   }
 > = {
   gold: {
-    look: { wall: 0xc9a35f, door: 0xa8322d, roof: 0x4b4a55, seed: 'home', detail: true },
+    look: {
+      wall: 0xc9a35f,
+      door: 0xa8322d,
+      roof: 0x4b4a55,
+      seed: 'home',
+      detail: true,
+      baseM: 0.48,
+    },
     windows: [
       [-5.2, 1.75, 1.9, 1.35],
       [5.4, 1.75, 1.6, 1.35],
@@ -649,7 +642,14 @@ const FRONTS: Record<
     shrubs: [-10.3, -9.4, -2.9, -1.9, -0.8, 0.3, 1.4],
   },
   red: {
-    look: { wall: 0x9a4a40, door: 0x2f5247, roof: 0x45424a, seed: 'drive', detail: true },
+    look: {
+      wall: 0x9a4a40,
+      door: 0x2f5247,
+      roof: 0x45424a,
+      seed: 'drive',
+      detail: true,
+      baseM: 0.48,
+    },
     windows: [
       [-5, 1.75, 2, 1.35],
       [4.6, 1.75, 2, 1.35],
@@ -678,7 +678,14 @@ const FRONTS: Record<
     },
   },
   white: {
-    look: { wall: 0xe3e1d8, door: 0x7d2a2a, roof: 0x3d4a45, seed: 'ring', detail: true },
+    look: {
+      wall: 0xe3e1d8,
+      door: 0x7d2a2a,
+      roof: 0x3d4a45,
+      seed: 'ring',
+      detail: true,
+      baseM: 0.48,
+    },
     windows: [
       [-5.1, 1.75, 1.5, 1.45],
       [5.1, 1.75, 1.5, 1.45],
@@ -689,7 +696,14 @@ const FRONTS: Record<
     shrubs: [-6.1, -5.1, -4.2, 4.3, 5.2, 6.1],
   },
   butter: {
-    look: { wall: 0xdcc88f, door: 0x35564a, roof: 0x4c4a4f, seed: 'hens', detail: true },
+    look: {
+      wall: 0xdcc88f,
+      door: 0x35564a,
+      roof: 0x4c4a4f,
+      seed: 'hens',
+      detail: true,
+      baseM: 0.48,
+    },
     windows: [
       [1.9, 1.75, 1.8, 1.4],
       [-2.7, 1.9, 0.8, 1.15],
@@ -699,7 +713,14 @@ const FRONTS: Record<
     shrubs: [-5.7, -4.7, -3.6],
   },
   slate: {
-    look: { wall: 0x687683, door: 0xb8622c, roof: 0x393c44, seed: 'double', detail: true },
+    look: {
+      wall: 0x687683,
+      door: 0xb8622c,
+      roof: 0x393c44,
+      seed: 'double',
+      detail: true,
+      baseM: 0.48,
+    },
     windows: [
       [-3.9, 1.75, 2.1, 1.35],
       [4.85, 1.75, 1.5, 1.35],
@@ -711,7 +732,14 @@ const FRONTS: Record<
     garage: 0x687683,
   },
   cedar: {
-    look: { wall: 0x8f6a4c, door: 0x2f5247, roof: 0x41433f, seed: 'shed', detail: true },
+    look: {
+      wall: 0x8f6a4c,
+      door: 0x2f5247,
+      roof: 0x41433f,
+      seed: 'shed',
+      detail: true,
+      baseM: 0.48,
+    },
     windows: [
       [-3.8, 1.75, 1.9, 1.35],
       [4.8, 1.75, 1.5, 1.35],
@@ -720,6 +748,15 @@ const FRONTS: Record<
     ],
     tree: { x: -3.8, y: 1.7 },
     shrubs: [-9.2, -8.2, -7.1, -5.9, 0.6, 1.5],
+  },
+  farm: {
+    look: { wall: 0xe4e2da, door: 0x6d2f2f, roof: 0x4f4a48, seed: 'farm', detail: true },
+    windows: [
+      [-3.2, 1.75, 1.7, 1.4],
+      [2.6, 1.75, 1.7, 1.4],
+    ],
+    tree: { x: 2.6, y: 1.7 },
+    shrubs: [-10.5, -9.6, -3, -2.2],
   },
 };
 
@@ -742,7 +779,8 @@ export function* buildingYard(data: GameData, far = false): Generator<void, Yard
   const { style } = data.yard;
   const isWhole = (s: Yard['style']): s is keyof typeof WHOLE => s in WHOLE;
   const whole = isWhole(style) ? WHOLE[style] : null;
-  const front = style === 'single' || isWhole(style) ? null : FRONTS[style];
+  // The town has the bar already, with everything round it (mainStreet.ts).
+  const front = style === 'single' || style === 'inn' || isWhole(style) ? null : FRONTS[style];
   const p = new Pieces(far);
   const lit = new Pieces(far);
   const glows: Glow[] = [];
@@ -831,7 +869,7 @@ export function* buildingYard(data: GameData, far = false): Generator<void, Yard
   const { porch: stand } = boxes;
   if (front && stand)
     at(place(stand.x, 0, stand.z), (own) => {
-      porch(p, lit, stand, front.look.door, own, steps);
+      porch(p, lit, stand, front.look.door, own, data.yard);
     });
   // The rest lay their own, in brick.
   if (steps && (!whole || style === 'grange'))
@@ -868,6 +906,10 @@ export function* buildingYard(data: GameData, far = false): Generator<void, Yard
     else if (b.is === 'woodshed')
       at(place(b.x, 0, b.z), (own) => {
         woodshed(p, lit, b, own);
+      });
+    else if (b.is === 'barn')
+      at(place(b.x, 0, b.z), (own) => {
+        barn(p, lit, b, own);
       });
     else if (b.is === 'bins')
       at(place(b.x, 0, b.z), () => {
@@ -926,13 +968,21 @@ export function* buildingYard(data: GameData, far = false): Generator<void, Yard
     });
     yield;
   }
-  for (const { area, stakes: how, name } of data.jobs)
+  // Whatever's in a barn comes straight out of it, and is a good deal wider than the two tracks its wheels go on.
+  const keep = data.yard.blocks
+    .filter((b) => b.is === 'barn')
+    .map((b) => ({ x: b.x, z: b.z + 20, w: 2.5, d: 40 }));
+  for (const { area, stakes: how, name, only } of data.jobs) {
+    // Those are up already, for the whole of it. And out in the road there are only cars to go by, which drive off over it all.
+    if (only || style === 'inn') continue;
     stakes(
       p,
       area === 'path' ? [data.yard.path, ...data.yard.legs] : [data.yard[area]],
       how,
       new Rng(name),
+      keep,
     );
+  }
   // Shrubs under the front windows, buried to their shoulders.
   const rng = new Rng('shrubs');
   p.frame = new THREE.Matrix4();

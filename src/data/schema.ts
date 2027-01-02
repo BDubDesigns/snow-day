@@ -82,7 +82,7 @@ const stepsSchema = spot.extend({
   treadM: positive,
   topM: positive,
   /** Which sides have a handrail. */
-  rails: z.enum(['west', 'both']).default('west'),
+  rails: z.enum(['none', 'west', 'both']).default('west'),
 });
 
 export const yardSchema = z.object({
@@ -102,7 +102,7 @@ export const yardSchema = z.object({
         'butter',
         'manor',
       ] as const),
-      ...(['grange', 'slate', 'cedar'] as const),
+      ...(['grange', 'slate', 'cedar', 'farm', 'inn'] as const),
     ])
     .default('gold'),
   /** Where the player can walk. */
@@ -110,7 +110,8 @@ export const yardSchema = z.object({
   spawn: spot.extend({ yawDeg: z.number(), pitchDeg: z.number() }),
   boxes: z.object({
     house: boxSchema,
-    porch: boxSchema.optional(),
+    /** One that's `open` has steps up to it and boards to walk on, with a railing along its front either side of them. */
+    porch: boxSchema.extend({ open: z.boolean().optional() }).optional(),
     /** A small lot may have no garage, and be open to the street. */
     garage: boxSchema.optional(),
     car: boxSchema,
@@ -130,7 +131,22 @@ export const yardSchema = z.object({
     .array(
       boxSchema.extend({
         on: z.enum(['wall', 'wood']),
-        is: z.enum(['hedge', 'gate', 'bench', 'coop', 'woodpile', 'woodshed', 'bins']).optional(),
+        is: z
+          .enum([
+            ...([
+              'hedge',
+              'gate',
+              'bench',
+              'coop',
+              'woodpile',
+              'woodshed',
+              'bins',
+              'barn',
+            ] as const),
+            // Somebody's car, with the snow packed in round it. It drives off once it's been dug out (leavers.ts).
+            'stuck',
+          ])
+          .optional(),
       }),
     )
     .default([]),
@@ -167,7 +183,15 @@ export const yardSchema = z.object({
    * `line` goes off somewhere else, and gets a check of its own on the clipboard.
    */
   path: patch,
-  legs: z.array(patch.extend({ line: z.enum(['shed', 'bins']).optional() })).default([]),
+  legs: z
+    .array(
+      patch.extend({
+        line: z.enum(['shed', 'bins', 'doors', 'right', 'second', 'third']).optional(),
+      }),
+    )
+    .default([]),
+  /** The snow on it lies just as the town's does (core/townSnow.ts), sidewalks and plowed-in cars and all, with nothing of its own. */
+  asTown: z.boolean().default(false),
   /** Somewhere to dig a way through to, over the lawn from the walk: just outside a door. */
   trail: z.object({ x: z.number(), z: z.number() }).optional(),
   /**
@@ -179,7 +203,7 @@ export const yardSchema = z.object({
     .extend({ r: positive, matR: positive, h: positive, driftM: positive, share, mostM: positive })
     .optional(),
   /** What the walk is laid in. */
-  paving: z.enum(['concrete', 'worn']).default('concrete'),
+  paving: z.enum(['concrete', 'worn', 'road']).default('concrete'),
   steps: stepsSchema.optional(),
   /** A public sidewalk along the street, cleared already but for a few scraps this deep. No job counts it. */
   sidewalk: patch.extend({ leftM: z.number().min(0) }).optional(),
@@ -268,7 +292,14 @@ export const townSchema = z.object({
   /** From a street's edge to the middle of its sidewalks, and how wide those are. */
   sidewalk: z.object({ offM: positive, wideM: positive }),
   /** Where each of the houses is. `frontM` is from the middle of its yard to the middle of its street. */
-  homes: z.array(lotSchema.extend({ house: z.string().min(1), frontM: positive })),
+  homes: z.array(
+    lotSchema.extend({
+      house: z.string().min(1),
+      frontM: positive,
+      /** It's only the ground in front of this landmark, which stands in it just as it is. */
+      before: z.string().min(1).optional(),
+    }),
+  ),
   /** Everybody else's: plain houses with no yard to play in. `frontM` is to the middle of the house. */
   others: z.array(
     lotSchema.extend({
@@ -489,6 +520,15 @@ export const toolSchema = z.object({
         shoveS: positive,
         waitS: positive,
         creep: share,
+      }),
+      /**
+       * Turned to one side: how far round, how quickly, and how much of a light pile slides along it and off the end (0 to
+       * 1). The heavier that gets the more of it holds together and goes on ahead, so it still sticks in the end.
+       */
+      angle: z.object({
+        deg: positive.max(45),
+        swingDegPerS: positive,
+        slides: share,
       }),
       /** How far ahead of the edge the snow it moves comes to rest, and how much a big pile sheds sideways. */
       leanM: positive,
@@ -773,7 +813,13 @@ const toySchema = z.object({
     /** The hole it makes in the snow: how far across from the middle, and the most it digs down (m). */
     r: positive,
     digM: positive,
-    /** How many lumps what was in there goes up as. This share of them comes straight back down in the hole. */
+    /** Past the hole it only takes the top off: this much (m), out to this many times as far. */
+    dusts: z.object({ by: z.number().min(1), m: z.number().nonnegative() }),
+    /** Ice breaks up this far out, as a share of the hole. */
+    cracks: share,
+    /** This share of what was in there is a cloud of powder from then on, and blows away. */
+    mist: share,
+    /** How many lumps the rest goes up as. This share of them comes straight back down in the hole. */
     clumps: count,
     back: share,
     /** How far out the rest come down (m), and how fast they go up (m/s). */
@@ -833,7 +879,17 @@ export const jobSchema = z.object({
     /** Walks that go off somewhere else in the yard (`line` on a leg of it). */
     shed: z.string().min(1),
     bins: z.string().min(1),
+    /** The way out of a barn: its doors, and the other wheel's track. And the second and third of three cars in a row. */
+    doors: z.string().min(1),
+    right: z.string().min(1),
+    second: z.string().min(1),
+    third: z.string().min(1),
   }),
+  /** The only lines they want done, if it isn't all of them. */
+  only: z
+    .array(z.enum(['path', 'driveway', 'car', 'trail', 'shed', 'bins']))
+    .min(1)
+    .optional(),
   trail: z.object({
     wideM: positive,
     openM: positive,
@@ -859,7 +915,11 @@ export const jobSchema = z.object({
   stakes: z.object({ everyM: positive, outM: z.number().min(0), highM: positive }),
   /** Where they start on it, and where its icy patch is, if that isn't where the yard says. */
   spawn: yardSchema.shape.spawn.optional(),
-  iceAt: patch.partial({ w: true, d: true }).optional(),
+  iceAt: patch
+    .partial({ w: true, d: true })
+    /** The most snow there is on it (m), where it's the whole walk that froze and nothing much has fallen since. */
+    .extend({ dustM: z.number().min(0).optional() })
+    .optional(),
 });
 
 /** What can go on the front of a truck. Only one of them's on it at a time. */
@@ -921,6 +981,8 @@ export const recipeSchema = z.object({
   tools: z.array(toolId).min(1),
   /** It's only the front walk they're here for (houses.ts, `walk`), and not the driveway. */
   walk: z.boolean().optional(),
+  /** It's only the one thing that can't wait they're here for (houses.ts, `errand`), and not the whole yard. */
+  errand: z.boolean().optional(),
   /** Nobody has plowed the roads yet, and there's something with a blade on it out front. */
   plow: z.boolean().optional(),
   /** What's on the front of what they drive, whatever the job is. The town plows for itself, all but the loop. */
@@ -936,6 +998,12 @@ export const recipeSchema = z.object({
 });
 
 const line = z.string().min(1);
+
+/** Everything on a clipboard that can get a check of its own. */
+const lineId = z.enum([
+  ...(['path', 'driveway', 'car', 'trail', 'shed', 'bins', 'doors', 'right'] as const),
+  ...(['second', 'third'] as const),
+]);
 
 /** Career: who calls, what they pay, and what falls each night. career.ts says what each one does. */
 export const careerSchema = z.object({
@@ -956,11 +1024,14 @@ export const careerSchema = z.object({
     pays: positive,
     list: z.array(z.string().min(1)),
   }),
+  /** Where each part of the story ends: with this gold job done, and everything before it, the first time they drive off in that. */
+  chapters: z.array(
+    z.object({ title: line, says: line, next: line, last: z.string().min(1), ride: vehicleId }),
+  ),
   /** Who calls in the first days, by neighbor. career.ts says how it goes. */
   firstDays: z.object({
     opens: z.string().min(1),
     few: z.array(z.string().min(1)).min(1),
-    after: z.array(z.string().min(1)),
     longWalks: z.array(z.string().min(1)).min(1),
   }),
   /** Somebody who can't wait. career.ts says how the days are picked. */
@@ -971,8 +1042,10 @@ export const careerSchema = z.object({
     everyDays: z.tuple([count, count]),
     by: z.array(hour.extract(['morning', 'midday'])).min(1),
   }),
-  ice: z.object({ needs: toolId, everyDays: count, pays: count, meltPerLb: positive }),
+  /** It freezes now and then, once they've done the gold job `after` is. career.ts says how. */
+  ice: z.object({ after: z.string().min(1), everyDays: count, pays: count, lbPerDollar: positive }),
   gasPerMin: positive,
+  firstTank: z.number().nonnegative(),
   neighbors: z
     .array(
       z.object({
@@ -999,6 +1072,40 @@ export const careerSchema = z.object({
         loop: z.enum(['shut', 'open']).optional(),
         /** They pay when it's finished, and nothing at all for some of it. */
         whole: z.boolean().default(false),
+        /** What's different about it the first time, for one that's gold then. Only for those (career.ts, `missions`). */
+        mission: z
+          .object({
+            /** What a link calls it (?day=hens). */
+            id: z.string().min(1),
+            /** What its card says, what they're told once they've got there, and what they hear once it's signed for. */
+            says: line,
+            asks: line,
+            thanks: line,
+            /** It's no use any later in the day than this, and it's back in the morning. */
+            by: hour.extract(['morning', 'midday']).optional(),
+            /** It waits for a night like this. Once it's called, it goes on calling. */
+            snow: stormId.optional(),
+            /**
+             * It's on TV the morning before, so there's a day to get ready: what they say to have for it, and what falls
+             * that night. Everybody's ground is frozen solid on the day.
+             */
+            freeze: z
+              .object({
+                buy: z.enum([...shovelId.options, 'salt', 'brush', 'snowshoes']),
+                storm: stormId,
+              })
+              .optional(),
+            /** What somebody has to say as each thing on the clipboard gets its check. */
+            grumbles: z.partialRecord(lineId, line).optional(),
+            /**
+             * It's what they're selling that it pays for. What it pays comes off the price of that, or it's cash for somebody
+             * who owns one already. They call once somebody's saved this share of the price.
+             */
+            off: z.object({ ride: vehicleId, from: share }).optional(),
+          })
+          .optional(),
+        /** They only ever call about this the once, so after that it's no regular job. */
+        once: z.boolean().default(false),
         /** They don't call every day: the first day they might, how many days apart, and never after these. */
         comes: z
           .object({
@@ -1021,7 +1128,13 @@ export const careerSchema = z.object({
     /** After that these are shuffled, and shuffled again once they've all fallen. The same for everybody, too. */
     deck: z.array(stormId).min(2),
     /** One that never falls till they own that. Till then it's one of the others. */
-    waits: z.object({ storm: stormId, needs: toolId, meanwhile: z.array(stormId).min(2) }),
+    waits: z.object({
+      storm: stormId,
+      needs: toolId,
+      /** And till this gold job's done. */
+      done: z.string().min(1),
+      meanwhile: z.array(stormId).min(2),
+    }),
   }),
   shop: z.array(
     z.object({
@@ -1031,8 +1144,44 @@ export const careerSchema = z.object({
       price: count,
       /** It's no use to them before they own this: another tool, or something big enough to carry it. */
       needs: z.enum([...toolId.options, ...vehicleId.options]).optional(),
-      /** It isn't on the shelf till Career's been beaten (`beaten` in core/career.ts). */
-      beaten: z.literal(true).optional(),
+      /** They can buy as many as they like, one at a time, and each is gone once it's used. */
+      each: z.literal(true).optional(),
+    }),
+  ),
+});
+
+/** Whoever's snowed in, and drives off once they've been dug out. leavers.ts says what each one does. */
+const nose = spot.extend({ noseDeg: z.number() });
+export const leaversSchema = z.object({
+  pullMps2: positive,
+  topMps: positive,
+  turnM: positive,
+  lookM: positive,
+  waitM: positive,
+  honkS: positive,
+  doorsS: positive,
+  who: z.array(
+    z.object({
+      id: z.string().min(1),
+      /** Whose yard it's in, and which line on the clipboard it goes by: its engine starts once that's checked. */
+      house: z.string().min(1),
+      line: lineId.optional(),
+      look: z.discriminatedUnion('is', [
+        /** `tag` is what's on its aerial. */
+        z.object({ is: z.literal('car'), paint: colour, tag: colour.optional() }),
+        z.object({ is: z.literal('camper') }),
+      ]),
+      size: z.object({ w: positive, d: positive }),
+      /** Where it stands till then, in that yard's metres. `noseDeg` is how far round from facing the road it's turned. */
+      stands: nose,
+      /** Where it drives to, one spot after another, in the town's. */
+      goes: z.array(z.tuple([z.number(), z.number()])).min(2),
+      /** How long after it's all been signed for (s). */
+      afterS: z.number().min(0),
+      /** Where it's left from the next morning on, if they ever come back. */
+      later: nose.optional(),
+      /** Something they'll sell out of the trunk of it there. */
+      sells: toyId.optional(),
     }),
   ),
 });
@@ -1057,13 +1206,15 @@ const lessonWhen = z.enum([
 // prettier-ignore
 const stepId = z.enum([
   'calls', 'pick', 'go', 'line', 'stop', 'over', 'fill', 'throw', 'look', 'more',
-  'push', 'swap', 'ready', 'sign', 'home', 'inside', 'ware', 'buy', 'back', 'load', 'bed',
+  'push', 'swap', 'ready', 'sign', 'home', 'inside', 'ware', 'buy', 'back', 'load', 'bed', 'open', 'stow',
+  'park', 'ride',
 ]);
 
 /** What on the screen a step can sit beside. */
 // prettier-ignore
 const besideWhat = z.enum([
   'go', 'call', 'stick', 'nav', 'grab', 'main', 'clip', 'tool', 'again', 'news', 'buy', 'toBoard', 'bed',
+  'trunk', 'row', 'board', 'doors', 'ride',
 ]);
 
 /** The cards about something new, and the steps. lessons.ts says what each part is for. */
@@ -1072,6 +1223,7 @@ export const lessonsSchema = z.object({
   holdS: positive,
   ok: line,
   skip: line,
+  sure: z.object({ title: line, says: line, keep: line, skip: line }),
   lookS: positive,
   wellS: positive,
   cards: z
@@ -1108,6 +1260,8 @@ export const lessonsSchema = z.object({
         say: z.union([line, z.object({ touch: line, keys: line, pad: line })]),
         /** Said instead while there's a flight of steps below them to push clear. */
         onSteps: line.optional(),
+        /** Said instead once they've found what it has them look for, and there's a button for it. */
+        found: line.optional(),
       }),
     )
     .min(1),
@@ -1127,6 +1281,19 @@ export const openingSchema = z.object({
   alarm: line,
   note: z.object({ from: line, says: line }),
   says: line,
+});
+
+/** The weather on TV, the morning before the first freeze. news.ts says what each part of it is. */
+export const newsSchema = z.object({
+  beforeS: positive,
+  lines: z
+    .array(
+      z.object({ says: line, ready: line.optional(), s: positive, low: z.boolean().optional() }),
+    )
+    .min(1),
+  banner: z.object({ title: line, under: line, tag: line }),
+  low: z.object({ title: line, temp: line }),
+  offS: positive,
 });
 
 /** When a demo is over: one of these. editions.ts says what each one means. */
@@ -1151,6 +1318,8 @@ const editionSchema = z.object({
   from: z.string().min(1).optional(),
   /** Only a demo has one. */
   ends: demoEnd.optional(),
+  /** And it's over by the end of this day whatever they did, or nobody would have to reach `ends`. */
+  lastDay: count.optional(),
 });
 export const editionsSchema = z.object({
   web: editionSchema,
@@ -1168,7 +1337,11 @@ export const achievementSchema = z.object({
     z.strictObject({ jobs: count }),
     z.strictObject({ own: z.union([toolId, vehicleId]) }),
     z.strictObject({ day: count }),
+    /** A whole job finished with this and nothing else, ever. */
+    z.strictObject({ only: toyId }),
   ]),
+  /** Nobody hears of it till they have it. */
+  hidden: z.boolean().default(false),
 });
 
 /** Something on the store's floor: its middle, and how far it runs each way (m). */
@@ -1217,6 +1390,8 @@ export const storeSchema = z.object({
   }),
   takeS: positive,
   againS: positive,
+  /** Of what's sold by the one, a press held this long goes on buying, one every so often (s). */
+  more: z.object({ afterS: positive, everyS: positive }),
   newsS: positive,
   solids: z.object({
     rack: solid,
@@ -1352,6 +1527,11 @@ export const houseSchema = z.object({
     .optional(),
   /** The front walk as a job of its own, at a house where the job's usually something else: where that starts and freezes. */
   walk: jobSchema.pick({ spawn: true, iceAt: true }).required().optional(),
+  /** One thing here that can't wait, as a job of its own: what it's called, and the only lines there are on its clipboard. */
+  errand: jobSchema
+    .pick({ name: true, only: true, iceAt: true })
+    .required({ name: true, only: true })
+    .optional(),
   /** Whether it's one to pick in Arcade. */
   arcade: z.boolean().default(true),
   /** Where its icy patch is, and how big, if it isn't the usual size. */
@@ -1641,6 +1821,7 @@ const gpsSchema = z.object({
     colour,
     strong: share,
     glow: share,
+    own: z.object({ colour, leftM: positive, dashM: positive, glow: share }),
   }),
   small: z.object({ acrossM: positive, downShare: share, hz: positive }),
   shows: z
@@ -2077,6 +2258,8 @@ export const stormSchema = z.object({
     bunch: share,
     /** How much a pile being pushed sheds round the ends of the blade, as a multiple. */
     roll: z.number().min(0),
+    /** How readily it slides along a pusher that's turned to one side, as a multiple. */
+    slides: z.number().min(0),
     /** How quickly a pile being pushed packs down, as a multiple. */
     firm: z.number().min(0),
   }),
@@ -2286,8 +2469,10 @@ export const gameDataShape = z.object({
   jobs: z.tuple([jobSchema]).rest(jobSchema),
   routes: z.array(routeSchema),
   career: careerSchema,
+  leavers: leaversSchema,
   lessons: lessonsSchema,
   opening: openingSchema,
+  news: newsSchema,
   people: peopleSchema,
   editions: editionsSchema,
   achievements: z.array(achievementSchema),
@@ -2336,10 +2521,14 @@ export type VehicleId = z.output<typeof vehicleId>;
 export type RideId = 'car' | VehicleId;
 /** How one of them goes. */
 export type Goes = Vehicle['drive'];
+/** Somebody who's snowed in, as the data has them. */
+export type Leaver = GameData['leavers']['who'][number];
 export type Pickup = Vehicle['body'];
 export type ShovelId = keyof GameData['tools']['shovels'];
 export type ToolId = z.output<typeof toolId>;
 export type ToyId = z.output<typeof toyId>;
+/** What costs money for as long as it's being used (core/purse.ts). */
+export type Fuel = 'melt' | 'gas';
 export type Toy = GameData['toys'][ToyId];
 /** What a line on the clipboard is about. */
 export type LineId = keyof GameData['jobs'][number]['lines'] | 'gate' | 'road';

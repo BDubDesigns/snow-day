@@ -1,4 +1,5 @@
 import type { GameData } from '../data';
+import type { Edge } from './snowField';
 import type { GameState } from './state';
 
 /** A pile the pusher got stuck in. It won't take another push until a shovel has made it lighter. */
@@ -20,7 +21,7 @@ const weight = (state: GameState, cells: readonly number[], overM: number): numb
 /** Remembers the pile in front of a blade as one that's stuck. */
 export function keepStuck(
   state: GameState,
-  at: { x: number; z: number },
+  at: Edge,
   yaw: number,
   w: number,
   far: number,
@@ -38,7 +39,7 @@ export function keepStuck(
 export function atStuck(
   state: GameState,
   data: GameData,
-  at: { x: number; z: number },
+  at: Edge,
   yaw: number,
   w: number,
 ): boolean {
@@ -54,7 +55,7 @@ export function atStuck(
 export function freeLight(
   state: GameState,
   data: GameData,
-  at: { x: number; z: number },
+  at: Edge,
   yaw: number,
   w: number,
 ): void {

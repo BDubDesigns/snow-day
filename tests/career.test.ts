@@ -3,11 +3,11 @@ import { belt, inHand } from '../src/core/belt';
 import {
   affordable,
   buy,
+  buyAndLoad,
   buyGear,
   buyRide,
   type Career,
   careerJob,
-  costOf,
   fromSave,
   gearCall,
   gearFor,
@@ -35,6 +35,7 @@ import {
   wares,
   weatherTold,
 } from '../src/core/career';
+import { walkLegs } from '../src/core/ground';
 import { atHouse, jobIndex } from '../src/core/house';
 import { shareToSay } from '../src/core/job';
 import { newGame } from '../src/core/state';
@@ -51,8 +52,13 @@ const { neighbors, parts, weather, missions, urgent, quitPays, firstDays } = dat
 const start = newCareer(data);
 /** The same, for somebody who has everybody calling from the start. */
 const known: Career = { ...start, everybody: 0 };
-/** Who calls with nothing but the red shovel to their name. */
-const early = neighbors.filter((n) => !n.needs && !n.loop && !urgent.who.includes(n.id));
+/** Every gold job there is, up to but not including this one. */
+const goldBefore = (id: string): string[] => missions.list.slice(0, missions.list.indexOf(id));
+/** Who calls with nothing but the red shovel to their name, besides the gold jobs that wait behind one that needs more. */
+const early = neighbors.filter(
+  (n) =>
+    !n.needs && !n.loop && !urgent.who.includes(n.id) && !missions.list.slice(4).includes(n.id),
+);
 const from = (c: Career, neighbor: string): Offer | undefined =>
   offers(data, c).find((o) => o.neighbor.id === neighbor);
 const who = (c: Career): string[] => offers(data, c).map((o) => o.neighbor.id);
@@ -209,7 +215,11 @@ describe('a Career day', () => {
 describe('the weather', () => {
   const { first, deck, waits } = weather;
   /** Someone who does whatever the first few days ask of them. */
-  const keen = (c: Career): Career => ({ ...c, tools: ['red', waits.needs] });
+  const keen = (c: Career): Career => ({
+    ...c,
+    tools: ['red', waits.needs],
+    done: [...goldBefore(waits.done), waits.done],
+  });
   const fell = (many: number, does: (c: Career) => Career): string[] =>
     daysOf(does(start), many, does).map((c) => c.storm);
 
@@ -218,11 +228,14 @@ describe('the weather', () => {
     expect(fell(4, (c) => c)).toEqual(fell(4, keen));
   });
 
-  it('keeps the first deep night back till the pusher is theirs, and then it is next', () => {
+  it('keeps the first deep night back till the pusher is theirs and the dance is done, and then it is next', () => {
     const held = daysOf(start, 14, (c) => c);
     for (const c of held) expect(c.storm).not.toBe('deep');
     for (const [i, c] of held.slice(1).entries()) expect(c.storm).not.toBe(held[i]?.storm);
-    expect(sleep(data, keen(held.at(-1) as Career)).storm).toBe('deep');
+    const last = held.at(-1) as Career;
+    expect(sleep(data, keen(last)).storm).toBe('deep');
+    expect(sleep(data, { ...keen(last), tools: ['red'] }).storm).not.toBe('deep');
+    expect(sleep(data, { ...keen(last), done: goldBefore(waits.done) }).storm).not.toBe('deep');
   });
 
   it('is shuffled after that, with all of them as often, never twice running, the same for everybody', () => {
@@ -300,7 +313,7 @@ describe('the gold ones', () => {
 });
 
 describe('the first days', () => {
-  const { opens, few, after } = firstDays;
+  const { opens, few } = firstDays;
   const one = getPaid(data, start, next(start), 100);
   const two = getPaid(data, one, from(one, 'birch') as Offer, 100);
   /** The second morning, with the pusher bought the night before. */
@@ -362,23 +375,6 @@ describe('the first days', () => {
       expect(who(third)).toHaveLength(parts.length + data.career.spare);
       expect(who(third).includes(opens) && from(third, opens)?.gold).toBe(percent < 100);
     }
-  });
-
-  it('keeps the first driveway for one job after that, and says so', () => {
-    const [late] = after as [string];
-    const c = getPaid(data, second, next(second), 100);
-    expect(c.calls).toContain(late);
-    expect(who(c)).not.toContain(late);
-    expect(who(getPaid(data, c, next(c), 100))).toContain(late);
-    expect(who(sleep(data, c))).toContain(late);
-    // Nor do they turn up if the pusher's only bought in between.
-    const without = sleep(data, two);
-    const bought = buy(data, getPaid(data, without, next(without), 100), 'pusher') as Career;
-    expect(who(bought)).not.toContain(late);
-    expect(who(getPaid(data, bought, next(bought), 100))).toContain(late);
-    // On any later day that's nothing to do with it.
-    const later = { ...morningOf(data, 'rowan'), calls: [opens, late], worked: [] } as Career;
-    expect(who(getPaid(data, later, from(later, opens) as Offer, 100))).toEqual([late]);
   });
 
   it('are over already for a career from before they were there', () => {
@@ -485,9 +481,12 @@ describe('the shop', () => {
 
   it('brings in the long walk from the second day, once the pusher is theirs, and not before', () => {
     for (const c of daysOf(start, 9)) expect(who(c)).not.toContain('pruitt');
-    const c = buy(data, twoJobs, 'pusher') as Career;
+    const c = {
+      ...(buyAndLoad(data, twoJobs, 'pusher') as Career),
+      done: goldBefore('grange'),
+    };
     expect(who(c)).not.toContain('pruitt');
-    const two = { ...sleep(data, c), everybody: 0 };
+    const two = { ...sleep(data, c), everybody: 0, calls: ['pruitt', 'birch', 'hawthorn'] };
     const pruitt = from(two, 'pruitt') as Offer;
     for (const o of offers(data, two))
       if (!o.gold && o.neighbor !== pruitt.neighbor)
@@ -499,18 +498,30 @@ describe('the shop', () => {
   });
 
   it('has word get round the same day, when there is somebody waiting for it', () => {
-    const day = { ...sleep(data, twoJobs), everybody: 0 };
+    const day = { ...sleep(data, { ...twoJobs, done: goldBefore('grange') }), everybody: 0 };
     expect(who(day)).not.toContain('pruitt');
     const c = buy(data, day, 'pusher') as Career;
     expect(who(c)).toEqual(expect.arrayContaining([...who(day), 'pruitt']));
     expect(who(c)).toHaveLength(who(day).length + 1);
+    // The first time it's gold, and those only ever come in the morning.
+    const gold = { ...sleep(data, { ...twoJobs, done: goldBefore('pruitt') }), everybody: 0 };
+    const owns = buy(data, gold, 'pusher') as Career;
+    expect(who(owns)).toEqual(who(gold));
+    expect(from(sleep(data, owns), 'pruitt')?.gold).toBe(true);
   });
 
   it('can start a playtest right there', () => {
     // The next morning, that is, with somebody who wants it on the board.
     const c = justBought(data, 'pusher') as Career;
-    const slept = sleep(data, buy(data, twoJobs, 'pusher') as Career);
-    expect(c).toEqual({ ...slept, everybody: 0, taught: c.taught });
+    const slept = sleep(data, buyAndLoad(data, twoJobs, 'pusher') as Career);
+    expect(c).toMatchObject({
+      day: slept.day,
+      money: slept.money,
+      tools: slept.tools,
+      everybody: 0,
+    });
+    // Everybody the pusher's for is one of the regular jobs by then, and not waiting their turn to be gold.
+    expect(from(c, 'pruitt')?.gold).toBe(false);
     expect(who(c)).toContain('pruitt');
     expect(justBought(data, 'hands')).toBeNull();
   });
@@ -522,7 +533,9 @@ describe('the shop', () => {
       ...rich,
       money: 500 - ware.price,
       tools: ['red', 'pusher'],
-      load: ['red', 'pusher'],
+      // That's for them to load.
+      load: ['red'],
+      toLoad: 'pusher',
       // They were standing in it, so they know the way.
       been: [...rich.been, 'store'],
     });
@@ -532,6 +545,8 @@ describe('the shop', () => {
       'steel',
       'blower',
       'salt',
+      // There's no end to those.
+      'firecracker',
     ]);
     expect(buy(data, c as Career, 'pusher')).toBeNull();
     expect(rich.tools).toEqual(['red']);
@@ -554,7 +569,7 @@ describe('the shop', () => {
   });
 
   it('is for good: the next job starts with it in hand, and so does tomorrow', () => {
-    const c = buy(data, twoJobs, 'pusher') as Career;
+    const c = buyAndLoad(data, twoJobs, 'pusher') as Career;
     for (const day of [c, sleep(data, c), fromSave(data, toSave(sleep(data, c))) as Career]) {
       const { state } = work(careerJob(data, day, next(day).neighbor));
       expect(inHand(state)).toBe('pusher');
@@ -566,7 +581,7 @@ describe('the shop', () => {
     const steps = neighbors.find((n) => n.house === 'steps') as Offer['neighbor'];
     const alone = work(careerJob(data, twoJobs, steps));
     const red = clearLegs(alone);
-    const c = buy(data, twoJobs, 'pusher') as Career;
+    const c = buyAndLoad(data, twoJobs, 'pusher') as Career;
     const both = work(careerJob(data, c, steps));
     const pushed = pushLegs(both);
     expect(alone.sign().state.job.done && both.sign().state.job.done).toBe(true);
@@ -580,17 +595,26 @@ describe('the shop', () => {
 describe('ice', () => {
   const { ice, shop, carPays } = data.career;
   const priceOf = (tool: string): number => shop.find((w) => w.tool === tool)?.price ?? NaN;
-  const before = morning(start, { day: ice.everyDays, tools: ['red', 'pusher'], money: 200 });
+  const { list } = data.career.missions;
+  const upTo = list.slice(0, list.indexOf(ice.after));
+  const warm = morning(start, {
+    ...{ day: ice.everyDays, tools: ['red', 'pusher'], money: 200, done: upTo },
+  });
+  const before = morning(warm, { done: [...upTo, ice.after] });
   const steel = buy(data, before, 'steel') as Career;
   const both = buy(data, steel, 'salt') as Career;
 
-  it('waits for the steel shovel, then comes every few days and pays more', () => {
-    for (const o of offers(data, before)) expect(o.icy).toBe(false);
-    const plain = offers(data, before);
-    offers(data, steel).forEach((o, i) => {
+  it('waits for the first freeze, whatever they own, then comes every few days and pays more', () => {
+    for (const c of [warm, buy(data, warm, 'steel') as Career])
+      for (const o of offers(data, c)) expect(o.icy).toBe(false);
+    const plain = offers(data, { ...before, day: before.day + 1 });
+    offers(data, before).forEach((o) => {
+      // The one that can't wait has no ice on the way to it.
+      if (o.gold) return;
       expect(o.icy).toBe(true);
-      expect(o.pays).toBe((plain[i]?.pays ?? 0) + ice.pays);
-      expect(careerJob(data, steel, o.neighbor)).toMatchObject({ icy: true });
+      const same = plain.find((p) => p.neighbor.id === o.neighbor.id);
+      if (same) expect(o.pays).toBe(same.pays + ice.pays);
+      expect(careerJob(data, before, o.neighbor)).toMatchObject({ icy: true });
     });
     const icy = [];
     for (const c of daysOf({ ...both, day: 1 }, 9, (x) => x))
@@ -599,17 +623,17 @@ describe('ice', () => {
   });
 
   it('adds to a car on the same job', () => {
-    const done = ['alder', 'hall'];
+    const done = goldBefore('linden');
     const blows = morning(steel, { tools: [...steel.tools, 'blower'], done });
     const c: Career = { ...blows, tools: [...blows.tools, 'brush'] };
     const [with_, without] = [c, blows].map((x) => from(x, 'linden')) as [Offer, Offer];
     expect(with_.pays).toBe(without.pays + carPays);
   });
 
-  it('sells the shaker only to somebody with the steel shovel', () => {
-    expect(buy(data, before, 'salt')).toBeNull();
+  it('sells the shaker to anybody, with the steel shovel or without', () => {
+    expect(buy(data, before, 'salt')?.tools).toEqual(['red', 'pusher', 'salt']);
     expect(both.money).toBe(200 - priceOf('steel') - priceOf('salt'));
-    // They're never told they've enough for it before then, though it's the cheapest thing there.
+    // They're never told they've enough for it before the rest, though it's the cheapest thing there.
     const poor: Career = { ...start, money: priceOf('salt') };
     expect(affordable(data, poor)).toBeUndefined();
     expect(
@@ -631,23 +655,14 @@ describe('ice', () => {
     expect(inHand(work(careerJob(data, both, job.neighbor)).state)).toBe('steel');
   });
 
-  it('charges for what they shake out by the pound, rounded up to a dollar', () => {
-    const melt = (saltLb: number): number => costOf(data, { saltLb, blownS: 0 }, 40).melt;
-    expect([0, 0.1, 1.3].map(melt)).toEqual([0, 1, 3]);
+  it('never comes off the pay: that is all theirs, and what it cost them is only written down', () => {
     const offer = next(both);
-    const c = getPaid(data, both, offer, 100, { saltLb: 1.3, blownS: 0 });
-    expect(c.money).toBe(both.money + offer.pays - 3);
-    expect(c.worked.at(-1)).toMatchObject({ paid: offer.pays - 3, melt: 3 });
+    const c = getPaid(data, both, offer, 100, { spent: { melt: 3, firecracker: 2 } });
+    expect(c.money).toBe(both.money + offer.pays);
+    expect(c.worked.at(-1)).toMatchObject({ paid: offer.pays, spent: { melt: 3, firecracker: 2 } });
+    // The dollars count against the day. What they paid for firecrackers was paid at the store.
+    expect(madeToday(c) - madeToday(both)).toBe(offer.pays - 3);
     expect(fromSave(data, toSave(c))).toEqual(c);
-  });
-
-  it("can take all of a job's pay, and never a dollar they already had", () => {
-    const offer = next(both);
-    for (const percent of [100, 40]) {
-      const c = getPaid(data, both, offer, percent, { saltLb: 500, blownS: 0 });
-      expect(c.money).toBe(both.money);
-      expect(c.worked.at(-1)).toMatchObject({ paid: 0, melt: payFor(data, offer, percent) });
-    }
   });
 
   it('is really there in every yard that calls', () => {
@@ -664,7 +679,7 @@ describe('ice', () => {
 
 describe('the snowblower', () => {
   const tools: Career['tools'] = ['red', 'pusher', 'brush', 'blower'];
-  const done = ['alder', 'hall'];
+  const done = goldBefore('linden');
   const owner = morning(start, {
     ...{ day: 7, night: 7, storm: 'fresh', rides: ['truck'], tools, done },
     load: ['red', 'pusher', 'brush', 'blower'],
@@ -713,16 +728,15 @@ describe('the snowblower', () => {
     expect(first('birch')).toBe('pusher');
   });
 
-  it('costs gas for as long as it works, out of the pay and never out of what they had', () => {
-    const offer = from(owner, 'linden') as Offer;
-    const c = getPaid(data, owner, offer, 100, { saltLb: 0, blownS: 121 });
-    // Rounded up to a dollar, like the ice melt.
-    const gas = data.career.gasPerMin * 2 + 1;
-    expect(c.worked.at(-1)).toMatchObject({ paid: offer.pays - gas, gas });
+  it('comes with a full tank, so the last of their money can go on it', () => {
+    const price = data.career.shop.find((w) => w.tool === 'blower')?.price ?? 0;
+    const c = buy(data, { ...before, money: price }, 'blower') as Career;
+    expect(c).toMatchObject({ money: 0, credit: { melt: 0, gas: data.career.firstTank } });
     expect(fromSave(data, toSave(c))).toEqual(c);
-    const all = getPaid(data, owner, offer, 100, { saltLb: 500, blownS: 9000 });
-    expect(all.money).toBe(owner.money);
-    // The clock on that runs only while it's eating snow.
+  });
+
+  it('has its own clock, which runs only while it works', () => {
+    const offer = from(owner, 'linden') as Offer;
     const s = work(careerJob(data, owner, offer.neighbor));
     s.run(1);
     expect(s.state.job.blownS).toBe(0);
@@ -742,7 +756,7 @@ describe('the snowblower', () => {
     );
     expect(ice.length).toBeGreaterThan(100);
     for (const x of ice) expect(Math.abs(x - path.x)).toBeLessThan(path.w / 2 + 0.05);
-    state.snow.wipe(path);
+    for (const leg of walkLegs(atHouse(data, 'drive').yard)) state.snow.wipe(leg);
     tick(state, state.last, atHouse(data, 'drive'));
     for (let i = 0; i < 10; i++) tick(state, state.last, atHouse(data, 'drive'));
     expect(state.job.ready).toBe(true);
@@ -1013,9 +1027,34 @@ describe('the save', () => {
       with_({ worked: [{ ...job, percent: 130 }] }),
       with_({ worked: [{ ...job, paid: -1 }] }),
       with_({ worked: [job, job] }),
-      with_({ worked: [{ ...job, melt: -2 }] }),
     ];
     for (const text of bad) expect(fromSave(data, text), text).toBeNull();
+  });
+
+  it('only loses what is garbled about their pockets', () => {
+    const with_ = (change: object): Career =>
+      fromSave(
+        data,
+        JSON.stringify({ ...(JSON.parse(toSave(mid)) as object), ...change }),
+      ) as Career;
+    const none = { credit: { melt: 0, gas: 0 }, stash: {}, feats: [] };
+    expect(mid).toMatchObject(none);
+    expect(with_({ credit: 'lots', stash: [3], feats: 1 })).toEqual(mid);
+    expect(with_({ credit: { gas: -4, melt: null }, stash: { firecracker: 1.5 } })).toEqual(mid);
+    expect(with_({ credit: { gas: 4.25 }, stash: { firecracker: 7, rocket: 2 } })).toMatchObject({
+      credit: { melt: 0, gas: 4.25 },
+      stash: { firecracker: 7 },
+    });
+  });
+
+  it('carries on from when ice melt and gas came off the pay, and a toy was bought like a tool', () => {
+    const [job] = mid.worked;
+    const old = { ...mid, credit: undefined, stash: undefined, feats: undefined };
+    const text = JSON.stringify({
+      ...{ version: 1, ...old, tools: [...mid.tools, 'firecracker'] },
+      worked: [{ ...job, melt: 4, gas: 2 }],
+    });
+    expect(fromSave(data, text)).toEqual(mid);
   });
 });
 

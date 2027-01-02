@@ -378,6 +378,7 @@
       .hint > small,
       .tips li,
       .toast,
+      .cost,
       .fps,
       .tune-news span,
       .report-news,
@@ -533,6 +534,12 @@
         box-shadow: inset 0 0 0 1px rgb(23 51 92 / 55%);
       }
 
+      /* A button in the middle of what it says. */
+      .hint > span kbd {
+        margin: 0 2px;
+        box-shadow: inset 0 0 0 1.5px currentcolor;
+      }
+
       /* On glass the hint sits clear of the walking thumb and a tap sends it away;
          the key is just a cross, with a finger-sized target around it. */
       .touch .hint {
@@ -684,6 +691,62 @@
       .ring.on {
         opacity: 1;
       }
+      /* What the thing in their hands costs, beside the ring: what they've saved, and the last dollar dropping off it. */
+      .cost {
+        position: absolute;
+        top: calc(max(18px, env(safe-area-inset-top)) + 8px);
+        right: calc(var(--gap) + 88px);
+        margin: 0;
+        padding: 3px 12px 5px;
+        line-height: 1.15;
+        text-align: right;
+        white-space: nowrap;
+        opacity: 0;
+        transition: opacity 0.3s;
+      }
+      .cost.on {
+        opacity: 1;
+      }
+      .cost b {
+        display: block;
+        font-size: 24px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+      }
+      .cost small {
+        display: block;
+        font-size: 12px;
+        font-weight: 500;
+      }
+      .cost.low b,
+      .cost i {
+        color: #b2331f;
+      }
+      .cost i {
+        position: absolute;
+        right: calc(100% + 6px);
+        top: 4px;
+        font-size: 19px;
+        font-style: normal;
+        opacity: 0;
+      }
+      .cost.on.less i {
+        animation: spent 0.85s ease-in;
+      }
+      @keyframes spent {
+        0% {
+          opacity: 0;
+          transform: translateY(-5px);
+        }
+        20% {
+          opacity: 1;
+          transform: none;
+        }
+        100% {
+          opacity: 0;
+          transform: translateY(20px);
+        }
+      }
       /* The clipboard at the side of the screen: brown board, cream paper, and pencil on it. A tap
          brings the real one up, so it's away while that's there. */
       .clip {
@@ -750,7 +813,7 @@
       .clip li i:empty {
         display: none;
       }
-      /* What the ice melt comes to, on the same paper. */
+      /* What the ice melt and the gas have come to, on the same paper. */
       .clip em {
         display: block;
         padding: 1px 8px 4px;
@@ -887,8 +950,65 @@
         visibility: hidden;
       }
       /* Whatever was being said is over once they're reading the clipboard. */
-      .reading .toast.on {
+      .reading :is(.toast.on, .next-up) {
         opacity: 0;
+      }
+      /* The end of a chapter: a strip across the top and another across the bottom, with the road in between. */
+      .chapter {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        color: #fff;
+        text-align: center;
+        pointer-events: none;
+      }
+      .chapter > div {
+        position: absolute;
+        left: 0;
+        right: 0;
+        display: grid;
+        align-content: center;
+        gap: 3px;
+        min-height: 19vh;
+        padding: 10px max(20px, env(safe-area-inset-right)) 12px
+          max(20px, env(safe-area-inset-left));
+        background: #10213b;
+        transition: transform 1.1s cubic-bezier(0.2, 0.7, 0.2, 1);
+      }
+      .chapter > div:first-child {
+        top: 0;
+        padding-top: max(10px, env(safe-area-inset-top));
+        transform: translateY(-101%);
+      }
+      .chapter > div:last-child {
+        bottom: 0;
+        padding-bottom: max(12px, env(safe-area-inset-bottom));
+        transform: translateY(101%);
+      }
+      .chapter.on > div {
+        transform: none;
+      }
+      .chapter h2 {
+        margin: 0;
+        font-size: clamp(26px, 7vh, 46px);
+        line-height: 1.15;
+      }
+      .chapter p {
+        margin: 0;
+        font-size: clamp(17px, 3.8vh, 24px);
+        line-height: 1.3;
+      }
+      .chapter small {
+        color: #f2b93b;
+        font-size: clamp(14px, 3vh, 18px);
+        line-height: 1.3;
+      }
+      /* All of it's out of the way while that's up. The wheel and the button under their thumbs still work. */
+      #hud.ending > :is(.toast, .next-up, .hint, .tips, .clip, .nav, .stick, .round, .pill) {
+        opacity: 0;
+      }
+      #hud.ending > :is(.gear, .problem, .to-map, .pill) {
+        pointer-events: none;
       }
       .scrawl {
         position: absolute;
@@ -1123,6 +1243,12 @@
       .nav p[hidden] {
         display: none;
       }
+      /* Which of the two lines that's about, when it's the one to somewhere they've picked. */
+      .nav.own p {
+        box-shadow:
+          inset 0 -3px 0 #ff8800,
+          0 1px 4px rgb(23 51 92 / 30%);
+      }
       .to-gps {
         position: static;
         width: 44px;
@@ -1132,6 +1258,62 @@
       /* The ring has that corner while there's a road to plow. */
       .ring.on ~ .nav {
         right: calc(var(--gap) + 96px);
+      }
+      /* What's next in Career: two short lines up by the corner, and never in the way of anything. */
+      .next-up {
+        position: absolute;
+        top: max(12px, env(safe-area-inset-top));
+        right: var(--gap);
+        display: grid;
+        grid-template-columns: auto auto;
+        column-gap: 9px;
+        max-width: min(300px, 34vw);
+        margin: 0;
+        padding: 3px 12px 5px 10px;
+        border-radius: 13px 15px 12px 16px;
+        background: linear-gradient(var(--snow-top), var(--snow-low));
+        box-shadow: 0 1px 5px rgb(23 51 92 / 30%);
+        color: var(--ink);
+        pointer-events: none;
+        transition: right 0.3s;
+      }
+      .next-up i {
+        grid-row: span 2;
+        align-self: center;
+        padding: 1px 7px 2px;
+        border-radius: 8px;
+        background: #f2b93b;
+        font-size: 12px;
+        font-style: normal;
+        font-weight: 600;
+        line-height: 16px;
+      }
+      .next-up b {
+        white-space: nowrap;
+        font-size: 14px;
+        font-weight: 600;
+        line-height: 17px;
+      }
+      .next-up small {
+        font-size: 12px;
+        font-weight: 500;
+        line-height: 14px;
+      }
+      /* Out of the way of the ring and the little map, which have that corner. */
+      .ring.on ~ .next-up {
+        right: calc(var(--gap) + 84px);
+      }
+      .nav:not([hidden], .no-map) ~ .next-up {
+        right: calc(var(--gap) + clamp(104px, 31vh, 150px) + 10px);
+      }
+      .touch .nav:not([hidden], .no-map) ~ .next-up {
+        right: calc(var(--gap) + clamp(104px, 31vh, 150px) + 60px);
+      }
+      /* The board has the gold place for it, and with these up there's nothing to be getting on with. */
+      .next-up[hidden],
+      #hud:has(> :is(.home, .board, .night, .alarm, .tv, .lesson, .storms, .ask):not([hidden]))
+        > .next-up {
+        display: none;
       }
       .fps {
         position: absolute;
@@ -1162,6 +1344,25 @@
       }
       .finish p {
         margin: 2px 0 0;
+      }
+      /* A secret one they've just found. */
+      .finish .found {
+        margin: 9px 0 2px;
+        padding: 6px 12px 8px;
+        border-radius: 14px;
+        background: #ffe2a6;
+        line-height: 1.25;
+      }
+      .finish .found:empty {
+        display: none;
+      }
+      .finish .found b {
+        font-weight: 600;
+      }
+      /* That's two more lines, so on a short screen the card's wider, and starts higher up. */
+      .finish:has(.found:not(:empty)) {
+        top: 12px;
+        width: min(430px, calc(100% - 32px));
       }
       .finish .on {
         background: var(--ink);
@@ -1304,9 +1505,21 @@
         stroke-linecap: round;
         stroke-linejoin: round;
       }
+      .above polyline {
+        stroke: var(--job);
+      }
+      /* Where they've picked to go themselves. On the same road as the job's, it shows down both sides of that. */
+      .above polyline.own {
+        stroke: var(--own);
+        stroke-width: 9px;
+      }
       .above .edge {
         stroke: #fff;
         stroke-width: 8px;
+      }
+      .above .own.edge {
+        stroke: #fff;
+        stroke-width: 13px;
       }
       .above i,
       .goals i {
@@ -1335,9 +1548,16 @@
       .goals button.known i {
         background: var(--ink);
       }
-      /* Where they're off to. */
-      .above i.to {
-        background: var(--red);
+      /* Where the job is, and wherever they're off to themselves: that one's square. */
+      .above i.job,
+      .goals button.job i {
+        background: var(--job);
+        z-index: 1;
+      }
+      .above i.own,
+      .goals button.own i {
+        background: #c94f00;
+        border-radius: 3px;
         z-index: 1;
       }
       .above em {
@@ -1352,6 +1572,22 @@
           0 0 3px #fff,
           0 0 3px #fff,
           0 0 5px #fff;
+      }
+      /* Who's waiting, right under that. */
+      .above .waits {
+        z-index: 2;
+        padding: 2px 7px 3px;
+        translate: -50% 11px;
+        border-radius: 8px 9px 7px 10px;
+        background: #08701f;
+        color: #fff;
+        font-size: 12px;
+        line-height: 1.1;
+        text-shadow: none;
+        box-shadow: 0 0 0 1.5px #fff;
+      }
+      .above .waits.over {
+        translate: -50% calc(-100% - 11px);
       }
       /* Them, pointing the way they're facing. */
       .above b {
@@ -1388,9 +1624,23 @@
         font-size: 15px;
         text-align: left;
       }
+      .goals li span {
+        line-height: 1.1;
+      }
+      /* What kind of a house it is, under whose. */
+      .goals li small {
+        display: block;
+        font-size: 0.76em;
+        font-weight: 500;
+        opacity: 0.8;
+      }
       .goals li button:not(.known) {
         background: none;
         opacity: 0.75;
+      }
+      .goals li button.job {
+        opacity: 1;
+        box-shadow: inset 0 0 0 2px var(--job);
       }
       .goals li button:disabled {
         opacity: 0.4;
@@ -1455,6 +1705,10 @@
           padding-right: 4px;
           font-size: 14px;
         }
+        .goals li button:has(small) {
+          gap: 6px;
+          font-size: 12.8px;
+        }
       }
       /* And closer together on a small one. */
       @media (max-height: 400px) {
@@ -1467,6 +1721,10 @@
         }
         .goals li button {
           min-height: 27px;
+          padding-block: 1px;
+        }
+        .goals li span {
+          line-height: 1;
         }
       }
       @media (max-width: 620px) {
@@ -1887,6 +2145,7 @@
             .board,
             .night,
             .alarm,
+            .tv,
             .ask,
             .lesson,
             .lessons,
@@ -2101,6 +2360,45 @@
         object-fit: contain;
         pointer-events: none;
       }
+      .quest img.of-yard {
+        height: 40px;
+        border-radius: 8px;
+        object-fit: cover;
+      }
+      /* The same place with nothing to press in it yet: what's coming, or what they're saving for. It lies flat, with a gold edge that
+         isn't lit. */
+      .board .ahead {
+        flex: 0 1 auto;
+        min-width: 0;
+        padding: 4px 14px 6px 7px;
+        cursor: default;
+        background: linear-gradient(#f7f9fd, #e6ecf6);
+        border-radius: 13px 15px 12px 16px;
+        outline: 2px dashed #c9a24a;
+        outline-offset: -1px;
+        box-shadow: none;
+      }
+      .ahead img {
+        filter: saturate(0.5);
+      }
+      .ahead small:empty {
+        display: none;
+      }
+      .ahead .saved {
+        grid-column: 2;
+        display: block;
+        height: 6px;
+        margin-top: 3px;
+        overflow: hidden;
+        background: rgb(67 80 107 / 22%);
+        border-radius: 3px;
+      }
+      .ahead .saved i {
+        display: block;
+        height: 100%;
+        background: linear-gradient(#ffd866, #f2b93b);
+        border-radius: 3px;
+      }
       .quest b {
         grid-column: 2;
         align-self: end;
@@ -2210,8 +2508,13 @@
         pointer-events: none;
       }
       .keys :is(.call, .quest) kbd.number,
-      .pad :is(.call, .quest).picked kbd.yes:not(:empty) {
+      .pad .call.picked kbd.yes:not(:empty),
+      .pad .quest kbd.yes:not(:empty) {
         display: inline-block;
+      }
+      /* That one has words beside it, so its room's kept for it and they stay put. */
+      .pad .quest:not(.picked) kbd.yes {
+        visibility: hidden;
       }
       .call b {
         margin: 6px 0 0 8px;
@@ -2509,7 +2812,7 @@
         top: calc(max(14px, env(safe-area-inset-top)) + 106px);
         display: grid;
         gap: 6px;
-        width: min(316px, 50%);
+        width: min(364px, 56%);
         max-height: calc(
           100% - 120px - max(14px, env(safe-area-inset-top)) - env(safe-area-inset-bottom)
         );
@@ -2553,8 +2856,11 @@
         height: 38px;
         object-fit: contain;
       }
+      /* As wide for "Load" as it is for "Take out", so nothing moves when one turns into the other. */
       .shed .tools b {
+        min-width: 58px;
         padding: 5px 11px 6px;
+        text-align: center;
         font-weight: 600;
         white-space: nowrap;
         color: #fff;
@@ -2578,6 +2884,9 @@
       .shed .tools kbd {
         margin: 0;
       }
+      .pad .shed .tools :not(.picked) > kbd {
+        visibility: hidden;
+      }
       .shed .pegs[hidden] {
         display: none;
       }
@@ -2585,6 +2894,9 @@
         min-height: 40px;
         padding: 0 13px;
         font-size: 14px;
+      }
+      .shed .pegs [aria-pressed='true'] kbd {
+        visibility: hidden;
       }
       #hud .shed .pegs [aria-pressed='true'] {
         background: var(--ink);
@@ -2605,6 +2917,10 @@
       }
       .shed .go.on {
         visibility: visible;
+      }
+      /* Something they're looking at that there's nothing to do about. */
+      .shed .ware:not(.does) .buy {
+        display: none;
       }
       .call .bring {
         margin-top: 2px;
@@ -2717,6 +3033,57 @@
         }
         to {
           transform: translateY(var(--shut));
+        }
+      }
+      /* On the couch: what he's saying goes under the picture, and there's a way to turn him off. */
+      .tv {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: end center;
+        padding: 0 max(16px, env(safe-area-inset-right)) max(4vh, env(safe-area-inset-bottom));
+        animation: dawn-in 0.9s ease-out both;
+      }
+      .tv .says {
+        grid-area: 1 / 1;
+        max-width: min(62%, 640px);
+        margin: 0;
+        padding: 7px 16px 9px;
+        color: #fff;
+        font-size: clamp(15px, 4.4vh, 22px);
+        font-weight: 600;
+        line-height: 1.3;
+        text-align: center;
+        text-wrap: balance;
+        background: rgb(8 14 28 / 78%);
+        border-radius: 12px;
+      }
+      .tv .says:empty {
+        display: none;
+      }
+      .tv .tv-off {
+        grid-area: 1 / 1;
+        justify-self: end;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 44px;
+        padding: 6px 16px 8px;
+        color: var(--ink);
+        font-size: 16px;
+        font-weight: 600;
+        background: linear-gradient(var(--snow-top), var(--snow-low));
+        border-radius: 13px 16px 12px 17px / 15px 12px 16px 12px;
+      }
+      .tv kbd:empty {
+        display: none;
+      }
+      .rising .tv > * {
+        visibility: hidden;
+      }
+      @keyframes dawn-in {
+        from {
+          opacity: 0;
         }
       }
       /* Dark while they get up, and then it lifts off the garage. */
@@ -2918,6 +3285,15 @@
       .coop .there .next {
         margin-top: 2px;
         font-size: 14px;
+      }
+      .ask > img {
+        display: block;
+        width: min(100%, 52vh);
+        margin: 0 auto 10px;
+        border-radius: 12px;
+      }
+      .ask > img[hidden] {
+        display: none;
       }
       .ask .yes {
         background: var(--ink);
@@ -3207,7 +3583,7 @@
       }
       .coach[data-side='above']::after,
       .coach[data-side='below']::after {
-        left: calc(50% - 8px);
+        left: calc(var(--to, 50%) - 8px);
         width: 16px;
         height: 9px;
       }
@@ -3546,6 +3922,9 @@
         color: #fff;
       }
       @media (prefers-reduced-motion: reduce) {
+        .chapter > div {
+          transition: none;
+        }
         :is(#hud, #turn) * {
           animation: none !important;
         }

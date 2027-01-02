@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { inHand } from '../src/core/belt';
 import { buttonsFor } from '../src/core/buttons';
 import type { Box } from '../src/data';
+import { walkLegs } from '../src/core/ground';
 import { jobAreas, progress } from '../src/core/job';
 import { restart } from '../src/core/state';
 import { stormOf } from '../src/core/storm';
@@ -146,6 +147,10 @@ describe('shoveling with one button', () => {
 
 describe('the front walk', () => {
   const area = data.yard.path;
+  const flight = walkLegs(data.yard).at(-1) as Box;
+  const size = (b: { w: number; d: number }): number => b.w * b.d;
+  /** How much of the walk the steps are. */
+  const onSteps = size(flight) / (size(flight) + size(area));
 
   it('counts all the snow that has gone, layer by layer, and not just bare concrete', () => {
     const s = new Script();
@@ -153,6 +158,7 @@ describe('the front walk', () => {
     s.run(0.2);
     const { snow, job } = s.state;
     const [walk] = jobAreas(s.state, data) as [Box];
+    snow.wipe(flight);
     const down = (to: number): number => {
       snow.amount.forEach((v, k) => {
         const x = snow.xOf(k % snow.cols);
@@ -210,7 +216,7 @@ describe('the front walk', () => {
     expect(s.state.job.share).toBeLessThan(0.02);
     s.state.snow.wipe({ ...area, d: area.d / 2, z: area.z - area.d / 4 });
     s.run(0.2);
-    expect(s.state.job.share).toBeCloseTo(0.5, 1);
+    expect(s.state.job.share).toBeCloseTo((1 - onSteps) / 2, 1);
     // Snow thrown back on counts against you.
     s.state.snow.add(area.x, area.z - 3, 0.4, 0.2);
     s.run(1);
@@ -220,7 +226,8 @@ describe('the front walk', () => {
   it('is done at the finish share, then the last scraps blow away', () => {
     const s = new Script().run(0.2);
     s.state.job.started = true;
-    s.state.snow.wipe({ ...area, d: area.d * 0.93, z: area.z - area.d * 0.035 });
+    s.state.snow.wipe({ ...flight, w: flight.w + 0.5 });
+    s.state.snow.wipe({ ...area, d: area.d * 0.92, z: area.z - area.d * 0.04 });
     s.run(0.2);
     expect(s.state.job.ready).toBe(false);
     s.state.snow.wipe({ ...area, d: area.d * 0.97, z: area.z - area.d * 0.015 });
@@ -233,12 +240,12 @@ describe('the front walk', () => {
     expect(s.state.job.share).toBeGreaterThan(0.99);
   });
 
-  it('a person can clear it in about five minutes', () => {
+  it('a person can clear it in about six minutes, the steps first', () => {
     const s = new Script();
     const { seconds } = clearWalk(s, { turnS: 0.55, thinkS: 0.5, slopM: 0.12, early: 0.15 });
     expect(s.sign().state.job.done).toBe(true);
     expect(seconds).toBeGreaterThan(200);
-    expect(seconds).toBeLessThan(400);
+    expect(seconds).toBeLessThan(420);
   });
 });
 

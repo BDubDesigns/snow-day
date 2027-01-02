@@ -8,6 +8,7 @@ import type { SnowField } from './snowField';
 import { type Gps, noGps } from './gps';
 import { fitCar } from './garage';
 import { type Job, newJob } from './job';
+import { type Leaving, leaversOn } from './leaving';
 import { type GameState, newGame } from './state';
 import { shutDoor, type StoreDoor } from './storeDoor';
 import { lotAt, type Place, placeOf, type Spot, toTown, toYard, turned } from './town';
@@ -53,6 +54,10 @@ export interface Around {
   icy: boolean;
   /** The way to wherever they're off to. */
   gps: Gps;
+  /** And to wherever they've picked off the map themselves, for as long as that takes. The job's is still there. */
+  own: Gps;
+  /** Whoever's snowed in round town, or was. */
+  leavers: Leaving[];
 }
 
 /** What's come of walking into another yard, for whatever holds on to where they are. */
@@ -102,6 +107,7 @@ export function letOut(
   state: GameState,
   data: GameData,
   { snow, solids }: Pick<Around, 'snow' | 'solids'>,
+  leavers: Leaving[] = leaversOn(data),
 ): void {
   const { id } = houseIn(data);
   const door = shutDoor();
@@ -119,6 +125,8 @@ export function letOut(
     which: 0,
     icy: false,
     gps: noGps(),
+    own: noGps(),
+    leavers,
   };
   open(state.snow, state.town, state.town.place);
   snow.dawn(state.snow.under);

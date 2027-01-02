@@ -10,9 +10,25 @@ const { lessons } = data;
 
 const start: Now = {
   at: 'garage',
-  ...{ out: false, worked: 0, evening: false, going: false, there: false, droveM: 0 },
+  ...{
+    out: false,
+    worked: 0,
+    evening: false,
+    going: false,
+    strays: false,
+    there: false,
+    droveM: 0,
+  },
   ...{ onIt: false, load: false, tool: 'red', owns: 1, board: false, ready: false },
-  ...{ store: false, can: null, sees: null, packs: false, calls: true, threw: 0 },
+  ...{
+    store: false,
+    can: null,
+    sees: null,
+    packs: false,
+    ...{ stows: false, drawer: false },
+    calls: true,
+    threw: 0,
+  },
 };
 const lift: GameEvent = { type: 'lift', volume: 0.02, tool: 'red' };
 const toss: GameEvent = { type: 'toss', volume: 0.02, gentle: 0 };
@@ -42,6 +58,46 @@ class Beginner {
 }
 
 describe('the how-to steps in Career', () => {
+  it('sends them to bed from the garage too, and not to see who called once nobody has', () => {
+    const b = new Beginner();
+    expect(b.wait(1, { at: 'garage', evening: true })).toBe('bed');
+    expect(b.wait(1, { at: 'board' })).toBe('bed');
+    b.wait(2, { at: 'garage', evening: false });
+    expect(b.had).toContain('bed');
+    expect(b.wait(2)).toBe('calls');
+  });
+
+  it('never mentions loading to somebody who did that before it could', () => {
+    // The pusher went in before they were ever told to, or it's an older save with it in there already.
+    const b = new Beginner();
+    expect(b.wait(1, { owns: 2 })).toBe('calls');
+    expect(b.wait(3, { drawer: true })).toBe('calls');
+    expect(b.wait(1, { drawer: false })).toBe('calls');
+    expect(b.had).not.toContain('open');
+    expect(b.had).not.toContain('stow');
+    // Nor to somebody with the drawer out already when they buy it: it's straight to loading it, and then that's done.
+    const c = new Beginner();
+    expect(c.wait(1, { drawer: true, stows: true })).toBe('stow');
+    c.wait(2, { stows: false, drawer: false });
+    expect(c.had).toEqual(expect.arrayContaining(['open', 'stow']));
+    for (let day = 0; day < 3; day++) expect(c.wait(1, { stows: true })).not.toMatch(/open|stow/);
+  });
+
+  it('has them open the drawer and load what they bought, and then find out who called', () => {
+    const b = new Beginner();
+    expect(b.wait(1, { stows: true })).toBe('open');
+    expect(b.wait(2, { drawer: true })).toBe('stow');
+    expect(b.wait(2, { stows: false })).toBe('calls');
+    expect(b.had).toEqual(['open', 'stow']);
+    // Or they walked up to the wall for it, and never needed the drawer.
+    const c = new Beginner();
+    expect(c.wait(1, { stows: true })).toBe('open');
+    expect(c.wait(2, { stows: false })).toBe('calls');
+    // A job that needs it has a button of its own for that.
+    const d = new Beginner();
+    expect(d.wait(1, { stows: true, out: true, packs: true })).toBe('load');
+  });
+
   it('go from the garage to the pay, each once the last is done', () => {
     const b = new Beginner();
     const well = lessons.wellS + 0.1;
@@ -181,14 +237,30 @@ describe('the how-to steps in Career', () => {
     b.had.push('go', 'line', 'stop', 'home');
     const drives: Partial<Now> = { at: 'wheel', can: 'pusher', worked: 2, going: true };
     expect(b.wait(1, drives)).toBeNull();
-    expect(b.wait(1, { going: false, there: true, store: true })).toBe('inside');
-    expect(b.wait(1, { at: 'town' })).toBe('inside');
+    expect(b.wait(1, { going: false, there: true, store: true })).toBe('park');
+    expect(b.wait(2, { at: 'town' })).toBe('inside');
     expect(b.wait(1, { at: 'store' })).toBe('ware');
+    expect(b.had).toEqual(expect.arrayContaining(['park', 'inside', 'ride']));
     expect(b.wait(1, { sees: 'pusher' })).toBe('buy');
     expect(b.wait(0.2, { can: null, sees: null, owns: 2 })).toBeNull();
     expect(b.wait(1, { at: 'town' })).toBe('back');
     expect(b.wait(1, { at: 'board' })).toBe('pick');
     expect(b.wait(1, { at: 'yard', out: true, onIt: true, tool: 'pusher' })).toBe('push');
+  });
+
+  it('go by how far off they are on foot: in at the doors from near, and back in the car from a way off', () => {
+    const b = new Beginner();
+    b.had.push('go', 'line', 'stop', 'home', 'calls', 'pick');
+    const walks: Partial<Now> = { at: 'town', can: 'pusher', worked: 2, store: true };
+    expect(b.wait(1, walks)).toBe('inside');
+    expect(b.wait(1, { at: 'away', store: false })).toBe('ride');
+    expect(b.wait(1, { at: 'wheel', strays: true })).toBeNull();
+    expect(b.wait(1, { strays: false, there: true, store: true })).toBe('park');
+    expect(b.wait(2, { at: 'town' })).toBe('inside');
+    // It's the same with a job: nothing about shoveling till they're there.
+    const job: Partial<Now> = { can: null, out: true, store: false, there: false };
+    expect(b.wait(1, { ...job, at: 'away' })).toBe('ride');
+    expect(b.wait(1, { at: 'yard' })).toBe('over');
   });
 
   it('are short enough to read at a glance, on whatever they are playing with', () => {

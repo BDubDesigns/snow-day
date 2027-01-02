@@ -1,5 +1,5 @@
 import type { GameData, RideId, ToolId } from '../data';
-import { belt, inHand, isToy } from './belt';
+import { belt, inHand } from './belt';
 import type { Career, Offer } from './career';
 import type { Motor } from './drive';
 import { type Job, lineOf } from './job';
@@ -38,9 +38,9 @@ export const backOf = (data: GameData, career: Rides): GameData['garage']['holds
 
 const lifts = ({ garage }: GameData, tool: ToolId): boolean => garage.lifts.includes(tool);
 
-/** Everything of theirs that would go in the back at all, one at a time. Toys ride in a coat pocket. */
+/** Everything of theirs that would go in the back at all, one at a time. */
 const goes = (data: GameData, career: Owns): ToolId[] =>
-  career.tools.filter((t) => !isToy(t) && !backOf(data, career).tooBig.includes(t));
+  career.tools.filter((t) => !backOf(data, career).tooBig.includes(t));
 
 /** The best of their shovels that lift. One of those always comes along. */
 export const bestShovel = (data: GameData, { tools }: Pick<Career, 'tools'>): ToolId =>
@@ -52,7 +52,7 @@ const theShovel = (data: GameData, career: Loads): ToolId =>
 
 /** Whether there's a tool of theirs at home that could have come along. Only one shovel ever does, so another isn't one. */
 export const leavesAny = (data: GameData, { tools, load }: Loads): boolean =>
-  tools.some((t) => !load.includes(t) && !lifts(data, t) && !isToy(t));
+  tools.some((t) => !load.includes(t) && !lifts(data, t));
 
 /** What a job can't be done without, out of what they own. */
 export function needsFor(data: GameData, career: Loads, { neighbor }: Offer): ToolId[] {
@@ -117,6 +117,18 @@ export function stow<C extends Loads>(data: GameData, career: C, tool: ToolId): 
   if (rest.length >= backOf(data, career).room) return 'full';
   return { ...career, load: inOrder(career, [...rest, tool]) };
 }
+
+/** With this in the back from now on. What they'd been sent to load is done with, once it's in. */
+export function repack(career: Career, load: readonly ToolId[]): Career {
+  const { toLoad, ...rest } = career;
+  return { ...rest, load, ...(toLoad && !load.includes(toLoad) && { toLoad }) };
+}
+
+/** What they've still to load for the first time, as long as there's room for it. */
+export const toStow = (data: GameData, career: Career): ToolId | undefined =>
+  career.toLoad && typeof stow(data, career, career.toLoad) !== 'string'
+    ? career.toLoad
+    : undefined;
 
 /** Something new from the store goes straight in the back, if there's room for it. If not it goes on the wall at home. */
 export function takeHome<C extends Loads>(data: GameData, career: C, tool: ToolId): C {

@@ -1,3 +1,4 @@
+import type { LeavingView } from './leaving/leavingView';
 import * as THREE from 'three';
 import { lookDir } from '../core/aim';
 import { type Motor, rideOf, WHEEL_IN_M } from '../core/drive';
@@ -31,7 +32,9 @@ export class Driving {
   #around: THREE.Texture | null = null;
   readonly #ruts: Ruts;
   /** The way to wherever they're off to. */
+  /** The way to the job, and to wherever they've picked themselves. */
   readonly #dye: Dye;
+  readonly #own: Dye;
   readonly #data: GameData;
   /** 0 is their own eyes, and 1 is all the way out behind the car. */
   #out = 0;
@@ -46,8 +49,12 @@ export class Driving {
     this.#ruts = new Ruts(kit.noise);
     this.#backM = data.drive.camera.backM;
     this.#dye = new Dye(data, kit.noise);
-    this.group.add(this.#ruts.mesh, this.#dye.mesh);
+    this.#own = new Dye(data, kit.noise, true);
+    this.group.add(this.#ruts.mesh, this.#dye.mesh, this.#own.mesh);
   }
+
+  /** Everybody else's, which shine in the same light. */
+  also: LeavingView | null = null;
 
   /** Takes on a new light. `look` has the sun where it is over the town. */
   setLook(look: Look): void {
@@ -55,6 +62,7 @@ export class Driving {
     this.#kit.mirror.street(this, NOWHERE.faces, look, (around) => {
       this.#around = around;
       for (const ride of this.#rides.values()) ride.setLook(look, around);
+      this.also?.setLook(look, around);
     });
   }
 
@@ -62,6 +70,7 @@ export class Driving {
   set casts(on: boolean) {
     this.#casts = on;
     for (const ride of this.#rides.values()) ride.casts = on;
+    if (this.also) this.also.casts = on;
   }
   #casts = false;
 
@@ -69,6 +78,7 @@ export class Driving {
   turn(by: number): void {
     this.#turned = by;
     for (const ride of this.#rides.values()) ride.turn(by);
+    this.also?.turn(by);
   }
   #turned = 0;
   /** There's something new here that hasn't been drawn yet. */
@@ -93,6 +103,9 @@ export class Driving {
     return ride;
   }
 
+  /** What's wanted for any of them that's come down in price (whole dollars). */
+  readonly asks = new Map<RideId, number>();
+
   /** Puts everything where it is. One that's further off than this isn't drawn. */
   stand(state: GameState, seenM: number, dt: number): void {
     const { motor, others, town, player } = state;
@@ -103,7 +116,7 @@ export class Driving {
       const ride = this.#ride(m.is);
       ride.group.visible = !eye || Math.hypot(m.x - eye.x, m.z - eye.z) < seenM;
       if (!ride.group.visible) continue;
-      ride.forSale(m.sign !== null);
+      ride.forSale(m.sign !== null, this.asks.get(m.is));
       ride.update(
         ...([m, m === motor ? state.spareS : 0, dt] as const),
         eye && !m.on ? Math.hypot(m.x - eye.x, m.z - eye.z) : 0,
@@ -133,8 +146,12 @@ export class Driving {
     if (!state.town) return;
     const { place } = state.town;
     this.#ruts.settle(lies);
-    const { gps } = state.town;
-    this.#dye.lay(m.on && gps.onRoad && gps.to !== null ? gps : null, m, lies);
+    const { gps, own } = state.town;
+    for (const [dye, to] of [
+      [this.#dye, gps],
+      [this.#own, own],
+    ] as const)
+      dye.lay(m.on && to.onRoad && to.to !== null ? to : null, m, lies);
     if (!m.on) return;
     const speed = Math.hypot(m.vx, m.vz);
     const { goes, w } = rideOf(this.#data, m.is);

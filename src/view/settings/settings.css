@@ -9,7 +9,7 @@
     max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
   /* The arrow back has the corner to itself, clear of the pages' edges. */
   display: grid;
-  grid-template: minmax(0, 1fr) auto / 48px minmax(0, 1fr);
+  grid-template: minmax(0, 1fr) / 48px minmax(0, 1fr);
   gap: 8px;
   width: auto;
   max-width: 1116px;
@@ -40,6 +40,7 @@
     .tune-sign,
     .coop-sign,
     .nav,
+    .next-up,
     .to-board,
     .tune-news
   ) {
@@ -515,6 +516,19 @@
 .menu.settings:has(> .ways[hidden]) {
   row-gap: 0;
 }
+/* What's next in Career, on one line under the pages. */
+#hud#hud .settings .next-up {
+  position: static;
+  grid-column: 2;
+  display: flex;
+  justify-self: center;
+  align-items: baseline;
+  max-width: 100%;
+  visibility: visible;
+}
+#hud#hud .settings .next-up[hidden] {
+  display: none;
+}
 /* Everywhere else there is to go, there whatever page they're on. */
 .settings .ways {
   grid-column: 2;
@@ -527,6 +541,23 @@
   box-shadow: 0 4px 14px rgb(23 51 92 / 34%);
   font-size: 16px;
   line-height: 1.1;
+}
+
+/* With no job on, home and the rest of those go first, over the pages. */
+.menu.settings.lead {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.settings.lead .ways,
+.settings.lead > .out {
+  grid-row: 1;
+}
+.settings.lead .deck {
+  grid-row: 2;
+}
+.settings.lead .ways .fresh {
+  order: -1;
+  background: var(--ink);
+  color: #fff;
 }
 
 /* Not much wider than it's tall: a small phone, or a narrow window. */

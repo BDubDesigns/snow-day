@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buy,
+  buyAndLoad,
   type Career,
   fromSave,
   getPaid,
@@ -47,7 +47,7 @@ class Player {
     this.#look({ at: 'garage' });
     for (;;) {
       this.#look({ at: 'board' });
-      this.career = buy(data, this.career, 'pusher') ?? this.career;
+      this.career = buyAndLoad(data, this.career, 'pusher') ?? this.career;
       this.#look({ at: 'board' });
       const all = offers(data, this.career);
       const out = all.find((o) => wanted.includes(o.neighbor.id)) ?? all[0];
@@ -63,9 +63,9 @@ class Player {
 }
 
 describe('the cards about something new', () => {
-  it('come one at a time over the first five days, each on the day it belongs to', () => {
+  it('come one at a time over the first eight days, each on the day it belongs to', () => {
     const p = new Player();
-    for (let d = 1; d <= 5; d++) p.day(100, ['pruitt', 'rowan']);
+    for (let d = 1; d <= 8; d++) p.day(100, ['pruitt', 'rowan']);
     expect(p.had.map(({ id, day, jobs }) => `${String(day)}.${String(jobs)} ${id}`)).toEqual([
       '1.0 start',
       '1.0 walk',
@@ -75,10 +75,10 @@ describe('the cards about something new', () => {
       '1.3 evening',
       '2.0 gold',
       '2.1 everybody',
-      '2.1 longWalk',
       '3.0 wet',
       '4.0 doctor',
-      '5.0 deep',
+      '4.0 longWalk',
+      '8.0 deep',
     ]);
   });
 
@@ -186,6 +186,10 @@ describe('the cards about something new', () => {
           'tool' in s ? toolPicture(s.tool) : cardPicture(s.yard, s.storm ?? 'fresh', 'midday'),
         ).toBeTruthy();
     }
+    // What skipping them asks is on the same card.
+    const { sure } = data.lessons;
+    expect(sure.title.length).toBeLessThanOrEqual(34);
+    expect(sure.says.length).toBeLessThanOrEqual(150);
     expect(data.lessons.waitS).toBeGreaterThanOrEqual(2);
     expect(data.lessons.waitS).toBeLessThanOrEqual(4);
   });

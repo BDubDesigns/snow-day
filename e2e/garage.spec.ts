@@ -31,7 +31,10 @@ test('a job that needs something off the wall is packed for in the garage, and h
       ...{ version: 1, day: 3, money: 40, worked: [], storm: 'wet', night: 3 },
       tools: ['red', 'pusher', 'brush', 'steel', 'salt'],
       load: ['pusher', 'brush', 'steel'],
-      ...{ done: ['alder', 'hall'], calls: ['birch', 'hawthorn', 'pruitt', 'juniper', 'grange'] },
+      ...{
+        done: ['alder', 'hall', 'rink'],
+        calls: ['birch', 'hawthorn', 'pruitt', 'juniper', 'grange'],
+      },
       ...{ everybody: 2, taught: ['few', 'gold', 'everybody', 'store', 'trunk', 'wet'] },
       been: everywhere,
     }),
@@ -128,7 +131,9 @@ test('a morning at home: up to the tools, out by the big door, and back in again
   const garage = garageOf(page);
   await expect(garage).toBeVisible();
   await expect(garage).toContainText('Good morning!');
-  await expect(garage.getByRole('button', { name: 'See who called' })).toBeVisible();
+  // With nothing in front of them and no job, there's nothing to press but the way to the calls.
+  await expect(garage.locator('.out')).toContainText('Job board');
+  await expect(garage.locator('.go')).toBeHidden();
   await picture(page, 'morning');
   // Up to the wall. What's on the way there depends on how fast this machine is, but it's one of the tools.
   await hold(page, ['KeyW'], async () => {

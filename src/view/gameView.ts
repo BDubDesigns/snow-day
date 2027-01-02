@@ -10,13 +10,25 @@ import { type Motor, rideOf } from '../core/drive';
 import { newPlow, type Plow } from '../core/plow';
 import type { Shopper } from '../core/store';
 import { type Inside, insideOf, storeIn } from '../core/storeDoor';
+import type { Out } from './coachView';
 import { inHand } from '../core/belt';
 import { houseIn } from '../core/house';
 import type { Crossed } from '../core/roam';
 import { lookUnder, snowUnder } from '../core/storm';
 import { lotAt, toTown, turned, toYard } from '../core/town';
 import { shutBy, type Unplowed } from '../core/townSnow';
-import type { GameData, House, Look, Porch, ShovelId, SkyHour, Storm, Tier, WareId } from '../data';
+import type {
+  GameData,
+  House,
+  Look,
+  Porch,
+  ShovelId,
+  SkyHour,
+  Storm,
+  Tier,
+  VehicleId,
+  WareId,
+} from '../data';
 import type { Stroke } from './clipboard/pencil';
 import type { Spot } from './clipboard/scrawl';
 import { asGear, gearMaterial, SNOW } from './gear/material';
@@ -29,6 +41,7 @@ import { Held } from './held';
 import { onFront, wearsPlow } from '../core/plow';
 import { chuteAt, mouthAt } from '../core/thrower';
 import { GearForSale } from './gearForSale';
+import { TrunkView } from './leaving/trunkView';
 import { ThrowerView } from './throwerView';
 import { PlowView } from './plowView';
 import { RideShade } from './rideShade';
@@ -37,6 +50,9 @@ import { clodBlock, noiseTexture } from './noise';
 import { Clods } from './clods';
 import { FriendView } from './coop/friendView';
 import { NeighborView } from './people/neighborView';
+import { HelpedView } from './helped/helpedView';
+import { LeavingView } from './leaving/leavingView';
+import { type Leaving, leaversOn } from '../core/leaving';
 import { Thrown } from './thrown';
 import { type Burst, fallingSnow, NO_ROOF, Particles } from './particles';
 import { PlowSpray } from './plowSpray';
@@ -49,6 +65,8 @@ import { lumpyBall } from './snowmanView';
 import { type AtHome, GarageView } from './garage/garageView';
 import { Bedside } from './opening/bedside';
 import type { Alarm } from '../core/alarm';
+import type { Tv } from '../core/tv';
+import { LivingRoom } from './news/livingRoom';
 import type { Uses } from './store/readying';
 import { FarShade } from '../quality/farShade';
 import { Finish } from '../quality/finish';
@@ -93,8 +111,14 @@ export function fovFor(width: number, height: number, data: GameData): number {
 type Visit =
   { in: 'store'; shopper: Shopper; left: readonly WareId[] } | { in: 'home'; home: AtHome };
 
+/** What a step can be about that's out in the world: the board in the garage, the store's doors, or what they drive. */
+export type Seeks = 'board' | 'doors' | 'ride';
+
 /** A yard this near (m from the edge of its ground) is drawn close up, and nearer still so is snow they've dug. */
 const CLOSE_M = 10;
+
+/** How long a stove smokes thickly after it's lit (s). */
+const LIT_S = 60;
 const FINE_M = 4;
 /** From this far off its own snow is there, in big squares, in place of the town's (m). */
 const LAID_M = 45;
@@ -145,6 +169,7 @@ export class GameView {
   #plow: PlowView | null = null;
   #thrower: ThrowerView | null = null;
   #sale: GearForSale | null = null;
+  #trunk: TrunkView | null = null;
   readonly #tracks = new Tracks();
   /** Their own car, made the first time there is one. */
   #driving: Driving | null = null;
@@ -158,6 +183,12 @@ export class GameView {
   #friend: FriendView | null = null;
   /** Whoever's out on their porch. */
   readonly #neighbors: NeighborView[];
+  /** What's different in town for what they've done in it. */
+  readonly #helped: HelpedView;
+  /** Whoever's snowed in, or on their way. */
+  readonly #leaving: LeavingView;
+  /** Where they are with nobody out in the town. */
+  readonly #snowedIn: readonly Leaving[];
   /** They've been got ready to draw, so the first sight of them holds nothing up. */
   #met = false;
   readonly #particles: Particles;
@@ -179,6 +210,8 @@ export class GameView {
   #upright = false;
   #breath = 2;
   #smoke = 0;
+  /** Where a stove's only just been lit, and how much longer that has to get going (s). */
+  #stove = { house: '', s: 0 };
   #spotOn = 0;
   readonly #lit: Lit;
   #shadowDue = true;
@@ -333,6 +366,11 @@ export class GameView {
     this.#over.add(this.#hills.mesh, this.#dome);
     scene.add(this.#town.group, this.#over);
     this.#town.group.add(this.#ground.group, this.#tracks.mesh);
+    this.#helped = new HelpedView(data, prop);
+    this.#town.group.add(this.#helped.group);
+    this.#leaving = new LeavingView(data, noise, prop);
+    this.#snowedIn = leaversOn(data);
+    this.#town.group.add(this.#leaving.group);
     this.#neighbors = state.neighbors.map((n, i) => {
       const view = new NeighborView(data, n, data.people.onPorch[i] as Porch, gear);
       this.#town.group.add(view.group);
@@ -527,6 +565,7 @@ export class GameView {
       this.#yards.get(houseIn(data).id) ?? this.#adds(yield* YardView.making(data, this.#kit));
     yield;
     yield* yard.raising(lies);
+    yield* this.#leaving.raising(yard.id);
     if (this.#compiled.has(yard.id)) return;
     // Whatever draws it is made ready now, or the first sight of it would hold everything up.
     const drawn = { ready: false };
@@ -676,6 +715,7 @@ export class GameView {
       if (close !== props || (show !== snow && off < CLOSE_M)) this.#shadowDue = true;
       yard.show(close, show ? how : null, off < seenM);
       this.#town.closeUp(yard.id, close);
+      this.#leaving.closeUp(yard.id, close);
       this.#ground.uncover(yard.id, show);
       const moved = yard.setEye(new THREE.Vector3(there.x, eye.y, there.z));
       if (moved && mine && !near) this.#shadowDue = true;
@@ -706,6 +746,7 @@ export class GameView {
     this.#compiled.delete(house);
     this.#restep.delete(yard);
     this.#town.closeUp(house, false);
+    this.#leaving.closeUp(house, false);
     this.#ground.uncover(house, false);
     yard.dispose();
   }
@@ -920,7 +961,9 @@ export class GameView {
   #parked({ truck }: Vista, state: GameState, { x, z }: Flat): GameState {
     const { place } = this.#at;
     const bare = { roads: null, yards: () => null, at: () => ({ deep: 0, road: 1, swept: true }) };
-    const town = { place, kept: new Map(), snow: bare } as unknown as GameState['town'];
+    // Whoever's snowed in is just where they were left.
+    const leavers = state.town?.leavers ?? this.#snowedIn;
+    const town = { place, kept: new Map(), snow: bare, leavers } as unknown as GameState['town'];
     const plow = truck ? (this.#blade ??= newPlow(this.#data, 'truck')) : null;
     return {
       ...{ ...state, motor: truck, others: [], sale: null, route: null, thrower: null, plow, town },
@@ -1116,6 +1159,50 @@ export class GameView {
     };
   }
 
+  /** What a step's about that's out in the world and not on the screen. What's to be found by looking for it lights up. */
+  seek(what: Seeks | null, dt: number): void {
+    this.#seeks = what;
+    this.#town.storeGlow(what === 'doors', dt);
+    this.#garage?.glow(what === 'board', dt);
+  }
+  #seeks: Seeks | null = null;
+
+  /** Where that is on the screen (px), and which side it's off to if it isn't. */
+  seekAt({ town, motor }: GameState): Out | null {
+    const cam = this.#camera;
+    const { garage, store } = this.#data;
+    const spot = ((): { x: number; z: number; low: number; high: number } | null => {
+      if (this.#seeks === 'board') {
+        const { x, y, h } = garage.calls;
+        return this.#inside?.in === 'home'
+          ? { x, z: -garage.room.d / 2, low: y - h / 2, high: y + h / 2 + 0.17 }
+          : null;
+      }
+      if (!town || this.#inside) return null;
+      if (this.#seeks === 'ride')
+        return motor ? { ...toYard(town.place, motor), low: 0.3, high: 1.6 } : null;
+      const shop = this.#seeks === 'doors' ? storeIn(this.#data) : null;
+      if (!shop) return null;
+      const at = toTown(shop.place, { x: store.way.x, z: shop.frontM });
+      return { ...toYard(town.place, at), low: 0.9, high: store.way.h + 0.25 };
+    })();
+    if (!spot) return null;
+    const { w, h } = this.#size;
+    const half = Math.tan((cam.fov * Math.PI) / 360) * cam.aspect;
+    const [low, high] = [spot.low, spot.high].map((y) =>
+      new THREE.Vector3(spot.x, y, spot.z).applyMatrix4(cam.matrixWorldInverse),
+    ) as [THREE.Vector3, THREE.Vector3];
+    if (high.z > -0.4 || Math.abs(high.x / high.z) > half * 0.96)
+      return { x: 0, top: 0, bottom: 0, off: high.x < 0 ? -1 : 1 };
+    for (const v of [low, high]) v.applyMatrix4(cam.projectionMatrix);
+    return {
+      x: ((high.x + 1) / 2) * w,
+      top: ((1 - high.y) / 2) * h,
+      bottom: ((1 - low.y) / 2) * h,
+      off: 0,
+    };
+  }
+
   /** What they've drawn on it with a finger, or null for none. */
   scrawl(strokes: readonly Stroke[] | null): void {
     this.#held.board.scrawl = strokes;
@@ -1193,6 +1280,31 @@ export class GameView {
 
   get pixelRatio(): number {
     return this.#ratio;
+  }
+
+  /** Everybody whose gold job's done, by house, for what's changed there. Null when nothing has: in Arcade. */
+  helped(houses: readonly string[] | null): void {
+    if (this.#helped.set(houses)) this.#shadowDue = true;
+  }
+
+  /** One more, while they're standing there. */
+  help(house: string): void {
+    const cold = this.#helped.cold(house);
+    if (this.#helped.help(house)) this.#shadowDue = true;
+    if (cold) this.#stove = { house, s: LIT_S };
+  }
+
+  /** Whether there's a dance on, and how loud that is from here (0 to 1). */
+  set dancing(on: boolean) {
+    this.#helped.dancing = on;
+  }
+  get music(): number {
+    return this.#helped.music;
+  }
+
+  /** How many hens have had something to say, once. */
+  clucked(): number {
+    return this.#helped.clucked();
   }
 
   /** How fast they've just run something over that's only for looks, once, or null (m/s). It wants a sound. */
@@ -1856,6 +1968,32 @@ export class GameView {
     this.#finish.end(cam, true);
   }
 
+  /** Has them on the couch with the weather on, or up and about with null. */
+  watch(tv: Tv | null): void {
+    this.#tv = tv;
+    if (tv) this.#lounge ??= new LivingRoom(this.#data, this.#noise);
+    else {
+      this.#lounge?.dispose();
+      this.#lounge = null;
+    }
+  }
+  #tv: Tv | null = null;
+  #lounge: LivingRoom | null = null;
+
+  /** One frame of that, and there's nothing else to see here either. */
+  #onCouch(lounge: LivingRoom, tv: Tv, draw: boolean): void {
+    const cam = this.#camera;
+    if (cam.fov !== lounge.fov) {
+      cam.fov = lounge.fov;
+      cam.updateProjectionMatrix();
+    }
+    lounge.update(tv, cam, draw ? this.#renderer : null);
+    if (!draw) return;
+    this.#finish.begin();
+    this.#renderer.render(lounge.scene, cam);
+    this.#finish.end(cam, true);
+  }
+
   #draw(state: GameState, dt: number, draw: boolean): void {
     if (this.#vista) {
       this.#lookOver(this.#vista, state, this.#vista.still ? 0 : dt, draw);
@@ -1863,6 +2001,10 @@ export class GameView {
     }
     if (this.#bedside && this.#alarm) {
       this.#inBed(this.#bedside, this.#alarm, draw);
+      return;
+    }
+    if (this.#lounge && this.#tv) {
+      this.#onCouch(this.#lounge, this.#tv, draw);
       return;
     }
     if (this.#inside) {
@@ -2033,17 +2175,18 @@ export class GameView {
   }
 
   /**
-   * Every tool of theirs, and what's loaded in the back of what they drive. Null for Arcade, where nobody has to think
+   * Every tool of theirs, what's loaded in the back of what they drive, and who's called. Null for Arcade, where nobody has to think
    * about it.
    */
-  carry(theirs: Pick<AtHome, 'tools' | 'load'> | null): void {
+  carry(theirs: Pick<AtHome, 'tools' | 'load' | 'notes'> | null): void {
     this.#theirs = theirs;
   }
-  #theirs: Pick<AtHome, 'tools' | 'load'> | null = null;
+  #theirs: Pick<AtHome, 'tools' | 'load' | 'notes'> | null = null;
 
   #drivingView(): Driving {
     if (this.#driving) return this.#driving;
     const made = (this.#driving = new Driving(this.#data, this.#kit));
+    made.also = this.#leaving;
     made.casts = this.#tier.rideShade;
     made.setLook(this.#look);
     this.#town.group.add(made.group);
@@ -2053,6 +2196,11 @@ export class GameView {
 
   /** Whether everything there is to drive has been built. */
   ridesReady = false;
+
+  /** What's on the sign on something that's for sale (whole dollars). */
+  asking(is: VehicleId, price: number): void {
+    this.#driving?.asks.set(is, price);
+  }
 
   /** Builds it, one at a time, so none of it's left for the moment a job's laid out. */
   *raiseRides(): Generator<void> {
@@ -2078,6 +2226,14 @@ export class GameView {
       // Its paint's worked out now, and not the first time it comes out of the haze.
       this.#driving.fresh = false;
       this.#renderer.compile(this.#driving.group, this.#camera, this.#scene);
+    }
+    if (town) {
+      const eye = toTown(town.place, state.player);
+      const seenM = Math.min(this.#data.town.seenM, this.#fog.far);
+      const moved = this.#leaving.update(state, eye, seenM, dt, (b) => {
+        this.#particles.burst(b);
+      });
+      if (moved) this.#shadowDue ||= this.#frame % 12 === 0;
     }
     if (!motor || !this.#driving) return;
     const home = this.#inside?.in === 'home' ? this.#garageView().stowed : null;
@@ -2143,6 +2299,7 @@ export class GameView {
     const { roads } = this.#ground;
     if (this.#plow) this.#plow.group.visible = plow !== null && motor !== null;
     this.#selling(state, eyes);
+    this.#trading(state, eyes);
     if (!town) return;
     const eye = toTown(this.#at.place, eyes);
     const seenM = Math.min(this.#data.town.seenM, this.#fog.far);
@@ -2173,6 +2330,18 @@ export class GameView {
     this.#plow.update(plow, motor, lies, motor === state.motor ? state.spareS : 0, dt);
     roads?.behind(this.#plow.piled ? this.#plow.at : null);
     this.#sprays(plow, motor, lies, dt);
+  }
+
+  /** What one of the mill guys has out behind his car, on a night when he's there. */
+  #trading({ trunk, town }: GameState, eyes: Flat): void {
+    if (trunk && town && !this.#trunk) {
+      this.#trunk = new TrunkView(this.#data, this.#kit, trunk);
+      this.#town.group.add(this.#trunk.group);
+    }
+    if (!this.#trunk) return;
+    const eye = toTown(this.#at.place, eyes);
+    this.#trunk.group.visible =
+      trunk !== null && Math.hypot(trunk.x - eye.x, trunk.z - eye.z) < HAZE.value.y;
   }
 
   /** The one that's for sale, for as long as it is. */
@@ -2342,6 +2511,7 @@ export class GameView {
       });
       if (moved && this.#at.id === n.house) this.#shadowDue = true;
     });
+    this.#helped.update(state, dt);
     if (this.#met) return;
     this.#met = true;
     for (const { group } of this.#neighbors)
@@ -2370,20 +2540,25 @@ export class GameView {
   }
 
   /** Smoke from that house's chimney. */
-  #smokes(dt: number, { chimney, place }: YardView): void {
+  #smokes(dt: number, { chimney, place, id }: YardView): void {
+    if (this.#helped.cold(id)) return;
+    this.#stove.s -= dt;
     this.#smoke -= dt;
     if (this.#smoke >= 0) return;
-    this.#smoke = 0.42;
+    // There's a good deal more of it while the wood's catching, so nobody misses it.
+    const thick = this.#stove.s > 0 && this.#stove.house === id;
+    this.#smoke = thick ? 0.2 : 0.42;
     const wind = (this.#at.wind.headingDeg * Math.PI) / 180;
     this.#particles.burst({
       at: { ...toYard(this.#at.place, toTown(place, chimney)), y: chimney.y },
       n: 1,
-      dir: { x: Math.cos(wind) * 0.9, y: 2.6, z: Math.sin(wind) * 0.9 },
+      dir: { x: Math.cos(wind) * 0.9, y: thick ? 1.3 : 2.6, z: Math.sin(wind) * 0.9 },
       spread: 0.15,
       size: 0.75,
-      life: 4.2,
+      life: thick ? 5 : 4.2,
       mist: 1,
-      alpha: 0.34,
+      alpha: thick ? 0.6 : 0.34,
+      ...(thick && { rises: 1.1, fluffy: true }),
     });
   }
 }

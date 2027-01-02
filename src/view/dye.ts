@@ -22,16 +22,24 @@ export class Dye {
   readonly #pos: THREE.BufferAttribute;
   readonly #on: THREE.BufferAttribute;
   readonly #many: number;
-  readonly #uniforms: Record<'uAt' | 'uNoise' | 'uDye' | 'uEnds', THREE.IUniform>;
+  readonly #uniforms: Record<
+    'uAt' | 'uNoise' | 'uDye' | 'uEnds' | 'uDash' | 'uGlow',
+    THREE.IUniform
+  >;
+  /** How far over to the left of the way there it lies (m). */
+  readonly #leftM: number;
   /** The line it was laid from, which spot on that it starts with, and how high the snow was at each side of each. */
   #path: Gps['path'] | null = null;
   #from = -1;
   #high = new Float32Array(0);
   #again = 0;
 
-  constructor({ gps }: GameData, noise: THREE.Texture) {
+  /** The job's, or the one to somewhere they've picked `own`. */
+  constructor({ gps }: GameData, noise: THREE.Texture, own = false) {
     this.#data = gps;
-    const { colour, strong, glow, aheadM, fadeM, fromM } = gps.dye;
+    const { strong, aheadM, fadeM, fromM } = gps.dye;
+    const { colour, glow } = own ? gps.dye.own : gps.dye;
+    this.#leftM = own ? gps.dye.own.leftM : 0;
     this.#many = Math.ceil(aheadM / gps.stepM) + NEAR + 2;
     const geo = new THREE.BufferGeometry();
     this.#pos = new THREE.BufferAttribute(new Float32Array(this.#many * 6), 3);
@@ -50,6 +58,9 @@ export class Dye {
       uNoise: { value: noise },
       uDye: { value: new THREE.Vector4(...new THREE.Color(colour).toArray(), strong) },
       uEnds: { value: new THREE.Vector3(fromM, aheadM, fadeM) },
+      // Not in dashes at all is one that never ends.
+      uDash: { value: own ? gps.dye.own.dashM : 0 },
+      uGlow: { value: glow },
     };
     const mat = (tints: boolean): THREE.ShaderMaterial =>
       new THREE.ShaderMaterial({
@@ -61,6 +72,7 @@ export class Dye {
         }`,
         fragmentShader: `varying vec2 vOn; varying vec2 vSpot;
         uniform float uAt; uniform sampler2D uNoise; uniform vec4 uDye; uniform vec3 uEnds;
+        uniform float uDash; uniform float uGlow;
         void main() {
           float ahead = vOn.y - uAt;
           // Sprayed by hand: thick down the middle, speckled out at the sides, and never quite even.
@@ -70,11 +82,13 @@ export class Dye {
           a *= clamp(.92 + rough * .5 + fine * .3, 0., 1.);
           a *= smoothstep(uEnds.x - 1., uEnds.x + 3., ahead);
           a *= 1. - smoothstep(uEnds.y - uEnds.z, uEnds.y, ahead);
+          // Two parts of each dash are paint, and one's bare.
+          if (uDash > 0.) a *= 1. - smoothstep(.62, .7, abs(fract(vOn.y / uDash) * 2. - 1.) + fine * .1);
           if (a < .01) discard;
           ${
             tints
               ? 'gl_FragColor = vec4(mix(vec3(1.), uDye.rgb, a * uDye.a), 1.);'
-              : `gl_FragColor = vec4(uDye.rgb * a * ${glow.toFixed(3)}, 1.);`
+              : 'gl_FragColor = vec4(uDye.rgb * a * uGlow, 1.);'
           }
           #include <colorspace_fragment>
         }`,
@@ -153,9 +167,11 @@ export class Dye {
     if (!p || !a || !b) return;
     const long = Math.max(1e-6, Math.hypot(b.x - a.x, b.z - a.z));
     const half = this.#data.dye.wideM / 2;
-    const [ox, oz] = [(-(b.z - a.z) / long) * half, ((b.x - a.x) / long) * half];
+    // Out to the right of it.
+    const [rx, rz] = [-(b.z - a.z) / long, (b.x - a.x) / long];
     for (const side of [0, 1]) {
-      const [x, z] = [p.x + (side ? ox : -ox), p.z + (side ? oz : -oz)];
+      const over = (side ? half : -half) - this.#leftM;
+      const [x, z] = [p.x + rx * over, p.z + rz * over];
       if (Number.isNaN(this.#high[n * 2 + side])) this.#high[n * 2 + side] = lies(x, z);
       const k = i * 2 + side;
       this.#pos.setXYZ(k, x, (this.#high[n * 2 + side] as number) + OVER_M, z);

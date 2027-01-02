@@ -1,6 +1,6 @@
 import type { GameData, Hour, Lesson, LessonWhen, Neighbor } from '../data';
 import { type Career, lastNight, type Offer, offers, questOn, type Worked } from './career';
-import { leavesAny } from './garage';
+import { leavesAny, toStow } from './garage';
 import { houseOf } from './house';
 
 // Which card about something new is due, if any (src/data/lessons.ts has the cards themselves). No drawing in here.
@@ -71,7 +71,8 @@ const RULES: Record<LessonWhen, Rule> = {
   },
   fullTrunk: {
     due: (data, career, _, moment) =>
-      moment.at === 'garage' && leavesAny(data, career) ? {} : null,
+      // One they've just bought and not loaded yet isn't one there's no room for.
+      moment.at === 'garage' && !toStow(data, career) && leavesAny(data, career) ? {} : null,
     past: (data, career) => leavesAny(data, career),
   },
   // Whoever calls between the first job and the day everybody does.
@@ -87,7 +88,9 @@ const RULES: Record<LessonWhen, Rule> = {
   },
   goldDue: {
     due: (data, career) => {
-      const offer = offers(data, career).find((o) => o.gold && o.by);
+      // It's all about the one that opens the board.
+      const { opens } = data.career.firstDays;
+      const offer = offers(data, career).find((o) => o.gold && o.by && o.neighbor.id === opens);
       return offer ? { who: offer.neighbor.name, by: offer.by } : null;
     },
     past: ({ career: { missions, neighbors } }, { done }) =>

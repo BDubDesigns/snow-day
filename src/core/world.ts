@@ -1,9 +1,11 @@
 import type { GameData } from '../data';
-import { besideCar } from './drive';
+import { besideBox, besideCar } from './drive';
+import { there as isThere } from './leaving';
 import { besideFront } from './plow';
 import { besideGear } from './gearSale';
 import type { Surface } from './events';
-import { deepOf, fencesOf } from './ground';
+import { deepOf, fencesOf, porchRails } from './ground';
+import { houseIn } from './house';
 import type { GameState } from './state';
 import { toTown, toYard } from './town';
 
@@ -14,8 +16,9 @@ export function solidBoxes(
   const b = data.yard.boxes;
   return [
     { ...b.house, on: 'wall' },
-    ...(b.porch ? [{ ...b.porch, on: 'wood' as const }] : []),
-    ...data.yard.blocks,
+    ...(b.porch && !b.porch.open ? [{ ...b.porch, on: 'wood' as const }] : []),
+    // A car that's stuck is as round as any other (leaving.ts), and it isn't always there.
+    ...data.yard.blocks.filter((k) => k.is !== 'stuck'),
     ...(b.garage ? [{ ...b.garage, on: 'wall' as const }] : []),
     ...fencesOf(data.yard).map((f) => ({ ...f, on: 'wood' as const })),
   ];
@@ -53,10 +56,16 @@ export function openWay(
   return open;
 }
 
-/** The handrails up any steps, the west one first. They stop a person, and let thrown snow by. */
+/** Everything to hold on to: the handrails, and a porch's railing. They stop a person, and let thrown snow by. */
+export const railings = (data: GameData): { x: number; z: number; w: number; d: number }[] => [
+  ...rails(data),
+  ...porchRails(data.yard),
+];
+
+/** The handrails up any steps, the west one first. */
 export function rails(data: GameData): { x: number; z: number; w: number; d: number }[] {
   const { steps } = data.yard;
-  if (!steps) return [];
+  if (!steps || steps.rails === 'none') return [];
   const d = deepOf(steps);
   return (steps.rails === 'both' ? [-1, 1] : [-1]).map((s) => ({
     x: steps.x + s * (steps.w / 2 - 0.05),
@@ -65,6 +74,12 @@ export function rails(data: GameData): { x: number; z: number; w: number; d: num
     d,
   }));
 }
+
+/** Whoever's standing out on the porch of this house, and how much room they take up. */
+export const outOn = (data: GameData): { x: number; z: number; r: number }[] =>
+  data.people.onPorch
+    .filter((n) => n.house === houseIn(data).id)
+    .map(({ x, z }) => ({ x, z, r: data.people.manners.bodyM }));
 
 /** How far past the side of a driveway's end they can be and still be nudged onto it (m). */
 const OUT_M = 0.4;
@@ -83,7 +98,7 @@ export function pushOut(
 ): { x: number; z: number } {
   let px = x;
   let pz = z;
-  for (const b of [...solidBoxes(data), ...rails(data)]) {
+  for (const b of [...solidBoxes(data), ...railings(data)]) {
     const dx = px - b.x;
     const dz = pz - b.z;
     const nx = Math.max(-b.w / 2, Math.min(b.w / 2, dx));
@@ -115,6 +130,7 @@ export function pushOut(
   const rounds = [
     ...data.yard.posts.map((p) => ({ x: p.x, z: p.z, r: p.r })),
     { x: man.x, z: man.z, r: data.snowman.base.r * 0.85 },
+    ...outOn(data),
     ...(state.friend ? [{ ...state.friend, r: data.coop.friend.radiusM }] : []),
   ];
   for (const c of rounds) {
@@ -135,6 +151,7 @@ export function pushOut(
     let at = past;
     for (const m of state.motor ? [state.motor, ...state.others] : state.others)
       at = besideCar(m, data, at, r);
+    for (const l of town.leavers) if (isThere(l)) at = besideBox(l.m, l.who.size, at, r);
     at = besideGear(state, data, besideFront(state, data, at, r), r);
     const { minX, maxX, minZ, maxZ } = data.town.walk;
     return toYard(town.place, {

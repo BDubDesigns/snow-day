@@ -3,6 +3,7 @@ import { eyeOf, landingAt, lookDir, releasePoint } from './aim';
 import { type Hit, spawnBody, wreckSnowman } from './bodies';
 import { duck, standsAt } from './neighbors';
 import { begin, powerLeft } from './player';
+import { leftOf, useUp } from './purse';
 import type { Body, GameState, Input } from './state';
 import { openWay } from './world';
 
@@ -40,6 +41,10 @@ export function useToy(
       p.mainSpent = true;
       // One at a time. Half of the fun's in watching the last one.
       if (burning(state)) return;
+      if (leftOf(state, toy) < 1) {
+        state.events.push({ type: 'noneLeft', toy });
+        return;
+      }
       begin(p, 'light');
       state.events.push({ type: 'strike', toy });
       break;
@@ -96,6 +101,7 @@ function letFly(state: GameState, data: GameData, toy: ToyId): void {
   const v = { x: up.x * mps + p.vx * 0.5, y: up.y * mps, z: up.z * mps + p.vz * 0.5 };
   spawnBody(state, 'toy', at, v, { r, volume: 0, power: p.power, toy, fuseS: p.lit });
   p.lit = null;
+  useUp(state, toy);
   state.events.push({ type: 'throw', power: p.power, toy });
 }
 
@@ -117,6 +123,7 @@ export function stepFuse(state: GameState, data: GameData, dt: number): void {
   const near = { x: at.x + ahead.x * 0.5, y: at.y - 0.3, z: at.z + ahead.z * 0.5 };
   const { r } = data.toys[toy];
   spawnBody(state, 'toy', near, { x: 0, y: 0, z: 0 }, { r, volume: 0, toy, fuseS: 0 });
+  useUp(state, toy);
   p.lit = null;
   begin(p, 'none');
 }
@@ -189,12 +196,17 @@ export function goOff(
   let volume = 0;
   let wet = 0;
   if (!theirs && r > 0.1) {
-    volume = snow.blast(x, z, r, blast.digM * (r / (blast.r * flies)), rng.range(0, Math.PI * 2));
+    const full = r / (blast.r * flies);
+    volume = snow.blast(x, z, r, blast.digM * full, rng.range(0, Math.PI * 2), blast.dusts);
     if (volume > 0) {
       ({ wet } = snow.took);
-      throwUp(state, data, { x, y: snow.heightAt(x, z), z }, volume, r, blast);
+      // Some of it's only a cloud by now, and the wind has that.
+      throwUp(state, data, { x, y: snow.heightAt(x, z), z }, volume * (1 - blast.mist), r, blast);
       if (!state.job.done) state.job.started = true;
+      state.job.toyed = toy;
     }
+    // Right under it the ice goes too, and lies there in bits for the next one to throw about.
+    if (snow.icy) snow.crack(x, z, r * blast.cracks);
   }
   state.events.push({ type: 'bang', toy, x, y, z, volume, r, deep, wet, away, theirs });
   if (away < blast.shove.m && !state.motor?.on) {

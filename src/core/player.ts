@@ -25,7 +25,7 @@ import { canChop, chop, edgeAhead, iceSpot, pry, ride, spread, stopPrying, takeO
 import { jobOn, sign } from './job';
 import { aloft, besideMat, matAt, stepHop, stepUp } from './hop';
 import { useToy } from './toys';
-import { heave, inTheWay, offWall, shove, startShove } from './pusher';
+import { heave, inTheWay, offWall, shove, startShove, turnBlade } from './pusher';
 import { heaviness, spawnBody } from './bodies';
 import { noWork, type ActKind, type GameState, type Input, type Player } from './state';
 import { pushedOff, pushStep, startDrop, stepBelow } from './treads';
@@ -159,13 +159,16 @@ export function walk(state: GameState, data: GameData, input: Input, dt: number)
   if (running && moved > 0) {
     p.stamina = Math.max(0, p.stamina - s.runPerS * dt);
     p.restS = 0;
-  } else {
-    p.restS += dt;
-    if (p.restS > s.regenDelayS && p.act.kind !== 'wind') {
-      p.stamina = Math.min(1, p.stamina + s.regenPerS * dt);
-    }
-  }
+  } else rest(p, data, dt);
   if (blower) steerBlower(state, data, input, dt);
+}
+
+/** Gets their breath back: whenever they aren't running, and sitting in the car or indoors as well. */
+export function rest(p: Player, { player }: GameData, dt: number): void {
+  const { regenDelayS, regenPerS } = player.stamina;
+  p.restS += dt;
+  if (p.restS > regenDelayS && p.act.kind !== 'wind')
+    p.stamina = Math.min(1, p.stamina + regenPerS * dt);
 }
 
 /** The strongest throw the stamina left can pay for. */
@@ -453,9 +456,10 @@ export function fitBlade(
   data: GameData,
   at: { x: number; z: number },
   yaw: number,
+  bladeL = bladeOf(state, data).bladeL,
 ): { x: number; z: number; back: number; shut: boolean } {
   const { shape } = state.car;
-  const { bladeW, bladeL } = bladeOf(state, data);
+  const { bladeW } = bladeOf(state, data);
   const sin = Math.sin(yaw);
   const cos = Math.cos(yaw);
   const clear = slideAlong(state.snow.walls, { ...at, yaw, w: bladeW, l: bladeL });
@@ -961,6 +965,7 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
     }
   }
 
+  turnBlade(state, data, input, dt);
   const change = (input.tool || input.toolBack) && !p.toolSpent;
   // With nothing to put down, the button for it changes tools as well.
   const next = !tl.putsDown && input.grab && !p.grabSpent;
@@ -1024,8 +1029,15 @@ export function useHands(state: GameState, data: GameData, input: Input, dt: num
   if (p.salting) {
     if (!input.main) begin(p, 'none');
     else {
-      if (p.act.kind !== 'salt') begin(p, 'salt');
-      if (p.act.s > 0.18) spread(state, data, dt);
+      if (p.act.kind !== 'salt') {
+        if (!mainNew) return;
+        begin(p, 'salt');
+      }
+      if (p.act.s > 0.18 && !spread(state, data, dt)) {
+        // Out of money. They have to let go and try again to be told again.
+        p.mainSpent = true;
+        begin(p, 'none');
+      }
     }
     return;
   }

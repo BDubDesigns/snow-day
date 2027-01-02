@@ -76,15 +76,20 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   on the blade. Held, it goes on down. The heap at the foot is an ordinary one, to scoop up and throw. From below, or along a
   step, a shovel scoops the same as anywhere. Its numbers are `tools.steps` in `src/data/play.ts`. `/?steps` starts at the top
   of the porch steps, and `/?steps=grange` at the top of any other yard's
-- `src/core/pusher.ts` the wide pusher (`snowField.ts` packs what it pushes; `src/view/clods.ts` is the loose lumps on the
+- A porch in a yard's plan (`boxes.porch` in `src/data/yard.ts` and `houses.ts`) that's `open` can be walked on. It needs
+  `steps` up to the middle of its front, and gets a railing either side of them (`porchRails` in `src/core/ground.ts`). Nothing
+  falls on it, and whoever's out on it (`src/data/people.ts`) stands in nobody's way
+- `src/core/pusher.ts` the wide pusher, which turns to either side so the snow rolls off it there (`snowField.ts` packs what it pushes; `src/view/clods.ts` is the loose lumps on the
   pile and `src/view/ride.ts` keeps how far each bit of it has been pushed, so its clods stay put in it), `src/core/stuckPiles.ts` the piles it got stuck in,
   `src/core/ice.ts` chopping, prying and salting
 - `src/core/blower.ts` the snowblower, with its numbers under `blow` in `src/data/play.ts`: it pulls itself along at a pace
   the snow sets, and throws what it eats left, right or straight on, no further than a fence. Arcade only so far.
   `src/view/gear/blower.ts` is the machine and `src/view/blowerPlume.ts` the snow coming out of it
 - `src/data/toys.ts` and `src/core/toys.ts` what's only for fun, which is firecrackers so far: hold to light one, let go to
-  throw it, and it blows a hole in the snow. It all comes down again in a ring round the hole, on a walk that's just been
-  cleared as soon as anywhere, and that's what keeps a shovel the better way to do a job. A friend's bang is only for show on
+  throw it, and it blows a hole in the snow. Most of it comes down again in a ring round the hole, on a walk that's just been
+  cleared as soon as anywhere, and each one's a dollar, which is what keeps a shovel the better way to do a job. They do get
+  all the way there, though: `tests/bangs.ts` is somebody who clears a walk with nothing else, and doing that in Career is a
+  hidden achievement (`feats` in the save, `only` in `src/data/editions.ts`). A friend's bang is only for show on
   the other phone: the snow it moved comes over like any other digging does. `src/view/toysView.ts` draws the bang, and how
   many sparks and how much smoke there are goes by the graphics level. `/?firecrackers` starts in Arcade with one in hand,
   and `&house=grange` picks the yard. Another toy is its numbers in `toys.ts`, its line in the `shop`, a place on the
@@ -109,28 +114,45 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   too. `waits` keeps the first deep night back till they own the pusher. `firstDays` lets
   all of that in a bit at a time. Every driveway `needs` the snowblower, and `until` that's theirs the same people call for
   their front walk instead (`walk`, a job of its own in `src/data/houses.ts`). One more mission is one more neighbor and its
-  id in that list. `src/core/career.ts` Career's
+  id in that list. What's next is `goldSpot` in `src/core/career.ts`, and everywhere that says so asks it: the gold place on
+  the board (`src/view/goldCard.ts`), and the line over everything else, on the clipboard and in Settings (`src/view/nextUp.ts`). `src/core/career.ts` Career's
   own rules (the day, pay, sleeping, the save's shape), with no drawing. `src/view/desk.ts` keeps it on the
   device, apart from Settings, and `src/view/jobBoard.ts` draws the board and the night. The shop is `shop` in the same
   data: one more thing to buy is one more line. A neighbor with `needs` only calls once that's been bought, and
-  something in the shop with `needs` can't be bought before it. One with `beaten` is a toy: it's on the shelf once
-  they've beaten Career (`beaten` in `src/core/career.ts`, every gold job done for now, and the one place to change when it
-  gets an ending), and that's when Arcade has it too, unless **Unlock everything** is on in Settings. `ice` there says who gets icy jobs, how often, what they
-  add and what ice melt costs a pound, which comes off the job's pay and never out of savings, the same as `gasPerMin` for
-  the snowblower. Opening
+  something in the shop with `needs` can't be bought before it. One with `each` is a toy: they buy as many as they like
+  (`stockUp` in `src/core/career.ts`), one goes with every throw, and Arcade has it too once they've ever bought one, or with
+  **Unlock everything** on in Settings. The store only stands in for who'll really sell those: one of the mill guys, at night. A mission with `freeze` is on TV
+  the morning before: they sleep, it's on, and that night it freezes, whether or not they've bought what it says to `buy`. What he
+  says is `src/data/news.ts`, `src/core/tv.ts` runs it, and `src/view/news/` draws him and the room. `ice` there says whose
+  mission the icy jobs start after, how often they come, what they add and how much ice melt a dollar buys, and `gasPerMin` is the same for the snowblower, which comes with `firstTank` dollars of
+  it. `src/core/purse.ts` takes that out of their savings a dollar at a time as it's used, and stops the tool when there's
+  none left. `src/view/costTag.ts` shows it going. What a job has used up is given back if the page is closed half way
+  through it, along with the snow. Opening
   `/?with=pusher`, `/?with=brush`, `/?with=snowshoes`, `/?with=steel`, `/?with=salt`, `/?with=truck`, `/?with=blower`, `/?with=plow`,
   `/?with=thrower` or `/?with=loop` (once the drift's gone) with no save starts a career right there, for playtests, and
   `/?money=65` starts one with that much saved (`&storm=deep` picks what fell). `/?day=hall` and `/?day=doctor` open on the first morning the town hall or the
-  doctor calls (any neighbor's id will do), and `/?opening` on the alarm. Those three never touch the save on the device. The sky for each
+  doctor calls (any neighbor's id will do), `/?day=hens`, `/?day=shop`, `/?day=dance`, `/?day=firewood`, `/?day=ice`, `/?day=inn` and `/?day=sale` on
+  the morning of that mission (`mission.id`), `/?day=truck` with all of chapter one done but buying the truck and driving off, `/?day=crackers` on that evening, with firecrackers for sale in the Plowed Inn's lot, `/?day=freeze` on the morning the first freeze is on TV, and `/?opening` on the alarm. None of those touch the save on the device. The sky for each
   part of the day is `hours` in `src/data/look.ts`
+- `chapters` in `src/data/career.ts` where each part of the story ends: with that gold job and all before it done, the first time
+  they drive off in `ride`, whenever they bought it (`endingIn` in `src/core/career.ts`). `src/view/chapterEnd.ts` says so over
+  the road, and `src/view/farewell.ts` is what plays. A mission with `off` pays in money off something that's for sale
+  (`priceOf`), calls once they've saved that share of it, and pays cash to anybody who's bought it already
+- `src/data/leavers.ts` whoever's snowed in and drives off once they've been dug out: the three cars in front of the bar, and the
+  camper in a barn. `src/core/leaving.ts` starts them up, sends them down their way and has them wait for anybody in front of
+  them, and `src/view/leaving/` draws them, the barn and its doors. The morning after, the cars are in the bar's lot, and
+  `trunkOf` says where to stand behind the one with something to sell. The bar's own yard is only the side of the road: with
+  `asTown` its snow lies just as the town's does there, bank, heaps and all
 - `src/data/lessons.ts` how Career's taught. The `cards` say what's going on and why. `src/core/lessons.ts` says when each is
   due (once in a career, and never two in one place without a job in between), and `src/view/lessonCard.ts` draws them. No
-  clock ever puts one away: that takes a hold of its button (`src/view/press.ts`). The HUD asks for one in the garage, at the
+  clock ever puts one away: that takes a hold of its button (`src/view/press.ts`). Skipping them all from the first card asks
+  once, in `sure`. The HUD asks for one in the garage, at the
   board, in a yard once they've looked round, and when they're paid, so one more card is a line in the data, a rule for its
   `when` if it's a new kind of thing, and a place that asks. The `steps` say how, one at a time, beside the button they're
   about, till they've been done. Put away, one's only a question mark that brings it back, with what it's about still lit.
   `src/core/coach.ts` has when each is up and what counts as doing it, and `src/view/coachView.ts` and `src/view/beside.ts`
-  find it a spot that covers nothing and isn't under a phone's camera. What a career's been taught is in its
+  find it a spot that covers nothing and isn't under a phone's camera. One about something out in the world (`board`, `doors`
+  or `ride`) goes by where that is on the screen (`seekAt` in `src/view/gameView.ts`), and `src/view/beacon.ts` lights it up. What a career's been taught is in its
   save (`taught`), so a new one starts over. `src/view/lessonList.ts`, off Settings' Help page, is for reading them again
 - `src/data/opening.ts` how Career starts: the phone's alarm at six, and what's said once they're up. `src/core/alarm.ts` says
   when it buzzes, and `src/view/opening/` is the bedroom and the phone's screen. After it, and every morning, the big door
@@ -391,7 +413,7 @@ that visit only.
 here or on the web page needs it. The web page is built exactly as before.
 
 - **Three editions from one code base,** in `src/data/editions.ts`: `web`, `demo` and `full`. A build is one of them for
-  good (`EDITION`). Where the demo stops is one setting there, `ends`, and `src/core/editions.ts` is the rule
+  good (`EDITION`). Where the demo stops is two settings there, `ends` and `lastDay`, and `src/core/editions.ts` is the rule
 - **What the page knows of the app** is `src/view/app.ts`, and `desktop/preload.cjs` is the other end of it. On the web
   there's no app, and it all falls back to what the browser does
 - **Saves** are small JSON files (`desktop/saves.js`), in `Its Sticking/saves` in the system's own place for them:

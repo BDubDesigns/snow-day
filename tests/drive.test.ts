@@ -70,6 +70,21 @@ describe('getting in and out', () => {
   });
 });
 
+describe('getting their breath back', () => {
+  it('goes on at the wheel as fast as it does standing still, whatever they drive', () => {
+    for (const is of ['car', 'truck'] as const) {
+      const trip = new Trip(0, 40, 0, 'fresh', is);
+      const p = trip.state.player;
+      Object.assign(p, { stamina: 0.2, restS: 0 });
+      const { regenDelayS, regenPerS } = data.player.stamina;
+      trip.go(regenDelayS + 1, { gas: 0.5 });
+      expect(p.stamina).toBeCloseTo(0.2 + regenPerS, 1);
+      trip.go(3, { run: true, gas: 1 });
+      expect(p.stamina).toBe(1);
+    }
+  });
+});
+
 describe('the car on the road', () => {
   it('takes its time pulling away, and does about 40 mph flat out', () => {
     const t = new Trip(-300, -535, 90).go(3, { gas: 1 });

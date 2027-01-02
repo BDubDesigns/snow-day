@@ -16,7 +16,9 @@ export interface Goal extends Spot {
 export function goalsIn(data: GameData): Goal[] {
   const { homes, landmarks } = data.town;
   return [
-    ...homes.map(({ house }) => {
+    ...homes.flatMap(({ house, before }) => {
+      // That's on there already, under the same name.
+      if (before !== undefined) return [];
       const { x, z } = placeOf(data, house);
       return { id: house, name: houseOf(data, house).name, x, z };
     }),
@@ -25,6 +27,17 @@ export function goalsIn(data: GameData): Goal[] {
       return m.name === undefined ? [] : [{ id: m.id, name: m.name, x, z }];
     }),
   ];
+}
+
+/**
+ * What a house goes by to somebody who works there: whose it is. Somewhere that's nobody's home goes by its own name. Null for
+ * one that nobody ever calls from. It's whoever lives there, and not a road that's started on from out front.
+ */
+export function whoseIs({ career }: GameData, house: string): string | null {
+  const { name } = career.neighbors.find((n) => n.house === house && !n.route) ?? {};
+  if (name === undefined) return null;
+  if (/^(Mr|Mrs|Ms|Miss|Dr)\b/.test(name)) return `${name}'s`;
+  return /^The .*s$/.test(name) ? `${name}'` : name;
 }
 
 /** Where the car ends up in front of one of them, or whatever else they're driving. */

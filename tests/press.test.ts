@@ -108,4 +108,14 @@ describe('putting a card away', () => {
     button.fire('click', { detail: 0 });
     expect(closed).toBe(2);
   });
+
+  it('with no hold at all is done by any press, once for each', () => {
+    press.holdS = 0;
+    button.tap(80);
+    expect(closed).toBe(1);
+    press.down();
+    press.up();
+    expect(closed).toBe(2);
+    expect(button.names.has('held')).toBe(false);
+  });
 });

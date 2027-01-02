@@ -11,11 +11,11 @@ export const houses = [
     yard: {
       seed: 'snow-day-yard',
       style: 'blue',
-      walk: { minX: -11.35, maxX: 11.35, minZ: -8.2, maxZ: 8.6 },
-      spawn: { x: -0.6, z: 8.45, yawDeg: 0, pitchDeg: -24 },
+      walk: { minX: -11.35, maxX: 11.35, minZ: -8.2, maxZ: 10 },
+      spawn: { x: -0.6, z: 9.6, yawDeg: 0, pitchDeg: -24 },
       boxes: {
         house: { x: -4.4, z: -10.75, w: 13.4, d: 6.5, h: 5.9 },
-        porch: { x: -6.2, z: -6.65, w: 4.6, d: 1.7, h: 0.64 },
+        porch: { x: -6.2, z: -6.65, w: 4.6, d: 1.7, h: 0.64, open: true },
         garage: { x: 7.25, z: -9.9, w: 6.5, d: 7.2, h: 3.9 },
         car: { x: 7.3, z: -2.5, w: 1.72, d: 4.3, h: 1.37 },
         fenceWest: { x: -11.9, z: 0, w: 0.12, d: 19.2, h: 1.35 },
@@ -32,7 +32,7 @@ export const houses = [
         { kind: 'mailbox', x: 4.2, z: 10.8, r: 0.12, h: 1.2 },
       ],
       driveway: { x: 7.25, z: 1.65, w: 5, d: 15.9, lessM: 0.02 },
-      path: { x: -0.6, z: 4.3, w: 1.3, d: 7.2 },
+      path: { x: -0.6, z: 4.9, w: 1.3, d: 8.4 },
       legs: [
         { x: -3.4, z: 1.35, w: 6.9, d: 1.3 },
         { x: -6.2, z: -1.5, w: 1.3, d: 4.4 },
@@ -78,6 +78,12 @@ export const houses = [
     },
     // A small puddle, to suit a small walk.
     iceAt: { x: -1.4, z: 5.6, w: 1.3, d: 1.3 },
+    // After the first hard freeze it's the whole walk, end to end.
+    errand: {
+      name: 'A walk of solid ice',
+      only: ['path'],
+      iceAt: { x: -1.4, z: 4.725, w: 4, d: 14, dustM: 0.02 },
+    },
   },
   {
     id: 'side',
@@ -125,7 +131,7 @@ export const houses = [
       spawn: { x: 0, z: 8.7, yawDeg: 0, pitchDeg: -20 },
       boxes: {
         house: { x: 0, z: -9.2, w: 13, d: 7.2, h: 5.6 },
-        porch: { x: 0, z: -4.75, w: 7.2, d: 1.7, h: 0.32 },
+        porch: { x: 0, z: -4.75, w: 7.2, d: 1.7, h: 0.48, open: true },
         car: { x: 7.3, z: -2.5, w: 1.72, d: 4.3, h: 1.37 },
         fenceWest: { x: -11.9, z: -1, w: 0.12, d: 17.2, h: 1.35 },
         fenceEast: { x: 11.9, z: -1, w: 0.12, d: 17.2, h: 1.35 },
@@ -147,8 +153,18 @@ export const houses = [
         { x: -2.15, z: 2.2, w: 1.1, d: 3.9 },
         { x: 2.15, z: 2.2, w: 1.1, d: 3.9 },
         { x: 0, z: -0.3, w: 5.4, d: 1.1 },
-        { x: 0, z: -2.375, w: 1.3, d: 3.05 },
+        { x: 0, z: -2.015, w: 1.3, d: 2.33 },
       ],
+      steps: {
+        x: 0,
+        z: -3.18,
+        w: 1.5,
+        rises: 2,
+        riseM: 0.16,
+        treadM: 0.36,
+        topM: 0.36,
+        rails: 'none',
+      },
       sidewalk: { x: 0, z: 8.6, w: 190, d: 1.3, leftM: 0.02 },
       shovelSpots: [],
       snowman: { x: 6.6, z: 2.4, yawDeg: -24 },
@@ -167,7 +183,7 @@ export const houses = [
       spawn: { x: -7.6, z: 8.7, yawDeg: 0, pitchDeg: -20 },
       boxes: {
         house: { x: -6.6, z: -7.2, w: 8.6, d: 6.6, h: 5.2 },
-        porch: { x: -7.6, z: -3.05, w: 3.2, d: 1.7, h: 0.32 },
+        porch: { x: -7.6, z: -3.05, w: 3.2, d: 1.7, h: 0.48, open: true },
         car: { x: 7.3, z: -2.5, w: 1.72, d: 4.3, h: 1.37 },
         fenceWest: { x: -11.9, z: -1, w: 0.12, d: 17.2, h: 1.35 },
         fenceEast: { x: 11.9, z: -1, w: 0.12, d: 17.2, h: 1.35 },
@@ -184,13 +200,25 @@ export const houses = [
         { kind: 'mailbox', x: -5.9, z: 9.75, r: 0.12, h: 1.2 },
       ],
       driveway: { x: 0, z: 40, w: 1, d: 1, lessM: 0 },
-      path: { x: -7.6, z: 2.875, w: 1.2, d: 10.15 },
+      path: { x: -7.6, z: 3.235, w: 1.2, d: 9.43 },
+      steps: {
+        x: -7.6,
+        z: -1.48,
+        w: 1.4,
+        rises: 2,
+        riseM: 0.16,
+        treadM: 0.36,
+        topM: 0.36,
+        rails: 'none',
+      },
       trail: { x: 8.2, z: -4.1 },
       sidewalk: { x: 0, z: 8.6, w: 190, d: 1.3, leftM: 0.02 },
       shovelSpots: [],
       snowman: { x: -2.8, z: 4.6, yawDeg: -20 },
     },
     iceAt: { x: -7.6, z: 5.2, w: 1.2, d: 1.6 },
+    // The first time, with the hens buried. Nobody's going out by the front door till they've been seen to.
+    errand: { name: 'The buried hens', only: ['trail'] },
   },
   {
     id: 'drive',
@@ -205,7 +233,7 @@ export const houses = [
       spawn: { x: 6.6, z: 8.7, yawDeg: 0, pitchDeg: -20 },
       boxes: {
         house: { x: -3.9, z: -10.3, w: 14.3, d: 7.4, h: 5.4 },
-        porch: { x: -4.2, z: -5.75, w: 4.4, d: 1.7, h: 0.32 },
+        porch: { x: -4.2, z: -5.75, w: 4.4, d: 1.7, h: 0.48, open: true },
         // Far enough from the car's tail to walk in behind it with a shovel or the brush.
         garage: { x: 6.9, z: -9.9, w: 6.5, d: 7.2, h: 3.9 },
         car: { x: 7.3, z: -2.5, w: 1.72, d: 4.3, h: 1.37 },
@@ -223,7 +251,17 @@ export const houses = [
       apron: { x: 6.6, z: 10.35, w: 3.4, d: 2.2, leftM: 0.02, toZ: 15.2 },
       // Room to spread what they push out there along the curb, both ways.
       onRoad: { minX: -0.6, maxX: 10 },
-      path: { x: -4.2, z: 1.525, w: 1.3, d: 12.85 },
+      path: { x: -4.2, z: 1.885, w: 1.3, d: 12.13 },
+      steps: {
+        x: -4.2,
+        z: -4.18,
+        w: 1.5,
+        rises: 2,
+        riseM: 0.16,
+        treadM: 0.36,
+        topM: 0.36,
+        rails: 'none',
+      },
       sidewalk: { x: 0, z: 8.6, w: 190, d: 1.3, leftM: 0.02 },
       shovelSpots: [],
       snowman: { x: 0.9, z: -0.6, yawDeg: 24 },
@@ -338,7 +376,7 @@ export const houses = [
       spawn: { x: 7.1, z: 8.7, yawDeg: 0, pitchDeg: -20 },
       boxes: {
         house: { x: -4.6, z: -9.4, w: 12.9, d: 7.4, h: 5.4 },
-        porch: { x: -3.4, z: -4.85, w: 4.4, d: 1.7, h: 0.32 },
+        porch: { x: -3.4, z: -4.85, w: 4.4, d: 1.7, h: 0.48, open: true },
         garage: { x: 6.9, z: -9.9, w: 7.4, d: 7.2, h: 3.9 },
         car: { x: 7.3, z: -2.5, w: 1.72, d: 4.3, h: 1.37 },
         fenceWest: { x: -11.9, z: -0.5, w: 0.12, d: 16.8, h: 1.35 },
@@ -352,7 +390,17 @@ export const houses = [
       driveway: { x: 7.1, z: 0.925, w: 5.2, d: 14.05, lessM: 0.02 },
       apron: { x: 7.1, z: 10.35, w: 5.2, d: 2.2, leftM: 0.02, toZ: 15.2 },
       onRoad: { minX: -0.6, maxX: 10.4 },
-      path: { x: -3.4, z: 2, w: 1.3, d: 11.9 },
+      path: { x: -3.4, z: 2.335, w: 1.3, d: 11.23 },
+      steps: {
+        x: -3.4,
+        z: -3.28,
+        w: 1.5,
+        rises: 2,
+        riseM: 0.16,
+        treadM: 0.36,
+        topM: 0.36,
+        rails: 'none',
+      },
       sidewalk: { x: 0, z: 8.6, w: 190, d: 1.3, leftM: 0.02 },
       shovelSpots: [],
       snowman: { x: -0.2, z: 0.8, yawDeg: 24 },
@@ -375,7 +423,7 @@ export const houses = [
       spawn: { x: -2.4, z: 8.7, yawDeg: 0, pitchDeg: -20 },
       boxes: {
         house: { x: -3.6, z: -7.6, w: 12.6, d: 7, h: 5.4 },
-        porch: { x: -2.4, z: -3.25, w: 4.4, d: 1.7, h: 0.32 },
+        porch: { x: -2.4, z: -3.25, w: 4.4, d: 1.7, h: 0.48, open: true },
         car: { x: 7.3, z: -2.5, w: 1.72, d: 4.3, h: 1.37 },
         fenceWest: { x: -11.9, z: -1, w: 0.12, d: 17.2, h: 1.35 },
         fenceEast: { x: 11.9, z: -1, w: 0.12, d: 17.2, h: 1.35 },
@@ -392,17 +440,29 @@ export const houses = [
         { kind: 'mailbox', x: -0.6, z: 9.75, r: 0.12, h: 1.2 },
       ],
       driveway: { x: 0, z: 40, w: 1, d: 1, lessM: 0 },
-      path: { x: -2.4, z: 2.775, w: 1.2, d: 10.35 },
+      path: { x: -2.4, z: 3.135, w: 1.2, d: 9.63 },
       legs: [
         { x: 2.8, z: 1.3, w: 9.2, d: 0.95, line: 'shed' },
         { x: 8, z: 0.95, w: 1.2, d: 1.9, line: 'shed' },
         { x: -6, z: 2.2, w: 6, d: 0.95, line: 'bins' },
       ],
+      steps: {
+        x: -2.4,
+        z: -1.68,
+        w: 1.4,
+        rises: 2,
+        riseM: 0.16,
+        treadM: 0.36,
+        topM: 0.36,
+        rails: 'none',
+      },
       sidewalk: { x: 0, z: 8.6, w: 190, d: 1.3, leftM: 0.02 },
       shovelSpots: [],
       snowman: { x: -6.6, z: 5.1, yawDeg: 18 },
     },
     iceAt: { x: -2.4, z: 5.2, w: 1.2, d: 1.6 },
+    // The first time, with the stove out. All of this yard after a deep night is about twenty minutes, and this is a third of it.
+    errand: { name: 'Out of firewood', only: ['shed'] },
   },
   {
     id: 'brick',
@@ -525,5 +585,82 @@ export const houses = [
       snowman: { x: 9, z: 2.2, yawDeg: -30 },
     },
     iceAt: { x: -3.1, z: 1.2, w: 2.2, d: 2.4 },
+  },
+  {
+    id: 'bar',
+    name: 'Plowed Inn',
+    // No house and no yard: only the side of the road out front, where three cars were left and the plow came by. The bar and
+    // the fire station next door are the town's (town.ts, `landmarks`), and so is how the snow lies. To get a car out it
+    // takes a way along the side of it, and a bit past its nose, on the road's side.
+    arcade: false,
+    job: { name: 'Three stuck cars', area: 'path', insetM: 0.05, line: 'The blue car' },
+    yard: {
+      seed: 'snow-day-yard',
+      style: 'inn',
+      asTown: true,
+      walk: { minX: -11.35, maxX: 11.35, minZ: 3.4, maxZ: 16 },
+      spawn: { x: 9.6, z: 14.9, yawDeg: -72, pitchDeg: -14 },
+      boxes: {
+        house: { x: 0, z: 0, w: 11, d: 14, h: 5.1 },
+        car: { x: 7.3, z: -2.5, w: 1.72, d: 4.3, h: 1.37 },
+      },
+      blocks: [
+        { x: -13.5, z: -10.1, w: 12, d: 29, h: 5.5, on: 'wall' },
+        // A little smaller than the cars, so the snow's drawn right up under the sides of them (leavers.ts).
+        ...[-4.1, 1, 6.1].map((x) => ({
+          ...{ x, z: 11.95, w: 4.06, d: 1.56, h: 1.37 },
+          ...{ on: 'wall' as const, is: 'stuck' as const },
+        })),
+      ],
+      noCar: true,
+      posts: [],
+      driveway: { x: 0, z: 40, w: 1, d: 1, lessM: 0 },
+      path: { x: -4.4, z: 13.25, w: 5.1, d: 0.9 },
+      legs: [
+        { x: 0.7, z: 13.25, w: 5.1, d: 0.9, line: 'second' },
+        { x: 5.8, z: 13.25, w: 5.1, d: 0.9, line: 'third' },
+      ],
+      paving: 'road',
+      shovelSpots: [],
+      // Under the board with their motto on it, and out of the way of anybody on the sidewalk.
+      snowman: { x: 7.6, z: 4.7, yawDeg: 0 },
+    },
+    iceAt: { x: -4.4, z: 13.25, w: 2.2, d: 1.3 },
+  },
+  {
+    id: 'barn',
+    name: 'The farm',
+    // A white farmhouse, and a red barn with a camper in it. It wants its doors dug out, and then only the two strips its
+    // wheels go on, all the way to the road and through what the plow left there. Each is as wide as the pusher.
+    arcade: false,
+    job: { name: 'Out of the barn', area: 'path', insetM: 0.05, line: 'Left wheel track' },
+    yard: {
+      seed: 'snow-day-yard',
+      style: 'farm',
+      walk: { minX: -11.35, maxX: 11.35, minZ: -8.2, maxZ: 13.1 },
+      spawn: { x: 2.6, z: 10.6, yawDeg: 20, pitchDeg: -12 },
+      boxes: {
+        house: { x: -6.3, z: -7.6, w: 9.8, d: 7, h: 5.7 },
+        porch: { x: -6.3, z: -3.25, w: 6.2, d: 1.7, h: 0.32 },
+        car: { x: 7.3, z: -2.5, w: 1.72, d: 4.3, h: 1.37 },
+      },
+      blocks: [{ x: 6.6, z: -6.2, w: 7.4, d: 9, h: 6.6, on: 'wood', is: 'barn' }],
+      noCar: true,
+      posts: [
+        { kind: 'maple', x: -9.8, z: 4.2, r: 0.3, h: 7.4 },
+        { kind: 'pine', x: 11.4, z: 4.4, r: 0.28, h: 6.4 },
+        { kind: 'bare', x: 1.3, z: 2.1, r: 0.2, h: 5.4 },
+      ],
+      driveway: { x: 0, z: 40, w: 1, d: 1, lessM: 0 },
+      path: { x: 5.72, z: 6, w: 0.8, d: 12.2 },
+      legs: [
+        { x: 7.48, z: 6, w: 0.8, d: 12.2, line: 'right' },
+        { x: 6.6, z: -0.9, w: 3.7, d: 1.6, line: 'doors' },
+      ],
+      paving: 'worn',
+      shovelSpots: [],
+      snowman: { x: -1.2, z: 6.4, yawDeg: -14 },
+    },
+    iceAt: { x: 5.72, z: 5.4, w: 1.2, d: 2.2 },
   },
 ] satisfies GameDataInput['houses'];

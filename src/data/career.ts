@@ -20,29 +20,50 @@ export const career = {
   dueBy: { morning: '9 AM', midday: '1 PM' },
   // The gold ones on the board, in order, and only so many of them at once. Finished for the first time, each pays this
   // many times over, and then it's one of the regular jobs. Missed, or quit, it's back the next morning. None ever runs out.
-  // The last of them waits till there's a snowblower to do it with.
-  missions: { atOnce: 1, pays: 2, list: ['alder', 'hall', 'linden'] },
+  // Each one calls the morning after the one before it's done, or after they've bought what it takes. The firewood waits for
+  // the first deep night, which waits for the dance (`weather`). The last of them waits till there's a snowblower to do it with.
+  missions: {
+    atOnce: 1,
+    pays: 2,
+    list: [
+      ...['alder', 'hall', 'juniper', 'pruitt', 'rink', 'grange', 'tamarack', 'mill', 'laurel'],
+      'linden',
+    ],
+  },
+  // Each part of the story ends on the road: with this gold job done, and all the ones before it, the first time they drive off
+  // in that. It makes no odds whether they bought it before they did the job or after.
+  chapters: [
+    {
+      title: 'Chapter one',
+      says: 'You dug out half the town, and now you have a truck.',
+      next: 'Next: driveways, and something with an engine.',
+      last: 'laurel',
+      ride: 'truck',
+    },
+  ],
   // The first days bring everything in a bit at a time. While a gold one's waiting it has the board to itself. After the very
   // first there are only the `few`, which between them pay for the pusher. Going out to the one that `opens` the board,
-  // finished or not, is when everybody starts calling, but for whoever comes `after`, who waits for one job more. The
-  // `longWalks` are what the pusher's card is about, the first time they bring it to one.
+  // finished or not, is when everybody starts calling. The `longWalks` are what the pusher's card is about, the first time they bring it to one.
   firstDays: {
     opens: 'hall',
     few: ['birch', 'hawthorn'],
-    after: ['pruitt'],
     longWalks: ['pruitt', 'halloran', 'tamarack'],
   },
   // Now and then somebody can't wait. It's on the board first thing, with when it's due, and gone by night. Which days is
   // chance, but the same for everybody: the first is `first`, and each one after that is so many days on. It pays
   // this many times over for being quick. The first of `by` is when the first one's due.
   urgent: { who: ['rowan'], pays: 1.5, first: 4, everyDays: [2, 5], by: ['midday', 'morning'] },
-  // Ice under the snow, for somebody who `needs` this to deal with it. Till it's theirs nobody mentions any.
-  // After that every so many days it freezes hard, and everybody's job has some and pays this much more.
-  // Ice melt is charged by the pound (dollars), out of what the job pays and never out of what they've saved.
-  ice: { needs: 'steel', everyDays: 3, pays: 10, meltPerLb: 2 },
-  // Gas for the snowblower is charged the same way, by how long it's been eating snow (dollars a minute). Mr. Linden's
+  // Ice under the snow. There's none till the first freeze, which is a gold job of its own (`after`, and its `freeze`).
+  // From then on every so many days it freezes hard, and everybody's job has some and pays this much more.
+  // A dollar buys this much ice melt (lb), and it goes as it's shaken out (core/purse.ts). Brandon, Jan 1: a dollar for
+  // every half pound, so nobody's ever charged for two at once.
+  ice: { after: 'rink', everyDays: 3, pays: 10, lbPerDollar: 0.5 },
+  // Gas for the snowblower is charged the same way, for as long as it's running (dollars a minute). Mr. Linden's
   // driveway burns about $13 of it and the Sorrels' about $20, so those still pay well. The littlest walk pays more by hand.
+  // It comes with this much in the tank (dollars), so nobody who's spent their last on it gets to their first driveway
+  // and can't start it.
   gasPerMin: 5,
+  firstTank: 15,
   // The usual pay for a walk, by about how long it takes with the red shovel. On the first morning there's only the first
   // of the missions, and what the first two jobs come to is enough for the first upgrade. Anybody who `needs` a tool waits to call until it's theirs, and then they're ahead of the rest. The
   // `steady` ones call every day they can, and everybody else takes turns.
@@ -166,6 +187,30 @@ export const career = {
       pays: 50,
       needs: 'pusher',
       comes: { from: 2, notAfter: ['deep'] },
+      mission: {
+        id: 'shop',
+        says: 'Nobody can get to the fix-it shop. Bring the pusher',
+        asks: "My fix-it shop's round the back, and nobody can get to it. Push it clear, right to the gate.",
+        thanks: "Well, that's me open again! I'll put the sign out.",
+      },
+    },
+    {
+      // The first ice of the winter. It's on TV the morning after Mr. Pruitt's, there's that day to get some ice melt in, and
+      // it comes that night whether they have or not: a shovel gets it up too, only slower. She's Mrs. Alder from the first
+      // morning, and her little walk's the right size for solid ice (houses.ts, `errand`).
+      id: 'rink',
+      name: 'Mrs. Alder',
+      says: 'Her walk, frozen solid',
+      house: 'single',
+      pays: 20,
+      once: true,
+      mission: {
+        id: 'ice',
+        says: 'Solid ice! Melt it or chop it',
+        asks: "It's a skating rink, and the mail won't come up it! Melt it, chop it, I don't mind how.",
+        thanks: 'Would you look at that, my mail! And nobody had to slide for it.',
+        freeze: { buy: 'salt', storm: 'powder' },
+      },
     },
     {
       id: 'halloran',
@@ -182,6 +227,13 @@ export const career = {
       house: 'hens',
       pays: 40,
       comes: { notAfter: ['deep'] },
+      // Only the way out to them (houses.ts, `errand`).
+      mission: {
+        id: 'hens',
+        says: 'The hens are buried! Dig a way out to them',
+        asks: "Never mind the walk, my hens are buried! Dig me a way out to them, whichever way's quickest.",
+        thanks: "Listen to them! Not one of them's hurt, and they're all cross with me.",
+      },
     },
     {
       // Five steps as wide as a road, and nothing but a shovel gets all of it off them.
@@ -191,6 +243,13 @@ export const career = {
       house: 'grange',
       pays: 45,
       comes: { notAfter: ['deep'] },
+      mission: {
+        id: 'dance',
+        says: 'Dance tonight! Clear it before the band comes',
+        asks: "Dance tonight, and the band's here at one! They'll never get a piano up those steps like that.",
+        thanks: "Hear that? They're tuning up already!",
+        by: 'midday',
+      },
     },
     {
       id: 'tamarack',
@@ -199,6 +258,51 @@ export const career = {
       house: 'shed',
       pays: 50,
       comes: { notAfter: ['deep'] },
+      // Only the way to the woodshed, since all three after a deep night is a long haul.
+      mission: {
+        id: 'firewood',
+        says: 'Out of firewood! Dig a way to the woodshed',
+        asks: "Stove's out, and my wood's in the shed across the yard. Leave the rest, just get me a way to it.",
+        thanks: "There's smoke coming out of that chimney already. I can feel my fingers again!",
+        snow: 'deep',
+      },
+    },
+    {
+      // Down the road from town, and nobody's turned up for work (Brandon's idea, Jan 1). They were having too good a time.
+      id: 'mill',
+      name: 'The mill',
+      says: 'Three cars stuck at the Plowed Inn',
+      house: 'bar',
+      pays: 60,
+      once: true,
+      mission: {
+        id: 'inn',
+        says: "Nobody's at work! Dig their cars out at the Plowed Inn",
+        asks: "My whole crew's snowed in at the Plowed Inn, and they aren't even sorry. Dig their cars out!",
+        thanks: "That's them on their way. I'll have the coffee on, and a word or two ready.",
+        grumbles: {
+          path: 'Aw, already? They were just bringing out the pancakes.',
+          second: 'You missed a bit. No, really. Take all day.',
+          third: "You couldn't have been any slower about it, could you?",
+        },
+      },
+    },
+    {
+      // Whoever's selling the truck. What she pays comes off the price of it, and she's in no hurry to sell till somebody's
+      // got half of that together. If they've bought it already, it's money like anybody else's.
+      id: 'laurel',
+      name: 'Mrs. Laurel',
+      says: 'A camper to get out of the barn',
+      house: 'barn',
+      pays: 75,
+      once: true,
+      mission: {
+        id: 'sale',
+        says: "It's her truck that's for sale. Dig out her camper",
+        asks: "I'm off somewhere warm, if that camper ever gets out of the barn. Clear its doors, and a track for each wheel!",
+        thanks: 'Sunshine, here I come! You look after that old truck.',
+        off: { ride: 'truck', from: 0.5 },
+      },
     },
     {
       id: 'sorrelWalk',
@@ -267,8 +371,14 @@ export const career = {
       },
     ],
     deck: ['powder', 'fresh', 'wet', 'deep'],
-    // Nobody has to face the worst of it with only the red shovel. Till they own this it's one of the others that falls.
-    waits: { storm: 'deep', needs: 'pusher', meanwhile: ['powder', 'fresh', 'wet'] },
+    // Nobody has to face the worst of it with only the red shovel. Till they own this it's one of the others that falls, and
+    // till the dance is over too, so the first of it is what the firewood's about.
+    waits: {
+      storm: 'deep',
+      needs: 'pusher',
+      done: 'grange',
+      meanwhile: ['powder', 'fresh', 'wet'],
+    },
   },
   // What the shop sells, in order. Each is bought once and theirs for good, and one that `needs` another is
   // no use without it, so it waits till that's theirs. The name and the model are the
@@ -292,29 +402,28 @@ export const career = {
     },
     {
       tool: 'steel',
-      says: 'Breaks up ice in half the time. Own it and icy jobs start calling, for $10 more.',
+      says: 'Breaks up ice in half the time. Icy jobs pay $10 more.',
       price: 60,
     },
     {
       // A PLACEHOLDER price, till Brandon's played it. It won't go in a car, so it waits for the truck.
       tool: 'blower',
-      says: "Eats deep snow and throws it clear. It can't climb steps, and gas comes off the pay.",
+      says: "Eats deep snow and throws it clear. It can't climb steps. The first tank's free, then every minute it runs costs $5, so the more you use, the more you pay.",
       price: 300,
       needs: 'truck',
     },
     {
       tool: 'salt',
-      says: 'Melts ice while you shovel. What you shake out comes off the pay, $2 a pound.',
+      says: 'Melts ice while you shovel. Every half pound you shake out costs $1, so the more you use, the more you pay.',
       price: 15,
-      needs: 'steel',
     },
     {
-      // Only for the fun of it, so nobody's offered any till they've done every gold job there is. The price is a
-      // PLACEHOLDER: dear, for something that's no help at all. Bought once, they never run out.
+      // The store only has these till one of the mill guys takes over (Brandon, Jan 1): from the night after he's been dug out
+      // he sells them out of his trunk, and only once it's dark (`sells` in leavers.ts, core/trunk.ts).
       tool: 'firecracker',
-      says: 'Light one, throw it, stand back. Blows a hole in the snow and a mess everywhere else.',
-      price: 250,
-      beaten: true,
+      says: 'Light one, throw it, stand back. Blows a hole in the snow and a mess everywhere else. Hold the button to buy a bunch.',
+      price: 1,
+      each: true,
     },
   ],
 } satisfies GameDataInput['career'];

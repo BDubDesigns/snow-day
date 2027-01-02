@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buttonsFor } from '../src/core/buttons';
-import { deepOf, walkLegs } from '../src/core/ground';
+import { decksOf, deepOf, walkLegs } from '../src/core/ground';
 import { atHouse } from '../src/core/house';
 import { restart } from '../src/core/state';
 import { stormOf } from '../src/core/storm';
@@ -15,7 +15,7 @@ function atSteps(house: string, storm: StormId = 'fresh', tool: ShovelId | null 
   const here = atHouse(game, house);
   const s = new Script('steps', here);
   restart(s.state, here, 'steps', stormOf(here, storm));
-  const { steps, decks } = here.yard;
+  const { steps } = here.yard;
   const legs = walkLegs(here.yard);
   const flight = legs.at(-1);
   if (!steps || !flight) throw new Error(`No steps at ${house}`);
@@ -27,7 +27,8 @@ function atSteps(house: string, storm: StormId = 'fresh', tool: ShovelId | null 
     { length: steps.rises },
     (_, i) => steps.z - (steps.rises - 1 - i) * steps.treadM,
   );
-  const top = back + (decks.length ? -0.3 : 0.3);
+  // From up on the floor they lead to, or the last of them where that's as far as anybody gets.
+  const top = back + (decksOf(here.yard).length ? -0.3 : 0.3);
   const box = { x: flight.x, z: flight.z, w: flight.w - 0.1, d: flight.d - 0.1 };
   const clear = (): number => s.state.snow.measure([box], 0.03).clear;
   /** The snow on one of them (m³), from the top. */
@@ -55,7 +56,8 @@ describe('clearing steps from the top', () => {
       s.put(steps.x, top, DOWN, -0.8).run(0.2);
       expect(buttonsFor(s.state, here).main, house).toMatchObject({ label: 'Push', icon: 'push' });
       const before = { all: s.state.snow.total(), first: on(0) };
-      s.tap('main').run(1.6);
+      // One of them has a landing a metre long, and that's one push too.
+      s.tap('main').run(house === 'steps' ? 2.6 : 1.6);
       expect(s.saw('dropped'), house).toBe(1);
       expect(s.saw('spill'), house).toBeGreaterThan(0);
       expect(before.first - on(0), house).toBeGreaterThan(0.01);
@@ -135,7 +137,7 @@ describe('clearing steps from the top', () => {
     s.run(0.1, { yaw: 0 });
     expect(s.state.player.scoop.drop).toBeNull();
     expect(s.saw('dropped')).toBe(0);
-    s.run(0.2, { main: false, yaw: DOWN }).tap('main').run(1.6);
+    s.run(0.2, { main: false, yaw: DOWN }).tap('main').run(2.6);
     expect(s.saw('dropped')).toBe(1);
   });
 });
@@ -176,6 +178,22 @@ describe('the rest of it, on steps', () => {
       s.run(4, { moveZ: 1 });
       expect(s.state.player.z, house).toBeGreaterThan(steps.z);
       expect(clear() - before, house).toBeGreaterThan(0.15);
+    }
+  });
+
+  it('has the pusher straight on steps, whichever side it was turned to, and back round once they are past them', () => {
+    for (const house of flights) {
+      const { s, steps, top, clear } = atSteps(house, 'fresh', 'pusher');
+      const { player: p } = s.state;
+      p.shove.way = 1;
+      const before = clear();
+      s.put(steps.x, top, DOWN, -0.6).run(0.4, { main: true });
+      expect(p.shove.angle, house).toBe(0);
+      s.run(4, { moveZ: 1 });
+      expect(clear() - before, house).toBeGreaterThan(0.15);
+      s.run(0.6, { main: false, moveZ: 0 }).put(steps.x, steps.z + 2, DOWN);
+      s.run(0.4, { main: true });
+      expect(p.shove.angle, house).toBeGreaterThan(0.3);
     }
   });
 

@@ -1,8 +1,8 @@
 import type { GameData } from '../data';
 import { atHouse } from './house';
-import { hedgesOf, lotAt, parkedIn, type Place, rowOf, toTown } from './town';
+import { hedgesOf, lotAt, type Place, rowOf, toTown } from './town';
 import { plant } from './woods';
-import { rails, solidBoxes } from './world';
+import { outOn, railings, solidBoxes } from './world';
 
 interface Box {
   x: number;
@@ -29,8 +29,6 @@ const TRUNK = 0.045;
 const CAR_M = 0.12;
 /** Snow higher than this is too steep and too soft to get up on (m). */
 const CLIMBS_M = 0.95;
-/** Half as wide as a buried car and the snow packed round it (m). */
-const STUCK_M = 1.2;
 
 /**
  * Everything in the town that stops a person: the houses, their fences and trees, and what stands along the
@@ -54,11 +52,12 @@ export class Solids {
       const at = atHouse(data, home.house);
       const { yard, snowman } = at;
       const place = lotAt(town, home);
-      for (const b of [...solidBoxes(at), ...rails(at)]) put(place, b, home.house);
+      for (const b of [...solidBoxes(at), ...railings(at)]) put(place, b, home.house);
       const { car } = yard.boxes;
       if (!yard.noCar)
         put(place, { ...car, w: car.w + CAR_M * 2, d: car.d + CAR_M * 2 }, home.house);
-      for (const { x, z, r } of [...yard.posts, { ...yard.snowman, r: snowman.base.r * 0.85 }])
+      const man = { ...yard.snowman, r: snowman.base.r * 0.85 };
+      for (const { x, z, r } of [...yard.posts, man, ...outOn(at)])
         this.#add({ ...toTown(place, { x, z }), r, of: home.house });
       if (yard.trampoline) {
         const { x, z, r } = yard.trampoline;
@@ -79,8 +78,6 @@ export class Solids {
     for (const mark of town.landmarks)
       for (const { x, z, r } of mark.posts)
         this.#add({ ...toTown(lotAt(town, mark), { x, z }), r });
-    for (const at of parkedIn(town))
-      for (const x of [-1.25, 1.25]) this.#add({ ...toTown(at, { x, z: 0 }), r: STUCK_M });
     for (const { gives, ...pile } of town.closed) this.#add({ ...pile, snow: gives });
     for (const g of town.grounds) {
       const { runs, posts } = hedgesOf(town, g);

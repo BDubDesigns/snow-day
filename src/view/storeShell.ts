@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { GameData, Town } from '../data';
+import { Beacon } from './beacon';
 import { glowPoints } from './particles';
 import { type Glow, Pieces } from './propKit';
 import { slidingDoor, storeShell, TRACK_M, windows } from './storeFront';
@@ -15,6 +16,7 @@ export class StoreShell {
   readonly #panes: THREE.InstancedMesh;
   readonly #way: GameData['store']['way'];
   readonly #z: number;
+  readonly #beacon: Beacon;
   #open = -1;
 
   constructor(
@@ -46,12 +48,21 @@ export class StoreShell {
     const still = new THREE.Mesh(windows(mark, store), glass);
     this.#panes.renderOrder = still.renderOrder = 2;
     this.group.add(this.#frames, this.#panes, still);
+    const { x, w, h } = store.way;
+    this.#beacon = new Beacon(w + 0.16, h);
+    this.#beacon.mesh.position.set(x, h / 2 + 0.02, mark.d / 2 + 0.09);
+    this.group.add(this.#beacon.mesh);
     this.slide(0);
     // They never go further than they do when open.
     for (const m of [this.#frames, this.#panes]) {
       m.computeBoundingSphere();
       (m.boundingSphere as THREE.Sphere).radius += this.#way.w / 2;
     }
+  }
+
+  /** A light round the doors, for somebody who's looking for the way in. */
+  glow(on: boolean, dt: number): void {
+    this.#beacon.light(on, dt);
   }
 
   /** 0 is shut, and 1 is all the way open. */

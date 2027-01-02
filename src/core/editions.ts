@@ -1,11 +1,12 @@
 import type { Achievement, Edition, GameData, WareId } from '../data';
-import { type Career, wares } from './career';
+import { type Career, toOwn, wares } from './career';
 
 // What sets the demo and the full game apart, and what Steam remembers: both only ever looked up from the career as
 // it stands, so nothing extra has to be saved.
 
 /** Whether this edition's career has come to its end. Only a demo's ever does. */
-export function isOver(data: GameData, { ends }: Edition, career: Career): boolean {
+export function isOver(data: GameData, { ends, lastDay }: Edition, career: Career): boolean {
+  if (lastDay !== undefined && career.day > lastDay) return true;
   switch (ends?.at) {
     case undefined:
       return false;
@@ -15,7 +16,8 @@ export function isOver(data: GameData, { ends }: Edition, career: Career): boole
         wares(data, career).some((w) => w.tool === ends.tool && w.price <= career.money)
       );
     case 'job':
-      return career.worked.some((w) => w.neighbor === ends.neighbor);
+      // Left early it isn't, since a gold one's back in the morning.
+      return career.done.includes(ends.neighbor);
     case 'day':
       return career.day > ends.day;
   }
@@ -30,10 +32,12 @@ export function earned(data: GameData, career: Career): Achievement[] {
       ? finished >= has.jobs
       : 'own' in has
         ? owns.includes(has.own)
-        : career.day >= has.day,
+        : 'only' in has
+          ? career.feats.includes(has.only)
+          : career.day >= has.day,
   );
 }
 
 /** The first thing in the shop they don't own, for saying what's next. */
 export const nextUp = (data: GameData, career: Career): WareId | undefined =>
-  wares(data, career)[0]?.tool;
+  toOwn(data, career)[0]?.tool;

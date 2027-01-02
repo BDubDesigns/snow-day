@@ -36,6 +36,13 @@ export function suits(now: Unplowed, wants: Unplowed, plowed: boolean): boolean 
 export const shutBy = (unplowed: Unplowed): boolean =>
   !(['open', 'done', 'open+sides'] as Unplowed[]).includes(unplowed);
 
+/** How deep it is at a spot (m), how much of a road that is (0 to 1), and whether somebody keeps it clear. */
+export interface Lies {
+  deep: number;
+  road: number;
+  swept: boolean;
+}
+
 /** How far out from the middle of a pile there's any of it (m). */
 export const pileReach = ({
   w,
@@ -106,27 +113,37 @@ export class TownSnow {
             plow,
             (x, z) => this.#lies(this.#snow, x, z).deep,
             (x, z, sizeM) => {
-              const lanes = this.lanes.filter((l) => {
-                const [along, off] = l.alongX ? [x, z - l.at] : [z, x - l.at];
-                const reach = l.halfM + FAR_M;
-                return (
-                  along + sizeM > l.from - reach &&
-                  along < l.to + reach &&
-                  off + sizeM > -reach &&
-                  off < reach
-                );
-              });
-              const swept = this.swept.filter(
-                (w) =>
-                  x + sizeM > w.x - w.w / 2 - 1 &&
-                  x < w.x + w.w / 2 + 1 &&
-                  z + sizeM > w.z - w.d / 2 - 1 &&
-                  z < w.z + w.d / 2 + 1,
-              );
-              return (px, pz) => this.#lies(this.#snow, px, pz, lanes, swept).deep;
+              const lies = this.within(x, z, sizeM);
+              return (px, pz) => lies(this.#snow, px, pz).deep;
             },
           )
         : null;
+  }
+
+  /** How it fell anywhere in one square of the town, from its corner, which is a good deal quicker to ask over and over. */
+  within(
+    x: number,
+    z: number,
+    sizeM: number,
+  ): (snow: GameData['snow'], x: number, z: number) => Lies {
+    const lanes = this.lanes.filter((l) => {
+      const [along, off] = l.alongX ? [x, z - l.at] : [z, x - l.at];
+      const reach = l.halfM + FAR_M;
+      return (
+        along + sizeM > l.from - reach &&
+        along < l.to + reach &&
+        off + sizeM > -reach &&
+        off < reach
+      );
+    });
+    const swept = this.swept.filter(
+      (w) =>
+        x + sizeM > w.x - w.w / 2 - 1 &&
+        x < w.x + w.w / 2 + 1 &&
+        z + sizeM > w.z - w.d / 2 - 1 &&
+        z < w.z + w.d / 2 + 1,
+    );
+    return (snow, px, pz) => this.#lies(snow, px, pz, lanes, swept);
   }
 
   /** There's a drift in somebody's way that they could get through. */
@@ -141,7 +158,7 @@ export class TownSnow {
   }
 
   /** How deep it lies at a spot, after a storm that left this much (m), and how much of a road that is (0 to 1). */
-  at(snow: GameData['snow'], x: number, z: number): { deep: number; road: number; swept: boolean } {
+  at(snow: GameData['snow'], x: number, z: number): Lies {
     const lies = this.#lies(snow, x, z);
     if (!this.roads) return lies;
     const deep = this.roads.heightAt(x, z) ?? lies.deep;
@@ -160,13 +177,7 @@ export class TownSnow {
   }
 
   /** The same as it fell, before anybody's plow. */
-  #lies(
-    snow: GameData['snow'],
-    x: number,
-    z: number,
-    lanes = this.lanes,
-    pads = this.swept,
-  ): { deep: number; road: number; swept: boolean } {
+  #lies(snow: GameData['snow'], x: number, z: number, lanes = this.lanes, pads = this.swept): Lies {
     const swept = pads.some(
       (w) => Math.abs(x - w.x) < w.w / 2 + 0.01 && Math.abs(z - w.z) < w.d / 2 + 0.01,
     );

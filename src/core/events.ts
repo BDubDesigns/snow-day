@@ -1,4 +1,4 @@
-import type { Fitted, LineId, RideId, ShovelId, ToyId, VehicleId } from '../data';
+import type { Fitted, Fuel, LineId, RideId, ShovelId, ToyId, VehicleId } from '../data';
 import type { ToolId } from './belt';
 import type { Face } from './carSnow';
 import type { Why } from './neighbors';
@@ -38,11 +38,16 @@ export type GameEvent =
   | { type: 'opened' }
   /** It's been signed for, and what was left standing in the way in is coming down. */
   | { type: 'fellIn' }
+  /** Somebody who was snowed in has started their engine, pulled out, or has to wait for whoever's in front of them. */
+  | ({ type: 'starts' | 'honk'; id: string; near: number } & At)
+  | ({ type: 'pullsOut'; id: string; house: string; near: number } & At)
   | { type: 'gotIn'; is: RideId }
   /** They want to know about something with a sign on it. */
   | { type: 'forSale'; is: VehicleId }
   /** Or about something for the front of the truck. */
   | { type: 'gearForSale'; what: Fitted }
+  /** Or what somebody has in his trunk. */
+  | { type: 'trunk'; sells: ToyId }
   | { type: 'gotOut' }
   /** The store's doors have started to slide open, or shut again, and they've walked in through them. */
   | { type: 'storeDoor'; open: boolean }
@@ -82,7 +87,11 @@ export type GameEvent =
       /** It ran into a pile that was stuck already. */
       refused: boolean;
       ran: boolean;
+      /** Which side it was turned to. */
+      way: -1 | 0 | 1;
     } & At)
+  /** They turned its blade to one side, or straight again. */
+  | { type: 'turned'; way: -1 | 0 | 1 }
   | { type: 'stuck' }
   /** A pile that got stuck won't take another push, and one a shovel has made light enough to push again. */
   | { type: 'refused' }
@@ -109,6 +118,11 @@ export type GameEvent =
   /** A shovel run into ice with no hole to get in by. */
   | ({ type: 'clunk' } & At)
   /** Salt going down, the shares of it that landed on ice and on snow, and how the ice is coming along. */
+  /** Another dollar went on something while it's used, and how many are left. Or there wasn't one. */
+  | { type: 'spent'; what: Fuel; left: number }
+  | { type: 'broke'; what: Fuel }
+  /** They reached for one, and that was the last of them. */
+  | { type: 'noneLeft'; toy: ToyId }
   | ({ type: 'salt'; share: number; onSnow: number; pounds: number } & At)
   | ({ type: 'soak'; volume: number } & At)
   | { type: 'iceSeen' }

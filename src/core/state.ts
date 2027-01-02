@@ -8,7 +8,9 @@ import { Rng } from './rng';
 import type { Motor } from './drive';
 import type { Plow } from './plow';
 import type { GearStand } from './gearSale';
+import type { Trunk } from './trunk';
 import type { Around } from './roam';
+import type { Purse } from './purse';
 import type { RouteJob } from './route';
 import type { StuckPile } from './stuckPiles';
 import type { Thrower } from './thrower';
@@ -246,6 +248,14 @@ export interface Player {
     beat: { shoving: boolean; s: number; from: number } | null;
     /** How far this push has moved snow along, east and south (m). The blade can shift and move none. */
     shoved: { x: number; z: number };
+    /**
+     * Which side they've turned the blade to so the snow rolls off it there: left (-1), neither or right (1). And how far
+     * round it is (radians). It stays like that from one push to the next.
+     */
+    way: -1 | 0 | 1;
+    angle: number;
+    /** They have to let go of a button before it turns any further. */
+    spent: { left: boolean; right: boolean };
   };
   /** The snowblower, whenever it's what they have in front of them. */
   blow: Blow;
@@ -385,6 +395,8 @@ export interface GameState {
   tools: readonly ToolId[];
   /** They've snowshoes on. */
   snowshoes: boolean;
+  /** What they can spend while they work, and what's in their pockets. Null where nothing costs (purse.ts). */
+  purse: Purse | null;
   shovels: ShovelItem[];
   /** Piles too heavy for the pusher, by number, until a shovel takes them down. */
   stuckPiles: { made: number; list: Map<number, StuckPile> };
@@ -406,6 +418,8 @@ export interface GameState {
   thrower: Thrower | null;
   /** What's for sale for the front of a truck, if anything is. */
   sale: GearStand | null;
+  /** Whoever's selling something out of their trunk tonight. */
+  trunk: Trunk | null;
   /** Anything else to drive that's standing about: another of theirs, or something for sale. */
   others: Motor[];
   /** Where the other player is, while two share the yard. */
@@ -551,6 +565,9 @@ export function newGame(
         ran: false,
         beat: null,
         shoved: { x: 0, z: 0 },
+        way: 0,
+        angle: 0,
+        spent: { left: false, right: false },
       },
       blow: newBlow(data, yaw),
       tossTo: { x: spawn.x, y: 0, z: spawn.z, gentle: 0 },
@@ -572,6 +589,7 @@ export function newGame(
     },
     tools,
     snowshoes: false,
+    purse: null,
     shovels: [
       ...brought.map((id) => ({ id, x: spawn.x, z: spawn.z, y: 0, yaw, held: true })),
       ...shovelSpots.map((s) => ({
@@ -595,6 +613,7 @@ export function newGame(
     plow: null,
     thrower: null,
     sale: null,
+    trunk: null,
     others: [],
     friend: null,
     neighbors: newNeighbors(data),
@@ -615,13 +634,15 @@ export function restart(
 ): void {
   state.snow.fall(storm, icy, job);
   state.car.fall(storm);
-  const { town, motor, plow, thrower, sale, others } = state;
+  const { town, motor, plow, thrower, sale, trunk, others, purse } = state;
   Object.assign(state, newGame(data, seed, state.snow, state.car, tools, job), {
     town,
     motor,
     plow,
     thrower,
     sale,
+    trunk,
     others,
+    purse,
   });
 }

@@ -2,26 +2,27 @@ import {
   affordable,
   type Career,
   gearWanted,
+  goldSpot,
   hourOf,
   icyToday,
   lastNight,
+  madeOn,
   madeToday,
   missed,
   missionsOn,
   type Offer,
-  questOn,
   rideFor,
   rideInReach,
-  type Worked,
-  treat,
+  soldBy,
+  type Spent,
 } from '../core/career';
 import { faceOf } from '../core/buttons';
-import { drives, extrasFor, leavesAny, leftHome, needsFor } from '../core/garage';
-import { isToy } from '../core/belt';
-import type { GameData, Hour, WareId } from '../data';
+import { drives, extrasFor, leavesAny, leftHome, needsFor, toStow } from '../core/garage';
+import { isToy, toyIds } from '../core/belt';
+import type { GameData, Hour, ToyId, WareId } from '../data';
 import { cardPicture, pictureOf } from './cardPictures';
+import { type GoldCard, goldCard } from './goldCard';
 import type { Desk } from './desk';
-import { toolPicture } from './toolPictures';
 
 const HOURS: Record<Hour, { name: string; icon: string }> = {
   morning: {
@@ -64,29 +65,56 @@ export const toStore = ({ been }: Pick<Career, 'been'>): string =>
 
 export const toolName = (data: GameData, id: WareId): string => wareName(data, id).toLowerCase();
 
-export const dollars = (n: number): string => `$${n.toLocaleString('en-US')}`;
+export const dollars = (n: number): string =>
+  `${n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString('en-US')}`;
 
-/** What was used up on a job and came off the pay for it, as "$3 of ice melt and $5 of gas". Nothing for nothing. */
-export const usedUp = ({ melt, gas }: Pick<Worked, 'melt' | 'gas'>): string =>
-  [
+/** What a job used up, as "$3 of ice melt, $5 of gas and 22 firecrackers". Nothing for nothing. */
+export function usedUp(data: GameData, spent: Spent = {}): string {
+  const { melt, gas } = spent;
+  const all = [
     ...(melt ? [`${dollars(melt)} of ice melt`] : []),
     ...(gas ? [`${dollars(gas)} of gas`] : []),
-  ].join(' and ');
+    ...toyIds.flatMap((t) => (spent[t] ? [some(data, t, spent[t])] : [])),
+  ];
+  const last = all.pop() ?? '';
+  return all.length ? `${all.join(', ')} and ${last}` : last;
+}
+
+/** So many of a toy: "1 firecracker", "22 firecrackers". */
+export function some(data: GameData, toy: ToyId, n: number): string {
+  const name = toolName(data, toy);
+  return `${n.toLocaleString('en-US')} ${n === 1 ? name.replace(/s$/, '') : name}`;
+}
 
 /** Any text that goes into markup. The data is ours, and this keeps an ampersand in a name harmless. */
 const plain = (s: string): string => s.replace(/[&<>"]/g, (c) => `&#${String(c.charCodeAt(0))};`);
 
 /** A neighbor's name in the middle of a sentence. */
 export const inWords = (name: string): string =>
-  name === 'Town hall' ? 'the town hall' : name.replace(/^The /, 'the ');
+  name.startsWith('Town hall') ? `the t${name.slice(1)}` : name.replace(/^The /, 'the ');
+
+/** "Mrs. Alder's", and "The Hallorans\u2019". */
+export const ofName = (name: string): string => `${name}${name.endsWith('s') ? '\u2019' : "'s"}`;
+
+/** "Mrs. Alder's gold job". */
+export const goldJobOf = (name: string): string => `${ofName(name)} gold job`;
+
+/** What an offer comes to, in words: "$150", or "$150 off the old pickup" from whoever's selling that. */
+export const payWords = (data: GameData, { pays, off }: Pick<Offer, 'pays' | 'off'>): string =>
+  `${dollars(pays)}${off ? ` off the ${data.vehicles[off].name.toLowerCase()}` : ''}`;
 
 /** Between jobs in Career: how the day's going, who's waiting, and bed. */
 export class JobBoard {
   readonly #data: GameData;
   readonly #root: HTMLElement;
   readonly #hooks: { take: (offer: Offer) => void; bed: () => void; over: () => void };
-  /** What to go and buy, over the neighbors. It isn't a job, and it's not one of the day's. */
+  /**
+   * The gold place, over the neighbors, for when there's no gold job to go in with them: what to go and buy or load,
+   * or what's coming. One of these or the other: it's only a button while there's something to press it for.
+   */
   readonly #quest: HTMLButtonElement;
+  readonly #ahead: HTMLElement;
+  #goes: GoldCard['go'];
   #calls: HTMLButtonElement[] = [];
 
   constructor(
@@ -95,6 +123,8 @@ export class JobBoard {
     hooks: {
       take: (offer: Offer) => void;
       store: () => void;
+      /** Off to somewhere on the map, to buy what stands there. */
+      drive: (to: string) => void;
       home: () => void;
       bed: () => void;
       over: () => void;
@@ -105,7 +135,7 @@ export class JobBoard {
     this.#root = root;
     this.#hooks = hooks;
     root.innerHTML = `<header><h2></h2><ol class="day"></ol><p class="purse"><b></b><small>saved</small></p></header>
-      <div class="lead"><p class="news"></p><button class="quest" hidden></button></div>
+      <div class="lead"><p class="news"></p><button class="quest" hidden></button><div class="quest ahead" hidden></div></div>
       <div class="calls"></div>
       <footer><button class="out">Main screen</button><button class="over">Start over</button><button class="shed">Garage</button><button class="door">Visit the store</button><button class="bed">Go to sleep</button></footer>`;
     const on = (sel: string, does: () => void): void => {
@@ -115,8 +145,13 @@ export class JobBoard {
     on('.over', hooks.over);
     on('.shed', hooks.home);
     on('.door', hooks.store);
-    on('.quest', hooks.store);
-    this.#quest = root.querySelector('.quest') as HTMLButtonElement;
+    this.#quest = root.querySelector('button.quest') as HTMLButtonElement;
+    this.#ahead = root.querySelector('.ahead') as HTMLElement;
+    this.#quest.addEventListener('click', () => {
+      if (this.#goes && 'to' in this.#goes) hooks.drive(this.#goes.to);
+      else if (this.#goes?.in === 'garage') hooks.home();
+      else hooks.store();
+    });
     on('.bed', hooks.bed);
   }
 
@@ -135,9 +170,9 @@ export class JobBoard {
         const now = i === career.worked.length;
         const { name, icon: drawn } = HOURS[part];
         const who = did && neighbors.find((n) => n.id === did.neighbor)?.name;
-        const said = did ? `<b>${dollars(did.paid)}</b>` : name;
+        const said = did ? `<b>${dollars(madeOn(did))}</b>` : name;
         const title = did
-          ? `${name}: ${plain(who ?? '')}, ${String(did.percent)}% done, ${dollars(did.paid)}`
+          ? `${name}: ${plain(who ?? '')}, ${String(did.percent)}% done, ${dollars(madeOn(did))}`
           : name;
         return `<li class="${did ? 'did' : now ? 'now' : 'later'}"${now ? ' aria-current="step"' : ''} aria-label="${title}">${icon(drawn)}<span>${said}</span></li>`;
       })
@@ -145,33 +180,37 @@ export class JobBoard {
     const waiting = desk.offers();
     const { storm } = lastNight(this.#data, career);
     const hour = hourOf(this.#data, career);
+    // Once it's dark, there's somebody they can go and see.
+    const open = hour === 'evening' && toyIds.some((t) => soldBy(this.#data, career, t));
     const froze = icyToday(this.#data, career) ? ', and it froze hard underneath' : '';
     set(
       '.news',
       waiting.length
         ? `${storm.name} last night${froze}. ${this.#says(desk, waiting)}`
-        : `That's ${String(parts.length)} jobs and ${dollars(madeToday(career))} today. Get some rest, there's more snow coming.`,
+        : `That's ${String(parts.length)} jobs and ${dollars(madeToday(career))} today. ${open ? "There's a guy at the Plowed Inn selling firecrackers out of his trunk." : "Get some rest, there's more snow coming."}`,
     );
     const calls = this.#root.querySelector('.calls') as HTMLElement;
     calls.innerHTML = '';
-    const quest = questOn(this.#data, career);
-    this.#quest.hidden = !quest;
-    if (quest)
-      this.#quest.innerHTML = `<img src="${toolPicture(quest.tool) ?? ''}" alt=""><b>Get the ${plain(toolName(this.#data, quest.tool))}</b><small>It's ${dollars(quest.price)}, and not one of today's jobs</small>${this.#caps(1)}`;
+    const quest = this.#drawGold(goldCard(this.#data, career, goldSpot(this.#data, career)));
     const jobs = waiting.map((offer, i) => {
-      const { neighbor, pays, car, icy, gold, urgent } = offer;
+      const { neighbor, says, pays, car, gold, urgent, mission, off } = offer;
+      // The one that's all about the ice has said so.
+      const icy = offer.icy && !mission?.freeze;
       const bring = this.#bring(desk, offer);
       const el = document.createElement('button');
       el.className = `call${gold ? ' gold' : urgent ? ' urgent' : ''}`;
       const tags = [
-        ...(gold ? [`Pays ${this.#data.career.missions.pays === 2 ? 'double' : 'extra'}`] : []),
+        ...(off ? [payWords(this.#data, offer)] : []),
+        ...(gold && !off
+          ? [`Pays ${this.#data.career.missions.pays === 2 ? 'double' : 'extra'}`]
+          : []),
         ...(this.#due(offer) ? [`Due by ${this.#due(offer)}`] : []),
       ];
       const tag = tags.length
         ? `<em>${tags.map((t) => `<span>${plain(t)}</span>`).join('')}</em>`
         : '';
       const caps = this.#caps(i + (quest ? 2 : 1));
-      el.innerHTML = `<img src="${cardPicture(pictureOf(neighbor), storm.id, hour) ?? ''}" alt="">${tag}${caps}<b>${plain(neighbor.name)}</b><i>${dollars(pays)}</i><small>${plain(neighbor.says)}${car && !bring ? '. Clear the car too' : ''}${icy ? '. Icy' : ''}</small>${bring}`;
+      el.innerHTML = `<img src="${cardPicture(pictureOf(neighbor), storm.id, hour) ?? ''}" alt="">${tag}${caps}<b>${plain(neighbor.name)}</b><i>${dollars(pays)}${off ? ' off' : ''}</i><small>${plain(says)}${car && !bring ? '. Clear the car too' : ''}${icy ? '. Icy' : ''}</small>${bring}`;
       el.addEventListener('click', () => {
         this.#hooks.take(offer);
       });
@@ -183,14 +222,31 @@ export class JobBoard {
     // they can buy something.
     const can = affordable(this.#data, career) ?? rideInReach(this.#data, career);
     const door = this.#root.querySelector('.door') as HTMLElement;
-    const fun = treat(this.#data, career);
-    door.classList.toggle('can', can !== undefined || (!!fun && fun.price <= career.money));
+    door.classList.toggle('can', can !== undefined);
     // They've got to find it before they can skip the drive to it.
     door.textContent = toStore(career);
     const bed = this.#root.querySelector('.bed') as HTMLButtonElement;
     bed.classList.toggle('due', hour === 'evening');
     (this.#root.querySelector('.over') as HTMLElement).hidden = desk.fresh;
     return this.#calls[0] ?? bed;
+  }
+
+  /** Puts that up in the gold place, or takes down what's there. Returns whether it's something to press. */
+  #drawGold(card: GoldCard | null): boolean {
+    const press = card?.go !== undefined;
+    this.#goes = card?.go;
+    this.#quest.hidden = !press;
+    this.#ahead.hidden = !card || press;
+    if (!card) return false;
+    const { title, says, picture, of, saved } = card;
+    const img = picture ? `<img class="of-${of}" src="${picture}" alt="">` : '';
+    const bar =
+      saved === undefined
+        ? ''
+        : `<span class="saved"><i style="width:${String(Math.round(saved * 100))}%"></i></span>`;
+    (press ? this.#quest : this.#ahead).innerHTML =
+      `${img}<b>${press ? '' : 'Next: '}${plain(title)}</b><small>${plain(says)}</small>${bar}${press ? this.#caps(1) : ''}`;
+    return press;
   }
 
   /** What a job that can't wait has to be done by, as somebody would say it. */
@@ -214,13 +270,6 @@ export class JobBoard {
         ? `${gone.name} couldn't wait. Somebody else dug that one out.`
         : `Too late for ${inWords(gone.name)}${gold ? ". That one's back tomorrow" : ' today'}.`;
     }
-    // Whoever waited till the rest of them had been met.
-    const { opens, after } = this.#data.career.firstDays;
-    const late =
-      career.everybody === career.day &&
-      last.worked.at(-1)?.neighbor === opens &&
-      waiting.find((o) => after.includes(o.neighbor.id));
-    if (late) return `${late.neighbor.name} just called.`;
     // What's for sale for the front of the truck, once there's a truck. With the money for it, that's the news.
     const gear = gearWanted(this.#data, career);
     const price = gear ? this.#data[gear].sale.price : 0;
@@ -231,15 +280,20 @@ export class JobBoard {
         : `The old guy at the Plowed Inn has a big blower for your truck, for ${dollars(price)}.`;
     if (gear && career.money >= price) return forSale;
     const rush = waiting.find((o) => o.urgent);
-    if (rush) return `${rush.neighbor.name} can't wait: that's due by ${this.#due(rush)}.`;
+    const hurry = rush && `${rush.neighbor.name} can't wait: that's due by ${this.#due(rush)}.`;
     const gold = waiting.find((o) => o.gold);
     if (gold) {
       const by = this.#due(gold);
-      if (waiting.length === 1 && !by) return 'One neighbor called.';
-      return by
-        ? `The gold one's due by ${by}, or it waits till tomorrow.`
-        : 'Gold jobs pay double, the first time.';
+      const rest = by
+        ? `It's due by ${by}, or it waits till tomorrow.`
+        : gold.off
+          ? `It's ${payWords(this.#data, gold)}.`
+          : 'It pays double.';
+      const due = toStow(this.#data, career);
+      const first = due ? `Load the ${toolName(this.#data, due as WareId)}, and then` : 'Next:';
+      return `${first} ${inWords(goldJobOf(gold.neighbor.name))}. ${hurry ?? rest}`;
     }
+    if (hurry) return hurry;
     if (gear) return forSale;
     return waiting.length > 1 ? 'Who gets cleared next?' : 'One neighbor called.';
   }
@@ -268,6 +322,9 @@ export class JobBoard {
     }
     if (!leavesAny(this.#data, career)) return '';
     const left = leftHome(this.#data, career, offer);
+    // The one they've still to load says so over the board, and only matters here to who it's for.
+    const due = toStow(this.#data, career);
+    if (due && !left.includes(due)) return '';
     const needs = needsFor(this.#data, career, offer).map(
       (t) => plain(faceOf(t, this.#data).label) + (left.includes(t) ? ' (at home)' : ''),
     );
@@ -316,12 +373,14 @@ export class NightScreen {
     const line = (what: string, how: string, sum: string): string =>
       `<li><span>${what}</span><small>${how}</small><b>${sum}</b></li>`;
     (this.#root.querySelector('ul') as HTMLElement).innerHTML = [
-      ...worked.map(({ neighbor, percent, paid, ...used }) => {
+      ...worked.map((job) => {
+        const { neighbor, percent, spent } = job;
         const name = this.#data.career.neighbors.find((n) => n.id === neighbor)?.name ?? '';
+        const less = usedUp(this.#data, spent);
         return line(
           plain(name),
-          `${percent >= 100 ? 'All clear' : `${String(percent)}% done`}${usedUp(used) && `, less ${usedUp(used)}`}`,
-          dollars(paid),
+          `${percent >= 100 ? 'All clear' : `${String(percent)}% done`}${less && `, with ${less}`}`,
+          dollars(madeOn(job)),
         );
       }),
       line(worked.length ? 'Today' : 'A day off', '', dollars(made)),

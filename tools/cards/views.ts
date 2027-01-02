@@ -29,6 +29,8 @@ export const VIEWS: Record<
   doubleWalk: { from: [0.6, 4.9, 14.6], to: [-3.4, 0.8, -0.6], fovDeg: 38 },
   double: { from: [10.4, 5, 14.6], to: [5.2, 0.7, -0.6], fovDeg: 40 },
   shed: { from: [1.6, 6.4, 14.8], to: [0, 0.4, -0.4], fovDeg: 46 },
+  bar: { from: [-7.6, 3.5, 20.6], to: [2, 0.9, 9.4], fovDeg: 44 },
+  barn: { from: [1.2, 3.4, 13], to: [5.6, 1.5, -2], fovDeg: 42 },
   sides: {
     from: [121.9, 3.7, 5.6],
     to: [126.4, 0.7, 14.4],

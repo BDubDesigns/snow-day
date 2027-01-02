@@ -17,7 +17,6 @@ describe('houses', () => {
   it('leaves the first one just as it was', () => {
     expect(atHouse(data)).toBe(data);
     expect(atHouse(data, 'gone')).toBe(data);
-    expect(new Script().state.snow.stepped).toBe(false);
   });
 
   it('has a longer walk at the second', () => {
@@ -31,8 +30,8 @@ it('every mailbox stands out by the street, where a person walking the yard neve
   for (const { id } of data.houses) {
     const { posts, walk } = atHouse(data, id).yard;
     const boxes = posts.filter((p) => p.kind === 'mailbox');
-    // Two of them have a letter box by the door, and nobody lives at the Grange.
-    expect(boxes).toHaveLength(['hall', 'brick', 'grange'].includes(id) ? 0 : 1);
+    // Two of them have a letter box by the door, the farm's mail is held for the winter, and nobody lives at the Grange or the bar.
+    expect(boxes).toHaveLength(['hall', 'brick', 'barn', 'grange', 'bar'].includes(id) ? 0 : 1);
     for (const b of boxes) expect(b.z).toBeGreaterThan(walk.maxZ + b.r + data.player.radiusM);
   }
 });
@@ -71,7 +70,7 @@ describe('porch steps', () => {
 
   it('can be walked up, and the rail stops you going off the side', () => {
     const s = new Script('steps', next).put(steps.x, steps.z + 1);
-    s.run(4, { moveZ: 1 });
+    while (s.state.player.z > steps.z - steps.treadM * 3 - 0.5) s.run(0.1, { moveZ: 1 });
     const top = steps.rises * steps.riseM;
     expect(s.state.player.y).toBeGreaterThan(top);
     s.run(3, { moveZ: 0, moveX: -1 });

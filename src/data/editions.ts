@@ -11,12 +11,12 @@ export const editions = {
     workshop: true,
     save: 'snow-day-career',
   },
-  // The start of Career. `ends` is the whole cut-off, and it can be any one of these:
+  // The start of Career. `ends` is where it stops, and it can be any one of these:
   //   { at: 'afford', tool: 'pusher' }   the moment they've saved up for it, or bought it
-  //   { at: 'job', neighbor: 'linden' }  once they've been paid for that neighbor's job
+  //   { at: 'job', neighbor: 'pruitt' }  once they've finished that neighbor's job and been paid for it
   //   { at: 'day', day: 2 }              when that day's over
-  // Affording the pusher takes only about six minutes, before anybody's had a push with it. So this goes on for three
-  // days, with the town hall and a long walk or two. Suggested, and the owner's to pick.
+  // It ends on Mr. Pruitt's long walk, so everybody's bought the wide pusher, had a good push with it, and seen the truck for
+  // sale on the way (Brandon's word, Jan 1). Played as it comes, that's the fourth day.
   demo: {
     title: "It's Sticking!",
     under: 'A Snow Shoveling Game',
@@ -24,7 +24,10 @@ export const editions = {
     friends: false,
     workshop: false,
     save: 'snow-day-career-demo',
-    ends: { at: 'day', day: 3 },
+    ends: { at: 'job', neighbor: 'pruitt' },
+    // For anybody who never takes that job. Without it they could play the whole career for free. Nobody gets here first
+    // who's only had a bad day or two.
+    lastDay: 7,
   },
   // Carries on from the demo's save the first time it's opened, and leaves that one as it was.
   full: {
@@ -39,12 +42,20 @@ export const editions = {
 } satisfies GameDataInput['editions'];
 
 // Steam's achievements. Each is about the career as it stands, so one that was missed (in the demo, or with Steam
-// closed) comes with the next thing they do. The ids go into Steamworks as they are here. Suggested, not decided.
+// closed) comes with the next thing they do. The ids go into Steamworks as they are here, and a `hidden` one gets its box
+// ticked for that there. The game says so itself when they earn one of those, since nobody knew to look for it. Suggested, not decided.
 export const achievements = [
   { id: 'FIRST_JOB', name: 'Open for business', says: 'Finish your first job', has: { jobs: 1 } },
   { id: 'FULL_DAY', name: 'Rosy cheeks', says: 'Finish three jobs in a day', has: { jobs: 3 } },
   { id: 'PUSHER', name: 'Now we are moving', says: 'Buy the wide pusher', has: { own: 'pusher' } },
   { id: 'BRUSH', name: 'Not a scratch', says: 'Buy the snow brush', has: { own: 'brush' } },
   { id: 'TRUCK', name: 'It runs', says: 'Buy the truck', has: { own: 'truck' } },
+  {
+    id: 'FIRECRACKERS_ONLY',
+    name: 'Controlled demolition',
+    says: 'Finish a whole job with nothing but firecrackers',
+    has: { only: 'firecracker' },
+    hidden: true,
+  },
   { id: 'WEEK', name: 'Snowed in', says: 'Wake up to your seventh day of snow', has: { day: 7 } },
 ] satisfies GameDataInput['achievements'];

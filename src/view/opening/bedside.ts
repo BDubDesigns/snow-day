@@ -271,7 +271,7 @@ function taped(text: string): THREE.Texture {
 }
 
 /** Nothing stands on this floor. */
-const NOWHERE = { x: 40, z: 40, w: 1, d: 1 };
+export const NOWHERE = { x: 40, z: 40, w: 1, d: 1 };
 
 /** The yard before it's light: the last of the night over somebody's pines, and one window lit across the way. */
 function outside(): THREE.Texture {
@@ -328,7 +328,7 @@ function outside(): THREE.Texture {
 }
 
 /** One pine, a row of ragged boughs at a time, with snow lying along each. */
-function pine(
+export function pine(
   ink: CanvasRenderingContext2D,
   x: number,
   foot: number,

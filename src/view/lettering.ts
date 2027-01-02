@@ -3,6 +3,10 @@ import type { Pieces } from './propKit';
 
 /** Letters as strokes in a square, bottom left to top right. */
 const LETTERS: Record<string, readonly (readonly [number, number, number, number])[]> = {
+  X: [
+    [0.04, 1, 0.96, 0],
+    [0.04, 0, 0.96, 1],
+  ],
   W: [
     [0, 1, 0.25, 0],
     [0.25, 0, 0.5, 0.7],

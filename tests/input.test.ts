@@ -252,12 +252,25 @@ describe('a game controller', () => {
     }
   });
 
+  it('turns the pusher with the arrows while it is pushing, whichever button a phone says ZR is', () => {
+    for (const [button, side] of [
+      [AT.dpadLeft, 'chuteLeft'],
+      [AT.dpadRight, 'chuteRight'],
+    ] as const)
+      for (const push of [AT.zr, AT.r]) {
+        const c = onPhone().press(push);
+        for (let i = 0; i < 30; i++) expect(c.frame()[side]).toBe(false);
+        expect(c.press(button).frame()).toMatchObject({ main: true, [side]: true });
+        expect(c.frame()).toMatchObject({ main: true, [side]: false });
+      }
+  });
+
   it('buttons changed before the brush existed still work, and nothing does two jobs', () => {
     const old = { shovel: [AT.dpadLeft], second: [AT.zl], grab: [AT.left], swap: [AT.top] };
     const binds = fillBinds({ ...old, menu: [AT.plus] });
     expect(binds).toMatchObject(old);
     expect(binds.tool).toEqual([AT.dpadRight]);
-    expect(binds.source).toEqual([AT.up, AT.down]);
+    expect(binds.source).toEqual([AT.down]);
     expect(fillBinds()).toEqual(DEFAULT_BINDS);
     // A save from when a job could lose its last button.
     expect(fillBinds({ shovel: [AT.zr], grab: [], swap: [AT.top] }).grab).toEqual([AT.left]);
@@ -279,19 +292,38 @@ describe('a game controller', () => {
     expect(p.press(AT.bottom).frame().jump).toBe(true);
   });
 
-  it('goes through the GPS with down on the arrows, and opens the garage with up', () => {
+  it('goes through the GPS with down on the arrows, or the garage door by it, and brings up the clipboard with up', () => {
     const p = onPc();
     // The first press only says that there's a controller.
     p.press(AT.left).frame();
     p.press(AT.left, 0).frame();
-    expect(p.press(AT.down).frame()).toMatchObject({ gps: true, opener: false });
+    expect(p.press(AT.down).frame()).toMatchObject({ gps: true, opener: true, board: false });
     expect(p.frame().gps).toBe(false);
     p.press(AT.down, 0).frame();
-    expect(p.press(AT.up).frame()).toMatchObject({ gps: false, opener: true });
+    expect(p.press(AT.up).frame()).toMatchObject({ gps: false, opener: false, board: true });
     p.press(AT.up, 0).frame();
     // Given a job of its own, it's that and nothing else.
     p.pad.bind('board', AT.down);
     expect(p.press(AT.down).frame()).toMatchObject({ gps: false, board: true });
+  });
+
+  it('has the map on minus, and leaves alone whatever somebody had set up before that', () => {
+    const p = onPc();
+    p.press(AT.left).frame();
+    p.press(AT.left, 0).frame();
+    p.pad.navs();
+    p.press(AT.minus).frame();
+    expect(p.pad.navs()).toEqual(['map']);
+    // All of theirs were saved along with the one they changed.
+    const theirs = {
+      ...{ shovel: [AT.zr, AT.r], second: [AT.zl, AT.l], jump: [AT.right], grab: [AT.left] },
+      ...{ swap: [AT.top], tool: [AT.dpadLeft, AT.dpadRight], source: [AT.up, AT.down] },
+      ...{ board: [AT.minus], report: [AT.stickR], menu: [AT.plus] },
+    };
+    expect(fillBinds(theirs)).toEqual({ ...theirs, map: [] });
+    // Giving the map that one still leaves something for the clipboard.
+    const next = fillBinds(rebind(fillBinds(theirs), 'map', AT.minus));
+    expect(next).toMatchObject({ map: [AT.minus], board: [AT.up], source: [AT.down] });
   });
 
   it('finds jumping a button on one somebody had already set up their own way', () => {
