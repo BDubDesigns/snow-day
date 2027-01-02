@@ -6,15 +6,17 @@ import {
   type Career,
   gearCall,
   gearWanted,
+  goldSpot,
   hourOf,
   type Offer,
   payFor,
   rideInReach,
   rideFor,
   ridesFor,
+  type Starting,
   weatherTold,
   type Worked,
-  type Chapter,
+  type Ending,
   priceOf,
 } from '../core/career';
 import { Coach, type Now, type Place } from '../core/coach';
@@ -67,7 +69,7 @@ import {
   yesButton,
 } from './input/padLayout';
 import { cardPicture } from './cardPictures';
-import { ChapterEnd } from './chapterEnd';
+import { ChapterTitle } from './chapterTitle';
 import {
   dollars,
   inWords,
@@ -301,8 +303,8 @@ export interface MenuHooks {
   sendLog: () => Promise<string>;
   /** They'd rather carry on without the controller that dropped out. */
   goOn: () => void;
-  /** In bed, waiting for the alarm. */
-  alarm: () => void;
+  /** In bed, waiting for the alarm, on the first morning of whichever chapter that is. */
+  alarm: (starting: Starting | null) => void;
   /** They've shut it off. */
   alarmOff: () => void;
   /** On the couch with the weather on, and whether they've got what it's going to say to get. */
@@ -445,7 +447,7 @@ export class Hud {
   #toastS = 0;
   /** The hint that's up, as it was last written. */
   #hinted = '';
-  readonly #chapter: ChapterEnd;
+  readonly #chapter: ChapterTitle;
   /** What's been said already by whoever they've dug out on this job. */
   readonly #grumbled = new Set<string>();
   /** Counts down to the finish card (s). 0 means none is due. */
@@ -550,7 +552,7 @@ export class Hud {
       <section class="store" hidden aria-label="Store"></section>
       <section class="store shed" hidden aria-label="Garage"></section>
       <section class="night" hidden aria-label="Good night"></section>
-      <section class="alarm" hidden aria-label="Alarm"><button class="shut-off"><span>Shut it off<kbd></kbd></span></button></section>
+      <section class="alarm" hidden aria-label="Alarm"><p class="text" aria-live="polite" hidden><b></b><span></span></p><button class="shut-off"><span>Shut it off<kbd></kbd></span></button></section>
       <section class="tv" hidden aria-label="The morning weather"><p class="says" aria-live="polite"></p><button class="tv-off">Turn it off<kbd></kbd></button></section>
       <section class="menu ask" hidden aria-label="Are you sure?"></section>
       <section class="lesson" hidden aria-label="Something new"></section>
@@ -761,7 +763,7 @@ export class Hud {
     get('.problem').addEventListener('click', () => {
       this.report();
     });
-    this.#chapter = new ChapterEnd(root.querySelector('.chapter') as HTMLElement);
+    this.#chapter = new ChapterTitle(root.querySelector('.chapter') as HTMLElement);
     this.#nextLine = new NextLine(data);
     this.#nextHere = new NextLine(data);
     this.#settings.next(this.#nextHere.el);
@@ -906,6 +908,10 @@ export class Hud {
           return;
         }
         const called = desk.offers().find((o) => o.neighbor.needs === ware.tool);
+        // Whoever's gold job it's for, if that's what comes next.
+        const spot = goldSpot(data, desk.career);
+        const dawn =
+          spot.is === 'tomorrow' && spot.neighbor.needs === ware.tool ? spot.neighbor.name : null;
         const home = !desk.career.load.some((t) => t === ware.tool);
         const next = toStow(data, desk.career)
           ? ". It's waiting in your garage, for you to load."
@@ -913,11 +919,13 @@ export class Hud {
             ? `. Your ${backOf(data, desk.career).name.toLowerCase()} is full, so it's on the wall at home.`
             : called
               ? `, and word got round: ${called.neighbor.name} just called.`
-              : ware.tool === 'salt'
-                ? '. It comes along whenever a job is icy.'
-                : ware.tool === 'steel'
-                  ? ". It's for when it freezes hard. Your red one's on the wall at home."
-                  : '. Try it out on the next job!';
+              : dawn
+                ? `, and it's loaded in the ${backOf(data, desk.career).name.toLowerCase()}. ${dawn} calls in the morning!`
+                : ware.tool === 'salt'
+                  ? '. It comes along whenever a job is icy.'
+                  : ware.tool === 'steel'
+                    ? ". It's for when it freezes hard. Your red one's on the wall at home."
+                    : '. Try it out on the next job!';
         this.#bought = `The ${toolName(data, ware.tool)} is yours${next}`;
         this.#store.tell(this.#bought);
       },
@@ -1505,6 +1513,8 @@ export class Hud {
     this.#desk.drop();
     this.#desk.catchUp();
     this.#shutGarage();
+    this.#chapter.hide();
+    this.#turnPage(0);
     this.#saved.mode = 'career';
     this.#save();
     this.closeFinish();
@@ -1519,7 +1529,7 @@ export class Hud {
     }
     this.#atHome = true;
     // That's on before there's any looking at who's called.
-    if (this.#watchTv()) return;
+    if (this.#alarmDue() || this.#watchTv()) return;
     const ready = this.#board.draw(this.#desk);
     this.#show(this.#el.board);
     this.#pick(ready);
@@ -1607,7 +1617,7 @@ export class Hud {
     const { worked } = this.#desk.career;
     // They were quicker than the yard was.
     if (came === 'up') this.#laying?.();
-    if (came === 'up' && this.#watchTv()) return;
+    if (came === 'up' && (this.#alarmDue() || this.#watchTv())) return;
     this.#inGarage = came;
     this.#atHome = false;
     this.#root.classList.add('in-store');
@@ -1675,8 +1685,16 @@ export class Hud {
     this.#show(null);
   }
 
+  /** One frame of whatever's being said about a chapter. Everything else is out of its way for as long as it's up. */
+  #turnPage(dt: number): void {
+    this.#chapter.update(Math.min(dt, HITCH_S));
+    this.#root.classList.toggle('ending', this.#chapter.on);
+  }
+
   /** One frame in the garage, with what they're looking at. `dt` is 0 while it waits behind a menu. */
   tidying(at: Sight | null, press: boolean, dt: number): void {
+    // Nothing goes by in here as far as the yard's concerned, but that does.
+    this.#turnPage(dt);
     const [yes, leave] = this.#presses();
     const swap = this.#using === 'touch' ? '' : capFor(this.#name('source'));
     // With it out the arrows go up and down it, and what leaves puts it away. On a controller the button for their tools
@@ -2068,25 +2086,55 @@ export class Hud {
     this.#save();
     this.closeFinish();
     this.#mode = null;
-    this.#atHome = true;
-    this.#root.classList.remove('dawn', 'rising');
-    this.#show(this.#el.alarm);
-    this.#hooks.alarm();
+    this.#inBed(null);
     // Their first job's yard is laid while it's dark.
     this.#layFor(this.#desk.offers()[0], this.#el.alarm);
+  }
+
+  #inBed(starting: Starting | null): void {
+    this.#starting = starting;
+    this.#atHome = true;
+    this.#root.classList.remove('dawn', 'rising');
+    // What's on the phone is too small to read from the pillow, so that's up here as well.
+    const text = this.#el.alarm.querySelector('.text') as HTMLElement;
+    text.hidden = !starting;
+    const { from = '', text: says = '' } = starting ?? {};
+    (text.firstElementChild as HTMLElement).textContent = from;
+    (text.lastElementChild as HTMLElement).textContent = says;
+    this.#show(this.#el.alarm);
+    this.#hooks.alarm(starting);
+  }
+  /** The chapter they're waking up to the start of, if it isn't the first. */
+  #starting: Starting | null = null;
+
+  /** In bed again just before six, if that's how this morning goes and they haven't been up yet. Returns whether it is. */
+  #alarmDue(): boolean {
+    const { alarm, night } = this.#el;
+    const { starting } = this.#desk;
+    if (!starting) return false;
+    if (this.#panel() === alarm) return true;
+    const slept = this.#panel() === night;
+    this.#inBed(starting);
+    // From anywhere but bed, what's behind it still has to be got ready.
+    if (!slept && !this.#mode) this.#layFor(this.#desk.offers()[0], alarm);
+    return true;
   }
 
   #shutOff(): void {
     if (this.#root.classList.contains('rising')) return;
     this.#root.classList.add('rising');
     this.#hooks.alarmOff();
+    if (this.#starting) this.#desk.begun();
   }
 
-  /** Up and out to the garage, for the first time. */
+  /** Up and out to the garage, for the first time in a chapter. */
   rise(): void {
-    this.#risen = true;
+    const starting = this.#starting;
+    this.#starting = null;
+    if (!starting) this.#risen = true;
     this.#goHomeFor('up');
-    this.#garage.tell(this.#data.opening.says);
+    if (starting) this.#chapter.opens(starting);
+    else this.#garage.tell(this.#data.opening.says);
     this.#root.classList.replace('rising', 'dawn');
   }
 
@@ -2917,8 +2965,8 @@ export class Hud {
   }
 
   /** That's the end of a chapter, and they're driving off at the end of it. */
-  chapter(chapter: Chapter): void {
-    this.#chapter.show(chapter, this.#desk.career);
+  chapter(chapter: Ending): void {
+    this.#chapter.ends(chapter, this.#desk.career);
   }
 
   /** A word over the yard about whoever's in it. */
@@ -3237,8 +3285,7 @@ export class Hud {
       if (cap.textContent !== press) cap.textContent = press;
       hide.hidden = !press;
     }
-    this.#chapter.update(Math.min(dt, HITCH_S));
-    this.#root.classList.toggle('ending', this.#chapter.on);
+    this.#turnPage(dt);
     if (this.#toastS > 0) {
       this.#toastS -= Math.min(dt, HITCH_S);
       if (this.#toastS <= 0) this.#el.toast.classList.remove('on');

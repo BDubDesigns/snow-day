@@ -208,7 +208,7 @@ describe('the end of the chapter', () => {
     expect(endingIn(game, c, 'truck')).not.toBeNull();
     for (const bad of [-1, 2.5, 'one', null, 99]) {
       const read = fromSave(game, JSON.stringify({ ...old, ended: bad })) as Career;
-      expect([0, game.career.chapters.length]).toContain(read.ended);
+      expect([0, game.career.chapters.filter((ch) => ch.ends).length]).toContain(read.ended);
     }
   });
 });

@@ -63,7 +63,7 @@ import { propMaterial, TOWN_FRAME, type Walls } from './propKit';
 import { dressSky, makeSky, type Sky } from './sky';
 import { lumpyBall } from './snowmanView';
 import { type AtHome, GarageView } from './garage/garageView';
-import { Bedside } from './opening/bedside';
+import { Bedside, type Morning } from './opening/bedside';
 import type { Alarm } from '../core/alarm';
 import type { Tv } from '../core/tv';
 import { LivingRoom } from './news/livingRoom';
@@ -1942,10 +1942,10 @@ export class GameView {
     gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
   }
 
-  /** Has them in bed with an alarm about to go off, or up and about with null. */
-  sleepBy(alarm: Alarm | null): void {
+  /** Has them in bed with an alarm about to go off on this morning, or up and about with null. */
+  sleepBy(alarm: Alarm | null, morning?: Morning): void {
     this.#alarm = alarm;
-    if (alarm) this.#bedside ??= new Bedside(this.#data, this.#noise);
+    if (alarm && morning) this.#bedside ??= new Bedside(this.#data, this.#noise, morning);
     else {
       this.#bedside?.dispose();
       this.#bedside = null;
