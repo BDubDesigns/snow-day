@@ -39,7 +39,7 @@ test('buying the plow at the Plowed Inn, off the lot beside it', async ({ page }
   await openMain(page);
   await page.getByRole('button', { name: 'Career' }).tap();
   const board = page.getByRole('region', { name: 'Job board' });
-  await expect(board.locator('.news')).toContainText('The old guy at the Plowed Inn');
+  await expect(board.locator('.news')).toContainText('Mr. Larch is selling his old plow');
   await expect(board.locator('.call')).toHaveCount(5);
   await picture(page, 'word of a plow');
   await board.locator('.call').first().tap();
@@ -61,7 +61,7 @@ test('buying the plow at the Plowed Inn, off the lot beside it', async ({ page }
   // However far back it came to rest, they walk on till they're level with it.
   await page.keyboard.down('KeyW');
   await page.waitForFunction(
-    () => Number((document.body.dataset['at'] ?? '').split(' ')[0]) >= -146,
+    () => Number((document.body.dataset['at'] ?? '').split(' ')[0]) >= -144.8,
     undefined,
     { timeout: 150_000 },
   );

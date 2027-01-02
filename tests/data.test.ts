@@ -27,7 +27,7 @@ describe('game data', () => {
     says({ neighbors: career.neighbors.slice(0, 3) }, /Too few of them can call/);
     says({ missions: { ...career.missions, list: ['gone'] } }, /no neighbor with this id/);
     says(
-      { missions: { ...career.missions, list: ['alder', 'linden', 'hall'] } },
+      { missions: { ...career.missions, list: ['alder', 'sorrel', 'linden'] } },
       /the rest wait for it/,
     );
     says(
@@ -47,6 +47,22 @@ describe('game data', () => {
     says({ shop: [ware, ware] }, /sells this twice/);
     says({ shop: [{ ...ware, tool: 'red' }] }, /something they start with/);
     says({ shop: [{ ...ware, needs: 'steel' }] }, /waits for something/);
+  });
+
+  it('fails loudly over somebody who could never turn up, and what nobody could ever buy', () => {
+    const says = (change: object, what: RegExp): void => {
+      expect(() => parseGameData({ ...rawGameData, ...change })).toThrow(what);
+    };
+    const { leavers, people, thrower } = rawGameData;
+    const doctor = leavers.who.find((w) => w.id === 'doctor');
+    says({ leavers: { ...leavers, who: [{ ...doctor, only: 'hall' }] } }, /ever calls about/);
+    const [, rowan, larch] = people.onPorch;
+    const out = (who: object): object => ({ people: { ...people, onPorch: [who] } });
+    says(out({ ...rowan, since: 'halloran' }), /might never come out/);
+    says(out({ ...larch, house: 'barn' }), /nothing for sale here/);
+    says(out({ ...larch, sells: false }), /no porch/);
+    const { sale } = thrower;
+    says({ thrower: { ...thrower, sale: { ...sale, after: 'drift' } } }, /ever do this first/);
   });
 
   it('fails loudly when numbers disagree across files', () => {

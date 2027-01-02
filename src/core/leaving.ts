@@ -32,15 +32,16 @@ function posed(data: GameData, house: string, at: Leaver['stands']): Motor {
 
 /**
  * All of them as they are on a morning with the missions at these houses behind them. Whoever was dug out `today` is still
- * off wherever they went.
+ * off wherever they went. Some are only ever there when somebody has called about it, and `calls` is who has.
  */
 export const leaversOn = (
   data: GameData,
   helped: readonly string[] = [],
   today: string | null = null,
+  calls: readonly string[] = [],
 ): Leaving[] =>
   data.leavers.who.map((who) => {
-    const out = who.house === today;
+    const out = who.house === today || (who.only !== undefined && !calls.includes(who.only));
     const went = out || helped.includes(who.house);
     const m = posed(data, who.house, (went && who.later) || who.stands);
     return {

@@ -28,6 +28,7 @@ import { newThrower } from './core/thrower';
 import { ask, cross, crossing, letOut, refit, townOf } from './core/roam';
 import { newRoute, type RouteJob, startOut } from './core/route';
 import { inHand, isToy, toyIds } from './core/belt';
+import { partWith, whoIsOut } from './core/neighbors';
 import { type Career, gearFor, helped, hourOf, priceOf, ridesFor } from './core/career';
 import type { GameEvent } from './core/events';
 import { newGame, restart, type GameState } from './core/state';
@@ -304,8 +305,9 @@ function start(): void {
     ];
     putOn(fitted, rides);
     // Till they're theirs, there's one or the other for sale. Arcade lends them out for nothing.
-    const selling = from === 'career' ? gearFor(desk.career) : null;
+    const selling = from === 'career' ? gearFor(data, desk.career) : null;
     state.sale = selling && gearStand(data, selling);
+    whoIsOut(state, data, from === 'career' ? desk.career : null);
     state.route = route;
     stopBy(state, null);
     if (from === 'career') headFor(state, null);
@@ -401,7 +403,7 @@ function start(): void {
     if (from !== 'career') return leaversOn(data);
     const { career, morning } = desk;
     const today = justHelped?.morning === morning ? justHelped.house : null;
-    return leaversOn(data, helped(data, career), today);
+    return leaversOn(data, helped(data, career), today, career.calls);
   };
 
   /**
@@ -499,7 +501,8 @@ function start(): void {
       return;
     }
     const { out, career, morning } = desk;
-    const house = out?.mission && out.neighbor.house;
+    // Nothing changes round a road for having been plowed.
+    const house = out?.mission && !out.neighbor.route ? out.neighbor.house : undefined;
     if (house !== undefined) {
       // The mail can't come till she's seen it's clear.
       const errand = houseOf(data, house).errand !== undefined && !out?.mission?.freeze;
@@ -691,6 +694,7 @@ function start(): void {
     },
     boughtGear: (what) => {
       state.sale = null;
+      partWith(state);
       // They swap one for the other at home, so if there's something on there already this is brought round to them.
       const theirs = [state.motor, ...state.others].flatMap((m) => (m && !m.sign ? [m.is] : []));
       if (!state.plow && !state.thrower) putOn(what, theirs);

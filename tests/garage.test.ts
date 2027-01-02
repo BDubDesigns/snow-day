@@ -267,7 +267,7 @@ describe('what goes along', () => {
     const blows = morning(trucker, {
       tools: [...all, 'blower'],
       load: ['steel', 'brush', 'blower'],
-      done: data.career.missions.list.slice(0, -1),
+      done: data.career.missions.list.filter((id) => id !== 'linden'),
     });
     const linden = from(blows, 'linden');
     expect(linden.car).toBe(true);

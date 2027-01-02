@@ -167,7 +167,7 @@ function findHit(state: GameState, data: GameData, p: Body): Hit | null {
   if (p.kind === 'ball' || p.kind === 'clump') {
     const { bodyM, tallM } = data.people.manners;
     for (const who of state.neighbors) {
-      const at = standsAt(state, data, who);
+      const at = who.here && standsAt(state, data, who);
       if (!at || p.y < who.y || p.y > who.y + tallM) continue;
       const [dx, dz] = [p.x - at.x, p.z - at.z];
       const d = Math.max(1e-6, Math.hypot(dx, dz));

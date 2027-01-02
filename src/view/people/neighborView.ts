@@ -96,6 +96,8 @@ export class NeighborView {
 
   /** One frame. Says whether their shadow's worth drawing again. `puff` is for their breath. */
   update(n: Neighbor, state: GameState, dt: number, puff: (b: Burst) => void): boolean {
+    this.group.visible = n.here;
+    if (!n.here) return false;
     const { x, y, z } = eyeOf(state, this.#data);
     this.group.updateWorldMatrix(true, false);
     const eye = this.#eye

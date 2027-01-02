@@ -136,9 +136,9 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   through it, along with the snow. Opening
   `/?with=pusher`, `/?with=brush`, `/?with=snowshoes`, `/?with=steel`, `/?with=salt`, `/?with=truck`, `/?with=blower`, `/?with=plow`,
   `/?with=thrower` or `/?with=loop` (once the drift's gone) with no save starts a career right there, for playtests, and
-  `/?money=65` starts one with that much saved (`&storm=deep` picks what fell). `/?day=hall` and `/?day=doctor` open on the first morning the town hall or the
-  doctor calls (any neighbor's id will do), `/?day=hens`, `/?day=shop`, `/?day=dance`, `/?day=firewood`, `/?day=ice`, `/?day=inn`, `/?day=sale` and `/?day=driveway` on
-  the morning of that mission (`mission.id`), `/?day=chapter2` on waking up to chapter two, `/?day=blower` later that morning with the money for a snowblower, `/?day=truck` with all of chapter one done but buying the truck and driving off, `/?day=crackers` on that evening, with firecrackers for sale in the Plowed Inn's lot, `/?day=freeze` on the morning the first freeze is on TV, and `/?opening` on the alarm. None of those touch the save on the device. The sky for each
+  `/?money=65` starts one with that much saved (`&storm=deep` picks what fell). `/?day=hall` opens on the first morning the town hall
+  calls (the id of anybody with a mission will do), `/?day=hens`, `/?day=shop`, `/?day=dance`, `/?day=firewood`, `/?day=ice`, `/?day=inn`, `/?day=sale`, `/?day=driveway`, `/?day=doctor` and `/?day=route` on
+  the morning of that mission (`mission.id`), `/?day=chapter2` on waking up to chapter two, `/?day=blower` later that morning with the money for a snowblower, `/?day=plow` on the morning after the doctor's with the money for Mr. Larch's plow, `/?day=truck` with all of chapter one done but buying the truck and driving off, `/?day=crackers` on that evening, with firecrackers for sale in the Plowed Inn's lot, `/?day=freeze` on the morning the first freeze is on TV, and `/?opening` on the alarm. None of those touch the save on the device. The sky for each
   part of the day is `hours` in `src/data/look.ts`
 - `chapters` in `src/data/career.ts` where each part of the story ends: with that gold job and all before it done, the first time
   they drive off in `ride`, whenever they bought it (`endingIn` in `src/core/career.ts`). `src/view/chapterTitle.ts` says so over

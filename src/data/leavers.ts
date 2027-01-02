@@ -1,8 +1,8 @@
 import type { GameDataInput } from './schema';
 
-// Whoever's snowed in, and drives off once they've been dug out: three cars in front of the bar, and a camper in a barn. Each
-// stands in the metres of the yard it's in, and goes from one spot to the next in the town's own. What comes of that
-// is for good (career.ts, `helped`), so the cars are in the lot from the next morning on.
+// Whoever's snowed in, and drives off once they've been dug out: three cars in front of the bar, a camper in a barn, and a
+// doctor who's late for the clinic. Each stands in the metres of the yard it's in, and goes from one spot to the next in the
+// town's own. What comes of that is for good (career.ts, `helped`), so the cars are in the lot from the next morning on.
 const car = { w: 1.72, d: 4.3 };
 /** Down the main street, and out of sight round the corner at the bottom of it. */
 const toWork: [number, number][] = [
@@ -81,6 +81,18 @@ export const leavers = {
         [20, -533.4],
       ],
       afterS: 3.6,
+    },
+    {
+      // Nose to the road, with the town plow's wall across the end of the driveway. Out and away past the town hall.
+      id: 'doctor',
+      house: 'steps',
+      line: 'door',
+      only: 'clinic',
+      look: { is: 'car', paint: 0x2f5d50 },
+      size: car,
+      stands: { x: 7.25, z: 6.35, noseDeg: 0 },
+      goes: [[3.4, 28.25], [-2.2, 34.5], ...toWork.slice(2)],
+      afterS: 2.4,
     },
   ],
 } satisfies GameDataInput['leavers'];

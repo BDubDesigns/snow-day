@@ -2,9 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   begun,
   buy,
+  buyGear,
   type Career,
+  careerJob,
   firstMorningOf,
   fromSave,
+  gearCall,
+  gearFor,
+  gearWanted,
   getPaid,
   goldSpot,
   helped,
@@ -12,6 +17,7 @@ import {
   newCareer,
   offers,
   type Offer,
+  readyToBuy,
   savedUpFor,
   sleep,
   startingOn,
@@ -28,7 +34,8 @@ import { nextUp } from '../src/view/nextUp';
 import { blowDrive } from './blowing';
 import { game, morning, Script } from './play';
 
-// How chapter two opens, and its first mission: a text from Mr. Linden, a snowblower to save up for, and his whole driveway.
+// How chapter two opens, and its first three missions: a text from Mr. Linden, a snowblower to save up for, and his whole
+// driveway. The doctor, walled in. And the old plow guy, who sells them his plow and then hands them his route.
 
 const { list } = game.career.missions;
 const chapterOne = list.slice(0, list.indexOf('linden'));
@@ -193,5 +200,155 @@ describe("Mr. Linden's driveway", () => {
     expect(c).toMatchObject({ ended: 1, chapter: { met: true } });
     expect(startingOn(game, c)).toBeNull();
     expect(c.load).toContain('blower');
+  });
+});
+
+describe("the doctor's car", () => {
+  const c = morningOf(game, 'clinic') as Career;
+  const offer = goldOn(c) as Offer;
+
+  it('comes the morning after Mr. Linden, and is due first thing, so it pays double and never more', () => {
+    const before = morningOf(game, 'linden') as Career;
+    const after = sleep(game, getPaid(game, before, goldOn(before) as Offer, 100));
+    expect(goldOn(after)?.neighbor.id).toBe('clinic');
+    expect(offer).toMatchObject({
+      ...{ by: 'morning', double: 'rush', story: true, mission: { id: 'doctor' } },
+    });
+    // It's their first time there for this and there's a time it's due by, and that's still only the one double.
+    expect(offer.pays).toBe(offer.usual * game.career.double);
+    const there = offers(game, c).filter((o) => o.neighbor.house === 'steps');
+    expect(there.map((o) => o.neighbor.id)).toEqual(['clinic']);
+  });
+
+  it('takes any shovel they like, and that is all they are there for', () => {
+    expect(offer.neighbor.needs).toBeUndefined();
+    const job = careerJob(game, c, offer.neighbor);
+    expect(job).toMatchObject({ house: 'steps', errand: true, icy: false });
+  });
+
+  it('is gone for the day once they have done something else first, and back the next morning', () => {
+    const other = offers(game, c).find((o) => !o.story) as Offer;
+    const late = getPaid(game, c, other, 100);
+    expect(goldOn(late)).toBeUndefined();
+    expect(goldSpot(game, late)).toMatchObject({ is: 'tomorrow', neighbor: { id: 'clinic' } });
+    const back = goldOn(sleep(game, late));
+    expect(back).toMatchObject({ neighbor: { id: 'clinic' }, by: 'morning', double: 'rush' });
+    // The same goes for packing it in halfway.
+    expect(goldOn(sleep(game, getPaid(game, c, offer, 60)))?.neighbor.id).toBe('clinic');
+  });
+
+  it('is done once and for all, and the doctor is an ordinary call again after', () => {
+    let next = getPaid(game, c, offer, 100);
+    expect(helped(game, next)).toContain('steps');
+    const after: Offer[] = [];
+    for (let i = 0; i < 12; i++) after.push(...offers(game, (next = sleep(game, next))));
+    expect(after.some((o) => o.neighbor.id === 'clinic')).toBe(false);
+    expect(after.some((o) => o.neighbor.id === 'rowan')).toBe(true);
+  });
+});
+
+describe("the old plow guy's route", () => {
+  const ready = readyToBuy(game, 'plow') as Career;
+  const bought = buyGear(game, ready, 'plow') as Career;
+  const sides = (c: Career): Offer | undefined =>
+    offers(game, c).find((o) => o.neighbor.id === 'sides');
+
+  it('starts with him, out by his plow in the lot, and says so all the way there', () => {
+    expect(goldOn(ready)).toBeUndefined();
+    expect(goldCard(game, ready, goldSpot(game, ready))).toMatchObject({
+      title: "Buy Mr. Larch's snowplow",
+      go: { to: 'bar' },
+    });
+    const poor = { ...ready, money: 290 };
+    expect(goldCard(game, poor, goldSpot(game, poor))).toMatchObject({
+      title: "Saving for Mr. Larch's snowplow",
+      says: "$290 of $500, and it's at the Plowed Inn",
+    });
+    expect(nextUp(game, poor, null).title).toBe("Get Mr. Larch's snowplow");
+  });
+
+  it('is his two streets, the morning after they buy it', () => {
+    expect(sides(bought)).toBeUndefined();
+    expect(gearCall(game, bought, 'plow')).toEqual({ who: 'Mr. Larch', today: false });
+    const c = sleep(game, bought);
+    expect(goldOn(c)).toMatchObject({
+      ...{ neighbor: { id: 'sides', route: 'sides' }, double: 'first', mission: { id: 'route' } },
+    });
+  });
+
+  it('calls whatever fell and whichever day it is, and not only every other one', () => {
+    let c = bought;
+    for (let i = 0; i < 6; i++) expect(goldOn((c = sleep(game, c)))?.neighbor.id).toBe('sides');
+  });
+
+  // Brandon, Jan 1: something a mission asks for that they bought early has to count.
+  it('counts a plow they bought long before, and only the plowing is left to do', () => {
+    // Before there was even a snowblower.
+    let c = morning(newCareer(game), {
+      ...{ day: 11, done: chapterOne, rides: ['truck'], plow: true, ended: 1 },
+      ...{ chapter: { is: 1, met: true }, tools: ['red', 'pusher', 'blower'] },
+    });
+    const met: string[] = [];
+    for (let d = 0; d < 6 && !c.done.includes('sides'); d++) {
+      const gold = goldOn(c);
+      // His streets wait their turn, and nobody's ever sent to buy what they have.
+      if (gold?.neighbor.id !== 'sides') expect(sides(c)).toBeUndefined();
+      expect(JSON.stringify(goldSpot(game, c))).not.toContain('"what":"plow"');
+      if (gold) {
+        met.push(gold.neighbor.id);
+        c = getPaid(game, c, gold, 100);
+      }
+      c = sleep(game, c);
+    }
+    expect(met).toEqual(['linden', 'clinic', 'sides']);
+  });
+
+  it('is theirs from then on, every other day', () => {
+    let c = sleep(game, bought);
+    c = getPaid(game, c, goldOn(c) as Offer, 100);
+    expect(helped(game, c)).toEqual(helped(game, { done: c.done.filter((id) => id !== 'sides') }));
+    const on = Array.from({ length: 10 }, () => (c = sleep(game, c))).map((d) => sides(d));
+    expect(on.filter(Boolean)).toHaveLength(5);
+    for (const o of on) expect(o?.story || o?.double).toBeFalsy();
+  });
+
+  it('keeps his big blower to himself till it is done, and lets nobody go without for having one', () => {
+    expect(gearFor(game, ready)).toBe('plow');
+    expect(gearFor(game, bought)).toBeNull();
+    expect(buyGear(game, { ...bought, money: 5000 }, 'thrower')).toBeNull();
+    const c = sleep(game, bought);
+    const done = getPaid(game, c, goldOn(c) as Offer, 100);
+    expect(gearWanted(game, done)).toBe('thrower');
+    expect(buyGear(game, { ...done, money: 5000 }, 'thrower')?.thrower).toBe(true);
+    // Somebody who bought it while anybody could still has it, and all the work it brings.
+    const had = morning(newCareer(game), {
+      ...{ day: 11, done: [...chapterOne, 'linden'], rides: ['truck'], plow: true, thrower: true },
+      tools: ['red', 'pusher', 'blower'],
+    });
+    expect(gearFor(game, had)).toBeNull();
+    expect(had.thrower).toBe(true);
+    expect(offers(game, had).some((o) => o.neighbor.id === 'drift')).toBe(true);
+  });
+
+  it('carries on from a save made before any of this, wherever that was', () => {
+    const base = {
+      ...{ day: 14, night: 14, rides: ['truck'] as const, ended: 1, storm: 'fresh' as const },
+      ...{ tools: ['red', 'pusher', 'blower'] as const, chapter: { is: 1, met: true } },
+    };
+    const saved = (change: Partial<Career>): Career =>
+      fromSave(game, toSave(morning(newCareer(game), { ...base, ...change }))) as Career;
+    // Done with Mr. Linden, so the doctor's next. With the town's two streets plowed already, that's all there is to it.
+    const plowed = saved({ done: [...chapterOne, 'linden', 'sides'], plow: true });
+    const first = sleep(game, plowed);
+    expect(goldOn(first)?.neighbor.id).toBe('clinic');
+    const after = sleep(game, getPaid(game, first, goldOn(first) as Offer, 100));
+    expect(goldOn(after)).toBeUndefined();
+    // And a board from before it was a mission, with his streets on it ahead of their turn, has a place for them later.
+    const early = {
+      ...saved({ done: chapterOne, plow: true }),
+      calls: ['sides', 'birch', 'linden'],
+    };
+    expect(sides(early)).toBeUndefined();
+    expect(goldOn(early)?.neighbor.id).toBe('linden');
   });
 });

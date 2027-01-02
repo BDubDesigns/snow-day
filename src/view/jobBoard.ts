@@ -304,14 +304,15 @@ export class JobBoard {
     const forSale = !gear
       ? ''
       : gear === 'plow'
-        ? `The old guy at the Plowed Inn is selling his plow for ${dollars(price)}.`
-        : `The old guy at the Plowed Inn has a big blower for your truck, for ${dollars(price)}.`;
-    if (gear && career.money >= price) return forSale;
+        ? `Mr. Larch is selling his old plow at the Plowed Inn for ${dollars(price)}.`
+        : `Mr. Larch has a big blower for your truck at the Plowed Inn, for ${dollars(price)}.`;
+    const story = waiting.find((o) => o.story);
+    // One that's due first thing goes ahead of even that.
+    if (gear && career.money >= price && !story?.by) return forSale;
     const rush = waiting.find((o) => o.urgent);
     const hurry =
       rush &&
       `${atStart(rush.neighbor.name)} is in a rush: do it by ${dueBy(this.#data, rush)}, and it pays double.`;
-    const story = waiting.find((o) => o.story);
     if (story) {
       const by = dueBy(this.#data, story);
       const rest = by

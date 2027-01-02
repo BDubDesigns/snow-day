@@ -1,6 +1,6 @@
 import { goldSpot, wants, type Career, type Offer } from '../core/career';
 import type { GameData, WareId } from '../data';
-import { goalAt, goalName, halfway, tillThen } from './goldCard';
+import { goalAt, goalName, halfway, sellerOf, tillThen } from './goldCard';
 import { dollars, dueBy, missionOf, inWords, toolName, wareName } from './jobBoard';
 
 /** What's next and what that waits on, in a few words each. It's the place for that on the board (goldCard.ts), said anywhere else. */
@@ -66,7 +66,7 @@ export function nextUp(data: GameData, career: Career, out: Offer | null): NextU
           says: `You have ${dollars(career.money)}. Then ${inWords(missionOf(who.name))}`,
         };
       return {
-        title: `Get the ${goalName(data, goal.what)}`,
+        title: `Get ${sellerOf(goal) ?? 'the'} ${goalName(data, goal.what)}`,
         says: `${costs}${freezes ? '. It freezes tonight' : who ? `. Then ${inWords(missionOf(who.name))}` : ''}`,
       };
     }

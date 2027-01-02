@@ -2,6 +2,7 @@ import type { GameData, Goes, RideId, VehicleId } from '../data';
 import { besideGear } from './gearSale';
 import { onFoot } from './hop';
 import { offLawn, stepKerb } from './lawns';
+import { besideFolk } from './neighbors';
 import type { GameState, Input } from './state';
 import { atGarage } from './storeDoor';
 import { lotAt, type Place, placeOf, type Spot, toTown, toYard } from './town';
@@ -415,7 +416,7 @@ function knock(state: GameState, data: GameData, m: Motor, dt: number): void {
     for (const o of state.others) kept = besideCar(o, data, kept, round.r);
     for (const l of state.town?.leavers ?? [])
       if (l.is !== 'gone') kept = besideBox(l.m, l.who.size, kept, round.r);
-    kept = besideGear(state, data, kept, round.r);
+    kept = besideFolk(state, data, besideGear(state, data, kept, round.r), round.r);
     const to = { x: clamp(kept.x, minX, maxX), z: clamp(kept.z, minZ, maxZ) };
     const [dx, dz] = [to.x - x, to.z - z];
     const by = Math.hypot(dx, dz);

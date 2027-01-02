@@ -299,6 +299,10 @@ export class SnowField {
   constructor(data: GameData, storm = stormOf(data), later: boolean | 'all' = false) {
     const { cols, rows, cellM, midZM } = data.snow;
     this.#data = data;
+    // Somebody who's only there when they've called isn't, till it's said that they are.
+    const { id } = houseIn(data);
+    const theirs = data.leavers.who.filter((w) => w.house === id);
+    this.#left = theirs.length > 0 && theirs.every((w) => w.only !== undefined);
     this.#storm = storm;
     this.#snow = snowUnder(data, storm);
     this.cols = cols;
@@ -382,7 +386,7 @@ export class SnowField {
       this.#sliding.mark(p);
     }
   }
-  #left = false;
+  #left: boolean;
 
   /** One with no snow in it yet, a little at a time. */
   static *making(data: GameData, storm: Storm): Generator<void, SnowField> {

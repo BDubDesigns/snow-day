@@ -38,11 +38,13 @@ export const thrower = {
   mounts: {
     truck: { aheadM: 3.95, postM: 1 },
   },
-  // The old guy at the bar had one more thing out back. The price is a PLACEHOLDER till Brandon has settled it.
+  // Mr. Larch has one more thing out back, and he keeps quiet about it till they've taken over his route. It belongs to a later
+  // mission, so that's the one word to change once there is one. The price is a PLACEHOLDER till Brandon has settled it.
   sale: {
     name: 'Truck blower',
-    says: "Your plow is no good in the big drifts. This eats them. It's got its own engine, and it goes on the front of your truck in place of the plow.",
+    says: "One more thing out back. A plow's no good in the big drifts, and this eats them. She's got her own engine, and she goes on the front of your truck in place of the plow.",
     price: 800,
-    stands: { at: 'bar', x: 11.8, z: 4.2, noseDeg: 18 },
+    stands: { at: 'bar', x: 10.5, z: 2.6, noseDeg: -70 },
+    after: 'sides',
   },
 } satisfies GameDataInput['thrower'];

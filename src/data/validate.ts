@@ -132,11 +132,15 @@ function checkTown(data: GameData, issue: (path: Path, message: string) => void)
 /** Whether everybody out on a porch is on one, and says their thanks before the card about the job comes up. */
 function checkPeople(data: GameData, issue: (path: Path, message: string) => void): void {
   const { onPorch, manners } = data.people;
-  onPorch.forEach(({ house, x, z }, i) => {
+  onPorch.forEach(({ house, since, sells, x, z }, i) => {
     const at = data.houses.find((h) => h.id === house);
     const porch = at && (at.yard ?? data.yard).boxes.porch;
     const on = porch && Math.abs(x - porch.x) < porch.w / 2 && Math.abs(z - porch.z) < porch.d / 2;
-    if (!on) issue(['people', 'onPorch', i], 'There is no porch under them');
+    if (!on && !sells) issue(['people', 'onPorch', i], 'There is no porch under them');
+    if (sells && house !== data.plow.sale.stands.at)
+      issue(['people', 'onPorch', i, 'house'], 'There is nothing for sale here');
+    if (since !== undefined && !data.career.missions.list.includes(since))
+      issue(['people', 'onPorch', i, 'since'], 'This is no mission, so they might never come out');
     if (onPorch.findIndex((o) => o.house === house) < i)
       issue(['people', 'onPorch', i, 'house'], 'Somebody is out on that porch already');
   });
@@ -320,17 +324,17 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
   });
   const { missions, urgent, weather, parts, spare } = career;
   const named = (id: string): boolean => career.neighbors.some((n) => n.id === id);
+  // From the last chapter's first mission on, saving up for what they take is what it's about.
+  const { length } = missions.list;
+  const late = missions.list.indexOf(career.chapters.at(-1)?.opens?.about ?? '');
+  const saving = late === -1 ? length - 1 : late;
   missions.list.forEach((id, i) => {
     if (!named(id)) issue(['career', 'missions', 'list', i], 'There is no neighbor with this id');
     // Everybody after one of these waits for it. They can be sent to the shop for something they've the money for in a day or
-    // two, but what's no use without something else first is a long way off, so that can only be the last.
+    // two, but what's no use without something else first is a long way off, so nothing in the first chapter can be about that.
     const needs = career.neighbors.find((n) => n.id === id)?.needs;
     const far = career.shop.some((w) => w.tool === needs && w.needs);
-    if (
-      i < missions.list.length - 1 &&
-      needs &&
-      (far || !career.shop.some((w) => w.tool === needs))
-    )
+    if (i < saving && needs && (far || !career.shop.some((w) => w.tool === needs)))
       issue(['career', 'missions', 'list', i], 'This waits for a tool, and the rest wait for it');
   });
   career.neighbors.forEach(({ id, house, route, mission }, i) => {
@@ -338,7 +342,8 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
     if (mission && !missions.list.includes(id)) issue(at, 'This is no mission');
     if (mission && career.neighbors.findIndex((n) => n.mission?.id === mission.id) !== i)
       issue([...at, 'id'], 'Two missions share this id');
-    if (mission && route) issue(at, 'Nothing changes at a road');
+    // A road's the whole of the job, with no yard to be let off any of.
+    if (mission?.by && route) issue([...at, 'by'], 'They still have to drive there and plow it');
     if (mission?.off && mission.off.takes >= data.vehicles[mission.off.ride].price)
       issue([...at, 'off', 'takes'], 'This would be giving it away');
     const errand = data.houses.find((h) => h.id === house)?.errand;
@@ -379,7 +384,7 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
     if (missions.list.indexOf(opens.about) !== missions.list.indexOf(last) + 1)
       issue([...at, 'opens', 'about'], "This isn't the first mission in it");
   });
-  data.leavers.who.forEach(({ id, house, sells, later }, i) => {
+  data.leavers.who.forEach(({ id, house, sells, later, only }, i) => {
     if (sells && (!later || !career.shop.some((w) => w.tool === sells)))
       issue(
         ['leavers', 'who', i, 'sells'],
@@ -387,6 +392,8 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
       );
     if (!data.houses.some((h) => h.id === house))
       issue(['leavers', 'who', i, 'house'], 'There is no house with this id');
+    if (only !== undefined && !career.neighbors.some((n) => n.id === only && n.house === house))
+      issue(['leavers', 'who', i, 'only'], 'Nobody by that name ever calls about this house');
     if (data.leavers.who.findIndex((l) => l.id === id) !== i)
       issue(['leavers', 'who', i, 'id'], 'Two of them share this id');
   });
@@ -498,6 +505,9 @@ function checkConsistency(data: GameData, ctx: z.RefinementCtx): void {
     const { mounts } = data[what];
     if (!Object.keys(data.vehicles).some((v) => mounts[v as keyof typeof mounts]))
       issue([what, 'sale'], 'Nothing they can buy has anywhere to put it');
+    const { after } = data[what].sale;
+    if (after !== undefined && !career.neighbors.some((n) => n.id === after && n.needs !== what))
+      issue([what, 'sale', 'after'], 'Nobody could ever do this first');
   }
   const { sale, blade } = data.plow;
   // The plow stands there with what holds it on behind it, about as far back as it's wide.

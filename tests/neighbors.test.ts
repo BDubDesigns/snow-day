@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { behind } from '../src/core/drive';
+import type { Career } from '../src/core/career';
+import { behind, standing } from '../src/core/drive';
 import type { GameEvent } from '../src/core/events';
+import { gearSize, gearStand } from '../src/core/gearSale';
 import { atHouse } from '../src/core/house';
-import { type Neighbor, standsAt } from '../src/core/neighbors';
+import { type Neighbor, partWith, standsAt, whoIsOut } from '../src/core/neighbors';
+import { letOut, townOf } from '../src/core/roam';
 import type { GameState } from '../src/core/state';
+import { toTown } from '../src/core/town';
 import { GameDataError, parseGameData, rawGameData } from '../src/data';
 import { data, Script } from './play';
 import { Trip } from './trip';
@@ -168,5 +172,110 @@ describe('the data about people', () => {
 
   it('wants the thanks said before the card', () => {
     expect(broken((raw) => (raw.people.manners.thanksAfterS = 2))).toThrow(/card/);
+  });
+});
+
+describe('somebody who is only out now and then', () => {
+  const at = atHouse(data, 'bar');
+  const named = (s: GameState, house: string): Neighbor => {
+    const n = s.neighbors.find((p) => p.house === house);
+    if (!n) throw new Error(`Nobody at ${house}`);
+    return n;
+  };
+  const career = { done: [] as string[], worked: [] as Career['worked'] };
+  /** On foot in the Plowed Inn's lot, with this for sale in it. */
+  const inLot = (what: 'plow' | 'thrower' | null = 'plow'): Script => {
+    const s = new Script('lot', at);
+    letOut(s.state, at, townOf(data));
+    s.state.sale = what && gearStand(data, what);
+    whoIsOut(s.state, data, career);
+    return s;
+  };
+
+  it('is there for the old plow guy as long as he has something to sell, and never in Arcade', () => {
+    expect(named(inLot().state, 'bar').here).toBe(true);
+    expect(named(inLot('thrower').state, 'bar').here).toBe(true);
+    expect(named(inLot(null).state, 'bar').here).toBe(false);
+    const s = inLot();
+    whoIsOut(s.state, data, null);
+    expect(s.state.neighbors.map((n) => [n.house, n.here])).toEqual([
+      ['short', true],
+      ['steps', false],
+      ['bar', false],
+    ]);
+  });
+
+  it('is the doctor from the morning after, and not while the car is still on its way to work', () => {
+    const { state } = inLot();
+    const out = (done: string[], today: string[] = []): boolean => {
+      const worked = today.map((neighbor) => ({ neighbor, percent: 100, paid: 1 }));
+      whoIsOut(state, data, { done, worked });
+      return named(state, 'steps').here;
+    };
+    expect(out([])).toBe(false);
+    expect(out(['clinic'], ['clinic'])).toBe(false);
+    expect(out(['clinic'])).toBe(true);
+  });
+
+  it('waves from beside his plow, and thanks nobody for digging out the cars', () => {
+    const s = inLot().put(12.5, 13);
+    const n = named(s.state, 'bar');
+    s.face(n.x, 1.2, n.z).run(4);
+    expect(waves(s.state.events)).toEqual(['hello']);
+    s.state.job.ready = s.state.job.started = s.state.job.done = true;
+    s.run(6);
+    expect(s.saw('thanked')).toBe(0);
+  });
+
+  it('says goodbye to it once it is sold, after they have had time to read that it is', () => {
+    const s = inLot().put(12.6, 3.4).run(4);
+    s.state.sale = null;
+    partWith(s.state);
+    s.run(2);
+    expect(s.saw('thanked')).toBe(0);
+    s.run(1.5);
+    expect(s.state.events.filter((e) => e.type === 'thanked')).toEqual([
+      { type: 'thanked', house: 'bar', says: 'You look after her, now.' },
+    ]);
+  });
+
+  it('is walked round, and never driven through, while he is there and only then', () => {
+    const through = (here: boolean, drives: boolean): number => {
+      const s = inLot(here ? 'plow' : null);
+      const n = named(s.state, 'bar');
+      const { place } = s.state.town ?? {};
+      if (!place) throw new Error('nowhere');
+      let near = Infinity;
+      if (drives) {
+        const [from, to] = [toTown(place, { x: n.x, z: n.z + 9 }), toTown(place, n)];
+        const m = standing(from, Math.atan2(to.x - from.x, -(to.z - from.z)), 'truck');
+        s.state.motor = { ...m, on: true };
+      } else s.put(n.x, n.z + 2.5, 0);
+      for (let i = 0; i < 40; i++) {
+        s.run(0.1, drives ? { gas: 1 } : { moveZ: 1 });
+        const who = toTown(place, n);
+        const me = s.state.motor ?? toTown(place, s.state.player);
+        near = Math.min(near, Math.hypot(me.x - who.x, me.z - who.z));
+      }
+      return near;
+    };
+    expect(through(true, false)).toBeGreaterThan(0.45);
+    expect(through(false, false)).toBeLessThan(0.2);
+    expect(through(true, true)).toBeGreaterThan(1.5);
+    expect(through(false, true)).toBeLessThan(1);
+  });
+
+  it('leaves the way into the lot open between his plow and the cars that park there', () => {
+    const cars = data.leavers.who.flatMap((w) => (w.later ? [w.later.x - w.size.d / 2] : []));
+    const edge = Math.min(...cars);
+    for (const what of ['plow', 'thrower'] as const) {
+      const { x } = data[what].sale.stands;
+      const { w, d } = gearSize(data, what);
+      const t = (data[what].sale.stands.noseDeg * Math.PI) / 180;
+      const half = (Math.abs(Math.cos(t)) * w + Math.abs(Math.sin(t)) * d) / 2;
+      expect(edge - x - half).toBeGreaterThan(3.8);
+      const n = data.people.onPorch.find((p) => p.sells);
+      expect(edge - (n?.x ?? 0)).toBeGreaterThan(4);
+    }
   });
 });
