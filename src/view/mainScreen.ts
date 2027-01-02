@@ -1,5 +1,6 @@
 import type { Mode } from '../core/recipe';
 import type { Edition } from '../data';
+import type { Shut } from '../core/saves';
 import { app } from './app';
 
 /** The two ways in, in the order they're listed. */
@@ -7,6 +8,9 @@ const MODES: readonly { id: Mode; name: string; says: string }[] = [
   { id: 'arcade', name: 'Arcade', says: 'Pick your snow and your house' },
   { id: 'career', name: 'Career', says: 'Start small, with one little red shovel' },
 ];
+
+const NEWER = `A newer version saved this. ${app ? 'Update' : 'Reload'} to play on. Till then nothing's saved`;
+const KEPT = "Your last save wouldn't open. It's kept, and this is a new one";
 
 /** The first thing they see: which way to play, over the yard as it lies. */
 export class MainScreen {
@@ -47,10 +51,17 @@ export class MainScreen {
     return this.#modes.find((m) => m.id === last)?.el ?? this.#stay;
   }
 
-  /** What's under Career's name: how it's going, once it is. Null puts back the usual. */
-  career(says: string | null): void {
+  /**
+   * What's under Career's name: how it's going, once it is. Null puts back the usual. If what they had wouldn't open, it's
+   * that instead: for as long as nothing's being saved, or till they've made a start on the new one.
+   */
+  career(says: string | null, shut: Shut | null): void {
     const small = this.#modes.find((m) => m.id === 'career')?.el.querySelector('small');
-    if (small) small.textContent = says ?? MODES.find((m) => m.id === 'career')?.says ?? '';
+    if (small)
+      small.textContent =
+        (shut === 'newer' ? NEWER : shut && says === null ? KEPT : says) ??
+        MODES.find((m) => m.id === 'career')?.says ??
+        '';
   }
 
   /** 1 and 2 choose straight off. */

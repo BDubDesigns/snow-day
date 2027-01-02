@@ -28,6 +28,7 @@ import {
   payFor,
   rideInReach,
   ridesFor,
+  readSave,
   sleep,
   toSave,
   urgentOn,
@@ -41,6 +42,7 @@ import { shareToSay } from '../src/core/job';
 import { newGame } from '../src/core/state';
 import { tick } from '../src/core/step';
 import { lookUnder, stormOf } from '../src/core/storm';
+import { VERSION } from '../src/core/saves';
 import { SnowField } from '../src/core/snowField';
 import { CarSnow } from '../src/core/carSnow';
 import { parseGameData, rawGameData, type Recipe, type Ware } from '../src/data';
@@ -999,36 +1001,55 @@ describe('the save', () => {
     for (const c of daysOf(later, 9)) expect(fromSave(data, toSave(c))).toEqual(c);
   });
 
-  it('is thrown out when it is garbled, from another version, or does not fit the data', () => {
+  it('is only ever no use without a day or any tools, or when a newer game made it', () => {
     const with_ = (change: object): string =>
       JSON.stringify({ ...(JSON.parse(toSave(mid)) as object), ...change });
-    expect(fromSave(data, with_({}))).toEqual(mid);
-    const [job] = mid.worked;
-    const bad = [
-      '',
-      'null',
-      '[]',
-      '{"day":',
-      with_({ version: 0 }),
-      with_({ day: 0 }),
-      with_({ day: 1.5 }),
-      with_({ money: -5 }),
-      with_({ money: '45' }),
-      with_({ tools: [] }),
-      with_({ tools: ['red', 'chainsaw'] }),
-      with_({ rides: 'truck' }),
-      with_({ rides: ['tank'] }),
-      with_({ rides: ['truck', 'truck'] }),
-      with_({ plow: 'yes' }),
-      with_({ thrower: 1 }),
-      with_({ worked: null }),
-      with_({ worked: [null] }),
-      with_({ worked: [{ ...job, neighbor: 'gone' }] }),
-      with_({ worked: [{ ...job, percent: 130 }] }),
-      with_({ worked: [{ ...job, paid: -1 }] }),
-      with_({ worked: [job, job] }),
+    expect(readSave(data, with_({}))).toEqual({ career: mid, lost: [], was: VERSION });
+    const garbled = [
+      ...['', 'null', '[]', '7', '{}', '{"day":'],
+      ...[{ version: 0 }, { version: '1' }, { day: 0 }, { day: 1.5 }, { tools: 'red' }].map(with_),
     ];
-    for (const text of bad) expect(fromSave(data, text), text).toBeNull();
+    for (const text of garbled) expect(readSave(data, text), text).toBe('garbled');
+    expect(readSave(data, with_({ version: VERSION + 1 }))).toBe('newer');
+    expect(fromSave(data, with_({ version: VERSION + 1 }))).toBeNull();
+  });
+
+  it('only loses what does not fit, and says what that was', () => {
+    const [job] = mid.worked;
+    const read = (change: object): { career: Career; lost: readonly string[] } => {
+      const old = { ...(JSON.parse(toSave(mid)) as object), ...change };
+      const now = readSave(data, JSON.stringify(old));
+      if (typeof now === 'string') throw new Error(`${now}: ${JSON.stringify(change)}`);
+      // Whatever it came to, it's one they can play on with.
+      expect(fromSave(data, toSave(now.career))).toEqual(now.career);
+      expect(now.career).toMatchObject({ day: mid.day, done: mid.done });
+      sleep(data, now.career);
+      return now;
+    };
+    const none = { ...mid, worked: [] };
+    for (const [change, lost, is] of [
+      [{ money: -5 }, 'money', { ...mid, money: 0 }],
+      [{ money: null }, 'money', { ...mid, money: 0 }],
+      [{ money: 45.5 }, undefined, { ...mid, money: 45 }],
+      [{ tools: [] }, undefined, mid],
+      [{ tools: ['red', 'chainsaw'] }, 'tools.chainsaw', mid],
+      [{ rides: 'truck' }, 'rides', mid],
+      [{ rides: ['tank'] }, 'rides.tank', mid],
+      [{ rides: ['truck', 'truck'] }, undefined, { ...mid, rides: ['truck'] }],
+      [{ plow: 'yes' }, undefined, mid],
+      [{ storm: 'hail' }, 'storms.hail', { done: mid.done }],
+      [{ worked: null }, 'worked', none],
+      [{ worked: [null] }, 'neighbors.', none],
+      [{ worked: [{ ...job, neighbor: 'gone' }] }, 'neighbors.gone', none],
+      [{ worked: [{ ...job, percent: 130 }] }, `worked.${String(job?.neighbor)}`, none],
+      [{ worked: [{ ...job, paid: -1 }] }, `worked.${String(job?.neighbor)}`, none],
+      [{ worked: [job, job] }, `worked.${String(job?.neighbor)}`, mid],
+      [{ boots: 'red' }, 'boots', mid],
+    ] as const) {
+      const now = read(change);
+      expect(now.lost, JSON.stringify(change)).toEqual(lost === undefined ? [] : [lost]);
+      expect(now.career, JSON.stringify(change)).toMatchObject(is);
+    }
   });
 
   it('only loses what is garbled about their pockets', () => {

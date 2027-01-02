@@ -1,0 +1,18 @@
+[
+  {
+    "when": "The first morning",
+    "text": "{\"version\":1,\"day\":1,\"money\":0,\"tools\":[\"red\"],\"load\":[\"red\"],\"snowshoes\":false,\"rides\":[],\"plow\":false,\"thrower\":false,\"opened\":false,\"worked\":[],\"calls\":[\"alder\",\"birch\",\"hawthorn\",\"lindenWalk\",\"halloran\"],\"done\":[],\"been\":[\"home\"],\"storm\":\"powder\",\"night\":1,\"everybody\":null,\"taught\":[],\"ended\":0,\"news\":null}"
+  },
+  {
+    "when": "After the first job",
+    "text": "{\"version\":1,\"day\":1,\"money\":30,\"tools\":[\"red\"],\"load\":[\"red\"],\"snowshoes\":false,\"rides\":[],\"plow\":false,\"thrower\":false,\"opened\":false,\"worked\":[{\"neighbor\":\"alder\",\"percent\":100,\"paid\":30}],\"calls\":[\"alder\",\"birch\",\"hawthorn\",\"lindenWalk\",\"halloran\"],\"done\":[\"alder\"],\"been\":[\"home\",\"single\"],\"storm\":\"powder\",\"night\":1,\"everybody\":null,\"taught\":[],\"ended\":0,\"news\":null}"
+  },
+  {
+    "when": "The evening of day 5",
+    "text": "{\"version\":1,\"day\":5,\"money\":375,\"tools\":[\"red\",\"brush\",\"pusher\",\"salt\",\"steel\"],\"load\":[\"brush\",\"pusher\",\"steel\"],\"snowshoes\":true,\"rides\":[],\"plow\":false,\"thrower\":false,\"opened\":false,\"worked\":[{\"neighbor\":\"alder\",\"percent\":100,\"paid\":15},{\"neighbor\":\"birch\",\"percent\":100,\"paid\":30},{\"neighbor\":\"lindenWalk\",\"percent\":100,\"paid\":40}],\"calls\":[\"alder\",\"birch\",\"lindenWalk\",\"juniper\",\"sorrelWalk\"],\"done\":[\"alder\",\"birch\",\"hawthorn\",\"hall\",\"juniper\",\"pruitt\",\"lindenWalk\"],\"been\":[\"home\",\"single\",\"store\",\"short\",\"brick\",\"hall\",\"hens\",\"side\",\"steps\",\"drive\"],\"storm\":\"powder\",\"night\":4,\"everybody\":2,\"taught\":[],\"ended\":0,\"news\":{\"about\":\"rink\",\"day\":5,\"seen\":false}}"
+  },
+  {
+    "when": "Everything there was to have",
+    "text": "{\"version\":1,\"day\":35,\"money\":4034,\"tools\":[\"red\",\"brush\",\"pusher\",\"salt\",\"steel\",\"blower\",\"firecracker\"],\"load\":[\"brush\",\"pusher\",\"salt\",\"steel\",\"blower\"],\"snowshoes\":true,\"rides\":[\"truck\"],\"plow\":true,\"thrower\":true,\"opened\":true,\"worked\":[{\"neighbor\":\"hall\",\"percent\":100,\"paid\":35,\"gas\":5}],\"calls\":[\"hall\",\"sides\",\"manor\",\"halloran\",\"sorrel\"],\"done\":[\"alder\",\"birch\",\"hawthorn\",\"hall\",\"juniper\",\"pruitt\",\"lindenWalk\",\"rink\",\"grange\",\"tamarack\",\"sorrelWalk\",\"mill\",\"rowan\",\"laurel\",\"linden\",\"sides\",\"halloran\",\"drift\",\"manor\",\"loop\"],\"been\":[\"home\",\"hall\",\"brick\",\"short\",\"steps\",\"side\",\"ring\",\"shed\",\"grange\",\"double\",\"hens\",\"drive\",\"single\",\"manor\",\"bar\",\"barn\",\"bar\",\"station\",\"store\",\"sides\",\"drift\",\"loop\"],\"storm\":\"powder\",\"night\":31,\"everybody\":2,\"taught\":[\"start\",\"walk\",\"paid\",\"evening\",\"few\",\"gold\",\"everybody\",\"doctor\",\"store\",\"trunk\",\"longWalk\",\"driveway\",\"wet\",\"deep\",\"calls\",\"pick\",\"go\",\"line\",\"stop\",\"over\",\"fill\",\"throw\",\"look\",\"more\",\"push\",\"swap\",\"ready\",\"sign\",\"home\",\"inside\",\"ware\",\"buy\",\"back\",\"load\",\"bed\"],\"ended\":0,\"news\":{\"about\":\"rink\",\"day\":5,\"seen\":false}}"
+  }
+]

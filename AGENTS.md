@@ -152,7 +152,10 @@ The owner often starts and steers work from a phone, away from the laptop the ag
   pixel ratio. Graphics levels (README, "Graphics levels") change only what's drawn, never the rules, so a round
   plays the same on every phone. What's too dear for a phone goes in a higher level, not away. Every new thing that's
   drawn reads its amounts from the level's tier, and can change while the page is open.
-- **No save migrations before launch.** A save that doesn't fit the data is discarded and logged.
+- **An update never costs anybody their career.** Old saves open in every new version (README, "Saved careers"). Renaming
+  or removing an id that's in a save takes a line in `src/data/saves.ts`, something new to have takes `npm run saves`, and
+  the files in `tests/saves/` are never changed or deleted. _Why (Jan 2027): the demo goes out while chapters, tools and
+  names are still changing. It replaces "no save migrations before launch"._
 - Exact dependency versions; TypeScript strict; match the surrounding code's style and comments.
 
 ## Commands

@@ -699,3 +699,30 @@ for (const [id, name, line, asks, done] of [
     await expect(page.locator('.clip li')).toHaveCount(1);
     await picture(page, `gold-${id}`);
   });
+
+// It's the one thing that's ever said about a save, and only when what they had really isn't there.
+for (const [what, text, says] of [
+  ['will not open', '{"version":1,"day":', "Your last save wouldn't open"],
+  ['a newer game made', '{"version":99,"day":9,"money":400,"tools":["red"]}', 'Reload to play on'],
+] as const)
+  test(`a save that ${what} is never lost, and the main screen says so`, async ({ page }) => {
+    await page.addInitScript((old) => {
+      if (!localStorage.getItem('snow-day-career')) localStorage.setItem('snow-day-career', old);
+    }, text);
+    await openMain(page);
+    const career = page.getByRole('button', { name: 'Career' });
+    await expect(career).toContainText(says);
+    for (const [width, height] of [
+      [568, 320],
+      [667, 375],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      for (const each of ['h1', '.mode:last-of-type', '.friend'])
+        await expect(page.locator(`.home ${each}`).first()).toBeInViewport({ ratio: 1 });
+    }
+    await picture(page, `save-${what.replaceAll(' ', '-')}`);
+    await career.tap();
+    await page.getByRole('button', { name: 'Shut it off' }).tap();
+    const kept = await page.evaluate(() => Object.values(localStorage) as string[]);
+    expect(kept.some((each) => each === text || each.includes(JSON.stringify(text)))).toBe(true);
+  });
