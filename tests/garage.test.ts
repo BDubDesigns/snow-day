@@ -141,7 +141,7 @@ describe('what goes along', () => {
 
   it('never leaves anybody stuck without that, nor sends an old save back for it', () => {
     const done = ['alder', 'hall', 'juniper', 'pruitt'];
-    const c = buy(data, { ...start, done, money: 1000, everybody: 0, day: 3 }, 'pusher') as Career;
+    const c = buy(data, { ...start, done, money: 2000, everybody: 0, day: 3 }, 'pusher') as Career;
     const walk = offers(data, c).find((o) => o.neighbor.needs === 'pusher') as Offer;
     // Whoever needs it has them load it, and then that's done as well.
     expect(leftHome(data, c, walk)).toEqual(['pusher']);
@@ -361,7 +361,7 @@ describe('the car and the truck', () => {
     for (const takes of ['truck', 'tank', 3, null])
       expect(drives(data, fromSave(data, text({ takes })) as Career)).toBe('car');
     // Something new is what they'll want to drive.
-    const bought = buyRide(data, { ...owner, money: 999, takes: 'car' }, 'truck') as Career;
+    const bought = buyRide(data, { ...owner, money: 2000, takes: 'car' }, 'truck') as Career;
     expect(drives(data, bought)).toBe('truck');
   });
 

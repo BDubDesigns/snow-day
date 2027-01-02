@@ -8,8 +8,8 @@ export interface Question {
   onNo: () => void;
   /** Something to look at, over the top of it. */
   picture?: string | undefined;
-  /** One more thing they could do instead. */
-  also?: { says: string; does: () => void };
+  /** Whatever else they could do instead, in between those two. */
+  also?: readonly { says: string; does: () => void }[];
 }
 
 /** One question with two answers, for the few things that can't be taken back. */
@@ -20,13 +20,10 @@ export class AskPanel {
 
   constructor(root: HTMLElement) {
     this.#root = root;
-    root.innerHTML = `<img alt="" hidden><h2></h2><p></p><div class="acts"><button class="no"></button><button class="also"></button><button class="yes"></button></div>`;
+    root.innerHTML = `<img alt="" hidden><h2></h2><p></p><div class="acts"><button class="no"></button><button class="yes"></button></div>`;
     this.#no = root.querySelector('.no') as HTMLButtonElement;
     this.#no.addEventListener('click', () => {
       this.no();
-    });
-    root.querySelector('.also')?.addEventListener('click', () => {
-      this.#q?.also?.does();
     });
     root.querySelector('.yes')?.addEventListener('click', () => {
       this.#q?.onYes();
@@ -44,9 +41,15 @@ export class AskPanel {
     const yes = this.#root.querySelector('.yes') as HTMLElement;
     yes.hidden = q.yes === null;
     yes.textContent = q.yes ?? '';
-    const also = this.#root.querySelector('.also') as HTMLElement;
-    also.hidden = !q.also;
-    also.textContent = q.also?.says ?? '';
+    for (const el of this.#root.querySelectorAll('.also')) el.remove();
+    yes.before(
+      ...(q.also ?? []).map(({ says, does }) => {
+        const el = document.createElement('button');
+        Object.assign(el, { className: 'also', textContent: says });
+        el.addEventListener('click', does);
+        return el;
+      }),
+    );
     this.#no.textContent = q.no;
     return this.#no;
   }

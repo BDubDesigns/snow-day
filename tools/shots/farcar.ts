@@ -3,7 +3,7 @@
 import { toTown, toYard, placeOf } from '../../src/core/town';
 import { data, Rig } from './rig';
 
-const id = process.argv[2] ?? 'drive';
+const id = process.argv[2] ?? 'short';
 const r = new Rig(900, 450, 'phone', 'fresh', id);
 const { car } = r.state;
 if (process.argv[3]) {
@@ -25,9 +25,9 @@ const from = (v: number): { x: number; y: number; z: number } => ({
   y: 1.7,
 });
 for (const [what, at] of [
-  ['car', { x, y: 0.7, z }],
-  ['man', { x: man.x, y: 0.95, z: man.z }],
-] as const)
+  ['car', { x, y: 0.7, z }] as const,
+  ...(man ? [['man', { x: man.x, y: 0.95, z: man.z }] as const] : []),
+])
   for (const how of ['far', 'near']) {
     // Whichever it was drawn as last, it stays that way at 11 m.
     for (const v of [how === 'far' ? off + 20 : off - 8, off]) {

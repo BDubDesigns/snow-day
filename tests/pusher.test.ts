@@ -5,7 +5,7 @@ import { atHouse } from '../src/core/house';
 import { restart } from '../src/core/state';
 import { stormOf } from '../src/core/storm';
 import type { StormId } from '../src/data';
-import { data, game, Script } from './play';
+import { data, game, must, Script } from './play';
 import { pushWalk } from './walker';
 
 const pushing = (id: StormId = 'fresh'): Script => {
@@ -581,7 +581,7 @@ describe('the wide pusher', () => {
 
   it('stops against the house, the snowman and the car without going into any of them', () => {
     const s = pushing();
-    const { snowman } = data.yard;
+    const snowman = must(data.yard.snowman);
     s.put(snowman.x, snowman.z + 1.9);
     upTheWalk(s, 2);
     const { digAt } = s.state.player;

@@ -28,12 +28,12 @@ import { nextUp } from '../src/view/nextUp';
 import { blowDrive } from './blowing';
 import { game, morning, Script } from './play';
 
-// How chapter two opens, and its first gold job: a text from Mr. Linden, a snowblower to save up for, and his whole driveway.
+// How chapter two opens, and its first mission: a text from Mr. Linden, a snowblower to save up for, and his whole driveway.
 
 const { list } = game.career.missions;
 const chapterOne = list.slice(0, list.indexOf('linden'));
 const blower = game.career.shop.find((w) => w.tool === 'blower')?.price ?? 0;
-const goldOn = (c: Career): Offer | undefined => offers(game, c).find((o) => o.gold);
+const goldOn = (c: Career): Offer | undefined => offers(game, c).find((o) => o.story);
 /** The evening they drove off in the truck, with chapter one behind them. */
 const droveOff = (change: Partial<Career> = {}): Career =>
   turnPage(
@@ -97,14 +97,14 @@ describe('the start of chapter two', () => {
     expect(startingOn(game, sleep(game, past))).toBeNull();
   });
 
-  it('has to be about the first gold job there is in it, and come after one that ends', () => {
+  it('has to be about the first mission there is in it, and come after one that ends', () => {
     const { career } = rawGameData;
     const [one, two] = career.chapters;
     const says = (chapters: unknown[], what: RegExp): void => {
       const raw = { ...rawGameData, career: { ...career, chapters } } as typeof rawGameData;
       expect(() => parseGameData(raw)).toThrow(what);
     };
-    says([one, { ...two, opens: { ...two?.opens, about: 'mill' } }], /first gold job in it/);
+    says([one, { ...two, opens: { ...two?.opens, about: 'mill' } }], /first mission in it/);
     says([{ title: 'Chapter one' }, two], /ever get to the next one/);
   });
 });
@@ -114,7 +114,7 @@ describe('saving up for the snowblower', () => {
     const poor = begun(firstMorningOf(game, 2) as Career);
     expect(poor.money).toBeLessThan(blower);
     expect(goldSpot(game, poor)).toMatchObject({ is: 'save', goal: { what: 'blower' } });
-    expect(nextUp(game, poor, null).says).toContain("Mr. Linden's gold job");
+    expect(nextUp(game, poor, null).says).toContain("Mr. Linden's mission");
     const ready = savedUpFor(game, 'blower') as Career;
     expect(startingOn(game, ready)).toBeNull();
     expect(goldCard(game, ready, goldSpot(game, ready))).toMatchObject({
@@ -134,7 +134,7 @@ describe('saving up for the snowblower', () => {
         c = sleep(game, c);
         continue;
       }
-      expect(offer.gold).toBe(false);
+      expect(offer.story).toBe(false);
       c = getPaid(game, c, offer, 100);
       jobs++;
     }
@@ -168,7 +168,7 @@ describe("Mr. Linden's driveway", () => {
     expect(after.some((o) => o.neighbor.id === 'sorrel')).toBe(true);
     const again = after.filter((o) => o.neighbor.id === 'linden');
     expect(again.length).toBeGreaterThan(0);
-    for (const o of again) expect(o.gold || o.mission !== undefined).toBe(false);
+    for (const o of again) expect(o.story || o.mission !== undefined).toBe(false);
   });
 
   it('is back in the morning if they pack it in halfway', () => {

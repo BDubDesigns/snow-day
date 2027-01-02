@@ -41,7 +41,7 @@ describe('where the demo ends', () => {
       // They buy what they've saved for as soon as they can.
       const next = nextUp(data, career);
       career = (next && buy(data, career, next)) ?? career;
-      const last = offers(data, career).find((o) => o.gold) ?? offers(data, career).at(-1);
+      const last = offers(data, career).find((o) => o.story) ?? offers(data, career).at(-1);
       career = last ? work(career, last.neighbor.id) : sleep(data, career);
     }
     expect(isOver(data, demo, career)).toBe(true);

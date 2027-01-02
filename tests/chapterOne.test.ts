@@ -26,11 +26,11 @@ import { nextUp } from '../src/view/nextUp';
 import { game, morning, Script } from './play';
 import { clearLegs } from './walker';
 
-// The last two gold jobs of chapter one, and how it ends: the cars at the bar, the camper in the barn, and the truck.
+// The last two missions of chapter one, and how it ends: the cars at the bar, the camper in the barn, and the truck.
 
 const { list } = game.career.missions;
 const before = (id: string): string[] => list.slice(0, list.indexOf(id));
-const goldOn = (c: Career): Offer | undefined => offers(game, c).find((o) => o.gold);
+const goldOn = (c: Career): Offer | undefined => offers(game, c).find((o) => o.story);
 const goldOf = (c: Career, id: string): Offer => {
   const offer = goldOn(c);
   if (offer?.neighbor.id !== id) throw new Error(`It's ${offer?.neighbor.id ?? 'nobody'}`);
@@ -40,6 +40,7 @@ const goldOf = (c: Career, id: string): Offer => {
 const upTo = (id: string, change: Partial<Career> = {}): Career =>
   morning(newCareer(game), { done: before(id), storm: 'fresh', ...change });
 const { price } = game.vehicles.truck;
+const { takes = 0 } = game.career.neighbors.find((n) => n.id === 'laurel')?.mission?.off ?? {};
 
 describe('the mill, and the cars at the Plowed Inn', () => {
   it('calls once the firewood is done, and not before', () => {
@@ -95,30 +96,32 @@ describe('whoever is selling the truck', () => {
 
   it('takes the same off it whatever the weather, in place of any cash', () => {
     for (const storm of ['powder', 'fresh', 'wet', 'deep'] as const) {
-      const c = upTo('laurel', { money: 200, storm });
+      const c = upTo('laurel', { money: price / 2, storm });
       const offer = goldOf(c, 'laurel');
-      expect(offer.pays).toBe(150);
+      expect(offer).toMatchObject({ pays: takes, off: 'truck' });
       expect(priceOf(game, c, 'truck')).toBe(price);
       const done = getPaid(game, c, offer, 100);
-      expect(done.money).toBe(200);
-      expect(priceOf(game, done, 'truck')).toBe(price - 150);
+      expect(done.money).toBe(price / 2);
+      expect(priceOf(game, done, 'truck')).toBe(price - takes);
     }
   });
 
   it('leaves the full price on it for somebody who stops halfway', () => {
-    const c = upTo('laurel', { money: 200 });
+    const c = upTo('laurel', { money: price / 2 });
     const half = getPaid(game, c, goldOf(c, 'laurel'), 60);
     expect(priceOf(game, half, 'truck')).toBe(price);
-    expect(half.money).toBeGreaterThan(200);
+    expect(half.money).toBeGreaterThan(c.money);
+    // Nowhere near what it's worth to them finished, however nearly done it was.
+    expect(getPaid(game, c, goldOf(c, 'laurel'), 99).money - c.money).toBeLessThan(takes / 3);
     expect(goldOn(sleep(game, half))?.neighbor.id).toBe('laurel');
   });
 
   it('sells it to them for what it has come down to, and no less', () => {
-    const c = upTo('laurel', { money: 200 });
+    const c = upTo('laurel', { money: price / 2 });
     const done = getPaid(game, c, goldOf(c, 'laurel'), 100);
     expect(rideInReach(game, done)).toBeUndefined();
-    expect(buyRide(game, { ...done, money: 249 }, 'truck')).toBeNull();
-    const theirs = buyRide(game, { ...done, money: 260 }, 'truck');
+    expect(buyRide(game, { ...done, money: price - takes - 1 }, 'truck')).toBeNull();
+    const theirs = buyRide(game, { ...done, money: price - takes + 10 }, 'truck');
     expect(theirs?.money).toBe(10);
     expect(theirs?.rides).toEqual(['truck']);
   });
@@ -157,7 +160,7 @@ describe('a truck bought before any of that', () => {
       const { c, paid } = playOn(early);
       expect(c.done, id).toEqual(expect.arrayContaining(before('linden')));
       // It's money then, since there's nothing left to take it off.
-      expect(paid.get('laurel'), id).toBe(150);
+      expect(paid.get('laurel'), id).toBe(takes);
       expect(c.rides, id).toEqual(['truck']);
       expect(endingIn(game, c, 'truck')?.title, id).toBe('Chapter one');
     }
@@ -168,15 +171,16 @@ describe('a truck bought before any of that', () => {
     expect(goldOf(c, 'laurel').off).toBe('truck');
     const early = buyRide(game, c, 'truck') as Career;
     const offer = goldOf(early, 'laurel');
+    expect(offer).toMatchObject({ pays: takes, back: 'truck' });
     expect(offer.off).toBeUndefined();
     const done = getPaid(game, early, offer, 100);
-    expect(done.money).toBe(150);
+    expect(done.money).toBe(takes);
     expect(endingIn(game, done, 'truck')).not.toBeNull();
   });
 });
 
 describe('the end of the chapter', () => {
-  const done = upTo('linden', { money: 300 });
+  const done = upTo('linden', { money: price });
 
   it('comes the first time they drive off in the truck with it all done, and only then', () => {
     expect(endingIn(game, done, 'car')).toBeNull();
@@ -237,12 +241,12 @@ describe('chapter one from the first morning to the last, the way most people wo
         c = sleep(game, c);
         continue;
       }
-      if (offer.gold) on.set(offer.neighbor.id, c.day);
+      if (offer.story) on.set(offer.neighbor.id, c.day);
       c = getPaid(game, c, offer, 100);
     }
   });
 
-  it('has every gold job in its turn, and then the truck', () => {
+  it('has every mission in its turn, and then the truck', () => {
     expect([...on.keys()]).toEqual([...before('linden'), 'truck']);
   });
 

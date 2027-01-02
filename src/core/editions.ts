@@ -16,7 +16,7 @@ export function isOver(data: GameData, { ends, lastDay }: Edition, career: Caree
         wares(data, career).some((w) => w.tool === ends.tool && w.price <= career.money)
       );
     case 'job':
-      // Left early it isn't, since a gold one's back in the morning.
+      // Left early it isn't, since a mission's back in the morning.
       return career.done.includes(ends.neighbor);
     case 'day':
       return career.day > ends.day;

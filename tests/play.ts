@@ -8,6 +8,12 @@ export const game = loadGameData();
 /** The same, but with nothing along the walk in the first yard, for trying the tools out in the open. */
 export const data: GameData = { ...game, yard: { ...game.yard, blocks: [] } };
 
+/** What a test can't do without. */
+export function must<T>(it: T | null | undefined): T {
+  if (it === null || it === undefined) throw new Error('There is none');
+  return it;
+}
+
 /** A player with a script: holds buttons for a while, a tick at a time. */
 export class Script {
   readonly state: GameState;

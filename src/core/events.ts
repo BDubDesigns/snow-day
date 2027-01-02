@@ -178,7 +178,8 @@ export type GameEvent =
   /** Snow comes down: how much of it was broken ice, and how packed the rest was (0 to 1). */
   | ({ type: 'land'; volume: number; broken: number; packed: number } & At)
   | ({ type: 'snowmanHit'; part: SnowmanPart; power: number; hard: boolean; dist: number } & At)
-  | ({ type: 'headOff' | 'crumble' } & At)
+  /** He's lost his head, or he's come down, or something's blown him to bits. */
+  | ({ type: 'headOff' | 'crumble'; blown?: boolean } & At)
   | { type: 'rebuilt' }
   /** Somebody on their porch waved, said thank you for a job, or ducked a snowball. */
   | { type: 'waved'; house: string; why: Why }

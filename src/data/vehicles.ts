@@ -7,9 +7,10 @@ export const vehicles = {
   truck: {
     name: 'Old pickup',
     says: 'Runs good, heater works, ignore the rust. It gets through snow better than any car, and every tool you own fits in the back.',
-    // Ten jobs in, with the pusher and the brush bought on the way: the fourth morning, for somebody who takes
-    // the best paid calls. tests/career.test.ts keeps it there.
-    price: 400,
+    // Brandon, Jan 1: "a grand at first", and then whoever's selling it takes `takes` off for a favor (career.ts, `laurel`).
+    // The missions alone don't pay for it, so there are a few ordinary ones to do as well (tests/saving.test.ts).
+    // Both are there to be tuned.
+    price: 1000,
     // Out by the road at the store's lot, in the metres of whatever it stands at: nose toward whoever's coming
     // out of the doors, and its side to the road. `noseDeg` is how far round from facing the road it's turned.
     stands: { at: 'store', x: 15.9, z: 23, noseDeg: 105 },

@@ -15,6 +15,7 @@ import {
   rideInReach,
   soldBy,
   type Spent,
+  urgentOn,
 } from '../core/career';
 import { faceOf } from '../core/buttons';
 import { drives, extrasFor, leavesAny, leftHome, needsFor, toStow } from '../core/garage';
@@ -93,15 +94,49 @@ const plain = (s: string): string => s.replace(/[&<>"]/g, (c) => `&#${String(c.c
 export const inWords = (name: string): string =>
   name.startsWith('Town hall') ? `the t${name.slice(1)}` : name.replace(/^The /, 'the ');
 
-/** "Mrs. Alder's", and "The Hallorans\u2019". */
-export const ofName = (name: string): string => `${name}${name.endsWith('s') ? '\u2019' : "'s"}`;
+/** The same at the start of one. On a card or a map it goes by its name alone. */
+export const atStart = (name: string): string =>
+  name.startsWith('Town hall') ? `The t${name.slice(1)}` : name;
 
-/** "Mrs. Alder's gold job". */
-export const goldJobOf = (name: string): string => `${ofName(name)} gold job`;
+/** "Mrs. Alder's", "The Hallorans\u2019" and "The town hall's". */
+export const ofName = (name: string): string =>
+  `${atStart(name)}${name.endsWith('s') ? '\u2019' : "'s"}`;
 
-/** What an offer comes to, in words: "$150", or "$150 off the old pickup" from whoever's selling that. */
-export const payWords = (data: GameData, { pays, off }: Pick<Offer, 'pays' | 'off'>): string =>
-  `${dollars(pays)}${off ? ` off the ${data.vehicles[off].name.toLowerCase()}` : ''}`;
+/** "Mrs. Alder's mission". */
+export const missionOf = (name: string): string => `${ofName(name)} mission`;
+
+/** Till when a job can wait, as somebody would say it, or nothing if that's all day. */
+export const dueBy = (data: GameData, { by }: Pick<Offer, 'by'>): string =>
+  by === 'morning' || by === 'midday' ? data.career.dueBy[by] : '';
+
+/** How a job's marked, on the board, the clipboard and the map: green for a mission, and gold for one that pays double. */
+export interface Marks {
+  mission: boolean;
+  double: boolean;
+}
+export const marksOf = ({ story, double }: Pick<Offer, 'story' | 'double'>): Marks => ({
+  mission: story,
+  double: double !== null,
+});
+
+/** Why a job pays double, to go after how much that is: "double for your first time". Nothing if it doesn't. */
+export function whyDouble(data: GameData, offer: Pick<Offer, 'double' | 'by'>): string {
+  if (!offer.double) return '';
+  return offer.double === 'rush'
+    ? `double for doing it by ${dueBy(data, offer)}`
+    : 'double for your first time';
+}
+
+/** What an offer comes to, for where there's little room: "$50", "$300 off" or "$300 back". */
+export const payShort = ({ pays, off, back }: Pick<Offer, 'pays' | 'off' | 'back'>): string =>
+  `${dollars(pays)}${off ? ' off' : back ? ' back' : ''}`;
+
+/** The same in words: "$50", "$300 off the old pickup" from whoever's selling that, or "$300 back on" it once it's theirs. */
+export function payWords(data: GameData, offer: Pick<Offer, 'pays' | 'off' | 'back'>): string {
+  const ride = offer.off ?? offer.back;
+  const what = ride && data.vehicles[ride].name.toLowerCase();
+  return `${payShort(offer)}${what ? ` ${offer.off ? 'the' : 'on the'} ${what}` : ''}`;
+}
 
 /** Between jobs in Career: how the day's going, who's waiting, and bed. */
 export class JobBoard {
@@ -109,7 +144,7 @@ export class JobBoard {
   readonly #root: HTMLElement;
   readonly #hooks: { take: (offer: Offer) => void; bed: () => void; over: () => void };
   /**
-   * The gold place, over the neighbors, for when there's no gold job to go in with them: what to go and buy or load,
+   * The gold place, over the neighbors, for when there's no mission to go in with them: what to go and buy or load,
    * or what's coming. One of these or the other: it's only a button while there's something to press it for.
    */
   readonly #quest: HTMLButtonElement;
@@ -193,24 +228,24 @@ export class JobBoard {
     calls.innerHTML = '';
     const quest = this.#drawGold(goldCard(this.#data, career, goldSpot(this.#data, career)));
     const jobs = waiting.map((offer, i) => {
-      const { neighbor, says, pays, car, gold, urgent, mission, off } = offer;
+      const { neighbor, says, car, story, double, mission, off, back } = offer;
       // The one that's all about the ice has said so.
       const icy = offer.icy && !mission?.freeze;
       const bring = this.#bring(desk, offer);
       const el = document.createElement('button');
-      el.className = `call${gold ? ' gold' : urgent ? ' urgent' : ''}`;
+      el.className = `call${story ? ' story' : ''}${double ? ' double' : ''}`;
+      const due = dueBy(this.#data, offer);
       const tags = [
-        ...(off ? [payWords(this.#data, offer)] : []),
-        ...(gold && !off
-          ? [`Pays ${this.#data.career.missions.pays === 2 ? 'double' : 'extra'}`]
-          : []),
-        ...(this.#due(offer) ? [`Due by ${this.#due(offer)}`] : []),
-      ];
+        ...(story ? [['mission', 'Mission']] : []),
+        ...(off || back ? [['gold', payWords(this.#data, offer)]] : []),
+        ...(double ? [['gold', 'Double pay', double === 'rush' ? 'rush job' : 'first time']] : []),
+      ] as [string, string, string?][];
+      // Why it's double goes when there's no room for it.
       const tag = tags.length
-        ? `<em>${tags.map((t) => `<span>${plain(t)}</span>`).join('')}</em>`
+        ? `<em>${tags.map(([is, t, why]) => `<span class="${is}">${plain(t)}${why ? `<s>: ${why}</s>` : ''}</span>`).join('')}</em>`
         : '';
       const caps = this.#caps(i + (quest ? 2 : 1));
-      el.innerHTML = `<img src="${cardPicture(pictureOf(neighbor), storm.id, hour) ?? ''}" alt="">${tag}${caps}<b>${plain(neighbor.name)}</b><i>${dollars(pays)}${off ? ' off' : ''}</i><small>${plain(says)}${car && !bring ? '. Clear the car too' : ''}${icy ? '. Icy' : ''}</small>${bring}`;
+      el.innerHTML = `<img src="${cardPicture(pictureOf(neighbor), storm.id, hour) ?? ''}" alt="">${tag}${caps}<b>${plain(neighbor.name)}</b><i>${payShort(offer)}</i><small>${plain(due ? `Due by ${due}. ${says}` : says)}${car && !bring ? '. Clear the car too' : ''}${icy ? '. Icy' : ''}</small>${bring}`;
       el.addEventListener('click', () => {
         this.#hooks.take(offer);
       });
@@ -249,12 +284,6 @@ export class JobBoard {
     return press;
   }
 
-  /** What a job that can't wait has to be done by, as somebody would say it. */
-  #due({ by }: Offer): string {
-    const { dueBy } = this.#data.career;
-    return by === 'morning' || by === 'midday' ? dueBy[by] : '';
-  }
-
   /** The one thing worth a word on top of the weather: what's gone, what can't wait, or something new. */
   #says({ career }: Desk, waiting: readonly Offer[]): string {
     // Said the once, as soon as it's too late.
@@ -264,11 +293,10 @@ export class JobBoard {
       ? missed(this.#data, career).find((n) => !before.includes(n))
       : undefined;
     if (gone) {
-      const { urgent } = this.#data.career;
-      const gold = missionsOn(this.#data, career).includes(gone.id);
-      return urgent.who.includes(gone.id)
-        ? `${gone.name} couldn't wait. Somebody else dug that one out.`
-        : `Too late for ${inWords(gone.name)}${gold ? ". That one's back tomorrow" : ' today'}.`;
+      const story = missionsOn(this.#data, career).includes(gone.id);
+      return urgentOn(career)?.id === gone.id
+        ? `${atStart(gone.name)} couldn't wait. Somebody else dug that one out.`
+        : `Too late for ${inWords(gone.name)}${story ? ". That one's back tomorrow" : ' today'}.`;
     }
     // What's for sale for the front of the truck, once there's a truck. With the money for it, that's the news.
     const gear = gearWanted(this.#data, career);
@@ -280,18 +308,20 @@ export class JobBoard {
         : `The old guy at the Plowed Inn has a big blower for your truck, for ${dollars(price)}.`;
     if (gear && career.money >= price) return forSale;
     const rush = waiting.find((o) => o.urgent);
-    const hurry = rush && `${rush.neighbor.name} can't wait: that's due by ${this.#due(rush)}.`;
-    const gold = waiting.find((o) => o.gold);
-    if (gold) {
-      const by = this.#due(gold);
+    const hurry =
+      rush &&
+      `${atStart(rush.neighbor.name)} is in a rush: do it by ${dueBy(this.#data, rush)}, and it pays double.`;
+    const story = waiting.find((o) => o.story);
+    if (story) {
+      const by = dueBy(this.#data, story);
       const rest = by
-        ? `It's due by ${by}, or it waits till tomorrow.`
-        : gold.off
-          ? `It's ${payWords(this.#data, gold)}.`
-          : 'It pays double.';
+        ? `Do it by ${by}, and it pays double. Any later, and it waits till tomorrow.`
+        : story.off || story.back
+          ? `It's ${payWords(this.#data, story)}.`
+          : '';
       const due = toStow(this.#data, career);
       const first = due ? `Load the ${toolName(this.#data, due as WareId)}, and then` : 'Next:';
-      return `${first} ${inWords(goldJobOf(gold.neighbor.name))}. ${hurry ?? rest}`;
+      return `${first} ${inWords(missionOf(story.neighbor.name))}. ${hurry ?? rest}`.trim();
     }
     if (hurry) return hurry;
     if (gear) return forSale;

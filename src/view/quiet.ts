@@ -184,9 +184,9 @@ export const HINTS: readonly Hint[] = [
     id: 'plow',
     at: 'wheel',
     say: {
-      touch: 'Tap Drop blade and drive. The arrows swing it round',
-      keys: 'Q drops the blade and lifts it. Z and C swing it round',
-      pad: '{tool} drops the blade and lifts it. The left and right arrows swing it round',
+      touch: 'Tap Drop blade and drive. The arrows swing it around',
+      keys: 'Q drops the blade and lifts it. Z and C swing it around',
+      pad: '{tool} drops the blade and lifts it. The left and right arrows swing it around',
     },
     when: (e) => e.type === 'plowReady' && !e.down,
     done: (e) => e.type === 'blade',
@@ -238,7 +238,7 @@ export const HINTS: readonly Hint[] = [
   {
     id: 'ice',
     has: 'salt',
-    say: 'Ice! Chop it, or shake salt on it',
+    say: 'Ice! Chop it, or shake ice melt on it',
     when: (e) => e.type === 'iceSeen',
     done: (e) => e.type === 'chop' || (e.type === 'salt' && e.share > 0),
   },
@@ -258,7 +258,7 @@ export const HINTS: readonly Hint[] = [
   {
     id: 'salted',
     has: 'salt',
-    say: 'Salt takes a minute. Work somewhere else',
+    say: 'Ice melt takes a minute. Work somewhere else',
     when: (e) => e.type === 'salt' && e.share > 0.2,
     done: (e) => e.type === 'slushy',
   },

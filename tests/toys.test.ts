@@ -19,7 +19,7 @@ import { arcadeJob } from '../src/core/recipe';
 import { restart } from '../src/core/state';
 import { stormOf } from '../src/core/storm';
 import { blowClear } from './bangs';
-import { data, game, Script } from './play';
+import { data, game, must, Script } from './play';
 
 const cracker = data.toys.firecracker;
 /** In the middle of the lawn, with nothing near. */
@@ -167,11 +167,12 @@ describe('the bang', () => {
 
   it('takes the snowman apart, and makes a hash of a walk that was clear', () => {
     const s = thrower();
-    const man = s.state.snowman;
+    const man = must(s.state.snowman);
     s.put(man.x, man.z + 2.6);
     s.face(man.x, 0, man.z + 1);
     light(s).run(3.2);
-    expect(s.saw('headOff')).toBe(1);
+    expect(s.saw('crumble')).toBe(1);
+    expect(man.stump).toBe(true);
   });
 
   it('shakes the snow off a car beside it, and only the real amount', () => {

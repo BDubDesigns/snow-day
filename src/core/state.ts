@@ -1,4 +1,4 @@
-import type { GameData, ShovelId, ToolId, ToyId } from '../data';
+import type { GameData, ShovelId, SnowmanKind, ToolId, ToyId } from '../data';
 import { CarSnow, type Face } from './carSnow';
 import type { GameEvent } from './events';
 import { newJob, type Job } from './job';
@@ -342,7 +342,7 @@ export interface ShovelItem {
   held: boolean;
 }
 
-export type BodyKind = 'ball' | 'clump' | 'head' | 'hat' | 'toy';
+export type BodyKind = 'ball' | 'clump' | 'head' | 'hat' | 'arm' | 'toy';
 
 /** Something in the air (or a hat lying in the snow). */
 export interface Body {
@@ -372,6 +372,10 @@ export interface Body {
   toy?: ToyId;
   fuseS?: number;
   perched?: boolean;
+  /** What's come off a snowman, and which one it was. */
+  man?: SnowmanKind;
+  /** It's stuck in the side of a snowman. */
+  inMan?: boolean;
   /** Another player threw it. It only flies here: what it does where it lands is done in their game. */
   theirs?: boolean;
 }
@@ -402,7 +406,8 @@ export interface GameState {
   stuckPiles: { made: number; list: Map<number, StuckPile> };
   bodies: Body[];
   nextBody: number;
-  snowman: Snowman;
+  /** The one in this yard, if anybody's made one. */
+  snowman: Snowman | null;
   /** The icy patch, as shares of what there was: ice left, ice in plain sight, and slush. */
   ice: { left: number; shown: number; slush: number; seen: boolean; told: boolean };
   job: Job;

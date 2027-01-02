@@ -12,7 +12,7 @@ import { mail } from './mail';
 import { askSign, askSignAt } from './askSign';
 import { gateLamp, shopSign, signAt } from './shopSign';
 
-// What's changed in town for what they've done in Career: each of the gold jobs leaves something behind for good. One more of
+// What's changed in town for what they've done in Career: each of the missions leaves something behind for good. One more of
 // them is one more line in `MAKES`. Somewhere that isn't there simply has nothing to show for it yet.
 
 const SHINE = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
@@ -34,7 +34,7 @@ export class HelpedView {
   readonly #data: GameData;
   readonly #prop: THREE.Material;
   readonly #made = new Map<House['id'], Left>();
-  /** Whose gold jobs are done, by house. Null in Arcade, where everything's just as it's always been. */
+  /** Whose missions are done, by house. Null in Arcade, where everything's just as it's always been. */
   #on: readonly string[] | null = null;
   /** The Grange isn't always dancing: only once it's been cleared that day, and of an afternoon. */
   dancing = false;

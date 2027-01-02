@@ -1,6 +1,7 @@
 import { type Goal, whoseIs } from '../../core/places';
 import { pastDrift } from '../../core/town';
 import type { GameData } from '../../data';
+import type { Marks } from '../jobBoard';
 import { wayColours } from './navMap';
 import picture from './town.webp';
 
@@ -21,8 +22,8 @@ export interface Here {
   ownWay: readonly Spot[];
   /** In Career, so houses go by whose they are. */
   who: boolean;
-  /** The job they've taken, for as long as it's to do: where that is, who's waiting, and whether it's one of the story's. */
-  job: { at: string; name: string; mission: boolean } | null;
+  /** The job they've taken, for as long as it's to do: where that is, and who's waiting. */
+  job: ({ at: string; name: string } & Marks) | null;
 }
 
 interface Spot {
@@ -169,7 +170,13 @@ export class TownMap {
     const at = theirs?.goal ?? (job ? way.at(-1) : undefined);
     this.#waits.hidden = !at;
     if (at && job) {
-      this.#waits.textContent = job.name;
+      const tag = (is: string, textContent: string): HTMLElement =>
+        Object.assign(document.createElement('small'), { className: is, textContent });
+      this.#waits.replaceChildren(
+        job.name,
+        ...(job.mission ? [tag('mission', 'Mission')] : []),
+        ...(job.double ? [tag('gold', '\u2605 Double pay')] : []),
+      );
       this.#put(this.#waits, at);
       this.#waits.classList.toggle('over', parseFloat(this.#waits.style.top) > 82);
       this.#waits.style.left = `clamp(46px, ${this.#waits.style.left}, calc(100% - 46px))`;

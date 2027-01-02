@@ -33,7 +33,7 @@ export class GraphicsPage implements Page {
         graphics.pick = b.dataset['level'] ?? AUTO;
         level();
       });
-    this.#full = new Switch('Full screen', 'No bars round the edge', saved.full, (on) => {
+    this.#full = new Switch('Full screen', 'No bars around the edge', saved.full, (on) => {
       saved.full = on;
       hooks.full(on);
       hooks.save();

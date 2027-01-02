@@ -73,10 +73,10 @@ describe('the cards about something new', () => {
       '1.1 few',
       '1.2 store',
       '1.3 evening',
-      '2.0 gold',
+      '2.0 mission',
       '2.1 everybody',
       '3.0 wet',
-      '4.0 doctor',
+      '4.0 rush',
       '4.0 longWalk',
       '8.0 deep',
     ]);
@@ -98,7 +98,7 @@ describe('the cards about something new', () => {
       }
   });
 
-  it('only promise both neighbors, and a gold job in the morning, when that is how it goes', () => {
+  it('only promise both neighbors, and a mission in the morning, when that is how it goes', () => {
     const { few } = data.career.firstDays;
     // Mrs. Alder's finished, or given up on, on the first day or after some slept away.
     for (const percent of [100, 30])
@@ -113,7 +113,7 @@ describe('the cards about something new', () => {
           c = getPaid(data, c, offer as Offer, percent);
         }
         const [first, ...others] = offers(data, sleep(data, c));
-        expect([first?.gold, others.length]).toEqual([true, 0]);
+        expect([first?.story, others.length]).toEqual([true, 0]);
       }
   });
 
@@ -128,12 +128,14 @@ describe('the cards about something new', () => {
   });
 
   it('say who it is and when it is due, for the ones that have to', () => {
-    const at = (id: string): ReturnType<typeof lessonDue> =>
-      lessonDue(data, morningOf(data, id) as Career, { at: 'board' });
-    expect(at('hall')).toMatchObject({ card: { id: 'gold' }, words: { by: 'morning' } });
-    expect(at('rowan')).toMatchObject({
-      card: { id: 'doctor' },
-      words: { who: 'Dr. Rowan', by: 'midday' },
+    const at = (id: string, when?: 'rush'): ReturnType<typeof lessonDue> =>
+      lessonDue(data, morningOf(data, id, when) as Career, { at: 'board' });
+    // The town hall's first time is a mission with no hurry to it. It's the second time that there is one.
+    expect(at('hall')).toMatchObject({ card: { id: 'mission' }, words: { who: 'Town hall' } });
+    expect(at('hall')?.words.by).toBeUndefined();
+    expect(at('hall', 'rush')).toMatchObject({
+      card: { id: 'rush' },
+      words: { who: 'Town hall', by: 'morning' },
     });
     expect(data.career.neighbors.find((n) => n.id === 'hall')?.name).toBe('Town hall');
   });
@@ -145,15 +147,15 @@ describe('the cards about something new', () => {
     };
     const done = ['alder', 'birch', 'pruitt'];
     const tools = ['red', 'pusher'] as Career['tools'];
-    // The town hall's new to them, and so's a snowblower, so they still hear about those.
+    // The town hall's new to them, and so are a rush and a snowblower, so they still hear about those.
     expect([...old({ day: 12, night: 12, done, tools, load: tools }).taught].sort()).toEqual(
       lessonIds(data)
-        .filter((id) => !['gold', 'driveway', 'trunk'].includes(id))
+        .filter((id) => !['mission', 'rush', 'driveway', 'trunk'].includes(id))
         .sort(),
     );
     const third = old({ day: 3, night: 3, storm: 'wet', done: ['alder'] });
     for (const id of ['few', 'everybody']) expect(third.taught).toContain(id);
-    for (const id of ['wet', 'deep', 'doctor', 'longWalk']) expect(third.taught).not.toContain(id);
+    for (const id of ['wet', 'deep', 'rush', 'longWalk']) expect(third.taught).not.toContain(id);
     expect(old({}).taught).toEqual([]);
   });
 

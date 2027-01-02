@@ -30,7 +30,10 @@ describe('game data', () => {
       { missions: { ...career.missions, list: ['alder', 'linden', 'hall'] } },
       /the rest wait for it/,
     );
-    says({ urgent: { ...career.urgent, who: ['alder'] } }, /a mission already/);
+    says(
+      { urgent: { ...career.urgent, who: [{ id: 'mill', says: 'Quick', by: ['morning'] }] } },
+      /only ever call the once/,
+    );
     says({ urgent: { ...career.urgent, everyDays: [5, 2] } }, /more than the most/);
     says({ spare: 5 }, /than there is room for/);
     const { waits } = career.weather;
@@ -49,7 +52,7 @@ describe('game data', () => {
   it('fails loudly when numbers disagree across files', () => {
     const bad = {
       ...rawGameData,
-      yard: { ...rawGameData.yard, snowman: { x: 40, z: 0, yawDeg: 0 } },
+      yard: { ...rawGameData.yard, snowman: { x: 40, z: 0, yawDeg: 0, kind: 'tall' } },
     };
     expect(() => parseGameData(bad)).toThrow(/out of the yard/);
   });

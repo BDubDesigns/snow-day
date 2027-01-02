@@ -943,6 +943,9 @@ export class Sound {
           break;
         case 'crumble':
           this.#puff(380, 0.5, 0.5, 0.01, 0.5, 0, 140);
+          // Every lump of him comes down somewhere.
+          if (e.blown)
+            for (const s of [0.5, 0.72, 0.88]) this.#puff(300, 0.6, 0.3, 0.01, 0.3, s, 130);
           break;
         case 'rebuilt':
           for (const [i, f] of [392, 494, 587, 784].entries())

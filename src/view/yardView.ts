@@ -14,7 +14,7 @@ import { glowPoints } from './particles';
 import { atOnce } from '../core/atOnce';
 import { inBlocks, type Walls } from './propKit';
 import { Ride } from './ride';
-import { FarSnowman, readySnowman, SnowmanView } from './snowmanView';
+import { FarSnowman, LooseParts, readySnowman, SnowmanView } from './snowmanView';
 import { type Detail, SnowMesh } from './snowMesh';
 import { townFrame } from './townView';
 import { wireMaterial } from './wireFence';
@@ -56,10 +56,11 @@ export class YardView {
   readonly #kit: Kit;
   /** The house and what stands round it, and whatever goes with those. */
   readonly #props = new THREE.Group();
-  readonly #snowman: SnowmanView;
+  readonly #snowman: SnowmanView | null = null;
+  readonly #loose: LooseParts;
   /** The snowman and the car as they look from further off, where nothing else in the yard moves about. */
   readonly #far = new THREE.Group();
-  readonly #farSnowman: FarSnowman;
+  readonly #farSnowman: FarSnowman | null = null;
   #farCar: FarCar | null = null;
   /** Its snow, once some has been laid, and how that's been carried about. */
   snow: SnowMesh | null = null;
@@ -114,10 +115,15 @@ export class YardView {
     this.#mat = trampoline ? new MatView(data, trampoline) : null;
     if (this.#mat) this.#props.add(this.#mat.mesh);
     this.chimney = chimney;
-    this.#snowman = new SnowmanView(data, kit.prop());
-    this.#props.add(this.#snowman.group, ...this.#snowman.looseParts);
-    this.#farSnowman = new FarSnowman(data, kit.prop());
-    this.#far.add(this.#farSnowman.mesh);
+    this.#loose = new LooseParts(data, kit.prop());
+    this.#props.add(this.#loose.group);
+    const kind = data.yard.snowman?.kind;
+    if (kind) {
+      this.#snowman = new SnowmanView(data, kind, kit.prop());
+      this.#props.add(this.#snowman.group);
+      this.#farSnowman = new FarSnowman(data, kind, kit.prop());
+      this.#far.add(this.#farSnowman.mesh);
+    }
     this.group.add(this.#props, this.#far);
   }
 
@@ -190,13 +196,21 @@ export class YardView {
 
   #stand(snowman: Lies['snowman']): void {
     this.#man = snowman;
-    this.#snowman.update({ snowman, bodies: [] }, 0);
+    if (snowman) this.#snowman?.update(snowman, 0);
+    this.#loose.update([]);
     this.#farAgain();
+  }
+
+  /** Something's been thrown at him from out in the street. Returns true if he's not as he was. */
+  struck(dt: number): boolean {
+    if (!this.#man || !this.#snowman) return false;
+    this.#farSnowman?.update(this.#man);
+    return this.#snowman.update(this.#man, dt);
   }
 
   /** Makes the ones for further off match what's there now. */
   #farAgain(): void {
-    if (this.#man) this.#farSnowman.update(this.#man);
+    if (this.#man) this.#farSnowman?.update(this.#man);
     this.#farCar?.update();
   }
 
@@ -254,9 +268,10 @@ export class YardView {
     if (!this.#skip && this.snow?.update()) this.snow.changed.forEach(lay);
     this.#mat?.update(friend ? [state.player, friend] : [state.player], dt);
     this.#man = state.snowman;
-    const man = this.#snowman.update(state, dt);
+    const man = (state.snowman && this.#snowman?.update(state.snowman, dt)) ?? false;
+    const loose = this.#loose.update(state.bodies);
     const car = this.car?.update(dt) ?? false;
-    return man || car;
+    return man || loose || car;
   }
 
   /** Lets go of everything it had on the graphics chip, for good. */

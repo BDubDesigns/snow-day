@@ -64,7 +64,7 @@ function stroke(ink: Ink, points: readonly (readonly [number, number])[], wide: 
   ink.stroke();
 }
 
-/** The paper: a yellow sheet off a legal pad, a page out of a notebook, a plain card, or gold for a gold job. */
+/** The paper: a yellow sheet off a legal pad, a page out of a notebook, a plain card, or gold for one that pays double. */
 function paper(ink: Ink, w: number, h: number, gold: boolean, r: (n: number) => number): void {
   const kind = gold ? 3 : Math.floor(r(9) * 3);
   const colour = ['#fbf0a3', '#f8f6ee', '#efe6d2', '#ffd24d'][kind] as string;
@@ -102,7 +102,7 @@ function paper(ink: Ink, w: number, h: number, gold: boolean, r: (n: number) => 
 /** One of those: who, where they live, and what it pays. */
 function paint(ink: Ink, note: Note, w: number, h: number): void {
   const r = scatter(note.id);
-  paper(ink, w, h, note.gold, r);
+  paper(ink, w, h, note.double, r);
   const mid = w * 0.52;
   const room = w * 0.84;
   const pen = PENS[Math.floor(r(6) * PENS.length)] as string;
@@ -145,8 +145,19 @@ function paint(ink: Ink, note: Note, w: number, h: number): void {
       h * 0.012,
     );
   }
-  // A gold star, the sort that goes on homework.
-  if (note.gold) {
+  // Stuck on across the corner, in green, for a mission.
+  if (note.story) {
+    ink.save();
+    ink.translate(w * 0.17, h * 0.1);
+    ink.rotate(-0.1);
+    ink.fillStyle = '#0f8f31';
+    ink.fillRect(-w * 0.155, -h * 0.062, w * 0.34, h * 0.124);
+    ink.fillStyle = '#ffffff';
+    write(ink, 'Mission', { x: w * 0.015, y: 0, room: w * 0.3, px: h * 0.085 }, r);
+    ink.restore();
+  }
+  // A star, the sort that goes on homework, with how many times over it pays.
+  if (note.double) {
     const [sx, sy, big] = [w * 0.87, h * 0.13, w * 0.1];
     ink.beginPath();
     for (let i = 0; i < 10; i++) {

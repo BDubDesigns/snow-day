@@ -62,6 +62,8 @@ export const snowSchema = z.object({
 const shovelId = z.enum(['red', 'steel', 'pusher', 'blower']);
 /** Things nobody needs, for the fun of it. Each has its numbers in toys.ts. */
 const toyId = z.enum(['firecracker']);
+/** The snowmen there are, and there's one of each (data/play.ts). */
+const snowmanKind = z.enum(['tall', 'crooked', 'round', 'tiny', 'melted']);
 /** Anything they can have in hand. */
 const toolId = z.enum([...shovelId.options, 'salt', 'hands', 'brush', ...toyId.options]);
 
@@ -217,7 +219,8 @@ export const yardSchema = z.object({
   /** The bank the snowplough left across the end of the driveway. */
   plowBank: patch.extend({ extraM: positive }).optional(),
   shovelSpots: z.array(spot.extend({ shovel: shovelId, yawDeg: z.number() })),
-  snowman: spot.extend({ yawDeg: z.number() }),
+  /** Somebody in this house has made one, and which of them it is. Most yards haven't got one. */
+  snowman: spot.extend({ yawDeg: z.number(), kind: snowmanKind }).optional(),
 });
 
 /** The ploughed road past every yard, and the snow the plough threw up along both sides of it. */
@@ -827,7 +830,7 @@ const toySchema = z.object({
     upMps: z.tuple([positive, positive]),
     /** It shakes the snow off a car this near, this share of it. */
     car: z.object({ m: positive, share }),
-    /** This near, the snowman loses his head, or all but his feet. */
+    /** This far or nearer from it to the side of a snowman, his head comes off, or there's nothing left of him but a stump. */
     snowman: z.object({ headM: positive, allM: positive }),
     /** Anybody on a porch this near jumps. */
     startlesM: positive,
@@ -837,16 +840,33 @@ const toySchema = z.object({
 });
 export const toysSchema = z.record(toyId, toySchema);
 
-const ballPart = z.object({ r: positive, y: positive, hp: z.number().int().min(0) });
-export const snowmanSchema = z.object({
+/** How high its middle is, and how far that is to his left and out in front, for one who leans (m). */
+const manPart = z.object({
+  r: positive,
+  y: positive,
+  x: z.number().optional(),
+  z: z.number().optional(),
+});
+const ballPart = manPart.extend({ hp: z.number().int().min(0) });
+/** What he looks like besides is in view/snowmanView.ts. With no middle he's two balls high. */
+const snowmanKindSchema = z.object({
   base: ballPart,
-  middle: ballPart,
+  middle: ballPart.optional(),
   head: ballPart,
-  hat: z.object({ r: positive, y: positive }),
+  hat: manPart,
+  /** The snow there is in him to fly about, next to the biggest (1). */
+  snow: positive,
+});
+export const snowmanSchema = z.object({
+  kinds: z.record(snowmanKind, snowmanKindSchema),
   /** Hits a hard throw is worth. A regular one is worth 1. */
   hardDamage: count,
-  spillM3: z.object({ head: positive, middle: positive }),
+  spillM3: z.object({ head: positive, middle: positive, base: positive }),
+  /** How many lumps he goes up in when something blows him to bits. */
+  bits: count,
   rebuildS: positive,
+  /** And after he's been blown to bits. */
+  blownS: positive,
   rebuildClearM: positive,
 });
 
@@ -1020,8 +1040,6 @@ export const careerSchema = z.object({
   missions: z.object({
     /** How many are on the board at once. */
     atOnce: count,
-    /** The first time one's finished it pays this many times over. After that it's one of the regular jobs. */
-    pays: positive,
     list: z.array(z.string().min(1)),
   }),
   /** The parts of the story: how each one opens, after the first, and where it ends. career.ts says how that goes. */
@@ -1035,7 +1053,7 @@ export const careerSchema = z.object({
           ready: z.object({ text: line, jar: line }),
         })
         .optional(),
-      /** With this gold job done, and everything before it, the first time they drive off in that. */
+      /** With this mission done, and everything before it, the first time they drive off in that. */
       ends: z
         .object({ says: line, next: line, last: z.string().min(1), ride: vehicleId })
         .optional(),
@@ -1047,15 +1065,24 @@ export const careerSchema = z.object({
     few: z.array(z.string().min(1)).min(1),
     longWalks: z.array(z.string().min(1)).min(1),
   }),
-  /** Somebody who can't wait. career.ts says how the days are picked. */
+  /** What anybody's first finished job for somebody pays, times over, and anything with a time it's due by. Never both. */
+  double: positive,
+  /** Somebody in a rush, who they've been to before. career.ts says how the days are picked. */
   urgent: z.object({
-    who: z.array(z.string().min(1)).min(1),
-    pays: positive,
+    who: z
+      .array(
+        z.object({
+          id: z.string().min(1),
+          /** What its card says instead, that day. */
+          says: z.string().min(1),
+          by: z.array(hour.extract(['morning', 'midday'])).min(1),
+        }),
+      )
+      .min(1),
     first: count,
     everyDays: z.tuple([count, count]),
-    by: z.array(hour.extract(['morning', 'midday'])).min(1),
   }),
-  /** It freezes now and then, once they've done the gold job `after` is. career.ts says how. */
+  /** It freezes now and then, once they've done the mission `after` is. career.ts says how. */
   ice: z.object({ after: z.string().min(1), everyDays: count, pays: count, lbPerDollar: positive }),
   gasPerMin: positive,
   firstTank: z.number().nonnegative(),
@@ -1071,8 +1098,6 @@ export const careerSchema = z.object({
         /** They only want the front walk done, and not the driveway. */
         walk: z.boolean().default(false),
         pays: count,
-        /** It's no use to them any later in the day than this. */
-        by: hour.extract(['morning', 'midday']).optional(),
         /** They call every day that they can. The rest take turns. */
         steady: z.boolean().default(false),
         /** They only call somebody who has one of these. */
@@ -1111,10 +1136,11 @@ export const careerSchema = z.object({
             /** What somebody has to say as each thing on the clipboard gets its check. */
             grumbles: z.partialRecord(lineId, line).optional(),
             /**
-             * It's what they're selling that it pays for. What it pays comes off the price of that, or it's cash for somebody
-             * who owns one already. They call once somebody's saved this share of the price.
+             * It's what they're selling that it pays for, and nothing else. This much (`takes`, whole dollars) comes off the price
+             * of that, or somebody who's bought it already gets that much back, and then its card says `theirs`. They call once
+             * somebody's saved this share of the price.
              */
-            off: z.object({ ride: vehicleId, from: share }).optional(),
+            off: z.object({ ride: vehicleId, from: share, takes: count, theirs: line }).optional(),
           })
           .optional(),
         /** They only ever call about this the once, so after that it's no regular job. */
@@ -1144,7 +1170,7 @@ export const careerSchema = z.object({
     waits: z.object({
       storm: stormId,
       needs: toolId,
-      /** And till this gold job's done. */
+      /** And till this mission's done. */
       done: z.string().min(1),
       meanwhile: z.array(stormId).min(2),
     }),
@@ -1157,8 +1183,8 @@ export const careerSchema = z.object({
       price: count,
       /** It's no use to them before they own this: another tool, or something big enough to carry it. */
       needs: z.enum([...toolId.options, ...vehicleId.options]).optional(),
-      /** They can buy as many as they like, one at a time, and each is gone once it's used. */
-      each: z.literal(true).optional(),
+      /** The price is for one. They can buy as many as they like, this many at a time, and each is gone once it's used. */
+      each: z.array(count).min(1).optional(),
     }),
   ),
 });
@@ -1206,7 +1232,7 @@ const lessonWhen = z.enum([
   'dayDone',
   'fullTrunk',
   'fewCall',
-  'goldDue',
+  'mission',
   'everybodyCalls',
   'urgent',
   'firstTool',
@@ -1413,8 +1439,6 @@ export const storeSchema = z.object({
   }),
   takeS: positive,
   againS: positive,
-  /** Of what's sold by the one, a press held this long goes on buying, one every so often (s). */
-  more: z.object({ afterS: positive, everyS: positive }),
   newsS: positive,
   solids: z.object({
     rack: solid,
@@ -2575,6 +2599,7 @@ export type Pickup = Vehicle['body'];
 export type ShovelId = keyof GameData['tools']['shovels'];
 export type ToolId = z.output<typeof toolId>;
 export type ToyId = z.output<typeof toyId>;
+export type SnowmanKind = z.output<typeof snowmanKind>;
 /** What costs money for as long as it's being used (core/purse.ts). */
 export type Fuel = 'melt' | 'gas';
 export type Toy = GameData['toys'][ToyId];

@@ -1286,7 +1286,7 @@ export class GameView {
     return this.#ratio;
   }
 
-  /** Everybody whose gold job's done, by house, for what's changed there. Null when nothing has: in Arcade. */
+  /** Everybody whose mission's done, by house, for what's changed there. Null when nothing has: in Arcade. */
   helped(houses: readonly string[] | null): void {
     if (this.#helped.set(houses)) this.#shadowDue = true;
   }
@@ -1825,6 +1825,27 @@ export class GameView {
         }
         case 'headOff':
         case 'crumble':
+          // All of him at once is a good deal more of it, and it goes every way there is.
+          if (e.type === 'crumble' && e.blown) {
+            this.#puff({
+              at: e,
+              n: 90,
+              dir: { x: 0, y: 3, z: 0 },
+              spread: 5.5,
+              size: 0.05,
+              life: 1,
+            });
+            this.#puff({
+              at: e,
+              n: 22,
+              dir: { x: 0, y: 1.2, z: 0 },
+              spread: 3.2,
+              size: 0.6,
+              life: 1.3,
+              mist: 1,
+              alpha: 0.6,
+            });
+          }
           this.#puff({
             at: e,
             n: 46,
@@ -1843,7 +1864,11 @@ export class GameView {
             mist: 1,
             alpha: 0.5,
           });
-          this.#unstick(e.type === 'headOff' ? ['head', 'hat'] : ['head', 'hat', 'middle']);
+          this.#unstick(
+            e.type === 'headOff'
+              ? ['head', 'hat']
+              : ['head', 'hat', 'middle', ...(e.blown ? ['base'] : [])],
+          );
           break;
         case 'rebuilt':
           this.#unstick(['head', 'hat', 'middle', 'base']);
@@ -2337,6 +2362,8 @@ export class GameView {
     const swept = state.route?.job.sweptS ?? 0;
     if (swept !== this.#swept) this.#shadowDue = true;
     this.#swept = swept;
+    for (const [id, kept] of town.kept)
+      if (kept.snowman?.stump && this.#yards.get(id)?.struck(dt)) this.#shadowDue = true;
     for (const [id, kept] of town.kept) {
       if (this.#frame % 2 && (plow?.takes || state.thrower?.flow)) break;
       const yard = kept.snow.plowed ? this.#yards.get(id) : undefined;

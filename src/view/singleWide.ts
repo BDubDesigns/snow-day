@@ -156,7 +156,7 @@ function pane(p: Pieces, lit: Pieces, { x, y, w, h, behind, shutters }: Pane): v
   }
 }
 
-/** The door, with a light beside it and a little metal awning over it. */
+/** The door, with a light beside it. */
 function doorway(p: Pieces, lit: Pieces, x: number, glows: Glow[]): void {
   const h = 2.02;
   const y = FLOOR + h / 2;
@@ -186,29 +186,63 @@ function doorway(p: Pieces, lit: Pieces, x: number, glows: Glow[]): void {
   p.box(0.09, 0.05, 0.12, { colour: DARK, at: [lx, 2.36, 0.07] });
   lit.post(0.036, 0.042, 0.13, { colour: 0xffe2ac, at: [lx, 2.27, 0.09] }, 10);
   glows.push({ x: lx, y: 2.27, z: 0.2, colour: 0xffb765, size: 1.5 });
-  // The awning.
-  const tilt = 0.24;
-  const deep = 0.92;
-  const slope: At = [tilt, 0, 0];
-  const mid: At = [x, 2.9, 0.44];
-  p.box(1.62, 0.03, deep, { colour: TRIM, at: mid, turn: slope });
-  p.box(1.62, 0.1, 0.02, { colour: TRIM, at: [x, 2.755, 0.885] });
-  for (let i = 0; i < 9; i++)
-    p.box(0.02, 0.014, deep, {
-      colour: 0xd5dbe2,
-      at: [x - 0.72 + i * 0.18, mid[1] - 0.02, mid[2]],
-      turn: slope,
-    });
-  for (const s of [-1, 1])
-    p.box(0.025, 0.89, 0.025, {
-      colour: TRIM,
-      at: [x + s * 0.76, 2.565, 0.4],
-      turn: [1.017, 0, 0],
-    });
-  p.soft(1.66, 0.17, deep + 0.05, 0.08, { colour: WHITE, at: [x, 2.98, 0.45], turn: slope }, 7);
 }
 
-/** Wooden steps and a landing with a rail on both sides. `box` is all of it, and its back is the wall. */
+/** How far the porch roof slopes, and how high it is where it meets the wall. */
+const TILT = 0.2;
+const MEETS = 2.99;
+/** It goes this far past the bottom step, so there's never any snow on the way up (Brandon's playtest, Jan 1). */
+const PAST = 0.2;
+/** How far back from the front of the steps its posts stand, in line with the rails. */
+const BACK_M = 0.12;
+
+/** The metal roof over the steps, on two posts at the foot of the rails. Faces +z from a wall at z = 0, with the door at `x`. */
+function porchRoof(p: Pieces, x: number, { w, d }: Box): void {
+  const deep = d + PAST;
+  const wide = w + 0.26;
+  const turn: At = [TILT, 0, 0];
+  const y = (z: number): number => MEETS - z * Math.tan(TILT);
+  const long = deep / Math.cos(TILT);
+  p.box(wide, 0.03, long, { colour: TRIM, at: [x, y(deep / 2), deep / 2], turn });
+  // Ribbed underneath, the way those are, with a strip along every edge.
+  const ribs = 10;
+  for (let i = 0; i < ribs; i++)
+    p.box(0.02, 0.014, long, {
+      colour: 0xd5dbe2,
+      at: [x - wide / 2 + ((i + 0.5) * wide) / ribs, y(deep / 2) - 0.02, deep / 2],
+      turn,
+    });
+  p.box(wide + 0.02, 0.11, 0.025, { colour: TRIM, at: [x, y(deep) - 0.03, deep] });
+  for (const s of [-1, 1])
+    p.box(0.02, 0.08, long, {
+      colour: TRIM,
+      at: [x + (s * wide) / 2, y(deep / 2) - 0.02, deep / 2],
+      turn,
+    });
+  // A beam across the two posts, and a short brace up to it from each.
+  const z = d - BACK_M;
+  const under = y(z) - 0.03;
+  p.box(w + 0.06, 0.09, 0.06, { colour: TRIM, at: [x, under - 0.045, z] });
+  for (const s of [-1, 1]) {
+    const px = x + s * (w / 2 - 0.045);
+    p.box(0.075, under, 0.075, { colour: TRIM, at: [px, under / 2, z] });
+    p.box(0.03, 0.3, 0.03, {
+      colour: TRIM,
+      at: [px - s * 0.11, under - 0.19, z],
+      turn: [0, 0, -s * 0.78],
+    });
+  }
+  p.soft(
+    wide + 0.06,
+    0.18,
+    long + 0.06,
+    0.085,
+    { colour: WHITE, at: [x, y(deep / 2) + 0.08, deep / 2], turn },
+    7,
+  );
+}
+
+/** Wooden steps and a landing with a rail on both sides, all of it dry under its roof. `box` is all of it, and its back is the wall. */
 function stoop(p: Pieces, box: Box): void {
   const { w, d, h } = box;
   const rng = new Rng('stoop');
@@ -221,7 +255,6 @@ function stoop(p: Pieces, box: Box): void {
   const board = (y: number, z: number, deep: number): void => {
     p.box(w, 0.036, deep - 0.009, {
       colour: wood(0.04),
-      snow: 0.2,
       at: [0, y - 0.018, z],
     });
   };
@@ -240,32 +273,13 @@ function stoop(p: Pieces, box: Box): void {
   for (let i = 0; i < boards; i++)
     board(h, -d / 2 + ((i + 0.5) * (landing + 0.012)) / boards, landing / boards);
   p.box(0.72, 0.014, 0.42, { colour: 0x3c4038, at: [0, h + 0.008, -d / 2 + 0.36] });
-  // What's been kicked to the sides lies up against the rails.
-  const left = (x: number, y: number, z: number, sw: number, sd: number): void => {
-    p.soft(
-      sw,
-      0.085,
-      sd,
-      0.042,
-      { colour: WHITE, at: [x, y, z], turn: [0, rng.range(-0.12, 0.12), 0] },
-      5,
-    );
-  };
-  for (const s of [-1, 1]) {
-    left(s * (w / 2 - 0.06), h, -d / 2 + landing * 0.45, 0.24, landing * 0.85);
-    for (let i = 1; i <= treads; i++) {
-      const sw = rng.range(0.22, 0.46);
-      left(s * (w / 2 - sw * 0.3), h - i * rise, -d / 2 + landing + (i - 0.6) * tread, sw, 0.2);
-    }
-  }
   // The rails: posts, a sloping top board, and square balusters.
   const high = 0.9;
   const top = -d / 2 + landing - 0.05;
-  const foot = d / 2 - 0.12;
+  const foot = d / 2 - BACK_M;
   for (const s of [-1, 1]) {
     const x = s * (w / 2 - 0.045);
     p.box(0.09, high + h, 0.09, { colour: wood(), at: [x, (high + h) / 2, top] });
-    p.box(0.09, high + rise, 0.09, { colour: wood(), at: [x, (high + rise) / 2, foot] });
     p.box(0.07, high, 0.05, { colour: wood(), at: [x, h + high / 2, -d / 2 + 0.03] });
     const rail = (z0: number, y0: number, z1: number, y1: number): void => {
       const len = Math.hypot(z1 - z0, y1 - y0);
@@ -273,7 +287,6 @@ function stoop(p: Pieces, box: Box): void {
       const at = (up: number): At => [x, (y0 + y1) / 2 + up, (z0 + z1) / 2];
       p.box(0.12, 0.036, len + 0.09, { colour: wood(0.03), at: at(0), turn });
       p.box(0.04, 0.07, len, { colour: wood(), at: at(-0.72), turn });
-      p.soft(0.12, 0.075, len + 0.07, 0.034, { colour: WHITE, at: at(0.045), turn }, 5);
       const n = Math.round(len / 0.13);
       for (let i = 1; i < n; i++) {
         const t = i / n;
@@ -375,6 +388,7 @@ export function singleWide(
   wall(0, front);
   for (const o of FRONT) pane(p, lit, o);
   doorway(p, lit, doorX, glows);
+  porchRoof(p, doorX, porch);
   const big = FRONT.at(-1) as Pane;
   glows.push({ x: big.x, y: big.y, z: front + 0.3, colour: 0xffb765, size: 2.6 });
   glows.push({ x: FRONT[2]?.x ?? 0, y: 2, z: front + 0.3, colour: 0xffb765, size: 1.8 });

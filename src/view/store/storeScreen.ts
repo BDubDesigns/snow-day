@@ -1,12 +1,12 @@
 import { isToy, toyIds } from '../../core/belt';
-import { soldBy, toOwn, waitsFor, wares } from '../../core/career';
+import { bunches, soldBy, toOwn, waitsFor, wares } from '../../core/career';
 import type { GameData, WareId, Ware } from '../../data';
 import type { Desk } from '../desk';
 import { dollars, toolName, wareName } from '../jobBoard';
 
 interface Hooks {
-  /** `more`: it's one after another of the same, with the button held. */
-  buy: (ware: Ware, more: boolean) => void;
+  /** `n` of them, if it's sold by the piece. */
+  buy: (ware: Ware, n: number) => void;
   leave: () => void;
 }
 
@@ -30,10 +30,8 @@ export class StoreScreen {
   /** How long till they can buy something else. */
   #waitS = 0;
   #drawn = '';
-  /** A finger or the mouse is down on the button, how long any of it has been held, and whether that bought any. */
-  #down = false;
-  #heldS = 0;
-  #ran = false;
+  /** How many at a time they've picked, of what's sold by the piece. */
+  #wanted = 10;
 
   constructor(root: HTMLElement, data: GameData, desk: Desk, hooks: Hooks) {
     this.#data = data;
@@ -41,23 +39,12 @@ export class StoreScreen {
     this.#root = root;
     this.#hooks = hooks;
     root.innerHTML = `<header><button class="out">Leave<kbd></kbd></button><p class="purse"><b></b><small>saved</small></p></header>
-      <article class="ware"><h3></h3><i></i><p></p><button class="buy"><span></span><kbd></kbd></button></article>
+      <article class="ware"><h3></h3><i></i><p></p><div class="bunch" role="group" aria-label="How many"></div><button class="buy"><span></span><kbd></kbd></button></article>
       <p class="news" role="status"></p>`;
     this.#get = (sel) => root.querySelector(sel) as HTMLElement;
     this.#get('.out').addEventListener('click', hooks.leave);
-    const buy = this.#get('.buy');
-    buy.addEventListener('pointerdown', () => {
-      this.#down = true;
-      this.#ran = false;
-    });
-    for (const type of ['pointerup', 'pointercancel'] as const)
-      window.addEventListener(type, () => {
-        this.#down = false;
-      });
-    buy.addEventListener('click', () => {
-      // Letting go after a long press isn't one more of them.
-      if (this.#ran) this.#ran = false;
-      else this.buy();
+    this.#get('.buy').addEventListener('click', () => {
+      this.buy();
     });
   }
 
@@ -86,7 +73,7 @@ export class StoreScreen {
     this.#waitS = 0;
     this.tell(
       looking
-        ? 'Have a look round. In Arcade, all of it is yours already'
+        ? 'Have a look around. In Arcade, all of it is yours already'
         : toOwn(this.#data, this.#desk.career).length
           ? more
             ? "Walk up to a tool for a closer look. There's a truck for sale out front, too"
@@ -119,25 +106,28 @@ export class StoreScreen {
     if (this.#ware.price > career.money) return;
     // Of some things they'll want a pocketful.
     this.#waitS = this.#ware.each ? 0 : this.#data.store.againS;
-    this.#hooks.buy(this.#ware, false);
+    this.#hooks.buy(this.#ware, this.#count);
   }
 
-  /** Held down, they go on buying what there's no end of, one after another. */
-  #more(held: boolean, dt: number): void {
+  /** More of them at a time, or fewer. Going `round`, the most is followed by the fewest. */
+  howMany(by: 1 | -1, round: boolean): void {
+    const sizes = this.#sizes;
+    if (sizes.length < 2) return;
+    const at = sizes.indexOf(this.#count) + by;
+    const n = round ? (at + sizes.length) % sizes.length : at;
+    this.#wanted = sizes[Math.max(0, Math.min(sizes.length - 1, n))] ?? 1;
+  }
+
+  /** How many at a time they can buy of what they're looking at. Empty if it isn't sold by the piece, or they can't buy any. */
+  get #sizes(): number[] {
     const ware = this.#ware;
-    const { afterS, everyS } = this.#data.store.more;
-    if (!(held || this.#down) || !ware?.each || this.#looking) {
-      this.#heldS = 0;
-      return;
-    }
-    const before = this.#heldS;
-    this.#heldS += dt;
-    const due = (s: number): number => Math.max(0, Math.floor((s - afterS) / everyS));
-    for (let n = due(this.#heldS) - due(before); n > 0; n--) {
-      if (ware.price > this.#desk.career.money) return;
-      this.#ran = this.#down;
-      this.#hooks.buy(ware, true);
-    }
+    return ware?.each && !this.#looking ? bunches(ware, this.#desk.career.money) : [];
+  }
+
+  /** How many it is now: what they last picked, or as near under that as they've the money for. */
+  get #count(): number {
+    const sizes = this.#sizes;
+    return sizes.filter((n) => n <= this.#wanted).at(-1) ?? sizes[0] ?? 1;
   }
 
   /** Puts a line up, bottom left, for a little while. */
@@ -146,15 +136,13 @@ export class StoreScreen {
     this.#newsS = this.#data.store.newsS;
   }
 
-  /** One frame. `keys` is what buys and what leaves on whatever they're using, or nothing on glass. */
-  update(at: WareId | null, keys: { buy: string; leave: string }, held: boolean, dt: number): void {
+  /** One frame. `keys` is what buys, what leaves and what changes how many on whatever they're using, or nothing on glass. */
+  update(at: WareId | null, keys: { buy: string; leave: string; more: string }, dt: number): void {
     this.#newsS -= dt;
     this.#waitS -= dt;
     this.#get('.news').classList.toggle('on', this.#newsS > 0);
     const ware = this.#wares.find((w) => w.tool === at) ?? null;
-    if (ware !== this.#ware) this.#heldS = 0;
     this.#ware = ware;
-    this.#more(held, dt);
     const { money, stash } = this.#desk.career;
     const has = ware && isToy(ware.tool) ? (stash[ware.tool] ?? 0) : 0;
     // Test hook: what they're looking at.
@@ -170,6 +158,7 @@ export class StoreScreen {
       this.left.length,
       waits,
       has,
+      this.#count,
     ]);
     if (key === this.#drawn) return;
     this.#drawn = key;
@@ -181,13 +170,17 @@ export class StoreScreen {
       buy.disabled = true;
       return;
     }
+    const n = this.#count;
+    this.#drawSizes(keys.more, n);
     const short = ware.price - money;
     const first = waitsFor(ware, this.#desk.career);
     buy.disabled = this.#looking || waits || short > 0 || first !== undefined;
     buy.classList.toggle('short', short > 0 || first !== undefined);
     this.#get('.ware h3').textContent = wareName(this.#data, ware.tool);
     this.#get('.ware i').textContent = `${dollars(ware.price)}${ware.each ? ' each' : ''}`;
-    this.#get('.ware p').textContent = ware.says;
+    this.#get('.ware p').textContent = ware.each
+      ? `${ware.says} You have ${has ? String(has) : 'none'}.`
+      : ware.says;
     this.#get('.buy span').textContent = this.#looking
       ? 'Yours in Arcade'
       : first
@@ -195,7 +188,25 @@ export class StoreScreen {
         : short > 0
           ? `${dollars(short)} more to go`
           : ware.each
-            ? `Buy one. You have ${String(has)}`
+            ? `Buy ${String(n)} for ${dollars(n * ware.price)}`
             : 'Buy it';
+  }
+  /** One button for each of how many they can buy at a time, with the one it is now pressed in. */
+  #drawSizes(key: string, now: number): void {
+    const row = this.#get('.bunch');
+    const sizes = this.#sizes;
+    row.hidden = sizes.length < 2;
+    row.replaceChildren(
+      Object.assign(document.createElement('kbd'), { textContent: key }),
+      ...sizes.map((n) => {
+        const el = document.createElement('button');
+        el.textContent = String(n);
+        el.setAttribute('aria-pressed', String(n === now));
+        el.addEventListener('click', () => {
+          this.#wanted = n;
+        });
+        return el;
+      }),
+    );
   }
 }

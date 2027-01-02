@@ -311,8 +311,8 @@ export class Desk {
     return true;
   }
 
-  /** So many of a toy, from somebody who isn't the store. Returns how many they had the money for. */
-  stockUp(toy: ToyId, most: number): number {
+  /** So many of a toy in one go. Returns how many they had the money for. */
+  stockUp(toy: ToyId, most: number, from: 'store' | 'trunk'): number {
     this.catchUp();
     let n = 0;
     for (; n < most; n++) {
@@ -323,7 +323,7 @@ export class Desk {
     if (!n) return 0;
     this.#save();
     const { day, money } = this.#career;
-    this.#log.log('career.bought', { tool: toy, n, from: 'trunk', day, money });
+    this.#log.log('career.bought', { tool: toy, n, from, day, money });
     return n;
   }
 
@@ -498,7 +498,7 @@ export class Desk {
 
   /**
    * For showing somebody something: a career that a link starts and nothing keeps, over whatever they've saved. ?opening
-   * is the very start, and ?day=hall and ?day=doctor the mornings those are gold, and can't wait. So are ?day=hens, shop, dance,
+   * is the very start, and ?day=hall the morning of that mission, and ?day=rush the first morning somebody's in one. So are ?day=hens, shop, dance,
    * firewood, ice, inn, sale and driveway, for the missions that call themselves that (career.ts), and ?day=freeze the morning that one's
    * on TV. ?day=truck is the last stretch of chapter one: all that's left is to buy it and drive off. ?day=crackers
    * is that evening, with somebody selling firecrackers in the Plowed Inn's lot. ?day=chapter2 is waking up on the first
@@ -511,16 +511,16 @@ export class Desk {
     if (day === null) return ask.has('opening') ? start : null;
     const { missions, urgent, neighbors } = this.#data.career;
     const named = neighbors.find((n) => n.mission?.id === day)?.id ?? day;
-    const id = day === 'doctor' ? urgent.who[0] : missions.list.find((m) => m === named);
+    const id = day === 'rush' ? urgent.who[0]?.id : missions.list.find((m) => m === named);
     const told = day === 'freeze' ? neighbors.find((n) => n.mission?.freeze)?.id : undefined;
     const career =
       told !== undefined
-        ? morningOf(this.#data, told, true)
+        ? morningOf(this.#data, told, 'told')
         : id === undefined
           ? (firstMorningOf(this.#data, Number(/^chapter(\d)$/.exec(day)?.[1])) ??
             savedUpFor(this.#data, day) ??
             lastStretch(this.#data, day === 'crackers' ? 'truck' : day))
-          : morningOf(this.#data, id);
+          : morningOf(this.#data, id, day === 'rush' ? 'rush' : 'calls');
     if (career) this.#log.log('career.aside', { day: career.day, for: day });
     return career && day === 'crackers' ? eveningOf(this.#data, career) : career;
   }

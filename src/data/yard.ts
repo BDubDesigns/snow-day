@@ -47,7 +47,7 @@ export const yard = {
   plowBank: { x: 7.25, z: 11.4, w: 5.2, d: 1.5, extraM: 0.62 },
   // Shovels lying about to pick up. None for now: each job hands you one.
   shovelSpots: [],
-  snowman: { x: 1.2, z: 0.6, yawDeg: -26 },
+  snowman: { x: 1.2, z: 0.6, yawDeg: -26, kind: 'tall' },
 } satisfies GameDataInput['yard'];
 
 // The road past every yard. The snow you can move runs over the bank the plough left and right across it,

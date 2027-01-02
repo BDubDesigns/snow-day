@@ -70,5 +70,5 @@ keep('With everything there is', {
   ...work(career),
   ...{ snowshoes: true, plow: true, thrower: true, opened: true },
   ...{ done: ids.neighbors, been: ids.places, taught: ids.lessons, feats: ids.toys as ToyId[] },
-  ended: data.career.chapters.length,
+  ended: data.career.chapters.filter((c) => c.ends).length,
 });

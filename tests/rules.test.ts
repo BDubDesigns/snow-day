@@ -6,10 +6,11 @@ import { walkLegs } from '../src/core/ground';
 import { jobAreas, progress } from '../src/core/job';
 import { restart } from '../src/core/state';
 import { stormOf } from '../src/core/storm';
-import { data, Script } from './play';
+import { data, must, Script } from './play';
 import { clearWalk } from './walker';
 
-const man = data.yard.snowman;
+const man = must(data.yard.snowman);
+const shape = data.snowman.kinds[man.kind];
 const down = -0.75;
 
 /** Someone standing in open snow with a shovel in hand. */
@@ -324,13 +325,13 @@ describe('snowballs', () => {
   it('one hard throw to the head takes it off; he rebuilds himself', () => {
     const s = bare()
       .put(man.x, man.z + 5)
-      .face(man.x, data.snowman.head.y - 0.12, man.z);
+      .face(man.x, shape.head.y - 0.12, man.z);
     s.run(1.5, { main: true }).run(1, { main: false });
-    expect(s.state.snowman.headHp).toBe(0);
+    expect(s.state.snowman?.headHp).toBe(0);
     expect(s.saw('headOff')).toBe(1);
     s.run(data.snowman.rebuildS + 1);
-    expect(s.state.snowman.headHp).toBe(data.snowman.head.hp);
-    expect(s.state.snowman.hatOn).toBe(true);
+    expect(s.state.snowman?.headHp).toBe(shape.head.hp);
+    expect(s.state.snowman?.hatOn).toBe(true);
   });
 
   it('never slips through the fence, however hard', () => {

@@ -41,7 +41,6 @@ export const houses = [
       sidewalk: { x: 0, z: 9.75, w: 190, d: 1.3, leftM: 0.02 },
       plowBank: { x: 7.25, z: 11.4, w: 5.2, d: 1.5, extraM: 0.62 },
       shovelSpots: [],
-      snowman: { x: 0.6, z: -2.8, yawDeg: -8 },
     },
     // The frozen puddle is on the way in from the gate here too.
     iceAt: { x: -0.6, z: 4.9 },
@@ -74,7 +73,6 @@ export const houses = [
       path: { x: -1.4, z: 4.725, w: 1, d: 6.45 },
       sidewalk: { x: 0, z: 8.6, w: 190, d: 1.3, leftM: 0.02 },
       shovelSpots: [],
-      snowman: { x: 2.4, z: 3.8, yawDeg: -24 },
     },
     // A small puddle, to suit a small walk.
     iceAt: { x: -1.4, z: 5.6, w: 1.3, d: 1.3 },
@@ -115,7 +113,6 @@ export const houses = [
       legs: [{ x: -5.4, z: -2.05, w: 1.4, d: 6.2 }],
       sidewalk: { x: 0, z: 8.6, w: 190, d: 1.3, leftM: 0.02 },
       shovelSpots: [],
-      snowman: { x: 5.4, z: 4.2, yawDeg: -12 },
     },
     // Under the eave, where the snow on the roof drips and freezes again.
     iceAt: { x: -5.4, z: -0.6, w: 1.3, d: 1.6 },
@@ -167,7 +164,7 @@ export const houses = [
       },
       sidewalk: { x: 0, z: 8.6, w: 190, d: 1.3, leftM: 0.02 },
       shovelSpots: [],
-      snowman: { x: 6.6, z: 2.4, yawDeg: -24 },
+      snowman: { x: 6.6, z: 2.4, yawDeg: -24, kind: 'crooked' },
     },
     iceAt: { x: 0, z: 6.4, w: 1.3, d: 1.5 },
   },
@@ -214,7 +211,7 @@ export const houses = [
       trail: { x: 8.2, z: -4.1 },
       sidewalk: { x: 0, z: 8.6, w: 190, d: 1.3, leftM: 0.02 },
       shovelSpots: [],
-      snowman: { x: -2.8, z: 4.6, yawDeg: -20 },
+      snowman: { x: -2.8, z: 4.6, yawDeg: -20, kind: 'round' },
     },
     iceAt: { x: -7.6, z: 5.2, w: 1.2, d: 1.6 },
     // The first time, with the hens buried. Nobody's going out by the front door till they've been seen to.
@@ -264,7 +261,6 @@ export const houses = [
       },
       sidewalk: { x: 0, z: 8.6, w: 190, d: 1.3, leftM: 0.02 },
       shovelSpots: [],
-      snowman: { x: 0.9, z: -0.6, yawDeg: 24 },
     },
     // The walk to the porch is a job too, for anybody without a snowblower.
     walk: {
@@ -325,7 +321,6 @@ export const houses = [
       steps: { x: -1.07, z: -1.59, w: 2.9, rises: 1, riseM: 0.16, treadM: 0.36, topM: 0.36 },
       sidewalk: { x: 0, z: 8.6, w: 190, d: 1.3, leftM: 0.02 },
       shovelSpots: [],
-      snowman: { x: 6.3, z: 3.6, yawDeg: -14 },
     },
     iceAt: { x: -0.7, z: 5.3 },
   },
@@ -359,7 +354,6 @@ export const houses = [
       },
       sidewalk: { x: 0, z: 8.6, w: 190, d: 1.3, leftM: 0.02 },
       shovelSpots: [],
-      snowman: { x: -6, z: 4.6, yawDeg: 16 },
     },
     iceAt: { x: 0, z: 5.6, w: 1.8, d: 1.8 },
   },
@@ -403,7 +397,7 @@ export const houses = [
       },
       sidewalk: { x: 0, z: 8.6, w: 190, d: 1.3, leftM: 0.02 },
       shovelSpots: [],
-      snowman: { x: -0.2, z: 0.8, yawDeg: 24 },
+      snowman: { x: -0.2, z: 0.8, yawDeg: 24, kind: 'tiny' },
     },
     walk: {
       spawn: { x: -3.4, z: 8.7, yawDeg: 0, pitchDeg: -20 },
@@ -458,7 +452,6 @@ export const houses = [
       },
       sidewalk: { x: 0, z: 8.6, w: 190, d: 1.3, leftM: 0.02 },
       shovelSpots: [],
-      snowman: { x: -6.6, z: 5.1, yawDeg: 18 },
     },
     iceAt: { x: -2.4, z: 5.2, w: 1.2, d: 1.6 },
     // The first time, with the stove out. All of this yard after a deep night is about twenty minutes, and this is a third of it.
@@ -518,7 +511,6 @@ export const houses = [
       },
       sidewalk: { x: 0, z: 8.6, w: 190, d: 1.3, leftM: 0.02 },
       shovelSpots: [],
-      snowman: { x: 7.3, z: 1, yawDeg: -20 },
     },
     // A small puddle, to suit a small walk.
     iceAt: { x: 2.35, z: 5.6, w: 1.4, d: 1.5 },
@@ -582,7 +574,6 @@ export const houses = [
         ...{ driftM: 1.3, share: 0.8, mostM: 0.17 },
       },
       shovelSpots: [],
-      snowman: { x: 9, z: 2.2, yawDeg: -30 },
     },
     iceAt: { x: -3.1, z: 1.2, w: 2.2, d: 2.4 },
   },
@@ -623,7 +614,7 @@ export const houses = [
       paving: 'road',
       shovelSpots: [],
       // Under the board with their motto on it, and out of the way of anybody on the sidewalk.
-      snowman: { x: 7.6, z: 4.7, yawDeg: 0 },
+      snowman: { x: 7.6, z: 4.7, yawDeg: 0, kind: 'melted' },
     },
     iceAt: { x: -4.4, z: 13.25, w: 2.2, d: 1.3 },
   },
@@ -659,7 +650,6 @@ export const houses = [
       ],
       paving: 'worn',
       shovelSpots: [],
-      snowman: { x: -1.2, z: 6.4, yawDeg: -14 },
     },
     iceAt: { x: 5.72, z: 5.4, w: 1.2, d: 2.2 },
   },

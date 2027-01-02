@@ -35,7 +35,7 @@ test('a job that needs something off the wall is packed for in the garage, and h
         done: ['alder', 'hall', 'rink'],
         calls: ['birch', 'hawthorn', 'pruitt', 'juniper', 'grange'],
       },
-      ...{ everybody: 2, taught: ['few', 'gold', 'everybody', 'store', 'trunk', 'wet'] },
+      ...{ everybody: 2, taught: ['few', 'mission', 'everybody', 'store', 'trunk', 'wet'] },
       been: everywhere,
     }),
   );

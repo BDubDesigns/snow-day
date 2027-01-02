@@ -38,21 +38,21 @@ test('finding the truck out by the store, buying it, and it being out front of t
 }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await openMain(page, '/?money=415');
+  await openMain(page, '/?money=1015');
   await page.getByRole('button', { name: 'Career' }).tap();
   const board = page.getByRole('region', { name: 'Job board' });
-  await expect(board.locator('.purse')).toContainText('$415');
+  await expect(board.locator('.purse')).toContainText('$1,015');
   await walkToTruck(page);
   const ask = page.getByRole('region', { name: 'Are you sure?' });
   await page.keyboard.press('KeyE');
-  await expect(ask).toContainText('Old pickup, $400');
+  await expect(ask).toContainText('Old pickup, $1,000');
   await picture(page, 'for-sale');
   // Walking away from it costs nothing.
   await ask.getByRole('button', { name: 'Not today' }).tap();
   await expect(ask).toBeHidden();
   await nextFrame(page);
   await page.keyboard.press('KeyE');
-  await ask.getByRole('button', { name: 'Buy it for $400' }).tap();
+  await ask.getByRole('button', { name: 'Buy it for $1,000' }).tap();
   await expect(ask).toBeHidden();
   // It's theirs, sign gone, and the same button gets them in.
   const body = page.locator('body');
@@ -82,7 +82,7 @@ test('the truck says how much more to save, and the job board is a press away', 
   await walkToTruck(page);
   await page.keyboard.press('KeyE');
   const ask = page.getByRole('region', { name: 'Are you sure?' });
-  await expect(ask).toContainText('$400 more to go');
+  await expect(ask).toContainText('$1,000 more to go');
   await expect(ask.getByRole('button', { name: /^Buy it/ })).toBeHidden();
   await picture(page, 'too-dear');
   await ask.getByRole('button', { name: 'Keep saving' }).tap();

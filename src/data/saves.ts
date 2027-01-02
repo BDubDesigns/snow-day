@@ -5,7 +5,10 @@ import type { GameDataInput } from './schema';
 
 export const saves = {
   /** What something used to be called, and what it's called now: { neighbors: { oldId: 'newId' } }. */
-  renamed: {},
+  renamed: {
+    // Two of the cards were about gold jobs and the doctor, and are about missions and rush jobs now.
+    lessons: { gold: 'mission', doctor: 'rush' },
+  },
   /** What's been taken out of the game, and what whoever had it gets back for it in dollars: { tools: { rake: 40 } }. */
   gone: {
     // For a day or two firecrackers were bought once, like a tool. Now they're so many in a pocket (`stash`).
