@@ -1,6 +1,7 @@
 import type { GameData } from '../data';
 import { atHouse } from './house';
-import { hedgesOf, lotAt, type Place, rowOf, toTown } from './town';
+import { type Edge, lawnBy } from './lawns';
+import { hedgesOf, lotAt, type Place, rowOf, type Spot, toTown } from './town';
 import { plant } from './woods';
 import { outOn, railings, solidBoxes } from './world';
 
@@ -37,7 +38,10 @@ const CLIMBS_M = 0.95;
 export class Solids {
   readonly #squares = new Map<string, Solid[]>();
 
+  readonly #data: GameData;
+
   constructor(data: GameData) {
+    this.#data = data;
     const { town } = data;
     const put = (place: Place, { x, z, w, d }: Box, of?: string): void => {
       const turned = place.faces.x !== 0;
@@ -115,6 +119,11 @@ export class Solids {
    * then, and stand in the way for as long as they're too tall to go over. Null, and they're as solid as a wall.
    */
   gives: ((x: number, z: number) => number) | null = null;
+
+  /** Every lawn a round part of something they drive is on, or nearly (`withinM`), with this house's driveway `shut` too. */
+  lawnBy(at: Spot, r: number, withinM: number, shut: string | null): Edge[] {
+    return lawnBy(this.#data, at, r, withinM, shut);
+  }
 
   /** The nearest spot out of a pile that's taller than anything can climb. */
   #offPile(x: number, z: number): { x: number; z: number } {

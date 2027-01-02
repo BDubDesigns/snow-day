@@ -38,11 +38,13 @@ import { shovelGeometry } from './gear/shovel';
 import { Driving } from './driving';
 import type { Title } from './clipboard/board';
 import { Held } from './held';
+import { HouseLine } from './houseLine';
 import { onFront, wearsPlow } from '../core/plow';
 import { chuteAt, mouthAt } from '../core/thrower';
 import { GearForSale } from './gearForSale';
 import { TrunkView } from './leaving/trunkView';
 import { ThrowerView } from './throwerView';
+import { ParkSpot } from './parkSpot';
 import { PlowView } from './plowView';
 import { RideShade } from './rideShade';
 import { Mirror } from './mirror';
@@ -112,7 +114,7 @@ type Visit =
   { in: 'store'; shopper: Shopper; left: readonly WareId[] } | { in: 'home'; home: AtHome };
 
 /** What a step can be about that's out in the world: the board in the garage, the store's doors, or what they drive. */
-export type Seeks = 'board' | 'doors' | 'ride';
+export type Seeks = 'board' | 'doors' | 'ride' | 'spot';
 
 /** A yard this near (m from the edge of its ground) is drawn close up, and nearer still so is snow they've dug. */
 const CLOSE_M = 10;
@@ -1181,6 +1183,8 @@ export class GameView {
       if (!town || this.#inside) return null;
       if (this.#seeks === 'ride')
         return motor ? { ...toYard(town.place, motor), low: 0.3, high: 1.6 } : null;
+      if (this.#seeks === 'spot')
+        return town.park ? { ...toYard(town.place, town.park), low: 0, high: 1.5 } : null;
       const shop = this.#seeks === 'doors' ? storeIn(this.#data) : null;
       if (!shop) return null;
       const at = toTown(shop.place, { x: store.way.x, z: shop.frontM });
@@ -2215,6 +2219,30 @@ export class GameView {
     this.ridesReady = true;
   }
 
+  /** Where to park for the job they're off to, and a line round whose house that is. */
+  #marks(state: GameState, dt: number): void {
+    const { town, motor, player } = state;
+    const park = town?.park ?? null;
+    if (!park && !this.#spot) return;
+    if (!this.#spot || !this.#line) {
+      this.#spot = new ParkSpot(this.#data, this.#noise);
+      this.#line = new HouseLine(this.#data, (house) => this.#town.solidOf(house));
+      this.#town.group.add(this.#spot.group, this.#line.mesh);
+      void this.#warm(this.#spot.group);
+      void this.#warm(this.#line.mesh);
+    }
+    const from = town && motor?.on ? motor : toTown(this.#at.place, player);
+    const lies = (x: number, z: number): number => {
+      const there = toYard(this.#at.place, { x, z });
+      return state.snow.heightAt(there.x, there.z);
+    };
+    this.#spot.update(park, from, lies, dt);
+    const { seenM } = this.#data.parking.house;
+    this.#line.update(park, from, this.#camera, Math.min(seenM, this.#fog.far), dt);
+  }
+  #spot: ParkSpot | null = null;
+  #line: HouseLine | null = null;
+
   /** Everything there is to drive, where it stands, with their tools in the back of theirs. */
   #rides(state: GameState, dt: number): void {
     const { motor, others, town } = state;
@@ -2235,6 +2263,7 @@ export class GameView {
       });
       if (moved) this.#shadowDue ||= this.#frame % 12 === 0;
     }
+    this.#marks(state, dt);
     if (!motor || !this.#driving) return;
     const home = this.#inside?.in === 'home' ? this.#garageView().stowed : null;
     // Whatever's in their hands isn't in there. At the wheel they've put it back.

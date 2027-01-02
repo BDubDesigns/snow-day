@@ -344,6 +344,29 @@ describe('a road to plow as a job', () => {
     expect(seen.size).toBeGreaterThan(2000);
   });
 
+  it('is done on the side streets with one run along each lane, and not from up and back down the middle', () => {
+    const ran = (out: number): string[] => {
+      const shift = new Shift('fresh', 'sides').go(0.2, {});
+      shift.follow([
+        [103, 88 + out],
+        [126 + out, 88 + out],
+        [126 + out, -124 - out],
+        [0, -124 - out],
+      ]);
+      // Turned round at the end, which isn't what this is about.
+      const back = { x: 2, z: -124 + out, yaw: Math.PI / 2, vx: 0, vz: 0 };
+      Object.assign(shift.truck, back);
+      shift.go(0.3, {}).follow([
+        [2, -124 + out],
+        [126 - out, -124 + out],
+        [126 - out, 88 - out],
+      ]);
+      return shift.checked;
+    };
+    for (const out of [1, 1.7]) expect(ran(out), `${out} m out`).toEqual(['road']);
+    expect(ran(0)).toEqual([]);
+  });
+
   it('has markers down both sides, and none of them in a road', () => {
     const marks = markersAlong(data.town);
     expect(marks.length).toBeGreaterThan(80);

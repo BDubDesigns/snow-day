@@ -21,8 +21,8 @@ export interface Here {
   ownWay: readonly Spot[];
   /** In Career, so houses go by whose they are. */
   who: boolean;
-  /** The job they've taken, for as long as it's to do: where that is, and who's waiting. */
-  job: { at: string; name: string } | null;
+  /** The job they've taken, for as long as it's to do: where that is, who's waiting, and whether it's one of the story's. */
+  job: { at: string; name: string; mission: boolean } | null;
 }
 
 interface Spot {
@@ -68,9 +68,7 @@ export class TownMap {
     this.#data = data;
     this.#root = root;
     const { sideM } = data.town.map;
-    const { job, own } = wayColours(data);
-    root.style.setProperty('--job', job);
-    root.style.setProperty('--own', own);
+    this.#paint(true);
     root.innerHTML = `<div class="above"><div class="town"><img src="${picture}" alt="The town from above" decoding="async" /><svg viewBox="0 0 ${String(sideM)} ${String(sideM)}" aria-hidden="true"><polyline class="own edge"/><polyline class="edge"/><polyline class="own"/><polyline/></svg></div></div>
       <div class="goals"><h2></h2><p></p><ul></ul>
       <div class="acts pick"><button class="skip">Fast travel</button><button class="drive">Drive there</button></div>
@@ -126,6 +124,7 @@ export class TownMap {
     choice: Choice | null = null,
   ): HTMLButtonElement | null {
     this.#choice = choice;
+    this.#paint(job?.mission ?? true);
     this.#root.classList.toggle('choosing', choice !== null);
     this.#root.classList.toggle('closes', choice?.closes === true);
     const set = (sel: string, text: string): void => {
@@ -177,6 +176,14 @@ export class TownMap {
     }
     if (choice) return this.#root.querySelector(`.${choice.first}`);
     return (theirs ?? this.#places.find((p) => !p.go.disabled))?.go ?? null;
+  }
+
+  /** The ways on it are the colours they are on the road. */
+  #paint(mission: boolean): void {
+    const { job, own } = wayColours(this.#data, mission);
+    this.#root.style.setProperty('--job', job);
+    this.#root.style.setProperty('--own', own);
+    this.#root.classList.toggle('regular', job !== wayColours(this.#data, true).job);
   }
 
   /** One step from the button a controller has picked: down the places, and on to what's under them. */

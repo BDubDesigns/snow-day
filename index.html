@@ -1509,9 +1509,14 @@
         stroke: var(--job);
       }
       /* Where they've picked to go themselves. On the same road as the job's, it shows down both sides of that. */
+      /* It's in dashes, as it is on the road, so nobody takes it for an orange job's. */
       .above polyline.own {
         stroke: var(--own);
         stroke-width: 9px;
+      }
+      .above polyline.own:not(.edge) {
+        stroke-dasharray: 8 6;
+        stroke-linecap: butt;
       }
       .above .edge {
         stroke: #fff;
@@ -1585,6 +1590,9 @@
         line-height: 1.1;
         text-shadow: none;
         box-shadow: 0 0 0 1.5px #fff;
+      }
+      .chart.regular .above .waits {
+        background: #9a4600;
       }
       .above .waits.over {
         translate: -50% calc(-100% - 11px);

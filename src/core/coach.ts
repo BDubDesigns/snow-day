@@ -5,8 +5,9 @@ import type { GameEvent } from './events';
 // done it. They can make it small, and it's still what there is to do. No drawing in here: the HUD says how things stand, and shows what it's told (view/hud.ts).
 
 /** Where they are, as far as that goes. `yard` is the job's own, and `town` is anywhere with no job on. */
-/** `away` is on foot, and too far from wherever they're going to walk it. */
-export type Place = 'garage' | 'board' | 'wheel' | 'yard' | 'paid' | 'store' | 'town' | 'away';
+/** `away` is on foot, and too far from wherever they're going to walk it. `kerb` is on foot at the job, with its spot still to park in. */
+export type Place =
+  'garage' | 'board' | 'wheel' | 'yard' | 'kerb' | 'paid' | 'store' | 'town' | 'away';
 
 /** How things stand for them this frame. */
 export interface Now {
@@ -23,6 +24,8 @@ export interface Now {
   /** They're off to somewhere they picked themselves. */
   strays: boolean;
   there: boolean;
+  /** They can see the spot where the job's to park for, and haven't yet. */
+  parks: boolean;
   /** How far they've driven since they got in (m). */
   droveM: number;
   /** They're on what's to be cleared, or as good as. */
@@ -83,6 +86,11 @@ const RULES: Record<Step['id'], Rule> = {
     also: ['calls'],
   },
   go: { up: ({ at }) => at === 'wheel', done: ({ droveM }) => droveM > HANG_M },
+  spot: {
+    up: ({ at, parks }) => parks && (at === 'wheel' || at === 'kerb'),
+    done: ({ parks, there }) => !parks && there,
+    also: ['line'],
+  },
   line: {
     up: ({ at, going }) => at === 'wheel' && going,
     done: ({ there }) => there,

@@ -2,6 +2,7 @@ import type { Box, GameData, LineId, Route } from '../data';
 import { standing } from './drive';
 import { dugShare, wayIn } from './drift';
 import { blankJob, type Job, lineOf, mark, sign } from './job';
+import { toPark } from './parking';
 import { begin } from './player';
 import { whose } from './plow';
 import type { RoadSnow } from './roadSnow';
@@ -260,6 +261,8 @@ export function stepRoute(state: GameState, data: GameData, input: Input, dt: nu
   const { route, job, spots, clear } = on;
   const { gate, road } = route;
   const { motor } = state;
+  // Whatever they've moved already counts once they've parked.
+  if (toPark(state)) return;
   // There's a drive to it first, and nothing to be told till they're about there.
   if (
     !on.told &&

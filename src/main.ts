@@ -20,6 +20,7 @@ import {
 import { goTo, landIn, reached, spareAtHome, stopAt } from './core/places';
 import { jobOn, sign as signJob } from './core/job';
 import { rest } from './core/player';
+import { parkFor } from './core/parking';
 import { picks } from './core/picks';
 import { newPlow, wearsPlow } from './core/plow';
 import { gearStand } from './core/gearSale';
@@ -559,6 +560,7 @@ function start(): void {
       ask(state, data, route === undefined ? job.house : null, jobIndex(job), icy);
       yards.asked = route === undefined ? job.house : null;
       headFor(state, route ?? job.house);
+      parkFor(state, data, route ?? job.house, desk.onMission);
       setHour(hour);
       heading(job.house);
     },
@@ -1013,6 +1015,8 @@ function start(): void {
     for (const e of events) if (e.type === 'spent') desk.spend(e.what);
     if (mode === 'career' && events.some((e) => e.type === 'opened')) desk.openLoop();
     changeTown(events);
+    // Nobody's waiting for them any more, so there's nowhere to park.
+    if (state.town?.park && !desk.out) parkFor(state, data, null);
     if (!shopper && !homebody && !controls.paused) {
       walkOn();
       if (state.motor?.on && state.town) {

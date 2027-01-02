@@ -1,6 +1,7 @@
 import type { GameData, Goes, RideId, VehicleId } from '../data';
 import { besideGear } from './gearSale';
 import { onFoot } from './hop';
+import { offLawn, stepKerb } from './lawns';
 import type { GameState, Input } from './state';
 import { atGarage } from './storeDoor';
 import { lotAt, type Place, placeOf, type Spot, toTown, toYard } from './town';
@@ -371,7 +372,7 @@ function roll(state: GameState, data: GameData, m: Motor, turn: number, dt: numb
   m.z += m.vz * dt;
   m.aside = m.vx * now.rx + m.vz * now.rz;
   m.rolled += ahead * dt;
-  knock(state, data, m);
+  knock(state, data, m, dt);
 
   // Into a bank with a thump, the first time.
   if (depth > 0.16 && m.deep <= 0.16 && fast > 4)
@@ -399,11 +400,14 @@ function roll(state: GameState, data: GameData, m: Motor, turn: number, dt: numb
 const NUDGE = 0.8;
 
 /** Off whatever it's run into, with some of its speed. */
-function knock(state: GameState, data: GameData, m: Motor): void {
+function knock(state: GameState, data: GameData, m: Motor, dt: number): void {
+  let leans = false;
   const { solids, place } = state.town as NonNullable<GameState['town']>;
   const { round, bounce, twist } = rideOf(data, m.is).goes;
   for (const along of [round.alongM, 0, -round.alongM]) {
     const { fx, fz } = ways(m.yaw);
+    const spot = { x: m.x + fx * along, z: m.z + fz * along };
+    leans = offLawn(state, data, m, spot, round.r, dt) || leans;
     const [x, z] = [m.x + fx * along, m.z + fz * along];
     const { minX, maxX, minZ, maxZ } = data.town.walk;
     const first = solids.keepOut(x, z, round.r);
@@ -443,6 +447,10 @@ function knock(state: GameState, data: GameData, m: Motor): void {
         y: m.y + 0.5,
       });
   }
+  // Whatever's on the front gets there first.
+  const front =
+    state.plow?.on === m.is ? state.plow : state.thrower?.on === m.is ? state.thrower : null;
+  stepKerb(state, data, m, leans || front?.leans === true, dt);
 }
 
 /** In a yard, its wheels pack the snow down behind them. */

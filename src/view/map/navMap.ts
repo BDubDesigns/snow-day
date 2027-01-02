@@ -1,4 +1,5 @@
 import type { GameState, Input } from '../../core/state';
+import { jobColour } from '../../core/parking';
 import { atGarage } from '../../core/storeDoor';
 import { toTown } from '../../core/town';
 import type { GameData } from '../../data';
@@ -8,9 +9,9 @@ import picture from './town.webp';
 const hex = (colour: number): string => `#${colour.toString(16).padStart(6, '0')}`;
 
 /** The ways to the job and to wherever they picked themselves are the same colours here as they are on the road. */
-export const wayColours = ({ gps: { dye } }: GameData): { job: string; own: string } => ({
-  job: hex(dye.colour),
-  own: hex(dye.own.colour),
+export const wayColours = (data: GameData, mission: boolean): { job: string; own: string } => ({
+  job: hex(jobColour(data, mission)),
+  own: hex(data.gps.dye.own.colour),
 });
 
 const RED = '#c8322b';
@@ -132,7 +133,7 @@ export class NavMap {
   #paint(
     { x, z }: { x: number; z: number },
     yaw: number,
-    { gps, own }: NonNullable<GameState['town']>,
+    { gps, own, park }: NonNullable<GameState['town']>,
   ): void {
     const { acrossM, downShare } = this.#data.gps.small;
     const { minX, minZ, sideM } = this.#data.town.map;
@@ -156,12 +157,14 @@ export class NavMap {
     const ways = [own, gps].map(({ to, path, at }) =>
       to !== null && path.length ? { path, at } : null,
     );
-    const colours = wayColours(this.#data);
-    const line = (k: 0 | 1, wide: number, colour: string): void => {
+    const colours = wayColours(this.#data, park?.mission ?? true);
+    const line = (k: 0 | 1, wide: number, colour: string, dash: number[] = []): void => {
       const way = ways[k];
       if (!way) return;
       const { path, at } = way;
-      c.lineCap = c.lineJoin = 'round';
+      c.lineCap = dash.length ? 'butt' : 'round';
+      c.lineJoin = 'round';
+      c.setLineDash(dash);
       c.beginPath();
       c.moveTo(x, z);
       for (let n = at + 3; n < path.length; n += 3) {
@@ -176,8 +179,10 @@ export class NavMap {
     };
     line(0, 12.4, '#ffffff');
     line(1, 8, '#ffffff');
-    line(0, 9.2, colours.own);
+    // In dashes, like it is on the road, so it's never taken for an orange job's.
+    line(0, 9.2, colours.own, [9, 6]);
     line(1, 4.8, colours.job);
+    c.setLineDash([]);
     ways.forEach((way, k) => {
       const end = way?.path[way.path.length - 1];
       if (!end) return;

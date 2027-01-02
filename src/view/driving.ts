@@ -2,6 +2,7 @@ import type { LeavingView } from './leaving/leavingView';
 import * as THREE from 'three';
 import { lookDir } from '../core/aim';
 import { type Motor, rideOf, WHEEL_IN_M } from '../core/drive';
+import { jobColour } from '../core/parking';
 import type { GameState } from '../core/state';
 import { NOWHERE, toTown, toYard } from '../core/town';
 import type { GameData, Look, RideId, ToolId } from '../data';
@@ -146,7 +147,9 @@ export class Driving {
     if (!state.town) return;
     const { place } = state.town;
     this.#ruts.settle(lies);
-    const { gps, own } = state.town;
+    const { gps, own, park } = state.town;
+    this.#dye.colour = jobColour(this.#data, park?.mission ?? true);
+    this.#dye.shortM = park && !park.started ? this.#data.parking.spot.d / 2 : 0;
     for (const [dye, to] of [
       [this.#dye, gps],
       [this.#own, own],

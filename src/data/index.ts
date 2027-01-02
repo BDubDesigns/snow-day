@@ -18,6 +18,7 @@ import { logs } from './logs';
 import { controls, look } from './look';
 import { news } from './news';
 import { opening } from './opening';
+import { parking } from './parking';
 import { people } from './people';
 import { player, snowman, throwing, timing, tools } from './play';
 import { plow } from './plow';
@@ -72,6 +73,7 @@ export const rawGameData: GameDataInput = {
   timing,
   look,
   gps,
+  parking,
   graphics,
   tour,
   controls,

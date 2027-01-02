@@ -44,6 +44,12 @@ push in and fill, aim, let go to throw. Clear it to the concrete. Based on game-
   button goes through. `src/core/gps.ts` finds the way by road and follows them along it, `src/view/dye.ts` puts it on the
   snow and `src/view/map/navMap.ts` draws the small map. In Career they drive to everywhere once (`been` in the save), and
   from then on they can skip it (`#setOff` in `src/view/hud.ts`)
+- `src/core/parking.ts` where a Career job starts: a spot by the road in front of the house, and nobody works there till
+  they've stopped in it. A road job has one where its work starts. It, the line round the house and the way there are green
+  for a mission and orange for a regular job (`jobColour`; the colors are `dye.colour` and `dye.regular` in `src/data/gps.ts`,
+  and the same one twice makes them all alike). `src/view/parkSpot.ts` and `src/view/houseLine.ts` draw them
+- `src/core/lawns.ts` where nobody drives: lawns, walks and sidewalks. They come to a soft stop at the edge. Driveways are
+  open, apart from the job's own till they've parked. The numbers for both are in `src/data/parking.ts`
 - `src/core/places.ts` everywhere on the map, and where the car stops for it. `src/view/map/` is the map itself. Its
   picture is taken from the game by `tools/shots/map.ts` and `map.py`, so retake it when the town changes
 - `src/core/` the rules, with no drawing code: the snow grid, digging, sliding, throwing, hits. They
